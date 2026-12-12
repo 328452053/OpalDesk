@@ -37,7 +37,7 @@ import java.util.List;
  * Gracefully degrades to {@code REMOTE_SUBMIX} (or {@code audioEnabled=false}) if an OEM ROM
  * rejects {@code AudioPolicy} registration.
  */
-public final class AudioStreamCapturer {
+public final class AudioStreamCapturer implements io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionResources.PcmCapture {
     public static final int SAMPLE_RATE = 48_000;
     public static final int CHANNELS = 2;
     public static final int AAC_BITRATE = 256_000;

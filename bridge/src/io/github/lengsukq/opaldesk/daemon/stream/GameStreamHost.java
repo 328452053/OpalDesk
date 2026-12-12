@@ -15,17 +15,17 @@ import io.github.lengsukq.opaldesk.daemon.plugin.sdk.MoonlightSession;
 import io.github.lengsukq.opaldesk.daemon.plugin.sdk.MoonlightDiscovery;
 import java.util.Collection;
 import java.util.LinkedHashSet;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 /** Explicitly enabled, private-LAN-only GameStream host. No listener when disabled. */
 final class GameStreamHost implements MoonlightControlPlane.DesktopBackend, AutoCloseable {
     private final AndroidServices services;
     private final DaemonConfig config;
-    private final Supplier<GameStreamDesktopResources> reserve;
+    private final java.util.function.Function<Boolean,io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionResources> reserve;
     private final Supplier<Collection<Integer>> uids;
     private final Runnable changed;
-    private final AtomicReference<MoonlightSession> active=new AtomicReference<>();
+    private final ProjectionSessions sessions;
+    private MoonlightSession current(){return sessions.get("moonlight",MoonlightSession.class);}
     private final LinkedHashSet<String> usedKeys=new LinkedHashSet<>();
     private MoonlightControlPlane server;
     private MoonlightDiscovery discovery;
@@ -37,14 +37,14 @@ final class GameStreamHost implements MoonlightControlPlane.DesktopBackend, Auto
     private volatile boolean enabled;
 
     GameStreamHost(AndroidServices services, DaemonConfig config,
-            Supplier<GameStreamDesktopResources> reserve,Supplier<Collection<Integer>> uids,Runnable changed){
-        this.services=services;this.config=config;this.reserve=reserve;this.uids=uids;this.changed=changed;
+            java.util.function.Function<Boolean,io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionResources> reserve,Supplier<Collection<Integer>> uids,Runnable changed,ProjectionSessions sessions){
+        this.services=services;this.config=config;this.reserve=reserve;this.uids=uids;this.changed=changed;this.sessions=sessions;
     }
 
     synchronized boolean enable(Inet4Address address,int prefix) throws Exception {
         if(permanentlyClosed||disabling||!address.isSiteLocalAddress())return false;
         if(enabled)return address.equals(bind);
-        if(active.get()!=null||!GameStreamNativeLibrary.load())return false;
+        if(sessions.active()||!GameStreamNativeLibrary.load())return false;
         capabilities=GameStreamEncoderCapabilities.detect();
         if(!capabilities.available())return false;
         var identity=SelfSignedCertGenerator.loadOrCreateGameStreamIdentity(
@@ -84,19 +84,19 @@ final class GameStreamHost implements MoonlightControlPlane.DesktopBackend, Auto
     }
 
     boolean isEnabled(){return enabled;}
-    boolean isPlaying(){var session=active.get();return session!=null&&session.isPlaying();}
+    boolean isPlaying(){var session=current();return session!=null&&session.isPlaying();}
     org.json.JSONObject stats() throws org.json.JSONException {
-        var session=active.get();return session==null?new org.json.JSONObject():session.stats();
+        var session=current();return session==null?new org.json.JSONObject():session.stats();
     }
     synchronized String bindAddress(){return bind==null?"":bind.getHostAddress();}
     synchronized boolean discovered(){return discovery!=null&&discovery.isRegistered();}
-    @Override public boolean active(){return active.get()!=null;}
+    @Override public boolean active(){return current()!=null;}
     @Override public int codecSupport(){var c=capabilities;return c==null?1:c.codecSupport();}
     @Override public int hevcPixels(){var c=capabilities;return c==null?0:c.hevcPixels();}
     GameStreamStreamConfig.Limits limits(){var c=capabilities;return c==null?GameStreamStreamConfig.Limits.p0():c.limits();}
-    GameStreamDesktopResources.Geometry geometry(){var session=active.get();return session==null?null:session.geometry();}
+    GameStreamDesktopResources.Geometry geometry(){var session=current();return session==null?null:session.geometry();}
     int displayId(){var g=geometry();return g==null?-1:g.displayId;}
-    void syncAudioUids(){var session=active.get();if(session!=null)session.syncAudioUids();}
+    void syncAudioUids(){var session=current();if(session!=null)session.syncAudioUids();}
     synchronized MoonlightControlPlane.Request pending(){return server==null?null:server.pending();}
     synchronized boolean approve(String requestId,String pin)throws Exception{
         return enabled&&server!=null&&server.approve(requestId,pin);
@@ -105,40 +105,33 @@ final class GameStreamHost implements MoonlightControlPlane.DesktopBackend, Auto
     synchronized java.util.Set<String> pins(){return server==null?java.util.Collections.emptySet():server.pins();}
 
     @Override public synchronized String launch(String peer,String fingerprint,byte[] key,int keyId)throws Exception{
-        if(!enabled||active.get()!=null||server==null||!server.pins().contains(fingerprint))return null;
+        if(!enabled||sessions.active()||server==null||!server.pins().contains(fingerprint))return null;
         InetAddress ip=InetAddress.getByName(peer);
         if(!(ip instanceof Inet4Address)||!ip.isSiteLocalAddress())return null;
         // Refuse nonce reuse for the lifetime of this daemon, including canceled launches.
         String digest=SelfSignedCertGenerator.sha256Hex(key);
         if(usedKeys.contains(digest)||usedKeys.size()>=4096)return null;
-        var desktop=reserve.get();
-        if(desktop==null)return null;
-        usedKeys.add(digest);
-        MoonlightSession session=null;
+        var extension=PluginCodeRuntime.moonlight();
         try{
-            session=PluginCodeRuntime.moonlight().createSession(fingerprint,desktop,services.context,bind,(Inet4Address)ip,
+            String url=sessions.launch("moonlight",()->{
+                var desktop=reserve.apply(extension.apiVersion()==1);
+                if(desktop!=null)usedKeys.add(digest);
+                return desktop;
+            },desktop->extension.createProjectionSession(fingerprint,desktop,services.context,bind,(Inet4Address)ip,
                     key,keyId,config.getCastAudioBitrate(),config.getAudioRouteMode()==BridgeProtocol.AUDIO_ROUTE_SPLIT_BY_APP,
-                    uids,capabilities,this::ended);
-            if(session==null)throw new IllegalStateException("Moonlight session unavailable");
-            active.set(session);
-            String url=session.open();
-            changed.run();
+                    uids,capabilities,this::ended),MoonlightSession::open);
+            if(url!=null)changed.run();
             return url;
         }catch(Exception|LinkageError failure){
-            if(session!=null){
-                // The session's drain callback owns release once construction succeeded.
-                // Never release the display while another close is still draining media.
-                session.close();
-            }else desktop.close();
             return null;
         }
     }
 
     private void ended(MoonlightSession session){
-        if(active.compareAndSet(session,null))changed.run();
+        if(sessions.ended("moonlight",session))changed.run();
     }
     @Override public String resume(String peer,String fingerprint,byte[] key,int keyId)throws Exception{
-        var old=active.get();
+        var old=current();
         if(old!=null){
             if(!old.fingerprint().equals(fingerprint))return null;
             // Reject a replay before disrupting the current desktop.
@@ -154,12 +147,12 @@ final class GameStreamHost implements MoonlightControlPlane.DesktopBackend, Auto
         return launch(peer,fingerprint,key,keyId);
     }
     @Override public boolean cancel(String fingerprint){
-        var session=active.get();
+        var session=current();
         if(session==null)return true;
         if(!session.fingerprint().equals(fingerprint))return false;
         session.close();return session.awaitDrained(3000);
     }
-    boolean disconnect(){var session=active.get();if(session==null)return true;session.close();return session.awaitDrained(3000);}
+    boolean disconnect(){var session=current();if(session==null)return true;session.close();return session.awaitDrained(3000);}
     boolean revoke(String fingerprint)throws Exception{
         synchronized(this){if(server==null||!server.revoke(fingerprint))return false;}
         cancel(fingerprint);return true;

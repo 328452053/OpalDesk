@@ -35,23 +35,23 @@ public class GameStreamResourceLeaseTest {
 
     @Test public void reservationBlocksRegistrationAndStaleRelease() {
         RemoteSessionRegistry registry = new RemoteSessionRegistry();
-        long lease = registry.acquireGameStreamLease();
+        long lease = registry.acquireProjectionLease();
         assertTrue(lease > 0);
         assertFalse(registry.hasCapacityForSession(hello(), "id"));
         ClientSession client = client(1);
-        assertTrue(registry.registerSession(client,hello(),"id").gameStreamBusy);
-        assertFalse(registry.releaseGameStreamLease(lease+1));
-        assertEquals(0,registry.acquireGameStreamLease());
-        assertTrue(registry.releaseGameStreamLease(lease));
+        assertTrue(registry.registerSession(client,hello(),"id").projectionBusy);
+        assertFalse(registry.releaseProjectionLease(lease+1));
+        assertEquals(0,registry.acquireProjectionLease());
+        assertTrue(registry.releaseProjectionLease(lease));
         assertFalse(registry.registerSession(client,hello(),"id").capacityExceeded);
-        assertEquals(0,registry.acquireGameStreamLease());
+        assertEquals(0,registry.acquireProjectionLease());
         registry.unregisterSession(client,false,false,false);
-        assertEquals(0,registry.acquireGameStreamLease());
+        assertEquals(0,registry.acquireProjectionLease());
         registry.finishTransportCleanup(1);
-        long next = registry.acquireGameStreamLease();
+        long next = registry.acquireProjectionLease();
         assertTrue(next > lease);
-        assertFalse(registry.releaseGameStreamLease(lease));
-        assertTrue(registry.releaseGameStreamLease(next));
+        assertFalse(registry.releaseProjectionLease(lease));
+        assertTrue(registry.releaseProjectionLease(next));
     }
 
     @Test public void disconnectedTransportCannotRacePendingDisplayConstruction() {
@@ -61,10 +61,10 @@ public class GameStreamResourceLeaseTest {
         assertTrue(registry.beginOpalCastSetup(2));
         registry.unregisterSession(client,false,false,false);
         registry.finishTransportCleanup(2);
-        assertEquals(0,registry.acquireGameStreamLease());
+        assertEquals(0,registry.acquireProjectionLease());
         assertFalse(registry.beginOpalCastSetup(2));
         registry.finishOpalCastSetup(2);
-        assertTrue(registry.acquireGameStreamLease() > 0);
+        assertTrue(registry.acquireProjectionLease() > 0);
     }
 
     @Test public void simultaneousReservationAndRegistrationHaveOnlyOneWinner() throws Exception {
@@ -74,13 +74,13 @@ public class GameStreamResourceLeaseTest {
             CountDownLatch start = new CountDownLatch(1);
             AtomicReference<Long> lease = new AtomicReference<>();
             AtomicReference<RemoteSessionRegistry.RegistrationOutcome> registered = new AtomicReference<>();
-            Thread a = new Thread(() -> { await(start); lease.set(registry.acquireGameStreamLease()); });
+            Thread a = new Thread(() -> { await(start); lease.set(registry.acquireProjectionLease()); });
             Thread b = new Thread(() -> { await(start); registered.set(registry.registerSession(client,hello(),"id")); });
             a.start(); b.start(); start.countDown();
             a.join(2000); b.join(2000);
             assertNotNull(lease.get());
             assertNotNull(registered.get());
-            assertEquals(lease.get() > 0, registered.get().gameStreamBusy);
+            assertEquals(lease.get() > 0, registered.get().projectionBusy);
         }
     }
 

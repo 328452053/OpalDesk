@@ -19,7 +19,7 @@ public final class DesktopOwnership {
     private int operations;
     private boolean draining, cleanupRunning, processCleanup;
     private final Map<Integer, RemoteLease> remote = new HashMap<>();
-    private long moonlight;
+    private long projection;
     private long physicalLaunch, physicalDeadline;
     private int physicalDisplay = -1;
 
@@ -39,7 +39,7 @@ public final class DesktopOwnership {
 
     public synchronized boolean mayLaunchPhysical() {
         expirePhysicalLaunch();
-        return !processCleanup && physicalLaunch == 0 && operations == 0 && helper == null && remote.isEmpty() && moonlight == 0;
+        return !processCleanup && physicalLaunch == 0 && operations == 0 && helper == null && remote.isEmpty() && projection == 0;
     }
 
     public synchronized long reservePhysicalLaunch(int displayId) {
@@ -73,7 +73,7 @@ public final class DesktopOwnership {
 
     public synchronized long acquireHelper(Object owner, long reservation, int displayId) {
         expirePhysicalLaunch();
-        if (processCleanup || owner == null || !remote.isEmpty() || moonlight != 0) return 0;
+        if (processCleanup || owner == null || !remote.isEmpty() || projection != 0) return 0;
         if (helper == null && operations != 0) return 0;
         if (reservation != 0 && !canLaunchPhysical(reservation, displayId)) return 0;
         if (physicalLaunch != 0 && reservation != physicalLaunch) return 0;
@@ -117,8 +117,8 @@ public final class DesktopOwnership {
         return true;
     }
 
-    public synchronized boolean expectMoonlightDisplay(long token, int displayId) {
-        if (processCleanup || displayId <= 0 || token == 0 || moonlight != token) return false;
+    public synchronized boolean expectProjectionDisplay(long token, int displayId) {
+        if (processCleanup || displayId <= 0 || token == 0 || projection != token) return false;
         if (expectedRemoteDisplay != displayId) rendererReady = false;
         expectedRemoteDisplay = displayId;
         notifyAll();
@@ -127,7 +127,7 @@ public final class DesktopOwnership {
 
     public synchronized long acquireRemoteRenderer(Object owner, int displayId) {
         if (processCleanup || owner == null || displayId <= 0 || displayId != expectedRemoteDisplay
-                || (remote.isEmpty() && moonlight == 0)) return 0;
+                || (remote.isEmpty() && projection == 0)) return 0;
         if (helper != null) return helper == owner && remoteRenderer && rendererDisplayId == displayId && !draining ? helperGeneration : 0;
         return grant(owner, true, displayId);
     }
@@ -145,9 +145,9 @@ public final class DesktopOwnership {
     }
 
     /** Wait only on session setup workers; no wait or extra RPC on the media path. */
-    public synchronized boolean awaitRendererReady(int sessionId, long moonlightToken, int displayId, long timeoutMs) {
+    public synchronized boolean awaitRendererReady(int sessionId, long projectionToken, int displayId, long timeoutMs) {
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
-        while (isExpected(sessionId, moonlightToken, displayId)) {
+        while (isExpected(sessionId, projectionToken, displayId)) {
             if (helper != null && !draining && !processCleanup && remoteRenderer
                     && rendererDisplayId == displayId && rendererReady) return true;
             if (!awaitChange(deadline)) return false;
@@ -155,9 +155,9 @@ public final class DesktopOwnership {
         return false;
     }
 
-    public synchronized boolean isExpected(int sessionId, long moonlightToken, int displayId) {
+    public synchronized boolean isExpected(int sessionId, long projectionToken, int displayId) {
         if (processCleanup || displayId != expectedRemoteDisplay) return false;
-        if (moonlightToken != 0) return moonlight == moonlightToken;
+        if (projectionToken != 0) return projection == projectionToken;
         RemoteLease lease = remote.get(sessionId);
         return expectedRemoteSession == sessionId && lease != null && !lease.disconnected;
     }
@@ -241,7 +241,7 @@ public final class DesktopOwnership {
 
     public synchronized boolean reserveRemote(int id, boolean desktop) {
         expirePhysicalLaunch();
-        if (processCleanup || physicalLaunch != 0 || (helper == null && operations != 0) || (helper != null && !remoteRenderer) || moonlight != 0 || remote.containsKey(id)) return false;
+        if (processCleanup || physicalLaunch != 0 || (helper == null && operations != 0) || (helper != null && !remoteRenderer) || projection != 0 || remote.containsKey(id)) return false;
         remote.put(id, new RemoteLease(desktop));
         notifyAll();
         return true;
@@ -301,21 +301,21 @@ public final class DesktopOwnership {
     }
 
     private void resetRemoteExpectationIfIdle() {
-        if (remote.isEmpty() && moonlight == 0) {
+        if (remote.isEmpty() && projection == 0) {
             expectedRemoteDisplay = -1;
             expectedRemoteSession = -1;
             rendererReady = false;
         }
     }
 
-    public synchronized long reserveMoonlight() {
+    public synchronized long reserveProjection() {
         if (!mayLaunchPhysical()) return 0;
-        return moonlight = ++generation;
+        return projection = ++generation;
     }
 
-    public synchronized void releaseMoonlight(long token) {
-        if (moonlight != 0 && moonlight == token) {
-            moonlight = 0;
+    public synchronized void releaseProjection(long token) {
+        if (projection != 0 && projection == token) {
+            projection = 0;
             expectedRemoteDisplay = -1;
             rendererReady = false;
             notifyAll();

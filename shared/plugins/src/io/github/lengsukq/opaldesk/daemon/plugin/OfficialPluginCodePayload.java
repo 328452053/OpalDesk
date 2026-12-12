@@ -10,8 +10,20 @@ public final class OfficialPluginCodePayload {
     public static final int MAX_DEX = 2 * 1024 * 1024;
     public static final int MAX_NATIVE = 4 * 1024 * 1024;
     public static final int MAX_MOONLIGHT = 12 + MAX_DEX + MAX_NATIVE;
+    public static final int MAX_CARPLAY = 12 + MAX_DEX;
     public static final int MAX_IPV6 = 256 * 1024 - 2048;
     public static final int MAX_IPV6_PACKAGE = MAX_IPV6 + 2048;
+    public static int maxPayload(OfficialPluginVerifier.Id id) {
+        switch (id) {
+            case MOONLIGHT: return MAX_MOONLIGHT;
+            case IPV6: return MAX_IPV6;
+            case CARPLAY: return MAX_CARPLAY;
+            default: throw new IllegalArgumentException("Unknown plugin");
+        }
+    }
+    public static String requiredAbi(OfficialPluginVerifier.Id id) {
+        return id == OfficialPluginVerifier.Id.MOONLIGHT ? "arm64-v8a" : "any";
+    }
     private final byte[] dex;
     private final byte[] nativeBytes;
 

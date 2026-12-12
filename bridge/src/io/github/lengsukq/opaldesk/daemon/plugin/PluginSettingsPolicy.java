@@ -8,7 +8,8 @@ import java.util.Set;
 /** Host-owned permissions for settings contributions; independent of Android loading. */
 final class PluginSettingsPolicy {
     private static final Map<String, Set<String>> PANELS = Map.of(
-            "moonlight", Set.of("streaming"), "ipv6", Set.of("public_access", "ddns"));
+            "moonlight", Set.of("streaming"), "ipv6", Set.of("public_access", "ddns"),
+            "carplay", Set.of());
 
     static PluginSettings validate(String id, PluginSettings settings) throws IOException {
         if (settings == null || !PANELS.containsKey(id)) throw new IOException("Unknown plugin settings");

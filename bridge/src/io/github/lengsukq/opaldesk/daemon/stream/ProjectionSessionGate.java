@@ -1,12 +1,11 @@
-package io.github.lengsukq.opaldesk.daemon.stream.gamestream;
+package io.github.lengsukq.opaldesk.daemon.stream;
 
 /**
- * Protocol-neutral, fail-closed lifecycle for a single GameStream desktop lease.
+ * Protocol-neutral, fail-closed lifecycle for a single external projection desktop lease.
  * No sockets, encoders or Android resources are allocated by this class.
- * A future shared stream arbiter must acquire the OpalCast exclusion lease atomically
- * before calling begin; the gate itself does not arbitrate existing OpalCast sessions.
+ * The host acquires the OpalCast exclusion lease before calling begin; the gate itself does not arbitrate existing OpalCast sessions.
  */
-public final class GameStreamSessionGate {
+public final class ProjectionSessionGate {
     public enum State { DISABLED, IDLE, STARTING, STREAMING, DRAINING }
 
     private State state = State.DISABLED;

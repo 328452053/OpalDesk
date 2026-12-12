@@ -227,8 +227,8 @@ public final class DaemonConfig {
     private int canvasHeight = 1200;
     private int canvasDpi = 240;
     // Ephemeral negotiated desktop geometry, owned by the exclusive Moonlight lease.
-    private long gameStreamCanvasLease;
-    private int gameStreamCanvasWidth, gameStreamCanvasHeight, gameStreamCanvasDpi;
+    private long projectionCanvasLease;
+    private int projectionCanvasWidth, projectionCanvasHeight, projectionCanvasDpi;
     private int dockReservedBottomDp = DisplayGeometryUtil.DOCK_RESERVED_BOTTOM_DP;
     private int dockReservedLeftDp;
     private int dockReservedRightDp;
@@ -432,32 +432,32 @@ public final class DaemonConfig {
     }
 
     public int getCanvasWidth() {
-        synchronized (lock) { return gameStreamCanvasLease != 0 ? gameStreamCanvasWidth : canvasWidth; }
+        synchronized (lock) { return projectionCanvasLease != 0 ? projectionCanvasWidth : canvasWidth; }
     }
 
     public int getCanvasHeight() {
-        synchronized (lock) { return gameStreamCanvasLease != 0 ? gameStreamCanvasHeight : canvasHeight; }
+        synchronized (lock) { return projectionCanvasLease != 0 ? projectionCanvasHeight : canvasHeight; }
     }
 
     public int getCanvasDpi() {
-        synchronized (lock) { return gameStreamCanvasLease != 0 ? gameStreamCanvasDpi : canvasDpi; }
+        synchronized (lock) { return projectionCanvasLease != 0 ? projectionCanvasDpi : canvasDpi; }
     }
 
-    public boolean beginGameStreamCanvas(long lease, int width, int height, int dpi) {
+    public boolean beginProjectionCanvas(long lease, int width, int height, int dpi) {
         synchronized (lock) {
-            if (lease <= 0 || gameStreamCanvasLease != 0 || width < 320 || height < 240
+            if (lease <= 0 || projectionCanvasLease != 0 || width < 320 || height < 240
                     || width > 4096 || height > 4096 || (width & 1) != 0 || (height & 1) != 0) return false;
-            gameStreamCanvasWidth = width;
-            gameStreamCanvasHeight = height;
-            gameStreamCanvasDpi = DisplayGeometryUtil.clampDpi(dpi);
-            gameStreamCanvasLease = lease;
+            projectionCanvasWidth = width;
+            projectionCanvasHeight = height;
+            projectionCanvasDpi = DisplayGeometryUtil.clampDpi(dpi);
+            projectionCanvasLease = lease;
             return true;
         }
     }
 
-    public void endGameStreamCanvas(long lease) {
+    public void endProjectionCanvas(long lease) {
         synchronized (lock) {
-            if (lease != 0 && gameStreamCanvasLease == lease) gameStreamCanvasLease = 0;
+            if (lease != 0 && projectionCanvasLease == lease) projectionCanvasLease = 0;
         }
     }
 
@@ -897,20 +897,20 @@ public final class DaemonConfig {
             if (maxVd >= MIN_MAX_VD && maxVd <= HARD_MAX_VD) {
                 this.maxActiveDisplays = maxVd;
             }
-            if (gameStreamCanvasLease == 0 && workW >= 360 && workH >= 360) {
+            if (projectionCanvasLease == 0 && workW >= 360 && workH >= 360) {
                 this.canvasWidth = DisplayGeometryUtil.alignEven(workW, 360, 4096);
                 this.canvasHeight = DisplayGeometryUtil.alignEven(workH, 360, 4096);
             }
-            if (gameStreamCanvasLease == 0 && workDpi >= DisplayGeometryUtil.MIN_DPI && workDpi <= DisplayGeometryUtil.MAX_DPI) {
+            if (projectionCanvasLease == 0 && workDpi >= DisplayGeometryUtil.MIN_DPI && workDpi <= DisplayGeometryUtil.MAX_DPI) {
                 this.canvasDpi = workDpi;
             }
             // Ignore competing phone-view layout/inset updates during a negotiated desktop.
             // Resource limits and input backend updates above still apply.
-            boolean matchingCanvas = gameStreamCanvasLease == 0
-                    || (workW == gameStreamCanvasWidth && workH == gameStreamCanvasHeight);
-            if (gameStreamCanvasLease != 0 && matchingCanvas
+            boolean matchingCanvas = projectionCanvasLease == 0
+                    || (workW == projectionCanvasWidth && workH == projectionCanvasHeight);
+            if (projectionCanvasLease != 0 && matchingCanvas
                     && workDpi >= DisplayGeometryUtil.MIN_DPI && workDpi <= DisplayGeometryUtil.MAX_DPI) {
-                gameStreamCanvasDpi = workDpi;
+                projectionCanvasDpi = workDpi;
             }
             if (matchingCanvas && dockInsetDp >= 0) {
                 this.dockReservedBottomDp = Math.min(200, dockInsetDp);

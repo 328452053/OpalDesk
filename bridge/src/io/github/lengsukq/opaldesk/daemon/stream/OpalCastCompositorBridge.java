@@ -68,6 +68,7 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
 
     public boolean isGameStreamEnabled() { return gameStreamHost.isEnabled(); }
     public boolean isGameStreamActive() { return gameStreamHost.active(); }
+    private final ProjectionSessions projectionSessions = new ProjectionSessions();
 
     public static final class RemoteStatusSnapshot {
         public final boolean connected;
@@ -498,8 +499,8 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
         this.mediaDevices = new RemoteMediaDevicesCoordinator(
                 services, config, compositor, displayDriver, server, sessions, () -> desktopSessionId, worker,
                 this::pushAudioSessionStates);
-        this.gameStreamHost = new GameStreamHost(services, config, this::reserveGameStreamDesktop,
-                mediaDevices::collectDexAppUids, this::notifyRemoteStateChanged);
+        this.gameStreamHost = new GameStreamHost(services, config, this::reserveProjectionDesktop,
+                mediaDevices::collectDexAppUids, this::notifyRemoteStateChanged,projectionSessions);
         this.appCatalog = new OpalCastAppCatalogBuilder(services, config, displayDriver);
         this.fileManager.setAppStorageStatsProvider(
                 RemoteFileManager.createDefaultAppStorageProvider(appCatalog::resolveCachedHostAppLabel));
@@ -778,25 +779,26 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
         }
     }
 
-    /** Authenticated Moonlight host uses the same exclusive registry and DeX lifecycle. */
-    private GameStreamDesktopResources reserveGameStreamDesktop() {
+    /** Authenticated projection plugins use the same exclusive registry and DeX lifecycle. */
+    private io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionResources reserveProjectionDesktop(boolean legacyApi) {
         final var ownership = io.github.lengsukq.opaldesk.daemon.compositor.DesktopOwnership.INSTANCE;
-        long desktopToken = ownership.reserveMoonlight();
+        long desktopToken = ownership.reserveProjection();
         if (desktopToken == 0) return null;
-        long lease = server.acquireGameStreamLease();
+        long lease = server.acquireProjectionLease();
         if (lease == 0) {
-            ownership.releaseMoonlight(desktopToken);
+            ownership.releaseProjection(desktopToken);
             return null;
         }
         try {
             mediaDevices.stopAudio();
-            GameStreamDesktopResources desktop = new GameStreamDesktopResources(server, services, config, sessionHandler,
-                    inputRouter, bridgeImeActiveSupplier, lease, desktopToken, compositor, inputBindingEngine);
+            ProjectionDesktopResources desktop = legacyApi
+                    ? new GameStreamDesktopResources(server,services,config,sessionHandler,inputRouter,bridgeImeActiveSupplier,lease,desktopToken,compositor,inputBindingEngine)
+                    : new ProjectionDesktopResources(server,services,config,sessionHandler,inputRouter,bridgeImeActiveSupplier,lease,desktopToken,compositor,inputBindingEngine);
             desktop.setTextCommitter(() -> directImeCommitter);
             return desktop;
         } catch (RuntimeException failure) {
-            server.releaseGameStreamLease(lease);
-            ownership.releaseMoonlight(desktopToken);
+            server.releaseProjectionLease(lease);
+            ownership.releaseProjection(desktopToken);
             throw failure;
         }
     }
@@ -807,6 +809,7 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
         companionClipboardSubscriber = -1;
         clipboardPollWorker.shutdownNow();
         gameStreamHost.close();
+        projectionSessions.disconnect(3000);
         displayModeCoordinator.unregisterMirrorDisplayListener();
         inputAdapter.shutdown();
         wifiCoordinator.shutdown();
@@ -839,7 +842,7 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
 
     public RemoteStatusSnapshot getStatusSnapshot() {
         RemoteStatusSnapshot base=wifiCoordinator.getStatusSnapshot();
-        var g=gameStreamHost.geometry();
+        var g=projectionSessions.geometry();
         if(g==null)return base;
         // Keep OpalCast connected/sink semantics separate; publish the actual
         // negotiated Moonlight canvas via the existing status fields.
@@ -859,7 +862,7 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
     }
 
     public RemoteStreamServer.UsbReverseConfig openUsbReverse() {
-        if (server.hasActiveSession() || isGameStreamActive() || isGameStreamEnabled()) return null;
+        if (server.hasActiveSession() || projectionSessions.active() || isGameStreamEnabled()) return null;
         return server.openUsbReverse();
     }
 
@@ -880,13 +883,13 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
     }
 
     public void disconnectActiveClient() {
-        gameStreamHost.disconnect();
+        projectionSessions.disconnect(3000);
         server.disconnectActiveClient("user_requested");
     }
 
     public void disconnectDesktopSession(String reason) {
         if ("helper_process_died".equals(reason)) gameStreamHost.disable();
-        else gameStreamHost.disconnect();
+        projectionSessions.disconnect(3000);
         int sid = desktopSessionId;
         if (sid > 0) {
             server.disconnectSession(sid, (reason != null && !reason.isEmpty()) ? reason : "desktop_teardown");
@@ -902,19 +905,19 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
     }
 
     public boolean reconfigureActiveDesktop(int reqW, int reqH, float reqFps) {
-        if (gameStreamHost.active()) return false; // client owns geometry until reconnect
+        if (projectionSessions.active()) return false; // external projection owns geometry until reconnect
         return displayModeCoordinator.reconfigureActiveDesktop(reqW, reqH, reqFps);
     }
 
     public boolean hasActiveDesktopSession() {
-        if (gameStreamHost.active()) return true;
+        if (projectionSessions.active()) return true;
         int sid = desktopSessionId;
         ActiveRemoteSession s = (sid > 0) ? sessions.get(sid) : null;
         return s != null && !s.closed;
     }
 
     public boolean hasAnyActiveSession() {
-        if (gameStreamHost.active()) return true;
+        if (projectionSessions.active()) return true;
         for (ActiveRemoteSession s : sessions.values()) {
             if (s != null && !s.closed && !s.companion) return true;
         }
@@ -983,8 +986,8 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
     }
 
     public int getActiveDesktopDisplayId() {
-        int moonlightDisplay = gameStreamHost.displayId();
-        if (moonlightDisplay > 0) return moonlightDisplay;
+        int projectionDisplay = projectionSessions.displayId();
+        if (projectionDisplay > 0) return projectionDisplay;
         int sid = desktopSessionId;
         ActiveRemoteSession s = (sid > 0) ? sessions.get(sid) : null;
         return (s != null && !s.closed && !s.isMirror()) ? s.displayId : -1;
@@ -1005,7 +1008,7 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
     }
 
     public float getActiveNativeFps() {
-        var g=gameStreamHost.geometry();
+        var g=projectionSessions.geometry();
         if(g!=null)return g.fps;
         int sid = desktopSessionId;
         ActiveRemoteSession s = (sid > 0) ? sessions.get(sid) : null;
@@ -1541,7 +1544,7 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
     }
 
     public void onCompositorWindowsChanged() {
-        gameStreamHost.syncAudioUids();
+        projectionSessions.syncAudioUids();
         mediaDevices.syncSplitAudioUidsIfActive();
         int deskSid = desktopSessionId;
         if (deskSid > 0) {

@@ -5,13 +5,14 @@ import org.json.JSONObject;
 import org.json.JSONException;
 
 /** Plugin-owned session; host owns the exclusive display lease. */
-public interface MoonlightSession extends AutoCloseable {
+public interface MoonlightSession extends io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionSession {
     String fingerprint();
     String open() throws Exception;
     boolean isPlaying();
     JSONObject stats() throws JSONException;
     boolean awaitDrained(long millis);
     GameStreamDesktopResources.Geometry geometry();
+    @Override default io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionResources.Geometry projectionGeometry(){return geometry();}
     void syncAudioUids();
     @Override void close();
 }

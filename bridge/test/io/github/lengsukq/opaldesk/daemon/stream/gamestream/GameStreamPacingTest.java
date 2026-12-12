@@ -8,10 +8,10 @@ import static org.junit.Assert.*;
 
 public class GameStreamPacingTest {
     @Test public void desktopDpiFollowsOutputNotPhone() {
-        assertEquals(160,DisplayGeometryUtil.computeGameStreamDesktopDpi(1920,1080));
-        assertEquals(213,DisplayGeometryUtil.computeGameStreamDesktopDpi(2560,1440));
-        assertEquals(320,DisplayGeometryUtil.computeGameStreamDesktopDpi(3840,2160));
-        assertEquals(281,DisplayGeometryUtil.computeGameStreamDesktopDpi(3024,1900));
+        assertEquals(160,DisplayGeometryUtil.computeProjectionDesktopDpi(1920,1080));
+        assertEquals(213,DisplayGeometryUtil.computeProjectionDesktopDpi(2560,1440));
+        assertEquals(320,DisplayGeometryUtil.computeProjectionDesktopDpi(3840,2160));
+        assertEquals(281,DisplayGeometryUtil.computeProjectionDesktopDpi(3024,1900));
     }
     @Test public void audioDeadlinesStaySpacedAfterStall() {
         for(int ms:new int[]{5,10}){

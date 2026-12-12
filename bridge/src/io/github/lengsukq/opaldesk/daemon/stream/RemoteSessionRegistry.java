@@ -18,16 +18,16 @@ final class RemoteSessionRegistry {
     static final class RegistrationOutcome {
         final boolean capacityExceeded;
         final ClientSession replacedSession;
-        final boolean gameStreamBusy;
+        final boolean projectionBusy;
 
         RegistrationOutcome(boolean capacityExceeded, ClientSession replacedSession) {
             this(capacityExceeded, replacedSession, false);
         }
 
-        RegistrationOutcome(boolean capacityExceeded, ClientSession replacedSession, boolean gameStreamBusy) {
+        RegistrationOutcome(boolean capacityExceeded, ClientSession replacedSession, boolean projectionBusy) {
             this.capacityExceeded = capacityExceeded;
             this.replacedSession = replacedSession;
-            this.gameStreamBusy = gameStreamBusy;
+            this.projectionBusy = projectionBusy;
         }
     }
 
@@ -41,22 +41,22 @@ final class RemoteSessionRegistry {
     // disconnect cleanup and any asynchronous display construction have both returned.
     private final java.util.Set<Integer> cleanupPending = new java.util.HashSet<>();
     private final java.util.Set<Integer> setupPending = new java.util.HashSet<>();
-    private long gameStreamGeneration;
-    private long gameStreamLease;
+    private long projectionGeneration;
+    private long projectionLease;
 
-    long acquireGameStreamLease() {
+    long acquireProjectionLease() {
         synchronized (sessionLock) {
-            if (gameStreamLease != 0 || !allSessions.isEmpty()
+            if (projectionLease != 0 || !allSessions.isEmpty()
                     || !cleanupPending.isEmpty() || !setupPending.isEmpty()
-                    || gameStreamGeneration == Long.MAX_VALUE) return 0;
-            return gameStreamLease = ++gameStreamGeneration;
+                    || projectionGeneration == Long.MAX_VALUE) return 0;
+            return projectionLease = ++projectionGeneration;
         }
     }
 
-    boolean releaseGameStreamLease(long lease) {
+    boolean releaseProjectionLease(long lease) {
         synchronized (sessionLock) {
-            if (lease == 0 || gameStreamLease != lease) return false;
-            gameStreamLease = 0;
+            if (lease == 0 || projectionLease != lease) return false;
+            projectionLease = 0;
             return true;
         }
     }
@@ -64,7 +64,7 @@ final class RemoteSessionRegistry {
     boolean beginOpalCastSetup(int sessionId) {
         synchronized (sessionLock) {
             ClientSession s = allSessions.get(sessionId);
-            return gameStreamLease == 0 && s != null && !s.isClosed() && setupPending.add(sessionId);
+            return projectionLease == 0 && s != null && !s.isClosed() && setupPending.add(sessionId);
         }
     }
 
@@ -218,7 +218,7 @@ final class RemoteSessionRegistry {
 
     boolean hasCapacityForSession(OpalCastProtocol.HelloMsg hello, String clientId) {
         synchronized (sessionLock) {
-            if (gameStreamLease != 0) return false;
+            if (projectionLease != 0) return false;
         }
         if (hello.isCompanion()) {
             synchronized (sessionLock) {
@@ -251,7 +251,7 @@ final class RemoteSessionRegistry {
         boolean capacityExceeded = false;
 
         synchronized (sessionLock) {
-            if (gameStreamLease != 0) return new RegistrationOutcome(true, null, true);
+            if (projectionLease != 0) return new RegistrationOutcome(true, null, true);
             if (isCatalog) {
                 allSessions.put(current.sessionId, current);
             } else if (isCompanion) {

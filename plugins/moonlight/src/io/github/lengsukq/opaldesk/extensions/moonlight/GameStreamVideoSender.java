@@ -15,7 +15,7 @@ import java.util.function.Consumer;
  * A bounded queue keeps FEC and UDP work off the MediaCodec drain thread.
  * Only start when the authenticated desktop lease has been prepared.
  */
-public final class GameStreamVideoSender implements RemoteStreamSink.FrameListener, AutoCloseable {
+public final class GameStreamVideoSender implements RemoteStreamSink.FrameListener, io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionResources.VideoListener, AutoCloseable {
     private static final int QUEUE_LIMIT = 3;
     private static final int MAX_FRAME = 2 * 1024 * 1024;
     private static final int MAX_CONFIG = 64 * 1024;
@@ -98,11 +98,18 @@ public final class GameStreamVideoSender implements RemoteStreamSink.FrameListen
     }
 
     @Override public void onVideoConfig(OpalCastProtocol.VideoConfig value, long timestampUs) {
-        if (value == null || value.csdAnnexB.length == 0 || value.csdAnnexB.length > MAX_CONFIG
-                || !GameStreamVideoPacketizer.hasStartCode(value.csdAnnexB)) return;
+        if(value!=null)updateConfig(value.csdAnnexB);
+    }
+
+    @Override public void onVideoConfig(io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionResources.VideoFormat value,long timestampUs){
+        if(value!=null)updateConfig(value.csdAnnexB);
+    }
+
+    private void updateConfig(byte[] csd) {
+        if(csd==null||csd.length==0||csd.length>MAX_CONFIG||!GameStreamVideoPacketizer.hasStartCode(csd))return;
         synchronized (lock) {
-            if (closed || Arrays.equals(config, value.csdAnnexB)) return;
-            config = value.csdAnnexB.clone();
+            if (closed || Arrays.equals(config, csd)) return;
+            config = csd.clone();
             clearQueue();
             needIdr = true;
             idrRequested = false;
@@ -121,10 +128,16 @@ public final class GameStreamVideoSender implements RemoteStreamSink.FrameListen
     }
 
     private void enqueue(byte[] bytes, int length, int flags, long pts) {
+        enqueue(bytes,length,(flags&OpalCastProtocol.FLAG_VIDEO_KEYFRAME)!=0,(flags&OpalCastProtocol.FLAG_VIDEO_CONFIG_INLINE)!=0,pts);
+    }
+
+    @Override public void onVideoFrame(byte[] bytes,int length,boolean key,boolean inline,long pts,Consumer<byte[]> release){
+        try{enqueue(bytes,length,key,inline,pts);}finally{if(bytes!=null&&release!=null)release.accept(bytes);}
+    }
+
+    private void enqueue(byte[] bytes,int length,boolean key,boolean inline,long pts){
         if (bytes == null || length < 4 || length > bytes.length || pts < 0
                 || !GameStreamVideoPacketizer.hasStartCode(bytes)) return;
-        boolean key = (flags & OpalCastProtocol.FLAG_VIDEO_KEYFRAME) != 0;
-        boolean inline = (flags & OpalCastProtocol.FLAG_VIDEO_CONFIG_INLINE) != 0;
         synchronized (lock) {
             if (closed || !ready) return;
             if (queue.size() >= QUEUE_LIMIT) {
@@ -238,6 +251,8 @@ public final class GameStreamVideoSender implements RemoteStreamSink.FrameListen
         }
     }
 
+    @Override public void onFirstVideoFrame() {}
+    @Override public void onEncoderRuntimeError(String reason) { onEncoderError(reason); }
     @Override public void onEncoderError(String reason) {
         boolean notify;
         synchronized (lock) {

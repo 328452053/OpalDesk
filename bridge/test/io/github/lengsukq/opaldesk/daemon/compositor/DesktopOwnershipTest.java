@@ -12,7 +12,7 @@ public class DesktopOwnershipTest {
         long token = gate.acquireHelper(local);
         assertTrue(token > 0);
         assertFalse(gate.reserveRemote(7));
-        assertEquals(0L, gate.reserveMoonlight());
+        assertEquals(0L, gate.reserveProjection());
         assertTrue(gate.releaseConfirmed(local, token, () -> {}));
         assertTrue(gate.reserveRemote(7));
         assertEquals(0L, gate.acquireHelper(local));
@@ -66,17 +66,17 @@ public class DesktopOwnershipTest {
 
     @Test public void moonlightTokenAndDelayedDisconnectCannotReleaseAnotherSession() {
         DesktopOwnership gate = new DesktopOwnership();
-        long token = gate.reserveMoonlight();
+        long token = gate.reserveProjection();
         assertTrue(token > 0);
         assertFalse(gate.reserveRemote(1));
-        assertFalse(gate.expectMoonlightDisplay(token + 1, 8));
-        assertTrue(gate.expectMoonlightDisplay(token, 8));
-        gate.releaseMoonlight(token);
-        long next = gate.reserveMoonlight();
+        assertFalse(gate.expectProjectionDisplay(token + 1, 8));
+        assertTrue(gate.expectProjectionDisplay(token, 8));
+        gate.releaseProjection(token);
+        long next = gate.reserveProjection();
         assertTrue(next > token);
-        gate.releaseMoonlight(token);
+        gate.releaseProjection(token);
         assertEquals(0L, gate.acquireHelper(new Object()));
-        gate.releaseMoonlight(next);
+        gate.releaseProjection(next);
         assertTrue(gate.acquireHelper(new Object()) > next);
     }
 
@@ -194,7 +194,7 @@ public class DesktopOwnershipTest {
         assertTrue(reservation > 0);
         assertFalse(gate.mayLaunchPhysical());
         assertFalse(gate.reserveRemote(1));
-        assertEquals(0L, gate.reserveMoonlight());
+        assertEquals(0L, gate.reserveProjection());
         assertEquals(0L, gate.acquireHelper(new Object()));
         assertFalse(gate.canLaunchPhysical(reservation, 21));
         assertEquals(0L, gate.acquireHelper(new Object(), reservation, 21));

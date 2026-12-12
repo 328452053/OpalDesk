@@ -27,7 +27,7 @@ def discover_specs(root):
         identity = data["id"]
         if identity != path.parent.name or identity not in HOST_IDS or identity in specs:
             raise ValueError(f"Unknown or duplicate host-approved plugin: {identity}")
-        if data["hostApi"] != 1:
+        if data["hostApi"] != (2 if identity == "moonlight" else 1):
             raise ValueError(f"{identity}: unsupported Host API")
         task, abi, native, limit = (data[k] for k in ("stageTask", "abi", "native", "maxDownloadBytes"))
         expected = ("arm64-v8a", "libopal_enet.so", 6293516) if identity == "moonlight" else ("any", None, 262144)
@@ -289,8 +289,10 @@ def main():
             target = staged.get(identity, path_for(DIST, identity))
             if target.exists() or sidecar(target).exists():
                 code, digest = inspect(target, identity, public_key)
+                header = sidecar(target).read_bytes()
+                signed_api = struct.unpack_from(">i", header, 5 + header[4] + 8)[0]
                 entries.append(dict(id=identity, version=version_name(code), versionCode=code,
-                                    hostApi=1, abi=SPECS[identity][1], payloadSha256=digest,
+                                    hostApi=signed_api, abi=SPECS[identity][1], payloadSha256=digest,
                                     path=f"{identity}/{target.name}", manifest=f"{identity}/{target.name}.manifest"))
         # Commit both files and registry together; never publish a partially built set.
         for identity, target in staged.items():

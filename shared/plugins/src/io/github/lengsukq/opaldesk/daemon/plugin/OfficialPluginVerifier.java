@@ -17,14 +17,23 @@ import java.util.Objects;
  */
 public final class OfficialPluginVerifier {
     public static final int HOST_API = 1;
+    public static final int PROJECTION_API = 2;
+    public static boolean supportsApi(Id id,int api) {
+        return id!=null && (id==Id.CARPLAY ? api==PROJECTION_API :
+                api==HOST_API || (id==Id.MOONLIGHT && api==PROJECTION_API));
+    }
     public static final long MAX_ARTIFACT_BYTES = 32L * 1024 * 1024;
 
     private OfficialPluginVerifier() {}
 
     public enum Id {
-        MOONLIGHT("moonlight"), IPV6("ipv6");
+        MOONLIGHT("moonlight"), IPV6("ipv6"), CARPLAY("carplay");
         public final String value;
         Id(String value) { this.value = value; }
+        public static Id fromValue(String value) {
+            for (Id id : values()) if (id.value.equals(value)) return id;
+            return null;
+        }
     }
 
     public static final class Manifest {
@@ -60,7 +69,7 @@ public final class OfficialPluginVerifier {
     public static void verifyManifest(Manifest manifest, byte[] signature, PublicKey trustedKey,
                                       Id expectedId, String deviceAbi, long minimumVersion)
             throws GeneralSecurityException {
-        if (manifest.id != expectedId || manifest.hostApi != HOST_API
+        if (manifest.id != expectedId || !supportsApi(expectedId,manifest.hostApi)
                 || manifest.version < minimumVersion
                 || !("any".equals(manifest.abi) || manifest.abi.equals(deviceAbi))) {
             throw new GeneralSecurityException("Incompatible or downgraded plugin");

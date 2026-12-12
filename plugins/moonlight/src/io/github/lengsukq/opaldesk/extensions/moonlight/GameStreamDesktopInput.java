@@ -1,7 +1,7 @@
 package io.github.lengsukq.opaldesk.extensions.moonlight;
 
 import io.github.lengsukq.opaldesk.daemon.stream.gamestream.*;
-import io.github.lengsukq.opaldesk.daemon.stream.GameStreamDesktopResources;
+import io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionResources;
 import io.github.lengsukq.opaldesk.daemon.stream.GameStreamEncoderCapabilities;
 
 import android.os.SystemClock;
@@ -18,7 +18,7 @@ final class GameStreamDesktopInput implements GameStreamInputDecoder.Target, Aut
         try { return MotionEvent.class.getMethod("setActionButton", int.class); }
         catch (ReflectiveOperationException | RuntimeException unavailable) { return null; }
     }
-    private final GameStreamDesktopResources desktop;
+    private final ProjectionResources desktop;
     private final Set<Integer> heldKeys = new LinkedHashSet<>();
     private final java.util.Map<Integer,Integer> repeats = new java.util.HashMap<>();
     private float x, y;
@@ -28,7 +28,7 @@ final class GameStreamDesktopInput implements GameStreamInputDecoder.Target, Aut
     private final GameStreamTouchInput touchInput;
     private final GameStreamGamepadInput gamepadInput;
 
-    GameStreamDesktopInput(GameStreamDesktopResources desktop) {
+    GameStreamDesktopInput(ProjectionResources desktop) {
         this.desktop = desktop;
         this.touchInput = new GameStreamTouchInput(desktop);
         this.gamepadInput = new GameStreamGamepadInput(desktop);

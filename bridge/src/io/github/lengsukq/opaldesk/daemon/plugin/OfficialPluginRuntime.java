@@ -23,6 +23,7 @@ public final class OfficialPluginRuntime {
     private static OfficialPluginStore store;
     private static long cachedVersion = -1;
     private static long cachedIpv6Version = -1;
+    private static long cachedCarPlayVersion = -1;
     private static String activeIpv6Digest = "";
     private static PublicIpv6PluginPolicy activeIpv6Policy;
     private static java.util.Map<String, String> activeIpv6Values = java.util.Collections.emptyMap();
@@ -31,6 +32,59 @@ public final class OfficialPluginRuntime {
 
     public static boolean configured() {
         return !BridgeBuildConfig.OFFICIAL_PLUGIN_PUBLIC_KEY.isEmpty();
+    }
+
+    public static long pluginVersion(String id) {
+        var plugin = OfficialPluginVerifier.Id.fromValue(id);
+        if (plugin == null) return -1;
+        switch (plugin) {
+            case MOONLIGHT:return moonlightVersion();
+            case IPV6:return ipv6Version();
+            case CARPLAY:return carPlayVersion();
+            default:return -1;
+        }
+    }
+
+    public static long maxPackageBytes(String id) {
+        var plugin=OfficialPluginVerifier.Id.fromValue(id);
+        return plugin==null?0:OfficialPluginCodePayload.maxPayload(plugin)+2048L;
+    }
+
+    private static OfficialPluginCodePayload readRegisteredPayload(OfficialPluginPackage pkg) throws IOException {
+        var id=pkg.manifest.id;
+        if(!OfficialPluginCodePayload.requiredAbi(id).equals(pkg.manifest.abi)
+                || pkg.manifest.size>OfficialPluginCodePayload.maxPayload(id))
+            throw new IOException("Invalid plugin metadata");
+        try(InputStream input=pkg.openPayload()){
+            return OfficialPluginCodePayload.read(input,id==OfficialPluginVerifier.Id.MOONLIGHT);
+        }
+    }
+
+    /** CarPlay is installable for signed lab inspection, never automatically activated. */
+    public static synchronized long carPlayVersion() {
+        if(!configured())return 0;
+        if(cachedCarPlayVersion!=-1)return cachedCarPlayVersion;
+        try {
+            var current=store();
+            cachedCarPlayVersion=current.exists(OfficialPluginVerifier.Id.CARPLAY)?DAMAGED:0;
+            if(cachedCarPlayVersion==DAMAGED){
+                var pkg=current.read(OfficialPluginVerifier.Id.CARPLAY,1);
+                readRegisteredPayload(pkg);
+                cachedCarPlayVersion=pkg.manifest.version;
+            }
+        } catch(IOException|GeneralSecurityException|RuntimeException|LinkageError failure){
+            if(cachedCarPlayVersion!=DAMAGED)cachedCarPlayVersion=STORAGE_UNAVAILABLE;
+        }
+        return cachedCarPlayVersion;
+    }
+    public static synchronized long installCarPlay(InputStream source) throws IOException,GeneralSecurityException {
+        cachedCarPlayVersion=-1;settingsCache.remove("carplay");
+        return store().install(OfficialPluginVerifier.Id.CARPLAY,source,1,pkg->
+                PluginCodeRuntime.prepareRegistered(pkg.manifest.id,readRegisteredPayload(pkg),pkg.manifest.hostApi)).version;
+    }
+    public static synchronized boolean uninstallCarPlay() throws IOException,GeneralSecurityException {
+        cachedCarPlayVersion=-1;settingsCache.remove("carplay");
+        return store().uninstall(OfficialPluginVerifier.Id.CARPLAY);
     }
 
     public static boolean supportsMoonlight() {
@@ -96,7 +150,7 @@ public final class OfficialPluginRuntime {
                     try (InputStream input = pkg.openPayload()) {
                         // Preflight the signed SDK entry before committing the update.
                         // Native code is not mapped until the user enables Moonlight.
-                        PluginCodeRuntime.prepareMoonlight(OfficialPluginCodePayload.read(input, true));
+                        PluginCodeRuntime.prepareMoonlight(OfficialPluginCodePayload.read(input, true),pkg.manifest.hostApi);
                     }
                 }).version;
     }
@@ -180,7 +234,7 @@ public final class OfficialPluginRuntime {
     }
 
     private static void checkSettingsVersion(String id, long expectedVersion) throws IOException {
-        long version = "moonlight".equals(id) ? moonlightVersion() : "ipv6".equals(id) ? ipv6Version() : -1;
+        long version = pluginVersion(id);
         if (version < 0 || version != expectedVersion || (configured() && version <= 0))
             throw new IOException("Plugin version changed");
     }
@@ -194,21 +248,20 @@ public final class OfficialPluginRuntime {
     /** Load declarations only on demand from installed verified code; never enable a service. */
     public static synchronized io.github.lengsukq.opaldesk.daemon.plugin.sdk.PluginSettings settings(String id)
             throws IOException, GeneralSecurityException {
-        boolean moon = "moonlight".equals(id);
-        if (!moon && !"ipv6".equals(id)) throw new IOException("Unknown plugin");
+        var plugin=OfficialPluginVerifier.Id.fromValue(id);
+        if(plugin==null)throw new IOException("Unknown plugin");
+        boolean moon = plugin==OfficialPluginVerifier.Id.MOONLIGHT;
         if (!configured()) {
             if (moon && !io.github.lengsukq.opaldesk.daemon.stream.gamestream.GameStreamNativeLibrary.isPackaged())
                 throw new IOException("Moonlight not bundled");
             return PluginCodeRuntime.previewSettings(id);
         }
-        if ((moon ? moonlightVersion() : ipv6Version()) <= 0) throw new IOException("Plugin not installed");
+        if (pluginVersion(id) <= 0) throw new IOException("Plugin not installed");
         var cached = settingsCache.get(id);
         if (cached != null) return cached;
-        OfficialPluginPackage pkg = moon ? readMoonlight() : store().read(OfficialPluginVerifier.Id.IPV6, 1);
-        try (InputStream input = pkg.openPayload()) {
-            var payload = OfficialPluginCodePayload.read(input, moon);
-            var settings = moon ? PluginCodeRuntime.prepareMoonlight(payload).settings()
-                    : PluginCodeRuntime.prepareIpv6(payload).settings();
+        OfficialPluginPackage pkg = moon ? readMoonlight() : store().read(plugin, 1);
+        {
+            var settings = PluginCodeRuntime.prepareRegistered(plugin,readRegisteredPayload(pkg),pkg.manifest.hostApi).settings();
             settings = PluginCodeRuntime.validateSettings(id, settings);
             settingsCache.put(id, settings);
             return settings;
@@ -217,19 +270,14 @@ public final class OfficialPluginRuntime {
 
     public static long verifyReleaseManifest(String id, byte[] header) throws IOException, GeneralSecurityException {
         if (!configured()) throw new GeneralSecurityException("Plugin trust not configured");
-        OfficialPluginVerifier.Id plugin;
-        String abi;
-        if ("moonlight".equals(id) && supportsMoonlight()) {
-            plugin = OfficialPluginVerifier.Id.MOONLIGHT;
-            abi = "arm64-v8a";
-        } else if ("ipv6".equals(id)) {
-            plugin = OfficialPluginVerifier.Id.IPV6;
-            abi = "any";
-        } else throw new GeneralSecurityException("Unknown or unsupported plugin");
+        var plugin=OfficialPluginVerifier.Id.fromValue(id);
+        if(plugin==null||(plugin==OfficialPluginVerifier.Id.MOONLIGHT&&!supportsMoonlight()))
+            throw new GeneralSecurityException("Unknown or unsupported plugin");
+        String abi=OfficialPluginCodePayload.requiredAbi(plugin);
         PublicKey key = KeyFactory.getInstance("EC").generatePublic(new X509EncodedKeySpec(
                 Base64.getDecoder().decode(BridgeBuildConfig.OFFICIAL_PLUGIN_PUBLIC_KEY)));
         OfficialPluginVerifier.Manifest manifest = OfficialPluginPackage.readManifest(header, key, plugin, abi);
-        long maximum = plugin == OfficialPluginVerifier.Id.MOONLIGHT ? OfficialPluginCodePayload.MAX_MOONLIGHT : OfficialPluginCodePayload.MAX_IPV6;
+        long maximum = OfficialPluginCodePayload.maxPayload(plugin);
         if (!abi.equals(manifest.abi) || manifest.size > maximum) throw new IOException("Invalid release metadata");
         return manifest.version;
     }

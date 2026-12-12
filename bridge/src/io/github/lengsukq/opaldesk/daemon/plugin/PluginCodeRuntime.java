@@ -11,6 +11,7 @@ import java.io.IOException;
 public final class PluginCodeRuntime {
     private static final String MOONLIGHT = "io.github.lengsukq.opaldesk.extensions.moonlight.MoonlightExtensionImpl";
     private static final String IPV6 = "io.github.lengsukq.opaldesk.extensions.ipv6.Ipv6ExtensionImpl";
+    private static final String CARPLAY = "io.github.lengsukq.opaldesk.extensions.carplay.CarPlayExtensionImpl";
     private static volatile MoonlightExtension moonlight;
     private static volatile Ipv6Extension ipv6;
     private PluginCodeRuntime() {}
@@ -27,10 +28,22 @@ public final class PluginCodeRuntime {
         }
     }
 
+    /** A registered projection entry requires only the common contract, not a protocol-specific SDK. */
+    static OfficialPluginExtension prepareRegistered(OfficialPluginVerifier.Id id,OfficialPluginCodePayload payload,int signedApi) throws IOException {
+        if(!OfficialPluginVerifier.supportsApi(id,signedApi))throw new IOException("Unsupported plugin SDK");
+        switch(id){
+            case MOONLIGHT:return prepareMoonlight(payload,signedApi);
+            case IPV6:return prepareIpv6(payload);
+            case CARPLAY:return prepare(payload,id.value,CARPLAY,
+                    io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionExtension.class,signedApi);
+            default:throw new IOException("Unknown plugin");
+        }
+    }
+
     private static <T extends OfficialPluginExtension> T prepare(OfficialPluginCodePayload payload,
-            String id, String name, Class<T> contract) throws IOException {
+            String id, String name, Class<T> contract, int expectedApi) throws IOException {
         T entry = load(payload, name, contract);
-        if (entry.apiVersion() != OfficialPluginVerifier.HOST_API) throw new IOException("Incompatible plugin SDK: " + id);
+        if (entry.apiVersion() != expectedApi) throw new IOException("Incompatible plugin SDK: " + id);
         validateSettings(id, entry.settings());
         return entry;
     }
@@ -45,8 +58,9 @@ public final class PluginCodeRuntime {
         } catch (LinkageError | RuntimeException e) { throw new IOException("Cannot load verified plugin code", e); }
     }
 
-    public static MoonlightExtension prepareMoonlight(OfficialPluginCodePayload payload) throws IOException {
-        return prepare(payload, "moonlight", MOONLIGHT, MoonlightExtension.class);
+    public static MoonlightExtension prepareMoonlight(OfficialPluginCodePayload payload,int signedApi) throws IOException {
+        if(!OfficialPluginVerifier.supportsApi(OfficialPluginVerifier.Id.MOONLIGHT,signedApi))throw new IOException("Unsupported projection SDK");
+        return prepare(payload, "moonlight", MOONLIGHT, MoonlightExtension.class,signedApi);
     }
 
     public static void activateMoonlight(MoonlightExtension entry) { moonlight = entry; }
@@ -60,7 +74,7 @@ public final class PluginCodeRuntime {
     }
 
     static Ipv6Extension prepareIpv6(OfficialPluginCodePayload payload) throws IOException {
-        return prepare(payload, "ipv6", IPV6, Ipv6Extension.class);
+        return prepare(payload, "ipv6", IPV6, Ipv6Extension.class,OfficialPluginVerifier.HOST_API);
     }
 
     static void activateIpv6(Ipv6Extension entry) { ipv6 = entry; }

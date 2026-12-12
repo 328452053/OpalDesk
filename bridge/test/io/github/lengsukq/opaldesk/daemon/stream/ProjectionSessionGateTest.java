@@ -1,12 +1,12 @@
-package io.github.lengsukq.opaldesk.daemon.stream.gamestream;
+package io.github.lengsukq.opaldesk.daemon.stream;
 
 import org.junit.Test;
 import static org.junit.Assert.*;
 
-public class GameStreamSessionGateTest {
+public class ProjectionSessionGateTest {
     @Test public void disabledByDefaultAndSingleLease() {
-        GameStreamSessionGate gate = new GameStreamSessionGate();
-        assertEquals(GameStreamSessionGate.State.DISABLED, gate.state());
+        ProjectionSessionGate gate = new ProjectionSessionGate();
+        assertEquals(ProjectionSessionGate.State.DISABLED, gate.state());
         assertEquals(0L, gate.begin());
         gate.setEnabled(true);
         long lease = gate.begin();
@@ -21,7 +21,7 @@ public class GameStreamSessionGateTest {
     }
 
     @Test public void disableRevokesInputAndWaitsForCleanup() {
-        GameStreamSessionGate gate = new GameStreamSessionGate();
+        ProjectionSessionGate gate = new ProjectionSessionGate();
         gate.setEnabled(true);
         long lease = gate.begin();
         assertTrue(gate.attachDisplay(lease, 4));
@@ -30,11 +30,11 @@ public class GameStreamSessionGateTest {
         gate.setEnabled(true);
         assertEquals(0L, gate.begin());
         assertTrue(gate.finishDrain(lease));
-        assertEquals(GameStreamSessionGate.State.IDLE, gate.state());
+        assertEquals(ProjectionSessionGate.State.IDLE, gate.state());
     }
 
     @Test public void staleCallbacksCannotAffectReplacement() {
-        GameStreamSessionGate gate = new GameStreamSessionGate();
+        ProjectionSessionGate gate = new ProjectionSessionGate();
         gate.setEnabled(true);
         long first = gate.begin();
         assertTrue(gate.beginDrain(first));
@@ -50,12 +50,12 @@ public class GameStreamSessionGateTest {
     }
 
     @Test public void disabledDuringStartupCannotAttachLateDisplay() {
-        GameStreamSessionGate gate = new GameStreamSessionGate();
+        ProjectionSessionGate gate = new ProjectionSessionGate();
         gate.setEnabled(true);
         long lease = gate.begin();
         gate.setEnabled(false);
         assertFalse(gate.attachDisplay(lease, 4));
         assertTrue(gate.finishDrain(lease));
-        assertEquals(GameStreamSessionGate.State.DISABLED, gate.state());
+        assertEquals(ProjectionSessionGate.State.DISABLED, gate.state());
     }
 }

@@ -1,7 +1,7 @@
 package io.github.lengsukq.opaldesk.extensions.moonlight;
 
 import io.github.lengsukq.opaldesk.daemon.stream.gamestream.*;
-import io.github.lengsukq.opaldesk.daemon.stream.GameStreamDesktopResources;
+import io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionResources;
 import io.github.lengsukq.opaldesk.daemon.stream.GameStreamEncoderCapabilities;
 
 import android.os.SystemClock;
@@ -12,7 +12,7 @@ import java.util.LinkedHashMap;
 
 /** Bounded per-session touch/pen gestures. No events are injected outside the leased display. */
 final class GameStreamTouchInput implements AutoCloseable {
-    private final GameStreamDesktopResources desktop;
+    private final ProjectionResources desktop;
     private final LinkedHashMap<Long,Point> fingers=new LinkedHashMap<>();
     private long touchDown,penDown;
     private Point pen;
@@ -23,7 +23,7 @@ final class GameStreamTouchInput implements AutoCloseable {
         final MotionEvent.PointerCoords coords=new MotionEvent.PointerCoords();
         Point(int id,int tool){this.id=id;this.tool=tool;}
     }
-    GameStreamTouchInput(GameStreamDesktopResources desktop){this.desktop=desktop;}
+    GameStreamTouchInput(ProjectionResources desktop){this.desktop=desktop;}
     private void update(Point p,float x,float y,float pressure,float major,float minor,int rotation){
         p.coords.x=x*Math.max(0,desktop.width()-1);
         p.coords.y=y*Math.max(0,desktop.height()-1);

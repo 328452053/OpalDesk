@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 
 MAX_PAYLOAD = 32 * 1024 * 1024
-HOST_API = 1
+HOST_APIS = {"moonlight": 2, "ipv6": 1, "carplay": 2}
 MAX_DEX = 2 * 1024 * 1024
 MAX_NATIVE = 4 * 1024 * 1024
 
@@ -32,7 +32,8 @@ def field(value):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--id", choices=("moonlight", "ipv6"), required=True)
+    parser.add_argument("--id", choices=tuple(HOST_APIS), required=True)
+    parser.add_argument("--experimental-carplay", action="store_true", help="Explicitly package the CarPlay lab candidate; not a published release")
     versions = parser.add_mutually_exclusive_group(required=True)
     versions.add_argument("--version", type=int, help="Monotonic encoded version (legacy CLI)")
     versions.add_argument("--version-name", type=version_code, dest="version", help="MAJOR.MINOR.PATCH, e.g. 1.0.0")
@@ -43,10 +44,12 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--manifest", type=Path, help="Signed release metadata sidecar; defaults to OUTPUT.manifest")
     args = parser.parse_args()
+    if (args.id == "carplay") != args.experimental_carplay:
+        parser.error("CarPlay packaging requires explicit --experimental-carplay")
     if not 1 <= args.version <= 999999999:
         parser.error("version code must be in 1..999999999")
     if (args.id == "moonlight") != (args.native is not None) or args.abi != ("arm64-v8a" if args.id == "moonlight" else "any"):
-        parser.error("Moonlight requires arm64 native code; IPv6 requires only DEX")
+        parser.error("Moonlight requires arm64 native code; other plugins require only DEX")
     with args.dex.open("rb") as source:
         dex = source.read(MAX_DEX + 1)
     if not 112 <= len(dex) <= MAX_DEX or dex[:4] != b"dex\n" or dex[7] != 0:
@@ -69,8 +72,9 @@ def main():
     if args.output.resolve() in protected or manifest.resolve() in protected | {args.output.resolve()}:
         parser.error("output must not overwrite payload or signing key")
     digest = hashlib.sha256(payload).hexdigest()
+    host_api = HOST_APIS[args.id]
     canonical = (
-        f"OpalDeskPlugin/1\n{args.id}\n{args.version}\n{HOST_API}\n"
+        f"OpalDeskPlugin/1\n{args.id}\n{args.version}\n{host_api}\n"
         f"{args.abi}\n{len(payload)}\n{digest}\n"
     ).encode("ascii")
     signature = subprocess.run(
@@ -80,7 +84,7 @@ def main():
     if not 1 <= len(signature) <= 1024:
         raise ValueError("Invalid signature length")
     header = (
-        b"OPL1" + field(args.id) + struct.pack(">qi", args.version, HOST_API)
+        b"OPL1" + field(args.id) + struct.pack(">qi", args.version, host_api)
         + field(args.abi) + struct.pack(">q", len(payload)) + field(digest)
         + struct.pack(">H", len(signature)) + signature
     )

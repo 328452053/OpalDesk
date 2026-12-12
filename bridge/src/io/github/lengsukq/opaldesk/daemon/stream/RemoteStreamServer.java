@@ -186,10 +186,10 @@ public final class RemoteStreamServer {
     public String getActivePeerName() { return sessions.getActivePeerName(); }
 
     // Only the daemon's locally authorized host lifecycle may use these reservations.
-    long acquireGameStreamLease() {
-        return tlsAcceptor.isStopped() ? 0 : sessions.acquireGameStreamLease();
+    long acquireProjectionLease() {
+        return tlsAcceptor.isStopped() ? 0 : sessions.acquireProjectionLease();
     }
-    boolean releaseGameStreamLease(long lease) { return sessions.releaseGameStreamLease(lease); }
+    boolean releaseProjectionLease(long lease) { return sessions.releaseProjectionLease(lease); }
     boolean beginOpalCastSetup(int sessionId) { return sessions.beginOpalCastSetup(sessionId); }
     void finishOpalCastSetup(int sessionId) { sessions.finishOpalCastSetup(sessionId); }
 
@@ -423,7 +423,7 @@ public final class RemoteStreamServer {
 
         RemoteSessionRegistry.RegistrationOutcome outcome = sessions.registerSession(current, hello, clientId);
         if (outcome.capacityExceeded) {
-            current.close(outcome.gameStreamBusy ? "Moonlight desktop is in use"
+            current.close(outcome.projectionBusy ? "Another projection is in use"
                     : isCompanion ? "Maximum companion sessions reached" : "Maximum standalone app sessions reached");
             return;
         }

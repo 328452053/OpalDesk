@@ -65,10 +65,13 @@ public final class GameStreamNativeLibrary {
             byte[] bytes = null;
             io.github.lengsukq.opaldesk.daemon.plugin.sdk.MoonlightExtension extension = null;
             if (OfficialPluginRuntime.moonlightVersion() > 0) {
-                try (InputStream input = OfficialPluginRuntime.readMoonlight().openPayload()) {
+                try {
+                    var pkg=OfficialPluginRuntime.readMoonlight();
+                    try(InputStream input=pkg.openPayload()) {
                     var payload = io.github.lengsukq.opaldesk.daemon.plugin.OfficialPluginCodePayload.read(input, true);
-                    extension = io.github.lengsukq.opaldesk.daemon.plugin.PluginCodeRuntime.prepareMoonlight(payload);
+                    extension = io.github.lengsukq.opaldesk.daemon.plugin.PluginCodeRuntime.prepareMoonlight(payload,pkg.manifest.hostApi);
                     bytes = payload.nativeLibrary();
+                    }
                 } catch (GeneralSecurityException failure) {
                     throw new IOException("Untrusted Moonlight plugin", failure);
                 }

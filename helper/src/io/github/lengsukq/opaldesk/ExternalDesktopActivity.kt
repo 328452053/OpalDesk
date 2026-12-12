@@ -655,9 +655,9 @@ class ExternalDesktopActivity : ComponentActivity() {
                         navigationEdgeDp = navPrefs.externalNavigationEdgeDp,
                     )
                     val baseDensity = LocalDensity.current
-                    val moonlightDesktop = curExtSession.displayId == currentDisplayId &&
-                        curExtSession.displayName.startsWith("OpalDesk-Moonlight")
-                    val actualBaseDensity = if (moonlightDesktop) {
+                    val projectionDesktop = curExtSession.displayId == currentDisplayId &&
+                        (curExtSession.displayName.startsWith("OpalDesk-Projection") || curExtSession.displayName.startsWith("OpalDesk-Moonlight"))
+                    val actualBaseDensity = if (projectionDesktop) {
                         val metrics = android.util.DisplayMetrics()
                         runCatching { displayManager?.getDisplay(currentDisplayId)?.getRealMetrics(metrics) }
                         metrics.density.takeIf { metrics.widthPixels > 0 && metrics.heightPixels > 0 && it > 0f }
@@ -761,14 +761,14 @@ class ExternalDesktopActivity : ComponentActivity() {
         }
         directRootContainer = rootContainer
         setContentView(rootContainer)
-        if (session.displayName.startsWith("OpalDesk-Moonlight")) {
+        if (session.displayName.startsWith("OpalDesk-Projection") || session.displayName.startsWith("OpalDesk-Moonlight")) {
             rootContainer.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
                 val w = right - left
                 val h = bottom - top
                 if (w > 0 && h > 0 && (w != oldRight - oldLeft || h != oldBottom - oldTop)) {
                     val dm = android.util.DisplayMetrics()
                     runCatching { displayManager?.getDisplay(currentDisplayId)?.getRealMetrics(dm) }
-                    OpalLogStore.i(TAG, "MOONLIGHT_LAYOUT display=$currentDisplayId view=${w}x${h} virtual=${dm.widthPixels}x${dm.heightPixels} dpi=${dm.densityDpi} contextDpi=${resources.displayMetrics.densityDpi}")
+                    OpalLogStore.i(TAG, "PROJECTION_LAYOUT display=$currentDisplayId view=${w}x${h} virtual=${dm.widthPixels}x${dm.heightPixels} dpi=${dm.densityDpi} contextDpi=${resources.displayMetrics.densityDpi}")
                 }
             }
         }

@@ -13,7 +13,7 @@ import java.util.function.Consumer;
  * assigns RTP sequence numbers and timestamps.
  * The session owner is responsible for exclusive audio capture and stopping AudioRecord.
  */
-public final class GameStreamAudioSender implements AudioStreamCapturer.PcmListener, AutoCloseable {
+public final class GameStreamAudioSender implements AudioStreamCapturer.PcmListener, io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionResources.PcmListener, AutoCloseable {
     private static final int ENCODED_CAPACITY = 3;
     private final Object lock = new Object();
     private final GameStreamPcmBuffer pcmBuffer;

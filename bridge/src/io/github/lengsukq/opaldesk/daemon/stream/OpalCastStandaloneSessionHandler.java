@@ -219,17 +219,17 @@ final class OpalCastStandaloneSessionHandler {
         return ok;
     }
 
-    boolean launchMoonlightDesktopHost(int displayId, long token) {
-        if (!io.github.lengsukq.opaldesk.daemon.compositor.DesktopOwnership.INSTANCE.expectMoonlightDisplay(token, displayId)) return false;
+    boolean launchProjectionDesktopHost(int displayId, long token) {
+        if (!io.github.lengsukq.opaldesk.daemon.compositor.DesktopOwnership.INSTANCE.expectProjectionDisplay(token, displayId)) return false;
         return launchAndAwaitRenderer(displayId, -1, token);
     }
 
-    private boolean launchAndAwaitRenderer(int displayId, int sessionId, long moonlightToken) {
+    private boolean launchAndAwaitRenderer(int displayId, int sessionId, long projectionToken) {
         final var ownership = io.github.lengsukq.opaldesk.daemon.compositor.DesktopOwnership.INSTANCE;
         for (int attempt = 0; attempt < 2; attempt++) {
-            if (!ownership.isExpected(sessionId, moonlightToken, displayId)) return false;
+            if (!ownership.isExpected(sessionId, projectionToken, displayId)) return false;
             if (services.launchExternalDesktopHost(displayId, false, false)
-                    && ownership.awaitRendererReady(sessionId, moonlightToken, displayId, 5000)) return true;
+                    && ownership.awaitRendererReady(sessionId, projectionToken, displayId, 5000)) return true;
             System.err.println("OPALDESK_RENDERER_READY_TIMEOUT displayId=" + displayId + " attempt=" + attempt);
         }
         return false;
@@ -481,16 +481,13 @@ final class OpalCastStandaloneSessionHandler {
 
     private RemoteStreamSink createAndStartSink(
             OpalCastCompositorBridge.ActiveRemoteSession s, int sessionId, int sinkType) {
-        RemoteStreamSink sink = new RemoteStreamSink(sinkType, new RemoteStreamSink.FrameListener() {
-            @Override public void onVideoConfig(OpalCastProtocol.VideoConfig cfg, long tsUs) {
-                server.sendVideoConfig(sessionId, cfg, tsUs);
-            }
-            @Override public void onVideoFrame(byte[] annexB, int flags, long tsUs) {
-                server.sendVideoFrame(sessionId, annexB, flags, tsUs);
+        RemoteStreamSink sink = new RemoteStreamSink(sinkType, ProjectionVideoCallbacks.adapt(new io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionResources.VideoListener() {
+            @Override public void onVideoConfig(io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionResources.VideoFormat cfg, long tsUs) {
+                server.sendVideoConfig(sessionId, ProjectionVideoCallbacks.wireFormat(cfg), tsUs);
             }
             @Override public void onVideoFrame(
-                    byte[] annexB, int length, int flags, long tsUs, Consumer<byte[]> onRelease) {
-                server.sendVideoFrame(sessionId, annexB, length, flags, tsUs, onRelease);
+                    byte[] annexB, int length, boolean key, boolean inline, long tsUs, Consumer<byte[]> onRelease) {
+                server.sendVideoFrame(sessionId, annexB, length, ProjectionVideoCallbacks.flags(key,inline), tsUs, onRelease);
             }
             @Override public void onEncoderError(String reason) {
                 System.err.println("OPALDESK_REMOTE_ENC_ERR sid=" + sessionId + ": " + reason);
@@ -502,7 +499,7 @@ final class OpalCastStandaloneSessionHandler {
             @Override public void onFirstVideoFrame() {
                 System.out.println("OPALDESK_REMOTE_VIDEO_FIRST_FRAME sid=" + sessionId);
             }
-        });
+        }));
         sink.setMaxBitrateKbps(OpalCastCompositorBridge.resolveMaxBitrateKbpsForSink(sinkType));
         sink.setRepeatPreviousFrameAfterUs(
                 RemoteStreamSink.resolveRepeatPreviousFrameAfterUs(s.clientPlatform, s.fps));

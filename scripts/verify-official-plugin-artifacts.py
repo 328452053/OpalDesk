@@ -79,7 +79,8 @@ def package(path, expected, key):
     signature = data[pos:pos + sig_size]
     pos += sig_size
     payload = data[pos:]
-    require(identity == expected and api == 1 and version > 0, "Wrong plugin identity/API/version")
+    require(expected in ("moonlight", "ipv6", "carplay"), "Unknown plugin identity")
+    require(identity == expected and api in {"moonlight": (1, 2), "ipv6": (1,), "carplay": (2,)}[expected] and 1 <= version <= 999999999, "Wrong plugin identity/API/version")
     require(abi == ("arm64-v8a" if expected == "moonlight" else "any"), "Wrong ABI")
     require(path.with_name(path.name + ".manifest").read_bytes() == data[:pos], "Sidecar mismatch")
     require(size == len(payload) and digest == hashlib.sha256(payload).hexdigest(), "Digest mismatch")
@@ -95,13 +96,14 @@ def package(path, expected, key):
     dex = payload[12:12 + dex_size]
     native = payload[12 + dex_size:]
     names = classes(dex)
-    entry = PREFIX + ("moonlight/MoonlightExtensionImpl;" if expected == "moonlight" else "ipv6/Ipv6ExtensionImpl;")
+    entry = PREFIX + {"moonlight":"moonlight/MoonlightExtensionImpl;","ipv6":"ipv6/Ipv6ExtensionImpl;","carplay":"carplay/CarPlayExtensionImpl;"}[expected]
     require(entry in names, "Missing plugin entry")
     # D8 emits this synthetic annotation for desugared lambda metadata.
-    unexpected = names - {"Lcom/android/tools/r8/annotations/LambdaMethod;"}
+    unexpected = names - {"Lcom/android/tools/r8/annotations/LambdaMethod;", "Lcom/android/tools/r8/RecordTag;"}
     codec_prefix = "Lio/github/jaredmdobson/concentus/"
     require(all(name.startswith(PREFIX + expected + "/") or
-                (expected == "moonlight" and name.startswith(codec_prefix)) for name in unexpected),
+                (expected == "moonlight" and name.startswith(codec_prefix)) or
+                (expected == "carplay" and name.startswith(("Lcom/mcarplay/app/", "Lkotlin/", "Lorg/bouncycastle/"))) for name in unexpected),
             "Unexpected class in plugin: " + repr(sorted(unexpected)))
     if expected == "moonlight":
         require(codec_prefix + "OpusEncoder;" in names, "Moonlight Java codec missing")
@@ -109,25 +111,30 @@ def package(path, expected, key):
                     "GameStreamAudioSender", "GameStreamInputDecoder", "LanDiscovery"):
             require(PREFIX + "moonlight/" + cls + ";" in names, "Moonlight implementation missing: " + cls)
         require(native[:6] == b"\x7fELF\x02\x01" and native[16:20] == b"\x03\x00\xb7\x00", "Bad native ELF")
-    else:
+    elif expected == "ipv6":
         require(not native, "IPv6 must not contain native code")
         require(len(data) <= 256 * 1024, "IPv6 package exceeds Helper transfer bound")
         for cls in ("DdnsProviderImpl", "DdnsSignatures"):
             require(PREFIX + "ipv6/" + cls + ";" in names, "IPv6 Helper implementation missing: " + cls)
+    else:
+        require(not native and 112 <= dex_size <= 2 * 1024 * 1024, "Invalid CarPlay DEX-only payload")
+        for cls in ("Lcom/mcarplay/app/iap2/Iap2SenderSession;", "Lcom/mcarplay/app/video/VideoSender;",
+                    PREFIX + "carplay/protocol/CarPlayBluetoothLink;"):
+            require(cls in names, "CarPlay protocol implementation missing: " + cls)
     print(f"{expected}: {len(names)} DEX classes, {len(dex)} DEX bytes, {len(native)} native bytes; signed manifest verified")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--core", required=True, type=Path)
-    for name in ("moonlight", "ipv6", "key"):
+    for name in ("moonlight", "ipv6", "carplay", "key"):
         parser.add_argument("--" + name, type=Path)
     parser.add_argument("--helper", type=Path)
     parser.add_argument("--core-only", action="store_true", help="Verify the actual official APK and daemon without staged plugin packages")
     parser.add_argument("--verify-trust-key", action="store_true", help="Require the configured plugin public key in the actual DEX files")
     args = parser.parse_args()
     if args.core_only:
-        if not args.helper or any((args.moonlight, args.ipv6, args.key)):
+        if not args.helper or any((args.moonlight, args.ipv6, args.carplay, args.key)):
             parser.error("--core-only requires --helper and no plugin package arguments")
     elif not all((args.moonlight, args.ipv6, args.key)):
         parser.error("--moonlight, --ipv6 and --key are required unless --core-only is used")
@@ -146,6 +153,7 @@ def main():
             require(any(contains_dex_string(archive.read(n), expected_key) for n in archive.namelist() if n.endswith(".dex")),
                     "Daemon plugin trust key does not match expected key")
         require(not any(name.startswith(PREFIX) for name in names), "Plugin implementation bundled in core")
+        require(not any(name.startswith("Lcom/mcarplay/app/") for name in names), "CarPlay vendor code bundled in core")
         require(not any(name.startswith("Lio/github/jaredmdobson/concentus/") for name in names), "Concentus bundled in core")
         for cls in ("GameStreamControlServer", "GameStreamControlApi", "GameStreamPairingCoordinator",
                     "GameStreamPairingExchange", "GameStreamTrustStore", "GameStreamDesktopSession",
@@ -166,6 +174,7 @@ def main():
                         "Helper plugin trust key does not match expected key")
             require(not any(name.startswith(PREFIX) or "/ddns/DdnsSignatures" in name for name in helper_names),
                     "Plugin provider implementation bundled in Helper")
+            require(not any(name.startswith("Lcom/mcarplay/app/") for name in helper_names), "CarPlay vendor code bundled in Helper")
             abi = "Lio/github/lengsukq/opaldesk/daemon/plugin/sdk/DdnsProviderExtension"
             for suffix in ("", "$Config", "$Request", "$Transport", "$Failure"):
                 require(abi + suffix + ";" in helper_names, "Helper plugin ABI missing: " + suffix)
@@ -173,6 +182,8 @@ def main():
     if not args.core_only:
         package(args.moonlight, "moonlight", args.key)
         package(args.ipv6, "ipv6", args.key)
+        if args.carplay:
+            package(args.carplay, "carplay", args.key)
 
 
 if __name__ == "__main__":
