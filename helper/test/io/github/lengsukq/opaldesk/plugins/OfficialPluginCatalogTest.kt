@@ -10,7 +10,7 @@ class OfficialPluginCatalogTest {
     @Test fun idsAndVersionStateAreIndependent() {
         val moon = requireNotNull(OfficialPluginCatalog.find("moonlight"))
         val ipv6 = requireNotNull(OfficialPluginCatalog.find("ipv6"))
-        assertEquals(2, OfficialPluginCatalog.entries.map { it.id }.distinct().size)
+        assertEquals(3, OfficialPluginCatalog.entries.map { it.id }.distinct().size)
         val state = OfficialPluginState(supported = true, version = 1000000, ipv6Supported = true, ipv6Version = 2000000)
         assertEquals(1000000L, moon.version(state))
         assertEquals(2000000L, ipv6.version(state))

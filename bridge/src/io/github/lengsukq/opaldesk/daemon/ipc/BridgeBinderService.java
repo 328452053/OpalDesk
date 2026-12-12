@@ -405,6 +405,8 @@ public final class BridgeBinderService extends Binder {
                     reply.writeInt(!io.github.lengsukq.opaldesk.daemon.plugin.OfficialPluginRuntime.configured()
                             && io.github.lengsukq.opaldesk.daemon.stream.gamestream.GameStreamNativeLibrary.isPackaged() ? 1 : 0);
                     reply.writeInt(!io.github.lengsukq.opaldesk.daemon.plugin.OfficialPluginRuntime.configured() ? 1 : 0);
+                    reply.writeInt(io.github.lengsukq.opaldesk.daemon.plugin.OfficialPluginRuntime.configured() ? 1 : 0);
+                    reply.writeLong(io.github.lengsukq.opaldesk.daemon.plugin.OfficialPluginRuntime.carPlayVersion());
                 }
                 return true;
             }
@@ -412,9 +414,7 @@ public final class BridgeBinderService extends Binder {
                 String result = "invalid_package";
                 String pluginId = data.readString();
                 byte[] expectedHeader = data.createByteArray();
-                long maximumBytes = "moonlight".equals(pluginId)
-                        ? io.github.lengsukq.opaldesk.daemon.plugin.OfficialPluginCodePayload.MAX_MOONLIGHT + 2048L
-                        : "ipv6".equals(pluginId) ? io.github.lengsukq.opaldesk.daemon.plugin.OfficialPluginCodePayload.MAX_IPV6 + 2048L : 0;
+                long maximumBytes = io.github.lengsukq.opaldesk.daemon.plugin.OfficialPluginRuntime.maxPackageBytes(pluginId);
                 // Only the already authenticated helper may submit a bounded, read-only regular file.
                 try (android.os.ParcelFileDescriptor descriptor = data.readFileDescriptor()) {
                     if (descriptor != null) {
@@ -440,6 +440,9 @@ public final class BridgeBinderService extends Binder {
                                 } else if ("ipv6".equals(pluginId) && remoteBridge != null) {
                                     remoteBridge.installPublicIpv6Plugin(verifiedSource);
                                     result = "";
+                                } else if ("carplay".equals(pluginId)) {
+                                    io.github.lengsukq.opaldesk.daemon.plugin.OfficialPluginRuntime.installCarPlay(verifiedSource);
+                                    result = "";
                                 }
                             }
                         }
@@ -458,6 +461,9 @@ public final class BridgeBinderService extends Binder {
                         result = "";
                     } else if ("ipv6".equals(pluginId) && remoteBridge != null) {
                         remoteBridge.uninstallPublicIpv6Plugin();
+                        result = "";
+                    } else if ("carplay".equals(pluginId)) {
+                        io.github.lengsukq.opaldesk.daemon.plugin.OfficialPluginRuntime.uninstallCarPlay();
                         result = "";
                     }
                 } catch (IllegalStateException e) { result = "restart_required"; }

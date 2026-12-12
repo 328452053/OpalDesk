@@ -51,7 +51,7 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
     val remote by BridgeClient.remoteStatusFlow.collectAsState()
     var progress by remember { mutableStateOf<Int?>(null) }
     var message by remember { mutableStateOf("") }
-    val plugins = OfficialPluginCatalog.entries
+    val plugins = OfficialPluginCatalog.entries.filter { !it.localOnly || it.supported(state) }
     var expanded by remember { mutableStateOf<String?>(null) }
     var confirmRemove by remember { mutableStateOf<String?>(null) }
     var checking by remember { mutableStateOf(false) }
@@ -62,10 +62,10 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
         while (true) {
             checking = true
             try {
-                plugins.filter { it.supported(state) }.forEach { OfficialPluginUpdateChecker.check(ctx, it.id, force = manual) }
+                plugins.filter { !it.localOnly && it.supported(state) }.forEach { OfficialPluginUpdateChecker.check(ctx, it.id, force = manual) }
             } finally { checking = false }
             manual = false
-            val failed = plugins.filter { it.supported(state) }.any { OfficialPluginUpdateChecker.releaseFlow.value[it.id]?.version == OfficialPluginVersion.UNKNOWN }
+            val failed = plugins.filter { !it.localOnly && it.supported(state) }.any { OfficialPluginUpdateChecker.releaseFlow.value[it.id]?.version == OfficialPluginVersion.UNKNOWN }
             kotlinx.coroutines.delay(if (failed) 60_000L else 6 * 60 * 60 * 1000L)
         }
     }
@@ -81,7 +81,7 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
 
     fun operation(id: String, remove: Boolean, localUri: Uri? = null) {
         val descriptor = OfficialPluginCatalog.find(id) ?: return
-        if (busy != null || !connected || !onPhone || !descriptor.supported(state) ||
+        if ((!remove && localUri==null && descriptor.localOnly) || busy != null || !connected || !onPhone || !descriptor.supported(state) ||
             (if (remove) descriptor.removalBlocked(state) else descriptor.updateBlocked(state, remote))) return
         val release = if (remove || localUri != null) null else releases[id] ?: return
         val header = release?.header()
@@ -238,9 +238,10 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
                 val version = plugin.version(state)
                 val bundled = plugin.bundled(state)
                 val supported = plugin.supported(state)
-                val latest = releases[plugin.id]?.version ?: OfficialPluginVersion.UNKNOWN
+                val latest = if(plugin.localOnly) OfficialPluginVersion.UNKNOWN else releases[plugin.id]?.version ?: OfficialPluginVersion.UNKNOWN
                 val hasUpdate = OfficialPluginVersion.hasUpdate(version, latest)
                 val note = when {
+                    plugin.localOnly -> if(isZh) "实验包仅供安装验证，暂不支持连接原厂车机。" else "Lab package for installation verification; vehicle connection is not available."
                     plugin.id == "moonlight" && state.restartRequired ->
                         if (isZh) "原生库已加载，更新或卸载前请重启引擎。" else "Restart the engine before updating or removing the loaded library."
                     plugin.id == "ipv6" && remote.isPublicIpv6Enabled ->
@@ -265,7 +266,7 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         OfficialPluginRow(
                             plugin.title(isZh), version, latest, plugin.description(isZh), note, isZh,
-                            connected && onPhone && busy == null && supported && !plugin.updateBlocked(state, remote),
+                            !plugin.localOnly && connected && onPhone && busy == null && supported && !plugin.updateBlocked(state, remote),
                             connected && onPhone && busy == null && supported && !plugin.removalBlocked(state),
                             { operation(plugin.id, false) }, { confirmRemove = plugin.id },
                             bundled = bundled, supported = supported,

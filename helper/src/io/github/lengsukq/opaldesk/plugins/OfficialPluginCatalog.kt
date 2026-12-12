@@ -16,6 +16,7 @@ internal data class OfficialPluginDescriptor(
     val bundled: (OfficialPluginState) -> Boolean,
     val updateBlocked: (OfficialPluginState, RemoteStreamStatus) -> Boolean,
     val removalBlocked: (OfficialPluginState) -> Boolean,
+    val localOnly: Boolean = false,
 ) {
     fun title(zh: Boolean) = if (zh) titleZh else titleEn
     fun description(zh: Boolean) = if (zh) descriptionZh else descriptionEn
@@ -33,6 +34,10 @@ internal object OfficialPluginCatalog {
             "公网连接、二维码配对及动态域名", "Public access, QR pairing and dynamic DNS",
             256L * 1024, { it.ipv6Supported }, { it.ipv6Version }, { it.ipv6Bundled },
             { _, remote -> remote.isPublicIpv6Enabled }, { false }),
+        OfficialPluginDescriptor("carplay", "CarPlay（实验）", "CarPlay (experimental)",
+            "仅支持签名实验包导入和设置检查，车机连接尚未开放", "Signed lab package import and settings inspection only; vehicle connection not enabled",
+            2L * 1024 * 1024 + 12 + 2048, { it.carPlaySupported }, { it.carPlayVersion }, { false },
+            { _, _ -> false }, { false },localOnly=true),
     )
     private val byId = entries.associateBy { it.id }.also { require(it.size == entries.size) }
     fun find(id: String): OfficialPluginDescriptor? = byId[id]

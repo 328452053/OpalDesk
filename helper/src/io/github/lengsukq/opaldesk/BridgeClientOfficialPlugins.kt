@@ -12,13 +12,16 @@ internal data class OfficialPluginState(
     val ipv6Version: Long = 0,
     val moonlightBundled: Boolean = false,
     val ipv6Bundled: Boolean = false,
+    val carPlaySupported: Boolean = false,
+    val carPlayVersion: Long = 0,
 )
 
 internal fun BridgeClient.officialPluginState(): OfficialPluginState {
     val svc = getService() ?: return OfficialPluginState()
     return transact(svc, BridgeProtocol.Tx.OFFICIAL_PLUGIN_STATE, false, {}) {
-        OfficialPluginState(it.readInt() != 0, it.readLong(), it.readInt() != 0,
+        val state=OfficialPluginState(it.readInt() != 0, it.readLong(), it.readInt() != 0,
             it.readInt() != 0, it.readLong(), it.readInt() != 0, it.readInt() != 0)
+        if(it.dataAvail()>=12) state.copy(carPlaySupported=it.readInt()!=0,carPlayVersion=it.readLong()) else state
     } ?: OfficialPluginState()
 }
 internal data class PluginSettingChoice(val value: String, val zh: String, val en: String)

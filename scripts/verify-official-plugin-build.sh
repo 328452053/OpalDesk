@@ -8,9 +8,10 @@ umask 077
 openssl ecparam -name prime256v1 -genkey -noout -out "$TMP/test-key.pem"
 export ORG_GRADLE_PROJECT_officialPluginPublicKey
 ORG_GRADLE_PROJECT_officialPluginPublicKey="$(openssl pkey -in "$TMP/test-key.pem" -pubout -outform DER | openssl base64 -A)"
-TASKS=(:bridge:test :bridge:testGameStreamEnetNative :bridge:dexBridgeJar :bridge:stageMoonlightPluginPayload :bridge:stageIpv6PluginPayload)
+TASKS=(:bridge:test :bridge:testGameStreamEnetNative :bridge:dexBridgeJar :bridge:stageMoonlightPluginPayload :bridge:stageIpv6PluginPayload -PcarplayLab=true :carplay-lab:dexCarPlayLab)
 HELPER_ARGS=()
 VERIFY_ROOT=build/official-verification
+DEVICE_SMOKE=0
 case "${1:-}" in
   "") TASKS+=(:helper:testDebugUnitTest :helper:assembleDebug)
       HELPER_ARGS=(--helper "$VERIFY_ROOT/helper/outputs/apk/debug/helper-debug.apk") ;;
@@ -18,7 +19,10 @@ case "${1:-}" in
       # The key in this build is temporary; never install or distribute this APK.
       ;;
   --bridge-only) echo "Verifying plugin payloads and daemon only (Helper excluded)" ;;
-  *) echo "Usage: $0 [--bridge-only|--release]" >&2; exit 2 ;;
+  --device) DEVICE_SMOKE=1
+      TASKS+=(:bridge:dexPluginArtSmoke :helper:testDebugUnitTest :helper:assembleDebug)
+      HELPER_ARGS=(--helper "$VERIFY_ROOT/helper/outputs/apk/debug/helper-debug.apk") ;;
+  *) echo "Usage: $0 [--bridge-only|--release|--device]" >&2; exit 2 ;;
 esac
 bash scripts/verify-android.sh -PofficialPluginMode=official -PopalPluginVerification=true "${TASKS[@]}"
 if [[ "${1:-}" == --release ]]; then
@@ -31,6 +35,22 @@ python3 scripts/package-official-plugin.py --id moonlight --version-name 1.0.0 -
   --key "$TMP/test-key.pem" --output "$TMP/moonlight.oplugin"
 python3 scripts/package-official-plugin.py --id ipv6 --version-name 1.0.0 --abi any \
   --dex "$VERIFY_ROOT/bridge/plugins/ipv6/plugin.dex" --key "$TMP/test-key.pem" --output "$TMP/ipv6.oplugin"
+python3 scripts/package-official-plugin.py --id carplay --experimental-carplay --version-name 0.1.0 --abi any \
+  --dex "$VERIFY_ROOT/carplay-lab/lab/dex/classes.dex" --key "$TMP/test-key.pem" --output "$TMP/carplay.oplugin"
 openssl pkey -in "$TMP/test-key.pem" -pubout -out "$TMP/test-public.pem"
 python3 scripts/verify-official-plugin-artifacts.py --verify-trust-key --core "$VERIFY_ROOT/bridge/libs/opaldesk.jar" \
-  --moonlight "$TMP/moonlight.oplugin" --ipv6 "$TMP/ipv6.oplugin" --key "$TMP/test-public.pem" ${HELPER_ARGS[@]+"${HELPER_ARGS[@]}"}
+  --moonlight "$TMP/moonlight.oplugin" --ipv6 "$TMP/ipv6.oplugin" --carplay "$TMP/carplay.oplugin" --key "$TMP/test-public.pem" ${HELPER_ARGS[@]+"${HELPER_ARGS[@]}"}
+if [[ "$DEVICE_SMOKE" == 1 ]]; then
+  # adb requires a single explicitly connected device (or ANDROID_SERIAL). Only
+  # temporary public artifacts are transferred; never install an APK or modify the real plugin store.
+  adb get-state | grep -qx device
+  REMOTE="$(adb shell mktemp -d /data/local/tmp/opaldesk-plugin-test.XXXXXX | tr -d '\r')"
+  [[ "$REMOTE" =~ ^/data/local/tmp/opaldesk-plugin-test\.[A-Za-z0-9]+$ ]]
+  trap 'adb shell rm -rf "$REMOTE" >/dev/null 2>&1 || true; rm -rf "$TMP"' EXIT
+  adb push "$VERIFY_ROOT/bridge/libs/opaldesk.jar" "$REMOTE/core.jar"
+  adb push "$VERIFY_ROOT/bridge/plugins/art-smoke/runner-dex.jar" "$REMOTE/runner.jar"
+  for id in moonlight ipv6 carplay; do adb push "$TMP/$id.oplugin" "$REMOTE/$id.oplugin"; done
+  adb shell chmod 400 "$REMOTE/core.jar" "$REMOTE/runner.jar"
+  adb shell "CLASSPATH=$REMOTE/core.jar:$REMOTE/runner.jar app_process /system/bin io.github.lengsukq.opaldesk.daemon.plugin.PluginArtSmoke $REMOTE" | tee "$TMP/art-smoke.log"
+  for id in moonlight ipv6 carplay; do grep -q "^ART_SMOKE_PASS $id " "$TMP/art-smoke.log"; done
+fi

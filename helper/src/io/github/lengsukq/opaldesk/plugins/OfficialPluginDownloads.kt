@@ -52,6 +52,7 @@ internal object OfficialPluginDownloads {
     }
 
     suspend fun manifest(ctx: Context, id: String): PublishedManifest {
+        if (OfficialPluginCatalog.find(id)?.localOnly != false) throw IOException("not_published")
         suspend fun from(channel: Channel): PublishedManifest {
             val file = downloadFrom(ctx, id, assetUrl(id, channel) + ".manifest", 2048L) {}
             try { return PublishedManifest(file.readBytes(), channel) } finally { file.delete() }

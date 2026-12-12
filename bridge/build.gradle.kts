@@ -591,6 +591,30 @@ fun registerPluginDex(name: String, sources: File): TaskProvider<Exec> {
 
 val moonlightPluginDex = registerPluginDex("moonlight", moonlightPluginSources)
 val ipv6PluginDex = registerPluginDex("ipv6", ipv6PluginSources)
+val compilePluginArtSmoke = tasks.register<JavaCompile>("compilePluginArtSmoke") {
+    dependsOn(pluginHostClasspath)
+    source(fileTree("device-test") { include("**/*.java") })
+    classpath = files(pluginHostClasspath.flatMap { it.archiveFile },androidJar)
+    destinationDirectory.set(layout.buildDirectory.dir("plugins/art-smoke/classes"))
+}
+val jarPluginArtSmoke = tasks.register<Jar>("jarPluginArtSmoke") {
+    dependsOn(compilePluginArtSmoke)
+    from(compilePluginArtSmoke.flatMap { it.destinationDirectory })
+    archiveFileName.set("runner.jar")
+    destinationDirectory.set(layout.buildDirectory.dir("plugins/art-smoke"))
+}
+tasks.register<Exec>("dexPluginArtSmoke") {
+    dependsOn(jarPluginArtSmoke,pluginHostClasspath)
+    val output=layout.buildDirectory.file("plugins/art-smoke/runner-dex.jar")
+    inputs.files(jarPluginArtSmoke.flatMap { it.archiveFile },pluginHostClasspath.flatMap { it.archiveFile },androidJar)
+    outputs.file(output)
+    doFirst {
+        commandLine(d8Executable.absolutePath,"--min-api","30","--lib",androidJar.absolutePath,
+            "--classpath",pluginHostClasspath.get().archiveFile.get().asFile.absolutePath,
+            "--output",output.get().asFile.absolutePath,jarPluginArtSmoke.get().archiveFile.get().asFile.absolutePath)
+        environment("JAVA_HOME",System.getProperty("java.home"))
+    }
+}
 tasks.named<Copy>("stageMoonlightPluginPayload") {
     dependsOn(moonlightPluginDex)
     from(layout.buildDirectory.file("plugins/moonlight/dex/classes.dex")) { rename { "plugin.dex" } }
