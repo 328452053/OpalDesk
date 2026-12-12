@@ -27,4 +27,10 @@ plugins {
 rootProject.name = "OpalDesk"
 include(":bridge", ":helper", ":receiver")
 
+// Explicit developer-only build. Never part of normal APK or official plugin publishing.
+if (providers.gradleProperty("carplayLab").orNull == "true") {
+    include(":carplay-lab")
+    project(":carplay-lab").projectDir = file("plugins/carplay")
+}
+
 

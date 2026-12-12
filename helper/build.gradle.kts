@@ -103,9 +103,14 @@ android {
         named("test") {
             java.directories.clear()
             java.directories.add("test")
+            // CarPlay protocol candidate and strict pairing adapter: test-only until runtime integration.
+            java.directories.add("../plugins/carplay/src")
             if (officialPluginBuild) java.directories.add("../plugins/ipv6/helper/src")
             kotlin.directories.clear()
             kotlin.directories.add("test")
+            kotlin.directories.add("../plugins/carplay/src")
+            kotlin.directories.add("../plugins/carplay/vendor/core")
+            kotlin.directories.add("../plugins/carplay/vendor/test")
         }
     }
 
@@ -229,6 +234,9 @@ dependencies {
     }
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation(files(rootProject.project(":bridge").layout.buildDirectory.file("plugins/host/plugin-host-classpath.jar")).builtBy(":bridge:pluginHostClasspath"))
+    // Upstream CarPlay media crypto, isolated from the shipping APK.
+    testImplementation("org.bouncycastle:bcprov-jdk18on:1.78.1")
     // Real JSON implementation for JVM-only mocked DNS provider tests; not shipped in the APK.
     testImplementation("org.json:json:20240303")
 }
