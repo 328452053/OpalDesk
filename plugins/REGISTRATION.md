@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 插件身份与签名 | `shared/plugins/src/.../plugin/OfficialPluginVerifier.java`、`OfficialPluginPackage.java`、`OfficialPluginCodePayload.java` | 固定可信 ID、Host API、ABI、版本、长度及签名格式 |
 | SDK 契约 | `bridge/src/io/github/lengsukq/opaldesk/daemon/plugin/sdk/` | 宿主与插件共享的接口、设置描述；不复制到独立插件 DEX |
-| 插件实现 | `plugins/<id>/src/`；IPv6 的 Helper 实现在 `plugins/ipv6/helper/src/` | 实现固定入口及业务功能 |
+| 插件实现与构建描述 | `plugins/<id>/src/`、`plugins/<id>/plugin.json`；IPv6 的 Helper 实现在 `plugins/ipv6/helper/src/` | 实现固定入口、业务功能与目录式构建注册 |
 | 宿主运行时 | `bridge/src/.../plugin/PluginCodeRuntime.java`、`OfficialPluginRuntime.java`、`OfficialPluginStore.java` | 验签后的装载、启停、安装事务与版本管理 |
 | 配置权限与存储 | `bridge/src/.../plugin/PluginSettingsPolicy.java`、`PluginConfigStore.java` | 面板白名单、版本绑定与配置校验 |
 | UI 目录 | `helper/src/.../plugins/OfficialPluginCatalog.kt` | 名称、下载地址、大小限制、版本及可用状态 |
@@ -28,6 +28,8 @@
 IPv6 另有 Helper 入口 `io.github.lengsukq.opaldesk.extensions.ipv6.DdnsProviderImpl`，实现 `shared/plugins/src/.../plugin/sdk/DdnsProviderExtension.java`，由 `DdnsPluginRuntime.kt` 验证并加载同一签名包。DDNS 凭据由宿主管理，不进入通用设置或 Daemon。
 
 每个 Daemon 入口返回 `apiVersion() == 1`，并实现 `settings()`；使用现有 SDK 能力，不让插件自行拼接宿主 UI 或绕过宿主安全检查。新增选项需要由实际业务读取并使用，只有声明不会自动改变运行逻辑。
+
+`OfficialPluginExtension` 是通用元数据契约；现有 Moonlight、IPv6 接口继承它，并保留原有方法及 Host API 1。统一加载预检验证实际 DEX 类加载器、专用接口、API 和设置面板权限。它不是可任意加载未知 ID 的动态执行权限；新增能力仍需宿主适配。
 
 ## 3. 给现有插件注册设置项
 
@@ -106,14 +108,14 @@ public PluginSettings settings() {
 2. 在可信 ID、包解析与兼容性策略中显式登记；扩展装载、安装/卸载、状态与设置 IPC、配置策略及测试。默认拒绝未知 ID。
 3. 将实现置于独立源码目录，更新 `bridge/build.gradle.kts` 的源集、独立 DEX/native 打包和宿主排除规则；不得将插件业务实现偷偷编入正式宿主。
 4. 注册 `OfficialPluginCatalog` 的下载渠道、版本和状态字段、大小限制、安装/更新约束。专用面板按第 4 节注册；普通设置复用通用渲染器。
-5. 扩展 `scripts/package-official-plugin.py`、`verify-official-plugin-artifacts.py`、`verify-published-plugins.sh` 与 `.github/workflows/plugins-release.yml` 中的受支持 ID、ABI、资产和发布验证。当前脚本只支持两个已有插件，不能直接传入任意 ID。
+5. 在插件目录添加 `plugin.json`，声明打包任务、ABI、大小及测试任务；扩展构建脚本的宿主能力白名单、`package-official-plugin.py`、`verify-official-plugin-artifacts.py` 和固定仓库下载路径中的受支持 ID。构建描述可以自动发现，但不能直接授予未知 ID 执行权限。
 6. 补充测试与真机验收；按独立版本发布。新增 SDK 契约不兼容时须提升 Host API 并协调宿主版本，不能静默改变现有契约。
 
 ## 7. 版本、签名与发布验收
 
 版本号独立采用 MAJOR.MINOR.PATCH（各段 0–999），编码 `MAJOR * 1000000 + MINOR * 1000 + PATCH`，必须大于 0。修改包内容需提升版本；拒绝降级及同版本不同摘要。
 
-完整打包、生产公钥与签名密钥配置、固定 Release tag 及公开资产验证见 [官方插件 README](README.md)。生产工作流只上传审核产物；维护者确认后发布包与匹配的签名头。主程序正式发布前必须通过公开下载验签门禁。
+完整打包、生产公钥与签名密钥配置、目录式分发及公开资产验证见 [官方插件 README](README.md)。维护者审核后将包、签名头和注册表一并提交。主程序正式发布仍验证核心隔离和固定公钥，但不依赖插件远端资产可用性。
 
 ```bash
 # 使用临时密钥验证 SDK、包签名、native 与核心 DEX 隔离
@@ -122,6 +124,6 @@ bash scripts/verify-official-plugin-build.sh
 bash scripts/verify-published-plugins.sh
 ```
 
-第二条命令默认读取仓库中的 `plugins/official-public-key.txt`，并使用正式模式构建出的 `bridge/build/libs/opaldesk.jar`；可追加 `--helper <APK路径>` 验证 APK 内嵌的引擎与公钥。临时密钥不能用于生产发布。
+第二条命令检查主仓库 `plugins/dist` 中实际公开的资产，默认读取仓库中的 `plugins/official-public-key.txt`，并使用正式模式构建出的 `bridge/build/libs/opaldesk.jar`；可追加 `--helper <APK路径>` 验证 APK 内嵌的引擎与公钥。临时密钥不能用于生产发布。
 
 验收重点：合法签名、错误签名/摘要/ID/API/ABI、降级、重复 ID、非法默认值、越权面板、未安装状态、配置读写与恢复默认、安装中断、更新/卸载和重启保护、无主线投屏性能回退。临时密钥的构建测试不等同于真机动态加载与生产发布验收。

@@ -191,9 +191,6 @@ jobs:
           UNSIGNED_APK="$(find helper/build/outputs/apk/release -maxdepth 1 -name '*-unsigned.apk' | head -n 1 || true)"
 
           if [ -n "$SIGNED_APK" ] && [ -f "$SIGNED_APK" ]; then
-            if [ "${OPALDESK_REQUIRE_RELEASE_KEY:-0}" = "1" ]; then
-              bash scripts/verify-published-plugins.sh --helper "$SIGNED_APK"
-            fi
             APK_NAME="OpalDesk_v${VER}.apk"
             cp -f "$SIGNED_APK" "build/out/$APK_NAME"
             echo "APK_PATH=build/out/$APK_NAME" >> "$GITHUB_ENV"

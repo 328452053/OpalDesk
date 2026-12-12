@@ -1,6 +1,9 @@
 package io.github.lengsukq.opaldesk.ui
 
 import android.view.Display
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
@@ -19,9 +22,11 @@ import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.OfficialPluginState
 import io.github.lengsukq.opaldesk.officialPluginState
 import io.github.lengsukq.opaldesk.installOfficialPlugin
+import io.github.lengsukq.opaldesk.verifyOfficialPluginManifest
 import io.github.lengsukq.opaldesk.uninstallOfficialPlugin
 import io.github.lengsukq.opaldesk.plugins.OfficialPluginCatalog
 import io.github.lengsukq.opaldesk.plugins.OfficialPluginDownloads
+import io.github.lengsukq.opaldesk.plugins.OfficialPluginImport
 import io.github.lengsukq.opaldesk.plugins.OfficialPluginUpdateChecker
 import io.github.lengsukq.opaldesk.plugins.OfficialPluginVersion
 import kotlinx.coroutines.CancellationException
@@ -64,6 +69,7 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
             kotlinx.coroutines.delay(if (failed) 60_000L else 6 * 60 * 60 * 1000L)
         }
     }
+
     LaunchedEffect(connected) {
         if (!connected) { state = OfficialPluginState(); return@LaunchedEffect }
         while (true) {
@@ -73,11 +79,13 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
         }
     }
 
-    fun operation(id: String, remove: Boolean) {
+    fun operation(id: String, remove: Boolean, localUri: Uri? = null) {
         val descriptor = OfficialPluginCatalog.find(id) ?: return
         if (busy != null || !connected || !onPhone || !descriptor.supported(state) ||
             (if (remove) descriptor.removalBlocked(state) else descriptor.updateBlocked(state, remote))) return
-        val header = if (remove) null else releases[id]?.header() ?: return
+        val release = if (remove || localUri != null) null else releases[id] ?: return
+        val header = release?.header()
+        if (!remove && localUri == null && (header == null || release?.channel == null)) return
         if (!OfficialPluginUpdateChecker.tryBeginOperation(id)) return
         progress = null
         message = ""
@@ -87,11 +95,20 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
                 val result = withContext(Dispatchers.IO) {
                     if (remove) BridgeClient.uninstallOfficialPlugin(id)
                     else {
-                        val file = OfficialPluginDownloads.download(ctx, id) { progress = it }
+                        val file = if (localUri != null) OfficialPluginImport.copy(ctx, id, localUri)
+                            else OfficialPluginDownloads.download(ctx, id, requireNotNull(release?.channel)) { progress = it }
                         try {
                             currentCoroutineContext().ensureActive()
                             installing = true
-                            BridgeClient.installOfficialPlugin(id, file, requireNotNull(header))
+                            val signedHeader = if (localUri != null) file.inputStream().use { OfficialPluginImport.header(it, id) }
+                                else requireNotNull(header)
+                            if (localUri != null) {
+                                val candidate = BridgeClient.verifyOfficialPluginManifest(id, signedHeader)
+                                if (candidate !in 1..OfficialPluginVersion.MAX_CODE) return@withContext "invalid_package"
+                                val installed = descriptor.version(BridgeClient.officialPluginState())
+                                if (installed > candidate) return@withContext "downgrade"
+                            }
+                            BridgeClient.installOfficialPlugin(id, file, signedHeader)
                         }
                         finally { file.delete() }
                     }
@@ -101,6 +118,7 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
                     "restart_required" -> if (isZh) "请先重启引擎" else "Restart the engine first"
                     "disable_required" -> if (isZh) "请先关闭公网远程控制" else "Disable public remote access first"
                     "release_changed" -> if (isZh) "发布版本已变化，请重新检查更新" else "Release changed; check for updates again"
+                    "downgrade" -> if (isZh) "不允许安装低于当前版本的插件" else "Plugin downgrade is not allowed"
                     else -> if (isZh) "插件验证或安装失败" else "Plugin verification or installation failed"
                 }
                 if (result == "release_changed") checkRequest++
@@ -109,8 +127,13 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
                 throw e
             }
             catch (e: Exception) {
-                message = if (e.message == "not_published") {
+                message = if (e.message == "release_changed") {
+                    checkRequest++
+                    if (isZh) "发布版本已变化，请重新检查更新" else "Release changed; check for updates again"
+                } else if (e.message == "not_published") {
                     if (isZh) "官方插件尚未发布" else "Official plugin has not been published"
+                } else if (localUri != null) {
+                    if (isZh) "本地插件读取或验证失败，请选择对应的正式签名包" else "Local plugin invalid; choose a matching official signed package"
                 } else if (isZh) "下载失败，请检查网络" else "Download failed; check the network"
             } finally {
                 OfficialPluginUpdateChecker.endOperation()
@@ -124,6 +147,12 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
         }
     }
 
+    var importId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val id = importId
+        importId = null
+        if (uri != null && id != null) operation(id, false, uri)
+    }
     Column(
         modifier = Modifier.fillMaxWidth().consoleSearchAnchor(navController, ConsoleSectionKeys.PLUGINS),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -241,6 +270,14 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
                             { operation(plugin.id, false) }, { confirmRemove = plugin.id },
                             bundled = bundled, supported = supported,
                         )
+                        if (connected && onPhone && supported && !bundled) {
+                            OpalButton(
+                                label = if (isZh) "导入本地插件包" else "Import local plugin",
+                                compact = true, filled = false,
+                                enabled = busy == null && importId == null && !plugin.updateBlocked(state, remote),
+                                onClick = { importId = plugin.id; importLauncher.launch(arrayOf("*/*")) },
+                            )
+                        }
                         if (connected && (version > 0 || bundled)) {
                             OpalButton(
                                 label = if (expanded == plugin.id) {

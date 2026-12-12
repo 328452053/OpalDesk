@@ -23,7 +23,7 @@ download() {
 }
 for id in moonlight ipv6; do
   name="opaldesk-$id.oplugin"
-  url="https://github.com/lengsukq/OpalDesk/releases/download/plugins-$id/$name"
+  url="https://raw.githubusercontent.com/lengsukq/OpalDesk/main/plugins/dist/$id/$name"
   limit=262144
   if [ "$id" = moonlight ]; then limit=6293516; fi
   echo "Verifying publicly downloadable $id package and signed manifest"

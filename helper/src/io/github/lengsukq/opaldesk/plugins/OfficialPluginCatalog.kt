@@ -19,7 +19,8 @@ internal data class OfficialPluginDescriptor(
 ) {
     fun title(zh: Boolean) = if (zh) titleZh else titleEn
     fun description(zh: Boolean) = if (zh) descriptionZh else descriptionEn
-    val releaseUrl: String get() = "https://github.com/lengsukq/OpalDesk/releases/download/plugins-$id/opaldesk-$id.oplugin"
+    val releaseUrl: String get() = OfficialPluginDownloads.repositoryUrl(id)
+    val legacyReleaseUrl: String get() = "https://github.com/lengsukq/OpalDesk/releases/download/plugins-$id/opaldesk-$id.oplugin"
 }
 
 internal object OfficialPluginCatalog {

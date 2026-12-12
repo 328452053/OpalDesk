@@ -13,7 +13,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-internal data class OfficialPluginRelease(val version: Long, private val signedHeader: ByteArray?, val checkedAt: Long) {
+internal data class OfficialPluginRelease(val version: Long, private val signedHeader: ByteArray?, val checkedAt: Long,
+    val channel: OfficialPluginDownloads.Channel? = null) {
     fun header(): ByteArray? = signedHeader?.copyOf()
 }
 
@@ -48,9 +49,9 @@ internal object OfficialPluginUpdateChecker {
         if (!force && previous != null && now - previous.checkedAt < interval) return@withLock previous.version
         val latest = withContext(Dispatchers.IO) {
             try {
-                val header = OfficialPluginDownloads.manifest(ctx, id)
-                val version = BridgeClient.verifyOfficialPluginManifest(id, header)
-                if (version in 1..OfficialPluginVersion.MAX_CODE) OfficialPluginRelease(version, header.copyOf(), now)
+                val manifest = OfficialPluginDownloads.manifest(ctx, id)
+                val version = BridgeClient.verifyOfficialPluginManifest(id, manifest.header)
+                if (version in 1..OfficialPluginVersion.MAX_CODE) OfficialPluginRelease(version, manifest.header.copyOf(), now, manifest.channel)
                 else OfficialPluginRelease(OfficialPluginVersion.UNKNOWN, null, now)
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {

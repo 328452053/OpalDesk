@@ -33,4 +33,4 @@ python3 scripts/package-official-plugin.py --id ipv6 --version-name 1.0.0 --abi 
   --dex "$VERIFY_ROOT/bridge/plugins/ipv6/plugin.dex" --key "$TMP/test-key.pem" --output "$TMP/ipv6.oplugin"
 openssl pkey -in "$TMP/test-key.pem" -pubout -out "$TMP/test-public.pem"
 python3 scripts/verify-official-plugin-artifacts.py --verify-trust-key --core "$VERIFY_ROOT/bridge/libs/opaldesk.jar" \
-  --moonlight "$TMP/moonlight.oplugin" --ipv6 "$TMP/ipv6.oplugin" --key "$TMP/test-public.pem" "${HELPER_ARGS[@]}"
+  --moonlight "$TMP/moonlight.oplugin" --ipv6 "$TMP/ipv6.oplugin" --key "$TMP/test-public.pem" ${HELPER_ARGS[@]+"${HELPER_ARGS[@]}"}

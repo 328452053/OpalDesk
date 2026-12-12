@@ -7,7 +7,7 @@ import java.security.SecureRandom;
 import java.util.function.LongSupplier;
 
 /** Stable host-owned contract; no rendering or media copies cross this boundary. */
-public interface MoonlightExtension {
+public interface MoonlightExtension extends OfficialPluginExtension {
     int apiVersion();
     PluginSettings settings();
     MoonlightDiscovery discovery(android.content.Context context, java.net.Inet4Address address);

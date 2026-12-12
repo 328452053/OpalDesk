@@ -8,33 +8,62 @@ import javax.net.ssl.HttpsURLConnection
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-/** Fixed official release channel; downloaded bytes have no authority until daemon verification. */
+/** Fixed repository channel; downloaded bytes have no authority until daemon verification. */
 internal object OfficialPluginDownloads {
     const val MOONLIGHT_URL =
-        "https://github.com/lengsukq/OpalDesk/releases/download/plugins-moonlight/opaldesk-moonlight.oplugin"
+        "https://raw.githubusercontent.com/lengsukq/OpalDesk/main/plugins/dist/moonlight/opaldesk-moonlight.oplugin"
     const val IPV6_URL =
-        "https://github.com/lengsukq/OpalDesk/releases/download/plugins-ipv6/opaldesk-ipv6.oplugin"
+        "https://raw.githubusercontent.com/lengsukq/OpalDesk/main/plugins/dist/ipv6/opaldesk-ipv6.oplugin"
+    internal fun repositoryUrl(id: String): String = when (id) {
+        "moonlight" -> MOONLIGHT_URL
+        "ipv6" -> IPV6_URL
+        else -> throw IOException("Unknown official plugin")
+    }
+    private val repositoryPaths = listOf(MOONLIGHT_URL, IPV6_URL).flatMap {
+        listOf(URI(it).rawPath, URI(it + ".manifest").rawPath)
+    }.toSet()
     private val allowedHosts = setOf("github.com", "release-assets.githubusercontent.com",
         "objects.githubusercontent.com", "github-releases.githubusercontent.com")
 
     internal fun allowed(uri: URI): Boolean =
-        uri.scheme == "https" && uri.host in allowedHosts && uri.userInfo == null &&
-            (uri.port == -1 || uri.port == 443) && uri.fragment == null
+        uri.scheme == "https" && uri.userInfo == null &&
+            (uri.port == -1 || uri.port == 443) && uri.fragment == null &&
+            (uri.host in allowedHosts || (uri.host == "raw.githubusercontent.com" &&
+                uri.rawPath in repositoryPaths && uri.rawQuery == null))
 
-    suspend fun download(ctx: Context, id: String, progress: (Int?) -> Unit): File =
-        downloadFile(ctx, id, false, progress)
+    private class NotPublished : IOException("not_published")
 
-    suspend fun manifest(ctx: Context, id: String): ByteArray {
-        val file = downloadFile(ctx, id, true) {}
-        try { return file.readBytes() } finally { file.delete() }
+    enum class Channel { REPOSITORY, LEGACY }
+    data class PublishedManifest(val header: ByteArray, val channel: Channel)
+
+    internal fun assetUrl(id: String, channel: Channel): String {
+        val descriptor = OfficialPluginCatalog.find(id) ?: throw IOException("Unknown official plugin")
+        return if (channel == Channel.REPOSITORY) descriptor.releaseUrl else descriptor.legacyReleaseUrl
     }
 
-    private suspend fun downloadFile(ctx: Context, id: String, metadata: Boolean, progress: (Int?) -> Unit): File {
+    suspend fun download(ctx: Context, id: String, channel: Channel, progress: (Int?) -> Unit): File {
         val descriptor = OfficialPluginCatalog.find(id) ?: throw IOException("Unknown official plugin")
-        val asset = descriptor.releaseUrl
-        val packageLimit = descriptor.maxDownloadBytes
-        val url = if (metadata) asset + ".manifest" else asset
-        val maxBytes = if (metadata) 2048L else packageLimit
+        // Never switch sources after a signed manifest has been selected.
+        return try {
+            downloadFrom(ctx, id, assetUrl(id, channel), descriptor.maxDownloadBytes, progress)
+        } catch (_: NotPublished) {
+            throw IOException("release_changed")
+        }
+    }
+
+    suspend fun manifest(ctx: Context, id: String): PublishedManifest {
+        suspend fun from(channel: Channel): PublishedManifest {
+            val file = downloadFrom(ctx, id, assetUrl(id, channel) + ".manifest", 2048L) {}
+            try { return PublishedManifest(file.readBytes(), channel) } finally { file.delete() }
+        }
+        return try {
+            from(Channel.REPOSITORY)
+        } catch (_: NotPublished) {
+            from(Channel.LEGACY)
+        }
+    }
+
+    private suspend fun downloadFrom(ctx: Context, id: String, url: String, maxBytes: Long, progress: (Int?) -> Unit): File {
         val file = File.createTempFile("$id-", ".oplugin", ctx.cacheDir)
         try {
             var uri = URI(url)
@@ -52,7 +81,8 @@ internal object OfficialPluginDownloads {
                         uri = uri.resolve(target)
                         return@repeat
                     }
-                    if (status != 200) throw IOException(if (status == 404) "not_published" else "HTTP $status")
+                    if (status == 404) throw NotPublished()
+                    if (status != 200) throw IOException("HTTP $status")
                     val size = conn.contentLengthLong
                     if (size > maxBytes || size == 0L) throw IOException("Invalid plugin size")
                     var count = 0L

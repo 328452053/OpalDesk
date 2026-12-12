@@ -4,6 +4,7 @@ import dalvik.system.InMemoryDexClassLoader;
 import io.github.lengsukq.opaldesk.daemon.BridgeBuildConfig;
 import io.github.lengsukq.opaldesk.daemon.plugin.sdk.MoonlightExtension;
 import io.github.lengsukq.opaldesk.daemon.plugin.sdk.Ipv6Extension;
+import io.github.lengsukq.opaldesk.daemon.plugin.sdk.OfficialPluginExtension;
 import java.io.IOException;
 
 /** Only verified official bytes reach the fixed entry points. Signed code is trusted, not sandboxed. */
@@ -25,6 +26,14 @@ public final class PluginCodeRuntime {
             throw new IOException("Plugin entry unavailable", e);
         }
     }
+
+    private static <T extends OfficialPluginExtension> T prepare(OfficialPluginCodePayload payload,
+            String id, String name, Class<T> contract) throws IOException {
+        T entry = load(payload, name, contract);
+        if (entry.apiVersion() != OfficialPluginVerifier.HOST_API) throw new IOException("Incompatible plugin SDK: " + id);
+        validateSettings(id, entry.settings());
+        return entry;
+    }
     static Ipv6Extension previewIpv6() throws IOException {
         return instantiate(PluginCodeRuntime.class.getClassLoader(), IPV6, Ipv6Extension.class, false);
     }
@@ -37,10 +46,7 @@ public final class PluginCodeRuntime {
     }
 
     public static MoonlightExtension prepareMoonlight(OfficialPluginCodePayload payload) throws IOException {
-        MoonlightExtension entry = load(payload, MOONLIGHT, MoonlightExtension.class);
-        if (entry.apiVersion() != OfficialPluginVerifier.HOST_API) throw new IOException("Incompatible Moonlight SDK");
-        validateSettings("moonlight", entry.settings());
-        return entry;
+        return prepare(payload, "moonlight", MOONLIGHT, MoonlightExtension.class);
     }
 
     public static void activateMoonlight(MoonlightExtension entry) { moonlight = entry; }
@@ -54,10 +60,7 @@ public final class PluginCodeRuntime {
     }
 
     static Ipv6Extension prepareIpv6(OfficialPluginCodePayload payload) throws IOException {
-        Ipv6Extension entry = load(payload, IPV6, Ipv6Extension.class);
-        if (entry.apiVersion() != OfficialPluginVerifier.HOST_API) throw new IOException("Incompatible IPv6 SDK");
-        validateSettings("ipv6", entry.settings());
-        return entry;
+        return prepare(payload, "ipv6", IPV6, Ipv6Extension.class);
     }
 
     static void activateIpv6(Ipv6Extension entry) { ipv6 = entry; }

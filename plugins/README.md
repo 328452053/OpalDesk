@@ -3,7 +3,7 @@
 插件源码与 OpalDesk 共用一个仓库，但正式模式下独立编译、下载、验证和加载。
 用户不需要安装第二个 APK，也不需要在手机上编译源码。
 
-用户可从主端插件中心安装官方扩展：[Moonlight](https://github.com/lengsukq/OpalDesk/releases/tag/plugins-moonlight) · [IPv6](https://github.com/lengsukq/OpalDesk/releases/tag/plugins-ipv6)。普通局域网投屏无需安装插件。请使用与主机兼容的签名包；安装和启用为独立操作。
+用户可从主端插件中心安装官方扩展。新分发渠道为主仓库 `plugins/dist/<id>/`，迁移期间旧 Release 仍可作为 404 回退。普通局域网投屏无需安装插件。请使用与主机兼容的签名包；安装和启用为独立操作。
 
 开发者请先阅读 [官方插件注册与开发指南](REGISTRATION.md)，其中包含 SDK 契约、设置项声明、专用面板注册及新增插件 ID 的完整步骤。
 
@@ -116,7 +116,53 @@ Host API 1 与插件业务版本独立。不同内容不能复用同一版本号
 
 ## 发布流程
 
-使用 GitHub Actions `plugins-release.yml` 选择插件及版本后独立构建。
+优先使用本地统一构建脚本，不再需要为每个插件创建 Release：
+
+```bash
+# 从最新 main 开始，使用仓库外的正式签名私钥路径
+bash scripts/build-plugins.sh --key /path/to/private-release-key.pem
+bash scripts/build-plugins.sh moonlight --key /path/to/private-release-key.pem
+bash scripts/build-plugins.sh ipv6 --key /path/to/private-release-key.pem
+```
+
+也可通过环境变量 `OPALDESK_PLUGIN_KEY_FILE` 指定私钥文件路径。脚本使用 Gradle 增量构建，核对固定公钥，比较实际 payload 摘要，内容不变保留原版本和签名；变化时递增版本并重新签名和验证。
+
+### 独立版本管理
+
+```bash
+# 查看签名验证通过的版本基线，无需私钥、不构建
+bash scripts/build-plugins.sh --status
+bash scripts/build-plugins.sh moonlight --status
+# 明确指定某个插件版本（不能降低版本号）
+bash scripts/build-plugins.sh moonlight --version 2.0.0
+# 主版本 / 次版本 / 修订版本递增
+bash scripts/build-plugins.sh ipv6 --bump minor
+bash scripts/build-plugins.sh moonlight --bump patch
+```
+
+版本参数仅支持一次选择一个插件。默认只有实际 payload 改变时自动递增修订版本；显式指定更高版本或 `--bump` 可以对相同内容重新签名。各段最大 999，自动递增时进位；禁止降级、版本耗尽或同版本不同摘要。
+
+每次构建先验证仓库公开资产及本地已有产物，取其中较高的签名版本为基线；同版本不同摘要则停止。仓库 manifest 返回 404 时才回退旧 Release。离线时可用 `--baseline-dir` 指定相同目录结构的已签名基线，发布前必须重新联网核对最新版本。基线缺失或验签失败则停止。构建成功后将 `plugins/dist` 的包、签名头和生成的 registry.json 一起审核、提交和推送到 main；脚本不会自动提交或推送。不要并行使用旧 Release 流程发布新版，不要并行发布或从过期工作树发布。版本号由已签名包决定，不手工修改 registry.json。
+
+registry.json 是维护者可读的索引，不是信任根；客户端只从固定路径下载并由宿主独立验签。当前仍采用固定可信 ID 和 SDK，不支持任意第三方动态插件。
+
+每个已获宿主支持的插件在 `plugins/<id>/plugin.json` 登记构建任务、Host API、ABI、原生库和验证任务。统一构建脚本自动扫描这些目录；描述文件不能授权新的运行时能力。CarPlay 等尚无完整宿主适配的研究目录不参与发行。
+
+首次迁移已有的正式 Release 无须私钥或重新构建：
+
+```bash
+bash scripts/build-plugins.sh --migrate
+# 若 Raw 网络不可用，仅在旧渠道首次迁移时使用已登录的 gh
+bash scripts/build-plugins.sh --migrate --legacy-gh
+```
+
+日常查询或构建遇到 Raw 网络问题时，可以使用已登录的 GitHub CLI 访问 main 的固定提交及正式 Release，例如 `bash scripts/build-plugins.sh --status --github-cli` 或 `bash scripts/build-plugins.sh moonlight --github-cli`。不会因为网络错误盲目采用旧版本；仍会独立验签。
+
+迁移验证现有包的固定公钥签名、摘要、ABI、DEX 隔离与 manifest 一致性，并原样保留版本。`--legacy-gh` 先检查远端 main 是否已经有对应插件目录；如已存在则停止，避免把旧 Release 当成最新版。迁移不自动推送。新内容仍需正式私钥签名。
+
+手机主屏的官方插件中心支持「导入本地插件包」。选择对应插件的正式签名 `.oplugin` 文件即可离线安装、修复或更新，无需另外提供 `.manifest`；签名头从包内提取，仍使用同一宿主签名、ABI、版本防降级及安装事务校验。预览密钥或其他插件的包不予安装。在线更新时，包下载固定使用已验证 manifest 的来源，不会在下载阶段混用仓库与旧 Release；资源发生变化时重新检查更新。
+
+旧 GitHub Actions `plugins-release.yml` 保留为迁移期的人工构建备用，不应继续作为常规发布流程。
 设置 Repository Variable `OPALDESK_PLUGIN_PUBLIC_KEY`（Base64 DER EC 公钥）
 和 Secret `OPALDESK_PLUGIN_SIGNING_KEY`（对应 PEM 私钥）。
 默认构建（含本地 R 版）使用 `official` 模式和仓库内的公开验证公钥
@@ -125,17 +171,14 @@ Host API 1 与插件业务版本独立。不同内容不能复用同一版本号
 `-PofficialPluginMode=preview -PgameStreamNative=true`（并且不传官方公钥）。
 轮换公钥时必须同步更新仓库公钥、CI 变量及已签名插件资产。
 
-| 插件 | 固定 Release tag | 资产 |
+| 插件 | 仓库目录 | 资产 |
 | --- | --- | --- |
-| Moonlight | plugins-moonlight | opaldesk-moonlight.oplugin 及 .manifest |
-| IPv6 | plugins-ipv6 | opaldesk-ipv6.oplugin 及 .manifest |
+| Moonlight | plugins/dist/moonlight | opaldesk-moonlight.oplugin 及 .manifest |
+| IPv6 | plugins/dist/ipv6 | opaldesk-ipv6.oplugin 及 .manifest |
 
-先发布包再发布与其对应的 manifest。独立插件 release 不应成为主 APK 最新版本。
-工作流仅生成待审核产物，不自动公开发布。
+包与 manifest 在同一 Git 提交中发布，客户端仍检查两者一致性。旧客户端仍需旧 Release 资产，迁移期间不要删除。
 
-主 APK 正式发布前会运行 `scripts/verify-published-plugins.sh`：通过实际公开下载地址
-获取两个包及签名头，并使用宿主构建公钥验证签名、摘要、SDK/ABI 和核心代码隔离。
-缺失资产、未公开的 Release、签名不匹配或包内容不兼容都会阻止主 APK 发版。
+主 APK 正式发布仍验证实际 APK/daemon 的固定公钥及代码隔离，但不再依赖插件远程资产是否可用。插件签名、摘要、SDK/ABI 验证由插件本地打包流程和宿主安装过程执行。
 
 ## 验证
 

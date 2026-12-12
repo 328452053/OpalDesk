@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "plugins": [
+    {
+      "id": "moonlight",
+      "version": "1.0.0",
+      "versionCode": 1000000,
+      "hostApi": 1,
+      "abi": "arm64-v8a",
+      "payloadSha256": "2581b8c3e0cffaba3e7e5c203e4f6d3da96d6fa6eacf3b14e9645dd617608052",
+      "path": "moonlight/opaldesk-moonlight.oplugin",
+      "manifest": "moonlight/opaldesk-moonlight.oplugin.manifest"
+    },
+    {
+      "id": "ipv6",
+      "version": "1.0.0",
+      "versionCode": 1000000,
+      "hostApi": 1,
+      "abi": "any",
+      "payloadSha256": "96414c4ce63692084cee172817cb1bb70bd68b43a5a5eca1ffb025e26bf2ab8f",
+      "path": "ipv6/opaldesk-ipv6.oplugin",
+      "manifest": "ipv6/opaldesk-ipv6.oplugin.manifest"
+    }
+  ]
+}
