@@ -2,6 +2,9 @@ name: Clean Code Gate
 
 on:
   workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main, master]
 
 permissions:
   contents: read
@@ -11,13 +14,19 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  clean-code-line-limit:
-    name: Enforce 800-Line Source File Limit
+  quality:
+    name: Architecture, source limits and plugin policy
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Check source file line counts (max 800 lines)
-        run: python3 scripts/check-file-lines.py --max-lines 800
+      - run: python3 scripts/check-file-lines.py
+      - run: python3 scripts/test-file-lines.py
+      - run: python3 scripts/verify-architecture.py
+      - run: python3 scripts/verify-opalcast-wire.py
+      - run: python3 scripts/plugin-policy.py
+      - run: python3 scripts/test-build-plugins.py
+      - run: python3 scripts/test-release-isolation.py
+      - run: python3 scripts/test-cast-soak.py
