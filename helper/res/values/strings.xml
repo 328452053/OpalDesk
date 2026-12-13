@@ -204,8 +204,8 @@
     <string name="dash_upgrade_activate">Activate ›</string>
     <string name="dash_touch_blocked_title">Touch Input Blocked</string>
     <string name="dash_touch_troubleshoot_title">Touch Input Troubleshooting</string>
-    <string name="dash_touch_blocked_desc">Cross-display touch is blocked by the OS. Enable \"USB Debugging (Security Settings)\" in Developer Options and reconnect.</string>
-    <string name="dash_touch_troubleshoot_desc">If taps don\'t work in DeX, enable \"USB Debugging (Security Settings)\" in Developer Options or switch to /dev/uhid in Settings.</string>
+    <string name="dash_touch_blocked_desc">The current input backend could not inject events. Check engine activation and any additional input permissions offered by your system. Use Auto input mode and submit diagnostics if input still fails.</string>
+    <string name="dash_touch_troubleshoot_desc">Check engine connection and input permissions. Prefer Auto input mode. UHID is available only when the system permits access.</string>
     <string name="dash_touch_open_settings">Settings</string>
     <string name="dash_complete_exit_btn">Quit OpalDesk</string>
     <string name="dash_complete_exit_sub">Stop engine daemon first, then exit completely</string>

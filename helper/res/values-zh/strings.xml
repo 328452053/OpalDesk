@@ -204,8 +204,8 @@
     <string name="dash_upgrade_activate">去激活 ›</string>
     <string name="dash_touch_blocked_title">检测到触摸输入受限</string>
     <string name="dash_touch_troubleshoot_title">触摸无反应排查</string>
-    <string name="dash_touch_blocked_desc">当前系统已拦截跨屏触控（含 UHID 虚拟屏绑定），请在手机「开发者选项」开启「USB 调试（安全设置）」后重新连接。</string>
-    <string name="dash_touch_troubleshoot_desc">若桌面无法点击，请在开发者选项开启「USB 调试（安全设置）」，或在「设置」切至 /dev/uhid。</string>
+    <string name="dash_touch_blocked_desc">当前输入通道未能注入事件。请确认引擎正常激活；若系统提供额外输入授权，请检查授权。建议使用自动输入模式，仍无响应时提交诊断日志。</string>
+    <string name="dash_touch_troubleshoot_desc">请确认引擎已连接及输入授权正常，优先使用自动输入模式。UHID 仅在系统允许访问时可用。</string>
     <string name="dash_touch_open_settings">去设置</string>
     <string name="dash_complete_exit_btn">完全退出 OpalDesk</string>
     <string name="dash_complete_exit_sub">先停止引擎守护进程，再彻底退出应用</string>

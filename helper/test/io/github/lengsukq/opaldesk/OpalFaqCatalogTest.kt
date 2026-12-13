@@ -23,8 +23,9 @@ class OpalFaqCatalogTest {
         assertEquals(OpalFaqCategory.TOUCH_INPUT, zhFirst.category)
         val zhJoined = (listOf(zhFirst.question, zhFirst.summary) + zhFirst.steps).joinToString(" ")
         assertTrue("ZH first FAQ must mention USB 调试", zhJoined.contains("USB 调试"))
-        assertTrue("ZH first FAQ must mention 安全设置", zhJoined.contains("安全设置"))
-        assertTrue("ZH first FAQ must mention 禁止权限监控", zhJoined.contains("禁止权限监控"))
+        assertTrue("ZH FAQ must explain optional input permissions", zhJoined.contains("若系统提供") && zhJoined.contains("不一定提供"))
+        assertTrue("ZH FAQ must prefer Auto and explain UHID access", zhJoined.contains("自动输入模式") && zhJoined.contains("UHID 仅在系统允许访问时可用"))
+        assertTrue("ZH FAQ must request diagnostics when input fails", zhJoined.contains("诊断日志"))
         assertTrue("ZH first FAQ must mention 触控 or 点击", zhJoined.contains("触控") && zhJoined.contains("点击"))
 
         val enFirst = enEntries.first()
@@ -32,8 +33,9 @@ class OpalFaqCatalogTest {
         assertEquals(OpalFaqCategory.TOUCH_INPUT, enFirst.category)
         val enJoined = (listOf(enFirst.question, enFirst.summary) + enFirst.steps).joinToString(" ")
         assertTrue("EN first FAQ must mention USB Debugging", enJoined.contains("USB Debugging"))
-        assertTrue("EN first FAQ must mention Security Settings", enJoined.contains("Security Settings"))
-        assertTrue("EN first FAQ must mention Disable Permission Monitoring", enJoined.contains("Disable Permission Monitoring"))
+        assertTrue("EN FAQ must explain optional input permissions", enJoined.contains("If your system offers") && enJoined.contains("may not have this option"))
+        assertTrue("EN FAQ must prefer Auto and explain UHID access", enJoined.contains("Auto input mode") && enJoined.contains("UHID is available only when the system permits access"))
+        assertTrue("EN FAQ must request diagnostics when input fails", enJoined.contains("submit diagnostics"))
     }
 
     @Test
