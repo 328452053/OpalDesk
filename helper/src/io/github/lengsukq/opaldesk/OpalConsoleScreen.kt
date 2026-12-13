@@ -72,7 +72,7 @@ import io.github.lengsukq.opaldesk.ui.PairingConsentModal
 import io.github.lengsukq.opaldesk.ui.ProvideOpalModalPortal
 import io.github.lengsukq.opaldesk.ui.WorkstationShortcutCatalog
 import io.github.lengsukq.opaldesk.ui.formatCompactResolutionBadge
-import io.github.lengsukq.opaldesk.ui.joinOpalDeskQqGroup
+import io.github.lengsukq.opaldesk.ui.joinOpalDeskQqChannel
 import io.github.lengsukq.opaldesk.ui.openAllowedGuideUrl
 import io.github.lengsukq.opaldesk.ui.rememberConsoleNavigationController
 import io.github.lengsukq.opaldesk.ui.toggleHostScreenPowerWithToast
@@ -406,7 +406,7 @@ internal fun OpalConsoleScreen(
                 onAction = { action, url ->
                     when (action) {
                         OpalGuidePolicy.ACTION_OPEN_URL -> openAllowedGuideUrl(ctx, url)
-                        OpalGuidePolicy.ACTION_JOIN_QQ -> joinOpalDeskQqGroup(ctx)
+                        OpalGuidePolicy.ACTION_JOIN_QQ -> joinOpalDeskQqChannel(ctx)
                         OpalGuidePolicy.ACTION_OPEN_SHORTCUTS -> {
                             showGuideModal = false
                             navController.jumpToSection(1, ConsoleSectionKeys.KEYBOARD_SHORTCUTS)

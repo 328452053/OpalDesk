@@ -21,11 +21,7 @@ class ReceiverPolicyTest {
     fun projectMetadataUrlsPointToOfficialShowcaseAndGithubRepo() {
         assertEquals("https://lengsukq.github.io/OpalDesk/", ReceiverPolicy.PROJECT_INTRO_URL)
         assertEquals("https://github.com/lengsukq/OpalDesk", ReceiverPolicy.PROJECT_GITHUB_URL)
-        assertEquals("1042317917", ReceiverPolicy.COMMUNITY_QQ_GROUP_NUMBER)
-        assertEquals(
-            "mqqapi://card/show_pslcard?src_type=internal&version=1&uin=1042317917&card_type=group&source=qrcode",
-            ReceiverPolicy.buildQqGroupDeepLink(),
-        )
+        assertEquals("https://pd.qq.com/s/a1lx3pj7ii?b=9", ReceiverPolicy.COMMUNITY_QQ_CHANNEL_URL)
     }
 
     @Test

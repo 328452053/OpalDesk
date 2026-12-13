@@ -65,23 +65,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.R
 
-internal const val OPALDESK_QQ_GROUP_NUMBER = "1042317917"
+internal const val OPALDESK_QQ_CHANNEL_URL = "https://pd.qq.com/s/a1lx3pj7ii?b=9"
 
-internal fun joinOpalDeskQqGroup(ctx: Context) {
+internal fun joinOpalDeskQqChannel(ctx: Context) {
     runCatching {
         val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        cm?.setPrimaryClip(ClipData.newPlainText("OpalDesk QQ Group", OPALDESK_QQ_GROUP_NUMBER))
+        cm?.setPrimaryClip(ClipData.newPlainText("OpalDesk QQ Channel", OPALDESK_QQ_CHANNEL_URL))
     }
-    val uri = Uri.parse(
-        "mqqapi://card/show_pslcard?src_type=internal&version=1&uin=$OPALDESK_QQ_GROUP_NUMBER&card_type=group&source=qrcode",
-    )
+    val uri = Uri.parse(OPALDESK_QQ_CHANNEL_URL)
     val launched = runCatching {
         ctx.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }.isSuccess
     val msg = if (launched) {
-        ctx.getString(R.string.nav_qq_copied_opening, OPALDESK_QQ_GROUP_NUMBER)
+        ctx.getString(R.string.nav_qq_copied_opening)
     } else {
-        ctx.getString(R.string.nav_qq_copied_manual, OPALDESK_QQ_GROUP_NUMBER)
+        ctx.getString(R.string.nav_qq_copied_manual)
     }
     Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
 }
@@ -200,7 +198,7 @@ internal fun HostConsoleFooterMeta(currentVersion: String, onCommunity: () -> Un
                 )
             }
             HostConsoleStatusPill(
-                label = stringResource(R.string.nav_qq_group_badge),
+                label = stringResource(R.string.nav_qq_channel_badge),
                 tone = OpalPalette.AccentBlue,
                 onClick = onCommunity,
             )

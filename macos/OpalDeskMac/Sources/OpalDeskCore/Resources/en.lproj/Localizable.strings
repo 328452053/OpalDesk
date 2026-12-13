@@ -639,9 +639,9 @@
 "diag.btn.quota_reached" = "Daily Limit Reached";
 "diag.btn.report_bug" = "Report Issue & Logs";
 "diag.btn.request_feature" = "Request Feature";
-"diag.qq.title_fmt" = "Community QQ Group · %@";
+"diag.qq.title_fmt" = "Community QQ Channel · OpalDesk";
 "diag.qq.subtitle" = "Troubleshooting, latest builds, and roadmap updates";
-"diag.qq.copy" = "Copy ID";
+"diag.qq.copy" = "Join QQ Channel";
 "diag.btn.copy_report" = "Copy Report";
 "diag.btn.export_logs" = "Export Logs";
 "diag.btn.clear_logs" = "Clear Logs";
@@ -836,7 +836,7 @@
 "app.feedback.exported_fmt" = "Exported diagnostics log: %@";
 "app.feedback.export_failed_fmt" = "Failed to export diagnostics log: %@";
 "app.feedback.cleared_logs" = "Cleared local client logs";
-"app.feedback.copied_qq_fmt" = "Copied QQ Group ID %@";
+"app.feedback.copied_qq_fmt" = "QQ channel link copied";
 "app.feedback.unconfigured" = "Status lookup is not configured in this build";
 "app.feedback.lookup_not_found" = "No record found for this feedback code";
 "app.files.mount_disconnected" = "Not connected to an Android device";

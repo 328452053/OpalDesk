@@ -639,9 +639,9 @@
 "diag.btn.quota_reached" = "今日上报已达上限";
 "diag.btn.report_bug" = "问题反馈与日志";
 "diag.btn.request_feature" = "提功能需求";
-"diag.qq.title_fmt" = "交流反馈 QQ 群 · %@";
-"diag.qq.subtitle" = "问题解答、最新版本与需求改动都会在群内第一时间同步";
-"diag.qq.copy" = "复制群号";
+"diag.qq.title_fmt" = "交流反馈 QQ 频道 · OpalDesk";
+"diag.qq.subtitle" = "问题解答、最新版本与需求改动都会在频道内第一时间同步";
+"diag.qq.copy" = "加入 QQ 频道";
 "diag.btn.copy_report" = "复制报告";
 "diag.btn.export_logs" = "导出日志文件";
 "diag.btn.clear_logs" = "清空日志";
@@ -836,7 +836,7 @@
 "app.feedback.exported_fmt" = "已导出诊断日志：%@";
 "app.feedback.export_failed_fmt" = "导出诊断日志失败：%@";
 "app.feedback.cleared_logs" = "已清空本地客户端日志";
-"app.feedback.copied_qq_fmt" = "已复制交流反馈 QQ 群号 %@";
+"app.feedback.copied_qq_fmt" = "已复制 QQ 频道链接";
 "app.feedback.unconfigured" = "当前构建未配置状态查询服务";
 "app.feedback.lookup_not_found" = "未查到该反馈码记录，请检查输入是否正确";
 "app.files.mount_disconnected" = "尚未连接到 Android 设备，无法挂载到 Finder";

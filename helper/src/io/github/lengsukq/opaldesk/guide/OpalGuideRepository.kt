@@ -192,10 +192,10 @@ object OpalGuidePolicy {
                     OpalGuideItem(
                         badge = "问题反馈",
                         accent = "cyan",
-                        title = "一键上报诊断日志与交流群",
-                        body = "遇到偶发闪退或外接屏适配问题，可在主控制台「日志」页一键上报脱敏日志（不截屏），或加入 QQ 群 1042317917 获取最新版与实时反馈。",
+                        title = "一键上报诊断日志与交流频道",
+                        body = "遇到偶发闪退或外接屏适配问题，可在主控制台「日志」页一键上报脱敏日志（不截屏），或加入 QQ 频道 OpalDesk 获取最新版与实时反馈。",
                         action = ACTION_JOIN_QQ,
-                        actionLabel = "加入 QQ 群",
+                        actionLabel = "加入 QQ 频道",
                     ),
                 ),
             ),
@@ -203,7 +203,7 @@ object OpalGuidePolicy {
         links = listOf(
             OpalGuideLink("GitHub 仓库", GITHUB_REPO_URL, ACTION_OPEN_URL),
             OpalGuideLink("项目官网", GITHUB_PAGES_HOME_URL, ACTION_OPEN_URL),
-            OpalGuideLink("加入 QQ 群", "", ACTION_JOIN_QQ),
+            OpalGuideLink("加入 QQ 频道", "", ACTION_JOIN_QQ),
         ),
     )
 

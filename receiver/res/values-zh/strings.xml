@@ -55,7 +55,7 @@
     <string name="lang_en">English</string>
 
     <!-- Home hero & device badges -->
-    <string name="home_join_qq_badge">加QQ群</string>
+    <string name="home_join_qq_badge">加入 QQ 频道</string>
     <string name="home_subtitle">通用安卓被投屏端 · 适配 32/64 位与低版本系统</string>
     <string name="home_abi_64_fmt">%1$s · 64位</string>
     <string name="home_abi_32_fmt">%1$s · 32位</string>
@@ -167,12 +167,12 @@
     <string name="home_about_github_title">GitHub 开源仓库（lengsukq/OpalDesk · MIT）</string>
     <string name="home_about_github_open">访问 GitHub</string>
     <string name="home_about_copy_url">复制地址</string>
-    <string name="home_about_qq_title_fmt">交流反馈 QQ 群 · %1$s</string>
+    <string name="home_about_qq_title_fmt">交流反馈 QQ 频道 · OpalDesk</string>
     <string name="home_about_qq_subtitle">获取最新版安装包、反馈适配问题与交流跨屏玩法</string>
-    <string name="home_about_qq_join">加入 QQ 群</string>
-    <string name="home_about_qq_copy">复制群号</string>
-    <string name="home_about_qq_opening_fmt">已复制群号 %1$s，正在打开 QQ…</string>
-    <string name="home_about_qq_copied_fmt">已复制 QQ 群号 %1$s，请打开 QQ 搜索加入</string>
+    <string name="home_about_qq_join">加入 QQ 频道</string>
+    <string name="home_about_qq_copy">复制频道链接</string>
+    <string name="home_about_qq_opening_fmt">已复制频道链接，正在打开…</string>
+    <string name="home_about_qq_copied_fmt">已复制频道链接，请在浏览器中打开</string>
     <string name="home_about_link_label">OpalDesk 链接</string>
     <string name="home_about_no_browser_toast">未检测到浏览器，已复制链接到剪贴板</string>
 

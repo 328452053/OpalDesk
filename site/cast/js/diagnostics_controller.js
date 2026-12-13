@@ -13,7 +13,7 @@ import {
   MAX_WEB_LOCAL_LOGS,
   normalizeFeedbackKind,
   normalizeShortCode,
-  QQ_GROUP_NUMBER,
+  QQ_CHANNEL_URL,
   resolveFeedbackBadge,
 } from './feedback_helpers.js';
 import { t } from './i18n.js';
@@ -57,8 +57,17 @@ export class OpalDiagnosticsController {
   bindEvents() {
     $('openBugReportBtn')?.addEventListener('click', () => this.openFeedbackModal('bug'));
     $('openFeatureReportBtn')?.addEventListener('click', () => this.openFeedbackModal('feature'));
-    $('copyQqGroupBtn')?.addEventListener('click', () => {
-      this.copyText(QQ_GROUP_NUMBER, t('diag.qqCopiedToast', { group: QQ_GROUP_NUMBER }));
+    $('joinQqChannelLink')?.addEventListener('click', async (event) => {
+      if (!this.desktop.enabled) return;
+      event.preventDefault();
+      try {
+        await this.desktop.invoke('open_shared_web_link', { url: QQ_CHANNEL_URL });
+      } catch {
+        this.copyText(QQ_CHANNEL_URL, t('diag.qqCopiedToast'));
+      }
+    });
+    $('copyQqChannelBtn')?.addEventListener('click', () => {
+      this.copyText(QQ_CHANNEL_URL, t('diag.qqCopiedToast'));
     });
 
     $('refreshLogsBtn')?.addEventListener('click', () => this.refreshLogs(true));
@@ -663,7 +672,7 @@ export class OpalDiagnosticsController {
             this.modalKind === 'feature'
               ? t('diag.successTitleFeature', { code: outcome.shortCode })
               : t('diag.successTitleBug', { code: outcome.shortCode });
-          $('fbSuccessDetail').textContent = t('diag.successDetail', { code: outcome.shortCode, group: QQ_GROUP_NUMBER });
+          $('fbSuccessDetail').textContent = t('diag.successDetail', { code: outcome.shortCode });
         }
         await Promise.all([this.refreshFeedbackState(), this.refreshLogs(false)]);
         this.showToast(t('diag.submittedToast', { code: outcome.shortCode }));

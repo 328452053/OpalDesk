@@ -283,7 +283,7 @@ class CastHomeActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         val qqPill = OpalCastTheme.buildStatusPill(this, pal, getString(R.string.home_join_qq_badge), pal.accent) {
-            joinCastCommunityQqGroup(this@CastHomeActivity)
+            joinCastCommunityQqChannel(this@CastHomeActivity)
         }
         val hwPills = listOf(
             OpalCastTheme.buildStatusPill(this, pal, codecTag, pal.emerald),

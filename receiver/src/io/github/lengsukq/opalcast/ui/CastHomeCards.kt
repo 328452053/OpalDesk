@@ -347,14 +347,14 @@ internal fun buildCastProjectAboutCard(
         },
     )
 
-    // QQ community group entry (matching host OpalDesk app)
+    // QQ community channel entry (matching host OpalDesk app)
     val qqBox = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         background = OpalCastTheme.roundedDrawable(activity, pal.bgElevated, 14, pal.border, 0.8f)
         setPadding(dp(12), dp(10), dp(12), dp(10))
     }
     qqBox.addView(TextView(activity).apply {
-        text = activity.getString(R.string.home_about_qq_title_fmt, ReceiverPolicy.COMMUNITY_QQ_GROUP_NUMBER)
+        text = activity.getString(R.string.home_about_qq_title_fmt)
         setTextColor(pal.inkPrimary)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
         typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
@@ -381,7 +381,7 @@ internal fun buildCastProjectAboutCard(
             pal.secondaryAccent,
             pal.secondaryAccent,
         ) {
-            joinCastCommunityQqGroup(activity)
+            joinCastCommunityQqChannel(activity)
         },
         LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(8) },
     )
@@ -397,7 +397,7 @@ internal fun buildCastProjectAboutCard(
             sizeDp = 38,
             iconDp = 16,
         ) {
-            copyCastTextToClipboard(activity, "OpalDesk QQ Group", ReceiverPolicy.COMMUNITY_QQ_GROUP_NUMBER)
+            copyCastTextToClipboard(activity, "OpalDesk QQ Channel", ReceiverPolicy.COMMUNITY_QQ_CHANNEL_URL)
         },
         LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT),
     )
@@ -417,20 +417,20 @@ internal fun buildCastProjectAboutCard(
     return card
 }
 
-internal fun joinCastCommunityQqGroup(activity: Activity) {
-    val groupNo = ReceiverPolicy.COMMUNITY_QQ_GROUP_NUMBER
+internal fun joinCastCommunityQqChannel(activity: Activity) {
+    val channelUrl = ReceiverPolicy.COMMUNITY_QQ_CHANNEL_URL
     runCatching {
         val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        cm?.setPrimaryClip(ClipData.newPlainText("OpalDesk QQ Group", groupNo))
+        cm?.setPrimaryClip(ClipData.newPlainText("OpalDesk QQ Channel", channelUrl))
     }
-    val uri = Uri.parse(ReceiverPolicy.buildQqGroupDeepLink(groupNo))
+    val uri = Uri.parse(channelUrl)
     val launched = runCatching {
         activity.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }.isSuccess
     val msg = if (launched) {
-        activity.getString(R.string.home_about_qq_opening_fmt, groupNo)
+        activity.getString(R.string.home_about_qq_opening_fmt)
     } else {
-        activity.getString(R.string.home_about_qq_copied_fmt, groupNo)
+        activity.getString(R.string.home_about_qq_copied_fmt)
     }
     Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show()
 }

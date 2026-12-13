@@ -296,7 +296,7 @@ fun ConsoleLogsTab(
                         ),
                     )
                     .border(0.95.dp, OpalPalette.AccentBlue.copy(alpha = 0.45f), qqShape)
-                    .clickable { joinOpalDeskQqGroup(ctx) }
+                    .clickable { joinOpalDeskQqChannel(ctx) }
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -313,7 +313,7 @@ fun ConsoleLogsTab(
                                 .background(OpalPalette.AccentBlue),
                         )
                         OpalText(
-                            text = stringResource(R.string.diag_qq_title, OPALDESK_QQ_GROUP_NUMBER),
+                            text = stringResource(R.string.diag_qq_title),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = OpalPalette.TextPrimary,

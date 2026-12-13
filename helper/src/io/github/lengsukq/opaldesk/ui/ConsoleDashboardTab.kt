@@ -293,7 +293,7 @@ fun ConsoleDashboardTab(
         }
 
         // Version and community belong with Help, not next to the main launch action.
-        HostConsoleFooterMeta(currentVersion = currentVersion, onCommunity = { joinOpalDeskQqGroup(ctx) })
+        HostConsoleFooterMeta(currentVersion = currentVersion, onCommunity = { joinOpalDeskQqChannel(ctx) })
 
         // 6. Frosted Glass Exit Card
         MacGlassSectionCard(

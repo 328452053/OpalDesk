@@ -306,7 +306,7 @@ public enum FeedbackHistoryLogic {
     public static let maxStoredRecords: Int = 50
     public static let maxBatchQueryIds: Int = 20
     public static let autoRefreshIntervalMs: Int64 = 10 * 60 * 1000
-    public static let qqGroupNumber: String = "1042317917"
+    public static let qqChannelUrl: String = "https://pd.qq.com/s/a1lx3pj7ii?b=9"
 
     private static let hexEventIdRegex = try! NSRegularExpression(pattern: "^[0-9a-f]{32}$")
     private static let hexShortCodeRegex = try! NSRegularExpression(pattern: "^[0-9A-F]{8}$")

@@ -23,7 +23,7 @@ pub use models::{
     FeedbackBuildConfig, FeedbackLookupOutcome, FeedbackQuotaSnapshot, FeedbackRecord,
     FeedbackRefreshOutcome, FeedbackRemoteItem, FeedbackStateSnapshot, ManualReportOutcome,
     ParsedSentryDsn, AUTO_REFRESH_INTERVAL_MS, LIMIT_REACHED_MESSAGE, MAX_BATCH_QUERY_IDS,
-    MAX_DAILY_REPORTS, MAX_STORED_RECORDS, QQ_GROUP_NUMBER,
+    MAX_DAILY_REPORTS, MAX_STORED_RECORDS, QQ_CHANNEL_URL,
 };
 pub use transport::{build_envelope_bytes, parse_sentry_dsn, resolve_status_base_url};
 
@@ -103,7 +103,7 @@ impl FeedbackManager {
             status_sync_configured: self.config.is_status_sync_configured(),
             app_version: self.config.app_version.clone(),
             device_summary: self.device_summary(),
-            qq_group_number: QQ_GROUP_NUMBER,
+            qq_channel_url: QQ_CHANNEL_URL,
             quota,
             reporter_name: guard.quota.reporter_name.clone(),
             records: guard.records.clone(),

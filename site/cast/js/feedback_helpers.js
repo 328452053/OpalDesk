@@ -3,7 +3,7 @@
  * Aligned with Android DiagnosticsLogTab / FeedbackTrackingSection & macOS DiagnosticsLogView.
  */
 
-export const QQ_GROUP_NUMBER = '1042317917';
+export const QQ_CHANNEL_URL = 'https://pd.qq.com/s/a1lx3pj7ii?b=9';
 export const MAX_DAILY_REPORTS = 5;
 export const MAX_WEB_LOCAL_LOGS = 600;
 

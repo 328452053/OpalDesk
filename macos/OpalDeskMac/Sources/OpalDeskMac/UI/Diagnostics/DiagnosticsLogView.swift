@@ -106,14 +106,14 @@ public struct DiagnosticsLogView: View {
             HStack(spacing: OpalSpacing.md) {
                 OpalIconBadge(systemName: "bubble.left.and.bubble.right.fill", tint: .accentColor, size: 34, iconSize: 14, cornerRadius: 10)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(OpalL10n.format("diag.qq.title_fmt", FeedbackHistoryLogic.qqGroupNumber))
+                    Text(OpalL10n.text("diag.qq.title_fmt"))
                         .font(.subheadline.weight(.semibold))
                     Text(OpalL10n.text("diag.qq.subtitle"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button(OpalL10n.text("diag.qq.copy")) { model.copyQqGroupNumber() }
+                Button(OpalL10n.text("diag.qq.copy")) { model.joinQqChannel() }
                     .buttonStyle(OpalLiquidButtonStyle(variant: .prominent, size: .small, isPill: true))
             }
             .padding(.horizontal, OpalSpacing.md)

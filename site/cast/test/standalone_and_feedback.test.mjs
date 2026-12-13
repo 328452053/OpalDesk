@@ -21,7 +21,7 @@ import {
   isFeedbackSubmitAllowed,
   normalizeFeedbackKind,
   normalizeShortCode,
-  QQ_GROUP_NUMBER,
+  QQ_CHANNEL_URL,
   resolveFeedbackBadge,
 } from '../js/feedback_helpers.js';
 
@@ -128,7 +128,7 @@ test('sortAppsForLauncher orders by recent history and daemon openCount before n
 });
 
 test('feedback helpers resolve adaptive BUG vs FEATURE badges and semver comparison', () => {
-  assert.equal(QQ_GROUP_NUMBER, '1042317917');
+  assert.equal(QQ_CHANNEL_URL, 'https://pd.qq.com/s/a1lx3pj7ii?b=9');
   assert.equal(normalizeFeedbackKind('FEATURE'), 'feature');
   assert.equal(normalizeFeedbackKind('other'), 'bug');
   assert.equal(normalizeShortCode('#a1b2c3d4'), 'A1B2C3D4');

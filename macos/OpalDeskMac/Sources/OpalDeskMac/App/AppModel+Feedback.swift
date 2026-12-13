@@ -122,11 +122,12 @@ extension AppModel {
         showToast(OpalL10n.text("app.feedback.cleared_logs"))
     }
 
-    public func copyQqGroupNumber() {
+    public func joinQqChannel() {
         let pb = NSPasteboard.general
         pb.clearContents()
-        pb.setString(FeedbackHistoryLogic.qqGroupNumber, forType: .string)
-        showToast(OpalL10n.format("app.feedback.copied_qq_fmt", FeedbackHistoryLogic.qqGroupNumber))
+        pb.setString(FeedbackHistoryLogic.qqChannelUrl, forType: .string)
+        showToast(OpalL10n.text("app.feedback.copied_qq_fmt"))
+        if let url = URL(string: FeedbackHistoryLogic.qqChannelUrl) { NSWorkspace.shared.open(url) }
     }
 
     public func submitManualFeedback(

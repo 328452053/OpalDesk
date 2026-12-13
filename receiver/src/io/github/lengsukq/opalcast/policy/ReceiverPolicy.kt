@@ -33,10 +33,7 @@ object ReceiverPolicy {
 
     const val PROJECT_INTRO_URL = "https://lengsukq.github.io/OpalDesk/"
     const val PROJECT_GITHUB_URL = "https://github.com/lengsukq/OpalDesk"
-    const val COMMUNITY_QQ_GROUP_NUMBER = "1042317917"
-
-    fun buildQqGroupDeepLink(groupNumber: String = COMMUNITY_QQ_GROUP_NUMBER): String =
-        "mqqapi://card/show_pslcard?src_type=internal&version=1&uin=${groupNumber.trim()}&card_type=group&source=qrcode"
+    const val COMMUNITY_QQ_CHANNEL_URL = "https://pd.qq.com/s/a1lx3pj7ii?b=9"
 
     const val CODEC_PREF_AUTO = 0
     const val CODEC_PREF_H264 = 1

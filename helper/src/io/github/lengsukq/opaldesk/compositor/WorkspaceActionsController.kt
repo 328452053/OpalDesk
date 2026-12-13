@@ -184,7 +184,7 @@ internal fun handleFeatureGuideAction(
             onOpenConsole()
         }
         io.github.lengsukq.opaldesk.guide.OpalGuidePolicy.ACTION_JOIN_QQ -> {
-            io.github.lengsukq.opaldesk.ui.joinOpalDeskQqGroup(ctx)
+            io.github.lengsukq.opaldesk.ui.joinOpalDeskQqChannel(ctx)
         }
         io.github.lengsukq.opaldesk.guide.OpalGuidePolicy.ACTION_OPEN_URL -> {
             io.github.lengsukq.opaldesk.ui.openAllowedGuideUrl(ctx, url)

@@ -113,12 +113,12 @@
     <string name="nav_header_settings_subtitle">偏好、更新与引擎管理</string>
     <string name="nav_header_logs_title">诊断日志</string>
     <string name="nav_header_logs_subtitle">运行状态与问题反馈</string>
-    <string name="nav_qq_group_badge">加QQ群</string>
+    <string name="nav_qq_channel_badge">加入 QQ 频道</string>
     <string name="nav_install_tag">安装 %1$s</string>
     <string name="nav_status_root">引擎 · Root</string>
     <string name="nav_status_ready">引擎就绪</string>
-    <string name="nav_qq_copied_opening">已复制群号 %1$s，正在打开 QQ…</string>
-    <string name="nav_qq_copied_manual">已复制 QQ 群号 %1$s，请打开 QQ 搜索加入</string>
+    <string name="nav_qq_copied_opening">已复制频道链接，正在打开…</string>
+    <string name="nav_qq_copied_manual">已复制频道链接，请在浏览器中打开</string>
 
     <!-- MainActivity & Shared Console Toasts / Dialogs -->
     <string name="toast_wallpaper_updated">已更换桌面壁纸</string>
@@ -678,9 +678,9 @@
     <string name="diag_btn_quota_reached">今日上报已达上限</string>
     <string name="diag_btn_report_bug">上报问题与日志</string>
     <string name="diag_btn_feature_req">提功能需求</string>
-    <string name="diag_qq_title">交流反馈 QQ 群 · %1$s</string>
-    <string name="diag_qq_sub">问题解答、最新版本与需求改动都会在群内第一时间同步</string>
-    <string name="diag_qq_join">加入QQ群</string>
+    <string name="diag_qq_title">交流反馈 QQ 频道 · OpalDesk</string>
+    <string name="diag_qq_sub">问题解答、最新版本与需求改动都会在频道内第一时间同步</string>
+    <string name="diag_qq_join">加入 QQ 频道</string>
     <string name="diag_refreshing">刷新中…</string>
     <string name="diag_refresh_logs">刷新日志</string>
     <string name="diag_copy_report">复制报告</string>

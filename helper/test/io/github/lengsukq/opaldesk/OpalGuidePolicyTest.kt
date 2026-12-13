@@ -95,7 +95,7 @@ class OpalGuidePolicyTest {
                 { "label": "官网", "url": "https://lengsukq.github.io/OpalDesk/", "action": "open_url" },
                 { "label": "恶意HTTP", "url": "http://github.com/lengsukq/OpalDesk", "action": "open_url" },
                 { "label": "恶意域名", "url": "https://github.com.evil.example/phish", "action": "open_url" },
-                { "label": "QQ群", "url": "", "action": "join_qq" }
+                { "label": "QQ频道", "url": "", "action": "join_qq" }
               ]
             }
         """.trimIndent()
@@ -109,7 +109,7 @@ class OpalGuidePolicyTest {
         assertEquals(1, doc.sections[0].items.size)
         assertEquals("emerald", doc.sections[0].items[0].accent)
         assertEquals(3, doc.links.size)
-        assertEquals(listOf("GitHub", "官网", "QQ群"), doc.links.map { it.label })
+        assertEquals(listOf("GitHub", "官网", "QQ频道"), doc.links.map { it.label })
     }
 
     @Test

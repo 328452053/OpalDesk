@@ -8,7 +8,7 @@ pub const MAX_DAILY_REPORTS: u32 = 5;
 pub const MAX_STORED_RECORDS: usize = 50;
 pub const MAX_BATCH_QUERY_IDS: usize = 20;
 pub const AUTO_REFRESH_INTERVAL_MS: u64 = 10 * 60 * 1000;
-pub const QQ_GROUP_NUMBER: &str = "1042317917";
+pub const QQ_CHANNEL_URL: &str = "https://pd.qq.com/s/a1lx3pj7ii?b=9";
 pub const LIMIT_REACHED_MESSAGE: &str = "今日反馈与日志上传次数已达上限（5/5），请明天再试";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -101,7 +101,7 @@ pub struct FeedbackStateSnapshot {
     pub status_sync_configured: bool,
     pub app_version: String,
     pub device_summary: String,
-    pub qq_group_number: &'static str,
+    pub qq_channel_url: &'static str,
     pub quota: FeedbackQuotaSnapshot,
     pub reporter_name: String,
     pub records: Vec<FeedbackRecord>,
