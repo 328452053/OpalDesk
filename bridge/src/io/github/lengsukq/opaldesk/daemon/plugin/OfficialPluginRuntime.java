@@ -1,6 +1,8 @@
 package io.github.lengsukq.opaldesk.daemon.plugin;
 
 import android.os.Build;
+import io.github.lengsukq.opaldesk.daemon.plugin.OfficialPluginVerifier.Id;
+import io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionProvider;
 import android.system.Os;
 import android.system.OsConstants;
 import android.system.StructStat;
@@ -23,7 +25,8 @@ public final class OfficialPluginRuntime {
     private static OfficialPluginStore store;
     private static long cachedVersion = -1;
     private static long cachedIpv6Version = -1;
-    private static long cachedCarPlayVersion = -1;
+    private static final java.util.EnumMap<Id, Long> versions = new java.util.EnumMap<>(Id.class);
+    private static final java.util.Set<Id> running = java.util.EnumSet.noneOf(Id.class);
     private static String activeIpv6Digest = "";
     private static PublicIpv6PluginPolicy activeIpv6Policy;
     private static java.util.Map<String, String> activeIpv6Values = java.util.Collections.emptyMap();
@@ -40,14 +43,14 @@ public final class OfficialPluginRuntime {
         switch (plugin) {
             case MOONLIGHT:return moonlightVersion();
             case IPV6:return ipv6Version();
-            case CARPLAY:return carPlayVersion();
+            case ICCOA: case CARPLAY:return projectionVersion(plugin);
             default:return -1;
         }
     }
 
     public static long maxPackageBytes(String id) {
         var plugin=OfficialPluginVerifier.Id.fromValue(id);
-        return plugin==null?0:OfficialPluginCodePayload.maxPayload(plugin)+2048L;
+        return plugin == null ? 0 : plugin.maxDownloadBytes;
     }
 
     private static OfficialPluginCodePayload readRegisteredPayload(OfficialPluginPackage pkg) throws IOException {
@@ -56,36 +59,59 @@ public final class OfficialPluginRuntime {
                 || pkg.manifest.size>OfficialPluginCodePayload.maxPayload(id))
             throw new IOException("Invalid plugin metadata");
         try(InputStream input=pkg.openPayload()){
-            return OfficialPluginCodePayload.read(input,id==OfficialPluginVerifier.Id.MOONLIGHT);
+            return OfficialPluginCodePayload.read(input, id.nativeLibrary != null);
         }
     }
 
-    /** CarPlay is installable for signed lab inspection, never automatically activated. */
-    public static synchronized long carPlayVersion() {
-        if(!configured())return 0;
-        if(cachedCarPlayVersion!=-1)return cachedCarPlayVersion;
+    private static synchronized long projectionVersion(Id id) {
+        if (!configured()) return 0;
+        if (versions.containsKey(id)) return versions.get(id);
+        long version = STORAGE_UNAVAILABLE;
         try {
-            var current=store();
-            cachedCarPlayVersion=current.exists(OfficialPluginVerifier.Id.CARPLAY)?DAMAGED:0;
-            if(cachedCarPlayVersion==DAMAGED){
-                var pkg=current.read(OfficialPluginVerifier.Id.CARPLAY,1);
+            version = store().exists(id) ? DAMAGED : 0;
+            if (version == DAMAGED) {
+                var pkg = store().read(id, 1);
                 readRegisteredPayload(pkg);
-                cachedCarPlayVersion=pkg.manifest.version;
+                version = pkg.manifest.version;
             }
-        } catch(IOException|GeneralSecurityException|RuntimeException|LinkageError failure){
-            if(cachedCarPlayVersion!=DAMAGED)cachedCarPlayVersion=STORAGE_UNAVAILABLE;
-        }
-        return cachedCarPlayVersion;
+        } catch (IOException | GeneralSecurityException | RuntimeException | LinkageError ignored) {}
+        versions.put(id, version);
+        return version;
     }
-    public static synchronized long installCarPlay(InputStream source) throws IOException,GeneralSecurityException {
-        cachedCarPlayVersion=-1;settingsCache.remove("carplay");
-        return store().install(OfficialPluginVerifier.Id.CARPLAY,source,1,pkg->
-                PluginCodeRuntime.prepareRegistered(pkg.manifest.id,readRegisteredPayload(pkg),pkg.manifest.hostApi)).version;
+
+    private static void changing(Id id) throws IOException {
+        if (!id.localOnly || running.contains(id)) throw new IOException("Projection unavailable or active");
+        versions.remove(id);
+        settingsCache.remove(id.value);
     }
-    public static synchronized boolean uninstallCarPlay() throws IOException,GeneralSecurityException {
-        cachedCarPlayVersion=-1;settingsCache.remove("carplay");
-        return store().uninstall(OfficialPluginVerifier.Id.CARPLAY);
+
+    public static synchronized void installProjection(Id id, InputStream source) throws IOException, GeneralSecurityException {
+        changing(id);
+        store().install(id, source, 1, pkg ->
+                PluginCodeRuntime.prepareRegistered(id, readRegisteredPayload(pkg), pkg.manifest.hostApi));
     }
+
+    public static synchronized void uninstallProjection(Id id) throws IOException, GeneralSecurityException {
+        changing(id);
+        store().uninstall(id);
+    }
+
+    public static synchronized byte[] exportConnector(Id id, long version) throws IOException, GeneralSecurityException {
+        if (id == null || id.connector == null || version <= 0) throw new IOException("No connector");
+        return store().exportPackage(id, version);
+    }
+
+    public static synchronized ProjectionProvider acquireProvider(Id id, long version) throws Exception {
+        if (id == null || id.connector == null || version <= 0 || running.contains(id))
+            throw new IOException("Projection unavailable");
+        var pkg = store().read(id, version);
+        if (pkg.manifest.version != version || pkg.manifest.hostApi != id.hostApi) throw new IOException("Stale version");
+        var provider = (ProjectionProvider) PluginCodeRuntime.prepareRegistered(id, readRegisteredPayload(pkg), pkg.manifest.hostApi);
+        running.add(id);
+        return provider;
+    }
+
+    public static synchronized void releaseProvider(Id id) { running.remove(id); }
 
     public static boolean supportsMoonlight() {
         return configured() && Arrays.asList(Build.SUPPORTED_ABIS).contains("arm64-v8a");
@@ -93,7 +119,7 @@ public final class OfficialPluginRuntime {
 
     private static synchronized OfficialPluginStore store() throws IOException, GeneralSecurityException {
         if (!configured()) throw new GeneralSecurityException("Plugin trust not configured");
-        String dir = DaemonStorage.CONFIG + "/official-plugins";
+        String dir = DaemonStorage.CONFIG + "/official-plugins" + BridgeBuildConfig.PLUGIN_STORE_SUFFIX;
         try {
             for (String parent : new String[]{DaemonStorage.ROOT, DaemonStorage.CONFIG}) validateDirectory(parent);
             try { Os.mkdir(dir, 0700); }
@@ -204,7 +230,8 @@ public final class OfficialPluginRuntime {
     public static boolean ipv6Available() { return !configured() || ipv6Version() > 0; }
 
     private static PluginConfigStore configStore() throws IOException {
-        String dir = DaemonStorage.CONFIG + (configured() ? "/official-plugin-settings" : "/preview-plugin-settings");
+        String dir = DaemonStorage.CONFIG + (configured() ? "/official-plugin-settings" : "/preview-plugin-settings")
+                + BridgeBuildConfig.PLUGIN_STORE_SUFFIX;
         try {
             for (String parent : new String[]{DaemonStorage.ROOT, DaemonStorage.CONFIG}) validateDirectory(parent);
             try { Os.mkdir(dir, 0700); }

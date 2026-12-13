@@ -16,7 +16,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 # A repository descriptor registers build tasks, not new runtime privileges.
-HOST_IDS = ("moonlight", "ipv6")
+POLICY = runpy.run_path(str(ROOT / "scripts/plugin-policy.py"))["POLICY"]
+HOST_IDS = tuple(name for name, item in POLICY.items() if not item["localOnly"])
 
 
 def discover_specs(root):
@@ -25,12 +26,15 @@ def discover_specs(root):
     for path in sorted(root.glob("*/plugin.json")):
         data = json.loads(path.read_text())
         identity = data["id"]
+        if identity == path.parent.name and POLICY.get(identity, {}).get("localOnly") and data.get("localOnly") is True:
+            continue
         if identity != path.parent.name or identity not in HOST_IDS or identity in specs:
             raise ValueError(f"Unknown or duplicate host-approved plugin: {identity}")
-        if data["hostApi"] != (2 if identity == "moonlight" else 1):
+        trusted = POLICY[identity]
+        if data["hostApi"] != trusted["hostApi"]:
             raise ValueError(f"{identity}: unsupported Host API")
         task, abi, native, limit = (data[k] for k in ("stageTask", "abi", "native", "maxDownloadBytes"))
-        expected = ("arm64-v8a", "libopal_enet.so", 6293516) if identity == "moonlight" else ("any", None, 262144)
+        expected = (trusted["abi"], trusted["native"], trusted["maxDownloadBytes"])
         if (abi, native, limit) != expected or not re.fullmatch(r"stage[A-Za-z0-9]+PluginPayload", task):
             raise ValueError(f"{identity}: descriptor conflicts with host package policy")
         verify = data.get("verifyTasks", [])

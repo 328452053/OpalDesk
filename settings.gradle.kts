@@ -34,3 +34,8 @@ if (providers.gradleProperty("carplayLab").orNull == "true") {
 }
 
 
+
+if (providers.gradleProperty("iccoaLab").orNull == "true") {
+    include(":iccoa-lab")
+    project(":iccoa-lab").projectDir = file("plugins/iccoa")
+}

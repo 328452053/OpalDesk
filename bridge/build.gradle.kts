@@ -4,6 +4,7 @@ import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.KeyFactory
+import java.security.MessageDigest
 import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
 import java.util.zip.CRC32
@@ -248,6 +249,9 @@ abstract class GenerateBridgeBuildConfigTask : DefaultTask() {
     @get:Input
     abstract val pluginMode: Property<String>
 
+    @get:Input
+    abstract val verificationBuild: Property<Boolean>
+
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
 
@@ -267,6 +271,12 @@ abstract class GenerateBridgeBuildConfigTask : DefaultTask() {
                 throw GradleException("Invalid official plugin EC public key", e)
             }
         }
+        // Each lab APK pins a fresh key. Its version floors must never collide with a
+        // previous lab key or change the production package store.
+        val storeSuffix = if (verificationBuild.get()) {
+            val fingerprint = MessageDigest.getInstance("SHA-256").digest(Base64.getDecoder().decode(pluginKey))
+            "-lab-" + Base64.getUrlEncoder().withoutPadding().encodeToString(fingerprint)
+        } else ""
         val pkgDir = outputDir.get().asFile.resolve("io/github/lengsukq/opaldesk/daemon")
         pkgDir.mkdirs()
         val outFile = pkgDir.resolve("BridgeBuildConfig.java")
@@ -282,6 +292,7 @@ abstract class GenerateBridgeBuildConfigTask : DefaultTask() {
                 public static final String HELPER_PACKAGE = "${helperPackage.get()}";
                 public static final int OPALCAST_PROTOCOL_VERSION = ${opalCastProtocolVersion.get()};
                 public static final String OFFICIAL_PLUGIN_PUBLIC_KEY = "${pluginKey}";
+                public static final String PLUGIN_STORE_SUFFIX = "${storeSuffix}";
 
                 private BridgeBuildConfig() {
                 }
@@ -495,6 +506,7 @@ val generateBridgeBuildConfig = tasks.register<GenerateBridgeBuildConfigTask>("g
     signingSource.set(rootProject.extra["opalDeskSigningSource"] as String)
     pluginPublicKey.set(rootProject.extra["opalDeskPluginPublicKey"] as String)
     pluginMode.set(rootProject.extra["opalDeskPluginMode"] as String)
+    verificationBuild.set(providers.gradleProperty("opalPluginVerification").orNull == "true")
     outputDir.set(layout.buildDirectory.dir("generated/bridgeConfig"))
 }
 
@@ -538,12 +550,33 @@ dependencies {
 
 val compileJavaTask = tasks.named<JavaCompile>("compileJava")
 
+// Only test tools may see the daemon implementation. Production plugins compile
+// against an explicit API surface; a new daemon package is never exposed implicitly.
+val pluginTestHostClasspath = tasks.register<Jar>("pluginTestHostClasspath") {
+    dependsOn(compileJavaTask)
+    archiveFileName.set("plugin-test-host.jar")
+    destinationDirectory.set(layout.buildDirectory.dir("plugins/host"))
+    from(compileJavaTask.flatMap { it.destinationDirectory })
+    exclude("io/github/lengsukq/opaldesk/extensions/**")
+}
+
 val pluginHostClasspath = tasks.register<Jar>("pluginHostClasspath") {
     dependsOn(compileJavaTask)
     archiveFileName.set("plugin-host-classpath.jar")
     destinationDirectory.set(layout.buildDirectory.dir("plugins/host"))
-    from(compileJavaTask.flatMap { it.destinationDirectory })
-    exclude("io/github/lengsukq/opaldesk/extensions/**")
+    from(compileJavaTask.flatMap { it.destinationDirectory }) {
+        val daemon = "io/github/lengsukq/opaldesk/daemon/"
+        include(daemon + "plugin/sdk/**")
+        // ABI adapters, JNI and protocol DTOs needed by the signed Moonlight SDK.
+        listOf(
+            "stream/gamestream/GameStreamEnetTransport", "stream/gamestream/GameStreamOpusEncoder",
+            "stream/gamestream/GameStreamVideoFec", "stream/gamestream/GameStreamStreamConfig",
+            "stream/gamestream/GameStreamRtspNegotiation", "security/SelfSignedCertGenerator",
+            "util/AtomicFiles", "stream/PublicIpv6Policy", "stream/NetworkInterfaceClassifier",
+        ).forEach { type ->
+            include(daemon + type + ".class", daemon + type + "\$*.class")
+        }
+    }
 }
 
 fun registerPluginDex(name: String, sources: File): TaskProvider<Exec> {
@@ -592,9 +625,9 @@ fun registerPluginDex(name: String, sources: File): TaskProvider<Exec> {
 val moonlightPluginDex = registerPluginDex("moonlight", moonlightPluginSources)
 val ipv6PluginDex = registerPluginDex("ipv6", ipv6PluginSources)
 val compilePluginArtSmoke = tasks.register<JavaCompile>("compilePluginArtSmoke") {
-    dependsOn(pluginHostClasspath)
+    dependsOn(pluginTestHostClasspath)
     source(fileTree("device-test") { include("**/*.java") })
-    classpath = files(pluginHostClasspath.flatMap { it.archiveFile },androidJar)
+    classpath = files(pluginTestHostClasspath.flatMap { it.archiveFile },androidJar)
     destinationDirectory.set(layout.buildDirectory.dir("plugins/art-smoke/classes"))
 }
 val jarPluginArtSmoke = tasks.register<Jar>("jarPluginArtSmoke") {
@@ -604,13 +637,13 @@ val jarPluginArtSmoke = tasks.register<Jar>("jarPluginArtSmoke") {
     destinationDirectory.set(layout.buildDirectory.dir("plugins/art-smoke"))
 }
 tasks.register<Exec>("dexPluginArtSmoke") {
-    dependsOn(jarPluginArtSmoke,pluginHostClasspath)
+    dependsOn(jarPluginArtSmoke,pluginTestHostClasspath)
     val output=layout.buildDirectory.file("plugins/art-smoke/runner-dex.jar")
-    inputs.files(jarPluginArtSmoke.flatMap { it.archiveFile },pluginHostClasspath.flatMap { it.archiveFile },androidJar)
+    inputs.files(jarPluginArtSmoke.flatMap { it.archiveFile },pluginTestHostClasspath.flatMap { it.archiveFile },androidJar)
     outputs.file(output)
     doFirst {
         commandLine(d8Executable.absolutePath,"--min-api","30","--lib",androidJar.absolutePath,
-            "--classpath",pluginHostClasspath.get().archiveFile.get().asFile.absolutePath,
+            "--classpath",pluginTestHostClasspath.get().archiveFile.get().asFile.absolutePath,
             "--output",output.get().asFile.absolutePath,jarPluginArtSmoke.get().archiveFile.get().asFile.absolutePath)
         environment("JAVA_HOME",System.getProperty("java.home"))
     }

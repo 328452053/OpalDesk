@@ -29,6 +29,10 @@ public interface ProjectionResources extends AutoCloseable {
         void updateTargetUids(Collection<Integer> uids);
         void stop();
     }
+    /** Optional host-managed routing: no plugin-side UID lookup or duplicate scope refresh. */
+    interface RoutedPcmCapture extends PcmCapture {
+        boolean startGranted();
+    }
     interface PcmListener {
         void onPcm(byte[] pcm,int length);
         void onAudioStateChanged(boolean active);

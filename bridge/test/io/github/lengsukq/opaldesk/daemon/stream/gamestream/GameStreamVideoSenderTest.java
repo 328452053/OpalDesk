@@ -2,7 +2,7 @@ package io.github.lengsukq.opaldesk.extensions.moonlight;
 
 import io.github.lengsukq.opaldesk.daemon.stream.gamestream.*;
 
-import io.github.lengsukq.opaldesk.daemon.stream.OpalCastProtocol;
+import io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionResources;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.Inet4Address;
@@ -31,8 +31,8 @@ public class GameStreamVideoSenderTest {
              var sender = new GameStreamVideoSender(channel, new GameStreamVideoPacketizer(512, 0),
                      idrRequested::countDown, error::set)) {
             client.setSoTimeout(3000);
-            sender.onVideoConfig(new OpalCastProtocol.VideoConfig(
-                    OpalCastProtocol.VIDEO_CODEC_H264, 1920,1080,160,0,6000,0,CSD), 0);
+            sender.onVideoConfig(new ProjectionResources.VideoFormat(
+                    ProjectionResources.VideoProfile.H264, 1920,1080,160,0,6000,0,CSD), 0);
             sender.start();
             byte[] bad = ByteBuffer.allocate(20).put("0000000000000000".getBytes(StandardCharsets.US_ASCII)).array();
             client.send(new DatagramPacket(bad, bad.length, loop, channel.port()));
@@ -41,7 +41,7 @@ public class GameStreamVideoSenderTest {
             client.send(new DatagramPacket(ping, ping.length, loop, channel.port()));
             assertTrue(idrRequested.await(3, TimeUnit.SECONDS));
             byte[] pooled = Arrays.copyOf(IDR, 32);
-            sender.onVideoFrame(pooled, IDR.length, OpalCastProtocol.FLAG_VIDEO_KEYFRAME,
+            sender.onVideoFrame(pooled, IDR.length, true, false,
                     1000, ignored -> released.incrementAndGet());
             DatagramPacket received = new DatagramPacket(new byte[1500], 1500);
             client.receive(received);

@@ -2,8 +2,6 @@ package io.github.lengsukq.opaldesk.extensions.moonlight;
 
 import io.github.lengsukq.opaldesk.daemon.stream.gamestream.*;
 
-import io.github.lengsukq.opaldesk.daemon.sink.RemoteStreamSink;
-import io.github.lengsukq.opaldesk.daemon.stream.OpalCastProtocol;
 import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.Arrays;
@@ -15,7 +13,7 @@ import java.util.function.Consumer;
  * A bounded queue keeps FEC and UDP work off the MediaCodec drain thread.
  * Only start when the authenticated desktop lease has been prepared.
  */
-public final class GameStreamVideoSender implements RemoteStreamSink.FrameListener, io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionResources.VideoListener, AutoCloseable {
+public final class GameStreamVideoSender implements io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionResources.VideoListener, AutoCloseable {
     private static final int QUEUE_LIMIT = 3;
     private static final int MAX_FRAME = 2 * 1024 * 1024;
     private static final int MAX_CONFIG = 64 * 1024;
@@ -97,10 +95,6 @@ public final class GameStreamVideoSender implements RemoteStreamSink.FrameListen
         }
     }
 
-    @Override public void onVideoConfig(OpalCastProtocol.VideoConfig value, long timestampUs) {
-        if(value!=null)updateConfig(value.csdAnnexB);
-    }
-
     @Override public void onVideoConfig(io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionResources.VideoFormat value,long timestampUs){
         if(value!=null)updateConfig(value.csdAnnexB);
     }
@@ -115,20 +109,6 @@ public final class GameStreamVideoSender implements RemoteStreamSink.FrameListen
             idrRequested = false;
             lock.notifyAll();
         }
-    }
-
-    @Override public void onVideoFrame(byte[] bytes, int flags, long timestampUs) {
-        if (bytes != null) enqueue(bytes, bytes.length, flags, timestampUs);
-    }
-
-    @Override public void onVideoFrame(byte[] bytes, int length, int flags, long timestampUs,
-            Consumer<byte[]> release) {
-        try { enqueue(bytes, length, flags, timestampUs); }
-        finally { if (bytes != null && release != null) release.accept(bytes); }
-    }
-
-    private void enqueue(byte[] bytes, int length, int flags, long pts) {
-        enqueue(bytes,length,(flags&OpalCastProtocol.FLAG_VIDEO_KEYFRAME)!=0,(flags&OpalCastProtocol.FLAG_VIDEO_CONFIG_INLINE)!=0,pts);
     }
 
     @Override public void onVideoFrame(byte[] bytes,int length,boolean key,boolean inline,long pts,Consumer<byte[]> release){

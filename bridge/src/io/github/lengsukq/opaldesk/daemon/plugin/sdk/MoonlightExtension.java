@@ -30,6 +30,26 @@ public interface MoonlightExtension extends io.github.lengsukq.opaldesk.daemon.p
         return createSession(fingerprint,(io.github.lengsukq.opaldesk.daemon.stream.GameStreamDesktopResources)resources,
                 context,bind,peer,key,keyId,audioBitrate,splitAudio,audioUids,new io.github.lengsukq.opaldesk.daemon.stream.GameStreamEncoderCapabilities(capabilities),ended);
     }
+    /** API3: type conversions live on the host. A new DEX must not be sent to an API2 host. */
+    interface V3 extends MoonlightExtension {
+        @Override default MoonlightSession createSession(String fingerprint, io.github.lengsukq.opaldesk.daemon.stream.GameStreamDesktopResources desktop,
+                android.content.Context context, java.net.Inet4Address bind, java.net.Inet4Address peer,
+                byte[] key, int keyId, int audioBitrate, boolean splitAudio,
+                java.util.function.Supplier<java.util.Collection<Integer>> audioUids,
+                io.github.lengsukq.opaldesk.daemon.stream.GameStreamEncoderCapabilities capabilities,
+                java.util.function.Consumer<MoonlightSession> ended) {
+            return createProjectionSession(fingerprint, desktop, context, bind, peer, key, keyId,
+                    audioBitrate, splitAudio, audioUids, capabilities, ended);
+        }
+        @Override MoonlightSession createProjectionSession(String fingerprint,
+                io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionResources resources,
+                android.content.Context context, java.net.Inet4Address bind, java.net.Inet4Address peer,
+                byte[] key,int keyId,int audioBitrate,boolean splitAudio,
+                java.util.function.Supplier<java.util.Collection<Integer>> audioUids,
+                io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionCapabilities capabilities,
+                java.util.function.Consumer<MoonlightSession> ended);
+    }
+
     /** Java fallback belongs to the plugin; host retains JNI bindings. */
     interface JavaOpusEncoder {
         int encode(short[] pcm, int samplesPerChannel, byte[] output) throws Exception;

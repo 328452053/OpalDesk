@@ -9,6 +9,15 @@ from subprocess import CompletedProcess
 from pathlib import Path
 
 module = runpy.run_path(str(Path(__file__).with_name("build-plugins.py")))
+policy = runpy.run_path(str(Path(__file__).with_name("plugin-policy.py")))
+rows = list(policy["POLICY"].values())
+assert set(module["HOST_IDS"]) == {"moonlight", "ipv6"}
+for invalid in (rows + [rows[0]], [dict(r, localOnly=False) for r in rows]):
+    try:
+        policy["load_policy"](invalid)
+        raise AssertionError("Duplicate IDs or publishing experimental CarPlay must be rejected")
+    except ValueError:
+        pass
 next_version = module["next_version"]
 assert next_version(1000000, "same", "same") == 1000000
 assert next_version(1000999, "old", "new") == 1001000

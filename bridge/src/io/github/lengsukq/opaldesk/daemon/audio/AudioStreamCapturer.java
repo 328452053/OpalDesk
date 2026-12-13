@@ -34,8 +34,8 @@ import java.util.List;
  *       exclusively to the remote DeX receiver (hot-updated via {@code updateMixingRules} on
  *       Android 14+ without dropping the stream).</li>
  * </ul>
- * Gracefully degrades to {@code REMOTE_SUBMIX} (or {@code audioEnabled=false}) if an OEM ROM
- * rejects {@code AudioPolicy} registration.
+ * Ordinary OpalCast may use REMOTE_SUBMIX if a split policy is rejected. Projection
+ * scopes must fail closed before any device-wide source is opened.
  */
 public final class AudioStreamCapturer implements io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionResources.PcmCapture {
     public static final int SAMPLE_RATE = 48_000;
@@ -93,6 +93,7 @@ public final class AudioStreamCapturer implements io.github.lengsukq.opaldesk.da
     private final AudioListener listener;
     private final PcmListener pcmListener;
     private final int requestedBitrate;
+    private final boolean appOnlyAac;
     private final Object lock = new Object();
     private final Object dtxWakeLock = new Object();
     private final AudioSilenceGate silenceGate = new AudioSilenceGate();
@@ -118,10 +119,20 @@ public final class AudioStreamCapturer implements io.github.lengsukq.opaldesk.da
     }
 
     public AudioStreamCapturer(Context ctx, AudioListener listener, int bitrate) {
+        this(ctx, listener, bitrate, false);
+    }
+
+    private AudioStreamCapturer(Context ctx, AudioListener listener, int bitrate, boolean appOnlyAac) {
         this.ctx = ctx;
         this.listener = listener;
         this.pcmListener = null;
         this.requestedBitrate = normalizeBitrate(bitrate);
+        this.appOnlyAac = appOnlyAac;
+    }
+
+    /** Projection AAC is permanently app-scoped, including UID changes and retries. */
+    public static AudioStreamCapturer forAppOnlyAac(Context ctx, AudioListener listener) {
+        return new AudioStreamCapturer(ctx, java.util.Objects.requireNonNull(listener), AAC_BITRATE, true);
     }
 
     private AudioStreamCapturer(Context ctx, PcmListener pcmListener) {
@@ -129,6 +140,7 @@ public final class AudioStreamCapturer implements io.github.lengsukq.opaldesk.da
         this.listener = null;
         this.pcmListener = java.util.Objects.requireNonNull(pcmListener);
         this.requestedBitrate = AAC_BITRATE;
+        this.appOnlyAac = false;
     }
 
     public static AudioStreamCapturer forPcm(Context ctx, PcmListener listener) {
@@ -164,7 +176,7 @@ public final class AudioStreamCapturer implements io.github.lengsukq.opaldesk.da
                 if (splitByUid) {
                     updateTargetUidsLocked(normUids, notifyStateOut);
                 }
-                started = true;
+                started = !appOnlyAac || isSplitPolicyActive();
             } else {
                 started = startInternalLocked(splitByUid, normUids, true, notifyStateOut);
             }
@@ -190,7 +202,7 @@ public final class AudioStreamCapturer implements io.github.lengsukq.opaldesk.da
                 if (splitByUid) {
                     updateTargetUidsLocked(normUids, notifyStateOut);
                 }
-                ok = true;
+                ok = !appOnlyAac || isSplitPolicyActive();
             } else {
                 ok = startInternalLocked(splitByUid, normUids, false, notifyStateOut);
             }
@@ -235,6 +247,10 @@ public final class AudioStreamCapturer implements io.github.lengsukq.opaldesk.da
         startInternalLocked(true, normUids, false, notifyStateOut);
     }
 
+    boolean permitsRemoteSubmix(boolean splitByUid) {
+        return !appOnlyAac && (!splitByUid || pcmListener == null);
+    }
+
     private boolean startInternalLocked(
             boolean splitByUid,
             List<Integer> normUids,
@@ -250,18 +266,19 @@ public final class AudioStreamCapturer implements io.github.lengsukq.opaldesk.da
         try {
             if (splitByUid) {
                 rec = tryCreateSplitPolicyAudioRecordLocked(normUids);
-                if (rec != null) {
-                    usingSplitPolicy = true;
-                } else {
-                    if (pcmListener != null) {
-                        unregisterSplitPolicyLocked();
-                        if (notifyStateOut != null) notifyStateOut[0] = NOTIFY_INACTIVE;
-                        return false;
-                    }
-                    System.err.println("OPALDESK_AUDIO_SPLIT_UNAVAILABLE_FALLBACK: falling back to REMOTE_SUBMIX");
-                }
+                usingSplitPolicy = rec != null;
             }
             if (rec == null) {
+                // Shared by initial start, route changes and a failed hot UID update.
+                // Checking the lease after start() is too late: capture may already be running.
+                if (!permitsRemoteSubmix(splitByUid)) {
+                    unregisterSplitPolicyLocked();
+                    if (notifyStateOut != null) notifyStateOut[0] = NOTIFY_INACTIVE;
+                    return false;
+                }
+                if (splitByUid) {
+                    System.err.println("OPALDESK_AUDIO_SPLIT_UNAVAILABLE_FALLBACK: falling back to REMOTE_SUBMIX");
+                }
                 rec = createRemoteSubmixAudioRecord();
             }
             if (rec == null || rec.getState() != AudioRecord.STATE_INITIALIZED) {

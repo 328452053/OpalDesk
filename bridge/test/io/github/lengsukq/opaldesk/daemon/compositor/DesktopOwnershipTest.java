@@ -6,6 +6,24 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public class DesktopOwnershipTest {
+    @Test public void physicalBlackoutRequiresCurrentReadyExtendedRenderer() {
+        DesktopOwnership gate = new DesktopOwnership();
+        Object owner = new Object();
+        long reservation = gate.reservePhysicalLaunch(20);
+        long token = gate.acquireHelper(owner, reservation, 20);
+        assertTrue(token > 0);
+        assertEquals(-1, gate.activePhysicalRendererDisplayId());
+        assertFalse(gate.rendererReady(owner, token + 1, 20));
+        assertTrue(gate.rendererReady(owner, token, 0));
+        assertEquals(-1, gate.activePhysicalRendererDisplayId());
+        assertTrue(gate.rendererReady(owner, token, 20));
+        assertEquals(20, gate.activePhysicalRendererDisplayId());
+        assertTrue(gate.rendererReady(owner, token, 0));
+        assertEquals(-1, gate.activePhysicalRendererDisplayId());
+        assertTrue(gate.rendererReady(owner, token, 20));
+        assertTrue(gate.releaseConfirmed(owner, token, () -> {}));
+        assertEquals(-1, gate.activePhysicalRendererDisplayId());
+    }
     @Test public void localAndRemoteAdmissionAreMutuallyExclusive() {
         DesktopOwnership gate = new DesktopOwnership();
         Object local = new Object();

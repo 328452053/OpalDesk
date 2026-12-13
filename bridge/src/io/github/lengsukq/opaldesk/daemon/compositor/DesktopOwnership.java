@@ -16,6 +16,7 @@ public final class DesktopOwnership {
     private int expectedRemoteDisplay = -1;
     private int expectedRemoteSession = -1;
     private boolean rendererReady;
+    private boolean physicalRendererReady;
     private int operations;
     private boolean draining, cleanupRunning, processCleanup;
     private final Map<Integer, RemoteLease> remote = new HashMap<>();
@@ -79,7 +80,7 @@ public final class DesktopOwnership {
         if (physicalLaunch != 0 && reservation != physicalLaunch) return 0;
         if (helper != null) return helper == owner && !remoteRenderer && !draining ? helperGeneration : 0;
         if (reservation != 0) clearPhysicalLaunch();
-        return grant(owner, false, -1);
+        return grant(owner, false, displayId > 0 ? displayId : -1);
     }
 
     private long grant(Object owner, boolean remote, int displayId) {
@@ -87,6 +88,7 @@ public final class DesktopOwnership {
         remoteRenderer = remote;
         rendererDisplayId = displayId;
         rendererReady = false;
+        physicalRendererReady = false;
         helperGeneration = ++generation;
         notifyAll();
         return helperGeneration;
@@ -133,11 +135,22 @@ public final class DesktopOwnership {
     }
 
     public synchronized boolean rendererReady(Object owner, long token) {
+        return rendererReady(owner, token, -1);
+    }
+
+    public synchronized boolean rendererReady(Object owner, long token, int actualDisplayId) {
         if (!owns(owner, token) || draining || processCleanup
                 || (remoteRenderer && rendererDisplayId != expectedRemoteDisplay)) return false;
+        physicalRendererReady = !remoteRenderer && rendererDisplayId > 0 && actualDisplayId == rendererDisplayId;
         rendererReady = true;
         notifyAll();
         return true;
+    }
+
+    /** A local fallback on Display 0, an in-flight launch or a draining renderer is not an extended desktop. */
+    public synchronized int activePhysicalRendererDisplayId() {
+        return helper != null && !remoteRenderer && !draining && !processCleanup && rendererReady && physicalRendererReady
+                ? rendererDisplayId : -1;
     }
 
     private boolean owns(Object owner, long token) {
@@ -222,6 +235,7 @@ public final class DesktopOwnership {
         remoteRenderer = false;
         rendererDisplayId = -1;
         rendererReady = false;
+        physicalRendererReady = false;
         draining = false;
     }
 

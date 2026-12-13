@@ -1,8 +1,6 @@
 package io.github.lengsukq.opaldesk.extensions.moonlight;
 
 import io.github.lengsukq.opaldesk.daemon.stream.gamestream.*;
-import io.github.lengsukq.opaldesk.daemon.stream.GameStreamDesktopResources;
-import io.github.lengsukq.opaldesk.daemon.stream.GameStreamEncoderCapabilities;
 
 import android.content.Context;
 import android.net.wifi.WifiManager;

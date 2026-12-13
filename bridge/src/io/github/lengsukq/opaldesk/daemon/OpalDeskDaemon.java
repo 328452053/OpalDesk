@@ -10,6 +10,7 @@ import android.os.Looper;
 import android.os.SystemClock;
 
 import io.github.lengsukq.opaldesk.daemon.compositor.CompositorEngine;
+import io.github.lengsukq.opaldesk.daemon.compositor.DesktopOwnership;
 import io.github.lengsukq.opaldesk.daemon.compositor.VirtualDisplayPool;
 import io.github.lengsukq.opaldesk.daemon.compositor.WindowSession;
 import io.github.lengsukq.opaldesk.daemon.input.DexImeManager;
@@ -43,7 +44,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Entry point and lifecycle coordinator for the OpalDesk v2 Universal Compositor Shell Daemon.
@@ -57,6 +57,17 @@ public final class OpalDeskDaemon implements Runnable {
     private static final long RECONCILE_TICK_MS = 2000L;
     private static final int TASK_RECONCILE_EVERY_N_TICKS = 5;
     private static final long NEED_BINDER_DEBOUNCE_MS = 500L;
+
+    private boolean hasReadyPhysicalDesktop() {
+        int displayId = DesktopOwnership.INSTANCE.activePhysicalRendererDisplayId();
+        if (displayId <= 0 || services == null || services.displayManager == null) return false;
+        try {
+            android.view.Display display = services.displayManager.getDisplay(displayId);
+            return display != null && display.isValid();
+        } catch (RuntimeException unavailable) {
+            return false;
+        }
+    }
 
     private final AndroidServices services;
     private final DaemonConfig config;
@@ -74,7 +85,7 @@ public final class OpalDeskDaemon implements Runnable {
     private final TaskStackObserver taskStackObserver;
 
     private final AtomicBoolean shutdownDone = new AtomicBoolean(false);
-    private final AtomicLong imeProbeGen = new AtomicLong(0L);
+    private final ImeFallbackProbes imeProbes;
     private final AtomicInteger lastHandledImmsShowSeq = new AtomicInteger(-1);
     private volatile boolean explicitControlShutdown = false;
     private volatile long lastNeedBinderRxMs = 0L;
@@ -170,6 +181,8 @@ public final class OpalDeskDaemon implements Runnable {
                 bgExec.execute(this::syncWindowImePolicy);
             }
         });
+        this.imeProbes = new ImeFallbackProbes(mainHandler::postDelayed, bgExec,
+                () -> config.shuttingDown || imeManager.isBridgeImeConfiguredOrActive());
         this.inputRouter.setTapUpListener(this::scheduleImeFallbackProbe);
         this.remoteBridge = new OpalCastCompositorBridge(
                 services,
@@ -197,7 +210,8 @@ public final class OpalDeskDaemon implements Runnable {
         });
         if (services != null) {
             services.configurePseudoBlackout(config::isPseudoBlackoutPreferred,
-                    () -> remoteBridge.hasActiveDesktopSession() && !remoteBridge.hasActiveMirrorSession(),
+                    () -> !remoteBridge.hasActiveMirrorSession()
+                            && (remoteBridge.hasActiveDesktopSession() || hasReadyPhysicalDesktop()),
                     new io.github.lengsukq.opaldesk.daemon.platform.HostScreenBlackOverlay(services, helperBridge));
             services.setHostScreenPowerChangeListener(screenOff -> {
                 helperBridge.pushRemoteStateChanged();
@@ -588,7 +602,6 @@ public final class OpalDeskDaemon implements Runnable {
         boolean hasPhysKbd = mouseRouter != null && mouseRouter.hasPhysicalKeyboard();
         boolean hasPhysicalExt = mouseRouter != null && mouseRouter.hasPhysicalExternalDisplay();
         boolean remoteDesktop = remoteBridge != null && remoteBridge.hasActiveDesktopSession();
-        boolean bridgeImeActive = imeManager != null && imeManager.isBridgeImeConfiguredOrActive();
         boolean lockedSystemIme = ImeDisplayPolicyResolver.hasLockedSystemIme(config);
         if (config.shuttingDown || windowId <= 0 || displayId <= 0
                 || !ImeDisplayPolicyResolver.shouldRunFallbackImeProbe(
@@ -597,25 +610,13 @@ public final class OpalDeskDaemon implements Runnable {
                         remoteDesktop,
                         config.getDexImeDisplayMode(),
                         hasPhysicalExt,
-                        bridgeImeActive,
+                        false, // Actual bridge IME lookup runs on the worker, never on tap delivery.
                         isTouch,
                         config.getShowImeWithHardKeyboard(),
                         lockedSystemIme)) {
             return;
         }
-        final long gen = imeProbeGen.incrementAndGet();
-        mainHandler.postDelayed(
-                () -> bgExec.execute(() -> runImeFallbackProbe(gen, windowId, displayId, tapDownUptimeMs, isTouch)),
-                110L);
-        mainHandler.postDelayed(
-                () -> bgExec.execute(() -> runImeFallbackProbe(gen, windowId, displayId, tapDownUptimeMs, isTouch)),
-                260L);
-        mainHandler.postDelayed(
-                () -> bgExec.execute(() -> runImeFallbackProbe(gen, windowId, displayId, tapDownUptimeMs, isTouch)),
-                480L);
-        mainHandler.postDelayed(
-                () -> bgExec.execute(() -> runImeFallbackProbe(gen, windowId, displayId, tapDownUptimeMs, isTouch)),
-                800L);
+        imeProbes.schedule(gen -> runImeFallbackProbe(gen, windowId, displayId, tapDownUptimeMs, isTouch));
     }
 
     private void runImeFallbackProbe(long gen, int windowId, int displayId, long tapDownUptimeMs, boolean isTouch) {
@@ -623,18 +624,17 @@ public final class OpalDeskDaemon implements Runnable {
         boolean hasExtTouch = mouseRouter != null && mouseRouter.hasExternalTouchscreen();
         boolean hasPhysicalExt = mouseRouter != null && mouseRouter.hasPhysicalExternalDisplay();
         boolean remoteDesktopActive = remoteBridge != null && remoteBridge.hasActiveDesktopSession();
-        boolean bridgeImeActive = imeManager != null && imeManager.isBridgeImeConfiguredOrActive();
         boolean lockedSystemIme = ImeDisplayPolicyResolver.hasLockedSystemIme(config);
         int dexMode = config.getDexImeDisplayMode();
         int hardKbdSoftMode = config.getShowImeWithHardKeyboard();
-        if (config.shuttingDown || imeProbeGen.get() != gen
+        if (config.shuttingDown || !imeProbes.isCurrent(gen)
                 || !ImeDisplayPolicyResolver.shouldRunFallbackImeProbe(
                         inputRouter.isLocalImeActive(),
                         hasPhysKbd,
                         remoteDesktopActive,
                         dexMode,
                         hasPhysicalExt,
-                        bridgeImeActive,
+                        false, // Already checked by ImeFallbackProbes.
                         isTouch,
                         hardKbdSoftMode,
                         lockedSystemIme)) {
@@ -644,7 +644,7 @@ public final class OpalDeskDaemon implements Runnable {
         if (ws == null || !ws.isLive() || !ws.focused || ws.displayId != displayId) return;
 
         ImmsDumpInspector.Snapshot snap = AndroidServices.inspectInputMethodService(displayId);
-        if (snap == null || imeProbeGen.get() != gen) return;
+        if (snap == null || !imeProbes.isCurrent(gen)) return;
 
         long nowUptime = SystemClock.uptimeMillis();
         if (remoteDesktopActive) {
@@ -652,8 +652,8 @@ public final class OpalDeskDaemon implements Runnable {
             // receiver's soft keyboard — even if Android 16 opened a fallback IME on the sender phone!
             if (ImmsDumpInspector.shouldTriggerRemoteCastIme(
                     snap, displayId, lastHandledImmsShowSeq.get(), tapDownUptimeMs, nowUptime)) {
+                if (!imeProbes.finish(gen)) return;
                 lastHandledImmsShowSeq.set(snap.latestShowSeq);
-                imeProbeGen.compareAndSet(gen, gen + 1L);
                 int rawType = snap.effectiveInputType(displayId);
                 int hostType = ImmsDumpInspector.sanitizeHostInputType(rawType);
                 System.out.println("OPALDESK_REMOTE_IME_FORWARD win=" + windowId
@@ -671,10 +671,10 @@ public final class OpalDeskDaemon implements Runnable {
         if (snap.inputShown && !bridgeOverShown) {
             // Native cross-display fallback IME opened cleanly on Display 0 (e.g. local DeX or
             // non-touch external monitor in AUTO/FALLBACK_HOST mode) — do not interfere.
+            if (!imeProbes.finish(gen)) return;
             if (snap.latestShowSeq > lastHandledImmsShowSeq.get()) {
                 lastHandledImmsShowSeq.set(snap.latestShowSeq);
             }
-            imeProbeGen.compareAndSet(gen, gen + 1L);
             return;
         }
 
@@ -683,9 +683,8 @@ public final class OpalDeskDaemon implements Runnable {
                         snap, displayId, lastHandledImmsShowSeq.get(), tapDownUptimeMs, nowUptime)
                 : ImmsDumpInspector.shouldTriggerHostImeBridge(
                         snap, displayId, lastHandledImmsShowSeq.get(), tapDownUptimeMs, nowUptime);
-        if (shouldTrigger) {
+        if (shouldTrigger && imeProbes.finish(gen)) {
             lastHandledImmsShowSeq.set(snap.latestShowSeq);
-            imeProbeGen.compareAndSet(gen, gen + 1L);
             int rawType = snap.effectiveInputType(displayId);
             int hostType = ImmsDumpInspector.sanitizeHostInputType(rawType);
             System.out.println("OPALDESK_IME_AUTO_BRIDGE win=" + windowId

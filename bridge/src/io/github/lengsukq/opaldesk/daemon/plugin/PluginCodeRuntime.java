@@ -9,9 +9,8 @@ import java.io.IOException;
 
 /** Only verified official bytes reach the fixed entry points. Signed code is trusted, not sandboxed. */
 public final class PluginCodeRuntime {
-    private static final String MOONLIGHT = "io.github.lengsukq.opaldesk.extensions.moonlight.MoonlightExtensionImpl";
-    private static final String IPV6 = "io.github.lengsukq.opaldesk.extensions.ipv6.Ipv6ExtensionImpl";
-    private static final String CARPLAY = "io.github.lengsukq.opaldesk.extensions.carplay.CarPlayExtensionImpl";
+    private static final String MOONLIGHT = OfficialPluginVerifier.Id.MOONLIGHT.entry;
+    private static final String IPV6 = OfficialPluginVerifier.Id.IPV6.entry;
     private static volatile MoonlightExtension moonlight;
     private static volatile Ipv6Extension ipv6;
     private PluginCodeRuntime() {}
@@ -34,8 +33,13 @@ public final class PluginCodeRuntime {
         switch(id){
             case MOONLIGHT:return prepareMoonlight(payload,signedApi);
             case IPV6:return prepareIpv6(payload);
-            case CARPLAY:return prepare(payload,id.value,CARPLAY,
-                    io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionExtension.class,signedApi);
+            case CARPLAY:
+                if (signedApi == 2) return prepare(payload,id.value,id.entry,
+                        io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionExtension.class,signedApi);
+                // API 3 has a companion entry and a media provider.
+            case ICCOA:
+                return prepare(payload,id.value,id.entry,
+                        io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionProvider.class,signedApi);
             default:throw new IOException("Unknown plugin");
         }
     }

@@ -1,5 +1,6 @@
 package io.github.lengsukq.opaldesk.ui
 
+import io.github.lengsukq.opaldesk.settings.SettingId
 import android.view.Display
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -25,6 +26,7 @@ import io.github.lengsukq.opaldesk.installOfficialPlugin
 import io.github.lengsukq.opaldesk.verifyOfficialPluginManifest
 import io.github.lengsukq.opaldesk.uninstallOfficialPlugin
 import io.github.lengsukq.opaldesk.plugins.OfficialPluginCatalog
+import io.github.lengsukq.opaldesk.plugins.ProjectionConnectionService
 import io.github.lengsukq.opaldesk.plugins.OfficialPluginDownloads
 import io.github.lengsukq.opaldesk.plugins.OfficialPluginImport
 import io.github.lengsukq.opaldesk.plugins.OfficialPluginUpdateChecker
@@ -45,6 +47,7 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf(OfficialPluginState()) }
     val busy by OfficialPluginUpdateChecker.activeOperation.collectAsState()
+    val projection by ProjectionConnectionService.status.collectAsState()
     val releases by OfficialPluginUpdateChecker.releaseFlow.collectAsState()
     var operationJob by remember { mutableStateOf<Job?>(null) }
     var installing by remember { mutableStateOf(false) }
@@ -81,6 +84,7 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
 
     fun operation(id: String, remove: Boolean, localUri: Uri? = null) {
         val descriptor = OfficialPluginCatalog.find(id) ?: return
+        if (ProjectionConnectionService.status.value.owns(descriptor.key)) return
         if ((!remove && localUri==null && descriptor.localOnly) || busy != null || !connected || !onPhone || !descriptor.supported(state) ||
             (if (remove) descriptor.removalBlocked(state) else descriptor.updateBlocked(state, remote))) return
         val release = if (remove || localUri != null) null else releases[id] ?: return
@@ -181,6 +185,7 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
                     ) {
                         OpalText(
                             text = if (isZh) "官方插件中心" else "Official plugins",
+                            modifier = Modifier.settingSearchHighlight(SettingId.PLUGIN_CENTER),
                             fontSize = 16.sp,
                             fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                         )
@@ -235,12 +240,14 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
 
         plugins.forEach { plugin ->
             key(plugin.id) {
+                val inUse = projection.owns(plugin.key)
                 val version = plugin.version(state)
                 val bundled = plugin.bundled(state)
                 val supported = plugin.supported(state)
                 val latest = if(plugin.localOnly) OfficialPluginVersion.UNKNOWN else releases[plugin.id]?.version ?: OfficialPluginVersion.UNKNOWN
                 val hasUpdate = OfficialPluginVersion.hasUpdate(version, latest)
                 val note = when {
+                    plugin.key.connector != null -> if (isZh) "本地实验插件，请在驻车时配对和操作。" else "Local experiment. Pair and interact only while parked."
                     plugin.localOnly -> if(isZh) "实验包仅供安装验证，暂不支持连接原厂车机。" else "Lab package for installation verification; vehicle connection is not available."
                     plugin.id == "moonlight" && state.restartRequired ->
                         if (isZh) "原生库已加载，更新或卸载前请重启引擎。" else "Restart the engine before updating or removing the loaded library."
@@ -255,7 +262,13 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
                     else -> ""
                 }
                 MacGlassSectionCard(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().settingSearchHighlight(
+                        when (plugin.id) {
+                            "moonlight" -> SettingId.MOONLIGHT
+                            "ipv6" -> SettingId.IPV6
+                            else -> null
+                        },
+                    ),
                     accentBorder = when {
                         version == -2L -> OpalPalette.AccentDanger
                         hasUpdate -> OpalPalette.AccentBlue
@@ -266,8 +279,8 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         OfficialPluginRow(
                             plugin.title(isZh), version, latest, plugin.description(isZh), note, isZh,
-                            !plugin.localOnly && connected && onPhone && busy == null && supported && !plugin.updateBlocked(state, remote),
-                            connected && onPhone && busy == null && supported && !plugin.removalBlocked(state),
+                            !plugin.localOnly && connected && onPhone && busy == null && supported && !inUse && !plugin.updateBlocked(state, remote),
+                            connected && onPhone && busy == null && supported && !inUse && !plugin.removalBlocked(state),
                             { operation(plugin.id, false) }, { confirmRemove = plugin.id },
                             bundled = bundled, supported = supported,
                         )
@@ -275,7 +288,7 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
                             OpalButton(
                                 label = if (isZh) "导入本地插件包" else "Import local plugin",
                                 compact = true, filled = false,
-                                enabled = busy == null && importId == null && !plugin.updateBlocked(state, remote),
+                                enabled = busy == null && importId == null && !inUse && !plugin.updateBlocked(state, remote),
                                 onClick = { importId = plugin.id; importLauncher.launch(arrayOf("*/*")) },
                             )
                         }
@@ -290,6 +303,9 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
                                 onClick = { expanded = if (expanded == plugin.id) null else plugin.id },
                             )
                             if (expanded == plugin.id) {
+                                if (plugin.key.connector != null && onPhone && (busy != plugin.id || inUse)) {
+                                    ProjectionPanel(plugin.key, version, isZh)
+                                }
                                 RegisteredPluginSettings(plugin.id, version, bundled, connected, isZh)
                             }
                         }
@@ -319,7 +335,7 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
                                     OpalButton(
                                         label = if (isZh) "确认卸载" else "Confirm uninstall",
                                         compact = true,
-                                        enabled = busy == null && onPhone && !plugin.removalBlocked(state),
+                                        enabled = busy == null && onPhone && !inUse && !plugin.removalBlocked(state),
                                         onClick = { confirmRemove = null; expanded = null; operation(plugin.id, true) },
                                     )
                                 }

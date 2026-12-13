@@ -2,7 +2,6 @@ package io.github.lengsukq.opaldesk.extensions.moonlight;
 
 import io.github.lengsukq.opaldesk.daemon.stream.gamestream.*;
 import io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionResources;
-import io.github.lengsukq.opaldesk.daemon.stream.GameStreamEncoderCapabilities;
 
 import android.os.SystemClock;
 import android.view.InputDevice;

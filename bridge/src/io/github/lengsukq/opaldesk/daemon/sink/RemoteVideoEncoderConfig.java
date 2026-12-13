@@ -1,7 +1,6 @@
 package io.github.lengsukq.opaldesk.daemon.sink;
 
 import android.media.MediaCodecInfo;
-import android.media.MediaCodecList;
 import android.media.MediaFormat;
 import android.os.Build;
 
@@ -31,24 +30,12 @@ final class RemoteVideoEncoderConfig {
     static List<SelectedEncoder> selectAv1Encoders() {
         List<SelectedEncoder> result = new ArrayList<>();
         if (Build.VERSION.SDK_INT < 29) return result;
-        try {
-            for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
-                try {
-                    if (!info.isEncoder() || !info.isHardwareAccelerated() || info.isSoftwareOnly()) continue;
-                    String type = matchSupportedType(info, "video/av01");
-                    if (type == null) continue;
-                    MediaCodecInfo.CodecCapabilities caps = info.getCapabilitiesForType(type);
-                    boolean main8 = false, surface = false;
-                    for (MediaCodecInfo.CodecProfileLevel pl : caps.profileLevels) {
-                        if (pl.profile == MediaCodecInfo.CodecProfileLevel.AV1ProfileMain8) main8 = true;
-                    }
-                    for (int color : caps.colorFormats) {
-                        if (color == MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface) surface = true;
-                    }
-                    if (surface && (main8 || caps.profileLevels.length == 0)) result.add(buildSelectedEncoder(info, type));
-                } catch (RuntimeException ignored) { }
-            }
-        } catch (RuntimeException ignored) { }
+        for (var info : EncoderInventory.current().hardware(EncoderInventory.AV1)) {
+            try {
+                String type = matchSupportedType(info, EncoderInventory.AV1);
+                if (type != null) result.add(buildSelectedEncoder(info, type));
+            } catch (RuntimeException ignored) {}
+        }
         return result;
     }
 
@@ -91,13 +78,19 @@ final class RemoteVideoEncoderConfig {
         }
     }
 
+    static SelectedEncoder selectPreferredEncoder(String mime, int width, int height, float fps, int kbps) {
+        MediaCodecInfo matched = EncoderInventory.current().preferred(mime, width, height, fps, kbps);
+        if (matched != null) return buildSelectedEncoder(matched, mime);
+        // Preserve the established configure/start fallback for unreliable vendor reports.
+        return selectPreferredEncoder(mime);
+    }
+
     static SelectedEncoder selectPreferredEncoder(String mime) {
         boolean av1 = "video/av01".equals(mime);
         try {
-            MediaCodecList list = new MediaCodecList(MediaCodecList.REGULAR_CODECS);
             MediaCodecInfo swFallback = null;
             String swMatchedType = null;
-            for (MediaCodecInfo info : list.getCodecInfos()) {
+            for (MediaCodecInfo info : EncoderInventory.current().encoders()) {
                 if (!info.isEncoder()) continue;
                 String matchedType = matchSupportedType(info, mime);
                 if (matchedType == null) continue;

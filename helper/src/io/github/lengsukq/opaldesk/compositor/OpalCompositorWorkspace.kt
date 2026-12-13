@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Density
@@ -76,6 +77,7 @@ internal fun OpalCompositorWorkspace(
     externalNavigationController: ExternalNavigationController? = null,
 ) {
     val ctx = LocalContext.current
+    val hostView = LocalView.current
     val scope = rememberCoroutineScope {
         io.github.lengsukq.opaldesk.DesktopSessionCoordinator.commandContext(renderGrant)
     }
@@ -102,11 +104,12 @@ internal fun OpalCompositorWorkspace(
             ui.stage.ghosts = emptyList()
         }
     }
-    LaunchedEffect(renderGrant) {
+    LaunchedEffect(renderGrant, extSession.displayId, hostView) {
         // A composed workspace is ready to host windows; this is not an app first-frame guarantee.
         if (renderGrant != null) {
             androidx.compose.runtime.withFrameNanos { }
-            io.github.lengsukq.opaldesk.DesktopSessionCoordinator.reportRendererReady(renderGrant)
+            val displayId = hostView.display?.takeIf { it.isValid }?.displayId ?: -1
+            io.github.lengsukq.opaldesk.DesktopSessionCoordinator.reportRendererReady(renderGrant, displayId)
         }
     }
     LaunchedEffect(status.connected) {
@@ -630,7 +633,8 @@ private fun WorkspaceSpotlightHost(
     onOpenConsoleSection: ((tabIndex: Int, sectionKey: String) -> Unit)?,
 ) {
     val ctx = LocalContext.current
-    val desktopCaptureWindow = LocalDesktopCaptureWindow.current
+    val desktopCaptureWindow = LocalDesktopCaptureWindow.current ?: ControlCenterActions.findActivity(ctx)?.window
+    val queueDesktopScreenshot = rememberAfterOverlayExit { ui.showSpotlight || ui.showControlCenter }
     val scope = rememberDesktopCommandScope()
 
     val status by BridgeClient.statusFlow.collectAsState()
@@ -804,14 +808,7 @@ private fun WorkspaceSpotlightHost(
                     val entry = appsByKey[item.appKey]
                         ?: InstalledAppEntry(item.pkg, item.activityClass, item.label, item.userId, item.profileType)
                     ui.showSpotlight = false
-                    AppPrefs.recordAppLaunch(ctx, entry.appKey)
-                    scope.launch(Dispatchers.IO) {
-                        BridgeClient.openWindow(
-                            entry.pkg,
-                            entry.activityClass,
-                            userId = entry.userId,
-                        )
-                    }
+                    launchOrFocusSpotlightApp(ctx, scope, ui, BridgeClient.sceneFlow.value, entry)
                 },
 
                 modifier = drawerModifier,
@@ -824,7 +821,7 @@ private fun WorkspaceSpotlightHost(
                 scope = scope,
                 ui = ui,
                 status = status,
-                scene = scene,
+                scene = BridgeClient.sceneFlow.value,
                 remote = remote,
                 curExtDisplay = curExtDisplay,
                 appsByKey = appsByKey,
@@ -843,6 +840,7 @@ private fun WorkspaceSpotlightHost(
                 onOpenConsole = onOpenConsole,
                 onOpenConsoleSection = onOpenConsoleSection,
                 desktopCaptureWindow = desktopCaptureWindow,
+                queueDesktopScreenshot = queueDesktopScreenshot,
             )
         },
         onDismiss = { ui.dismissSpotlightLayer() },

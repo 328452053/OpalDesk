@@ -6,11 +6,13 @@ import os
 from pathlib import Path
 import struct
 import re
+import runpy
 import subprocess
 import tempfile
 
 MAX_PAYLOAD = 32 * 1024 * 1024
-HOST_APIS = {"moonlight": 2, "ipv6": 1, "carplay": 2}
+POLICY = runpy.run_path(str(Path(__file__).with_name("plugin-policy.py")))["POLICY"]
+HOST_APIS = {name: item["hostApi"] for name, item in POLICY.items()}
 MAX_DEX = 2 * 1024 * 1024
 MAX_NATIVE = 4 * 1024 * 1024
 
@@ -43,12 +45,16 @@ def main():
     parser.add_argument("--key", type=Path, required=True, help="External EC release signing key (PEM)")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--manifest", type=Path, help="Signed release metadata sidecar; defaults to OUTPUT.manifest")
+    parser.add_argument("--experimental-iccoa", action="store_true")
     args = parser.parse_args()
+    if (args.id == "iccoa") != args.experimental_iccoa:
+        parser.error("ICCOA requires --experimental-iccoa")
     if (args.id == "carplay") != args.experimental_carplay:
         parser.error("CarPlay packaging requires explicit --experimental-carplay")
     if not 1 <= args.version <= 999999999:
         parser.error("version code must be in 1..999999999")
-    if (args.id == "moonlight") != (args.native is not None) or args.abi != ("arm64-v8a" if args.id == "moonlight" else "any"):
+    trusted = POLICY[args.id]
+    if (trusted["native"] is not None) != (args.native is not None) or args.abi != trusted["abi"]:
         parser.error("Moonlight requires arm64 native code; other plugins require only DEX")
     with args.dex.open("rb") as source:
         dex = source.read(MAX_DEX + 1)
@@ -61,8 +67,8 @@ def main():
         if not 64 <= len(native) <= MAX_NATIVE or native[:6] != b"\x7fELF\x02\x01" or native[16:20] != b"\x03\x00\xb7\x00":
             parser.error("invalid arm64 ELF")
     payload = b"OPC2" + struct.pack(">II", len(dex), len(native)) + dex + native
-    if args.id == "ipv6" and len(payload) > 256 * 1024 - 2048:
-        parser.error("IPv6 package exceeds bounded Helper transfer")
+    if len(payload) > trusted["maxDownloadBytes"] - 2048:
+        parser.error(f"{args.id}: package exceeds bounded Helper transfer")
     if not 1 <= len(payload) <= MAX_PAYLOAD:
         parser.error("payload size out of bounds")
     manifest = args.manifest or Path(str(args.output) + ".manifest")

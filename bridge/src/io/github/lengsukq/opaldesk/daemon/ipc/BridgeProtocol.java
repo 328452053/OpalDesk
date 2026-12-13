@@ -113,6 +113,8 @@ public final class BridgeProtocol {
     public static final int TX_GET_BETA_PERIPHERAL_STATE = 94;
     public static final int TX_GET_GAMESTREAM_STATE = 85;
     public static final int TX_GAMESTREAM_COMMAND = 86;
+    public static final int TX_PROJECTION_CONNECTOR = 117;
+    public static final int TX_PROJECTION_START = 118;
     public static final int TX_OFFICIAL_PLUGIN_STATE = 87;
     public static final int TX_OFFICIAL_PLUGIN_INSTALL = 88;
     public static final int TX_OFFICIAL_PLUGIN_UNINSTALL = 89;

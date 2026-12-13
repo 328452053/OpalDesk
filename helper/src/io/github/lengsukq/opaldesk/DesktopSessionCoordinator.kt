@@ -73,12 +73,13 @@ internal object DesktopSessionCoordinator {
     @Synchronized fun mustWaitForRemoteHandoff(displayId: Int): Boolean =
         displayId > 0 && grant?.remoteDisplayId?.let { it > 0 && it != displayId } == true
 
-    fun reportRendererReady(value: DesktopRenderGrant) {
+    fun reportRendererReady(value: DesktopRenderGrant, actualDisplayId: Int) {
         BridgeClient.ioExec.execute {
             if (!isCurrent(value)) return@execute
             val accepted = BridgeClient.transact(value.daemon, BridgeProtocol.Tx.DESKTOP_RENDERER_READY, false, { p ->
                 p.writeStrongBinder(value.owner)
                 p.writeLong(value.generation)
+                p.writeInt(actualDisplayId)
             }) { it.readInt() != 0 }
             OpalLogStore.i("DesktopSession", "RendererReady generation=${value.generation} accepted=$accepted")
             if (accepted == true) BridgeClient.mainHandler.post {

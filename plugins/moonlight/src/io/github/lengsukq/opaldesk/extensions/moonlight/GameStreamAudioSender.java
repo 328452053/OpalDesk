@@ -2,7 +2,6 @@ package io.github.lengsukq.opaldesk.extensions.moonlight;
 
 import io.github.lengsukq.opaldesk.daemon.stream.gamestream.*;
 
-import io.github.lengsukq.opaldesk.daemon.audio.AudioStreamCapturer;
 import java.util.ArrayDeque;
 import java.util.Objects;
 import java.util.function.Consumer;
@@ -13,7 +12,7 @@ import java.util.function.Consumer;
  * assigns RTP sequence numbers and timestamps.
  * The session owner is responsible for exclusive audio capture and stopping AudioRecord.
  */
-public final class GameStreamAudioSender implements AudioStreamCapturer.PcmListener, io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionResources.PcmListener, AutoCloseable {
+public final class GameStreamAudioSender implements io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionResources.PcmListener, AutoCloseable {
     private static final int ENCODED_CAPACITY = 3;
     private final Object lock = new Object();
     private final GameStreamPcmBuffer pcmBuffer;
@@ -70,7 +69,7 @@ public final class GameStreamAudioSender implements AudioStreamCapturer.PcmListe
     public GameStreamAudioSender(GameStreamUdpChannel channel, byte[] key, int keyId,
             int durationMs, int bitrate, Runnable onPeerReady, Consumer<String> failure) throws Exception {
         this(channel, key, keyId, durationMs, bitrate, onPeerReady, failure,
-                b -> io.github.lengsukq.opaldesk.daemon.plugin.PluginCodeRuntime.moonlight().createJavaOpus(b));
+                JavaOpusFallback::new);
     }
 
     GameStreamAudioSender(GameStreamUdpChannel channel, byte[] key, int keyId,

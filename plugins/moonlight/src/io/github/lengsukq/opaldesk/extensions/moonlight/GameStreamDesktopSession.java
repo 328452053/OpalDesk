@@ -1,12 +1,10 @@
 package io.github.lengsukq.opaldesk.extensions.moonlight;
 
 import io.github.lengsukq.opaldesk.daemon.stream.gamestream.*;
-import io.github.lengsukq.opaldesk.daemon.stream.GameStreamDesktopResources;
 import io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionResources;
 import io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionCapabilities;
 
 import android.content.Context;
-import io.github.lengsukq.opaldesk.daemon.audio.AudioStreamCapturer;
 import java.net.Inet4Address;
 import java.security.SecureRandom;
 import java.util.Arrays;
@@ -16,7 +14,7 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /** One authenticated launch owns every media resource until cleanup finishes. */
-final class GameStreamDesktopSession implements GameStreamRtspNegotiation.Backend, io.github.lengsukq.opaldesk.daemon.plugin.sdk.MoonlightSession {
+final class GameStreamDesktopSession implements GameStreamRtspNegotiation.Backend, io.github.lengsukq.opaldesk.daemon.plugin.sdk.MoonlightSession.V3 {
     final String fingerprint;
     private final ProjectionResources desktop;
     private final Context context;
@@ -59,8 +57,9 @@ final class GameStreamDesktopSession implements GameStreamRtspNegotiation.Backen
 
     public synchronized String open() throws Exception {
         if (closing.get() || rtsp!=null) throw new IllegalStateException("Launch unavailable");
-        var negotiation=new GameStreamRtspNegotiation(peer.getHostAddress(),
-                new GameStreamStreamConfig.Limits(capabilities.maxWidth(),capabilities.maxHeight(),capabilities.maxFps(),capabilities.maxBitrateKbps(),capabilities.hevc()),this,new SecureRandom(),()->System.nanoTime()/1_000_000L);
+        var negotiation=new RtspSession(peer.getHostAddress(),
+                GameStreamStreamConfig.Limits.negotiation(capabilities.maxBitrateKbps(), capabilities.hevc()),
+                this, new SecureRandom(), () -> System.nanoTime() / 1_000_000L);
         audioChannel=new GameStreamUdpChannel(bind,48000,peer,negotiation.pingPayload(GameStreamRtspNegotiation.Track.AUDIO));
         videoChannel=new GameStreamUdpChannel(bind,47998,peer,negotiation.pingPayload(GameStreamRtspNegotiation.Track.VIDEO));
         videoChannel.preferVideo();
@@ -104,7 +103,7 @@ final class GameStreamDesktopSession implements GameStreamRtspNegotiation.Backen
     @Override public synchronized boolean play() {
         if(closing.get()||playing||video==null||capture==null||!desktop.isReady())return false;
         wifiLatency.acquire(context);
-        if(!capture.start(splitAudio,splitAudio?audioUids.get():null))
+        if(!startPcm())
             System.err.println("OPALDESK_GAMESTREAM_AUDIO_SILENCE");
         if(closing.get())return false;
         audio.start();video.start();control.start();
@@ -120,7 +119,7 @@ final class GameStreamDesktopSession implements GameStreamRtspNegotiation.Backen
     private synchronized void retryCapture(){
         if(closing.get()||!playing||capture==null)return;
         if(!capture.isActive()) {
-            try { capture.start(splitAudio,splitAudio?audioUids.get():null); }
+            try { startPcm(); }
             catch(RuntimeException ignored){}
         }
         // Reuse the existing maintenance thread; no extra work on PCM capture,
@@ -178,14 +177,21 @@ final class GameStreamDesktopSession implements GameStreamRtspNegotiation.Backen
         catch(InterruptedException e){Thread.currentThread().interrupt();return false;}
     }
     int displayId(){return closing.get()?-1:desktop.displayId();}
-    public GameStreamDesktopResources.Geometry geometry(){
-        var g=closing.get()?null:desktop.geometry();
-        if(g==null)return null;
-        return g instanceof GameStreamDesktopResources.Geometry?(GameStreamDesktopResources.Geometry)g:new GameStreamDesktopResources.Geometry(g.displayId,g.width,g.height,g.dpi,g.fps);
+    @Override public ProjectionResources.Geometry projectionGeometry() {
+        return closing.get() ? null : desktop.geometry();
     }
 
-    public synchronized void syncAudioUids(){
-        if(!closing.get()&&playing&&splitAudio&&capture!=null)capture.updateTargetUids(audioUids.get());
+    private boolean startPcm() {
+        if (capture instanceof ProjectionResources.RoutedPcmCapture)
+            return ((ProjectionResources.RoutedPcmCapture) capture).startGranted();
+        return capture.start(splitAudio, splitAudio ? audioUids.get() : null);
+    }
+
+    @Override public synchronized void syncAudioUids() {
+        // New hosts revalidate scope directly even when a protocol is suspended.
+        if (!closing.get() && playing && splitAudio && capture != null
+                && !(capture instanceof ProjectionResources.RoutedPcmCapture))
+            capture.updateTargetUids(audioUids.get());
     }
 
     private void fail(String reason){

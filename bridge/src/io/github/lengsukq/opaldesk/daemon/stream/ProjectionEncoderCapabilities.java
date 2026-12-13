@@ -1,62 +1,60 @@
 package io.github.lengsukq.opaldesk.daemon.stream;
 
-import android.media.MediaCodecInfo;
-import android.media.MediaCodecList;
 import io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionCapabilities;
 import io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionResources.VideoProfile;
-import java.util.ArrayList;
-import java.util.List;
+import io.github.lengsukq.opaldesk.daemon.sink.EncoderInventory;
 
-/** Advertise only SDR surface hardware encoder modes reported by this device. */
+/** Advertised modes and the actual hardware selector share the same inventory. */
 final class ProjectionEncoderCapabilities implements ProjectionCapabilities {
-    private final List<MediaCodecInfo.VideoCapabilities> avc=new ArrayList<>();
-    private final List<MediaCodecInfo.VideoCapabilities> hevc=new ArrayList<>();
-    private final List<MediaCodecInfo.VideoCapabilities> av1=new ArrayList<>();
-    private int maxW=1920,maxH=1080,maxFps=60,maxHevcPixels;
-    static ProjectionEncoderCapabilities detect(){
-        var out=new ProjectionEncoderCapabilities();
-        for(var info:new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()){
-            if(!info.isEncoder()||!info.isHardwareAccelerated())continue;
-            for(String mime:info.getSupportedTypes()){
-                List<MediaCodecInfo.VideoCapabilities> list;
-                if("video/avc".equalsIgnoreCase(mime))list=out.avc;
-                else if("video/hevc".equalsIgnoreCase(mime))list=out.hevc;
-                else if("video/av01".equalsIgnoreCase(mime))list=out.av1;
-                else continue;
-                try{
-                    var caps=info.getCapabilitiesForType(mime);
-                    boolean surface=false;
-                    for(int format:caps.colorFormats)if(format==MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)surface=true;
-                    if(surface&&caps.getVideoCapabilities()!=null)list.add(caps.getVideoCapabilities());
-                }catch(RuntimeException ignored){}
-            }
-        }
-        for(int[] mode:new int[][]{{1280,720},{1920,1080},{2560,1440},{3840,2160}}){
-            for(int fps:new int[]{30,60,90,120}){
-                boolean a=supports(out.avc,mode[0],mode[1],fps);
-                boolean h=supports(out.hevc,mode[0],mode[1],fps);
-                if(a||h){
-                    out.maxW=Math.max(out.maxW,mode[0]);
-                    out.maxH=Math.max(out.maxH,mode[1]);
-                    out.maxFps=Math.max(out.maxFps,fps);
+    @FunctionalInterface interface Probe {
+        boolean supports(String mime, int width, int height, double fps, int kbps);
+    }
+    private static final int POLICY_MAX_KBPS = 80_000;
+    private final Probe probe;
+    private final boolean available;
+    private int maxW, maxH, maxFps, maxHevcPixels, fpsAtMaxSize;
+
+    static ProjectionEncoderCapabilities detect() {
+        return new ProjectionEncoderCapabilities(EncoderInventory.current()::supports);
+    }
+
+    ProjectionEncoderCapabilities(Probe probe) {
+        this.probe = probe;
+        boolean baseline = false;
+        for (int[] mode : new int[][] {{960,540},{1280,720},{1920,1080},{2560,1440},{3840,2160}}) {
+            for (int fps : new int[]{30,60,90,120}) {
+                int w = mode[0], h = mode[1];
+                boolean avc = probe.supports(EncoderInventory.AVC, w, h, fps, 0);
+                boolean hevc = probe.supports(EncoderInventory.HEVC, w, h, fps, 0);
+                if (avc && w <= 1920) baseline = true;
+                if (avc || hevc) {
+                    maxW = w;
+                    maxH = h;
+                    fpsAtMaxSize = fps;
+                    maxFps = Math.max(maxFps, fps);
                 }
-                if(h)out.maxHevcPixels=Math.max(out.maxHevcPixels,mode[0]*mode[1]);
+                if (hevc) maxHevcPixels = Math.max(maxHevcPixels, w * h);
             }
         }
-        return out;
+        available = baseline;
     }
-    private static boolean supports(List<MediaCodecInfo.VideoCapabilities> list,int w,int h,int fps){
-        for(var cap:list)try{if(cap.areSizeAndRateSupported(w,h,fps))return true;}catch(RuntimeException ignored){}
-        return false;
+
+    public boolean available() { return available; }
+
+    @Override public boolean supports(VideoProfile profile) {
+        if (profile == null || profile.bitrateKbps > POLICY_MAX_KBPS) return false;
+        String mime = profile.codec == VideoProfile.H264 ? EncoderInventory.AVC :
+                profile.codec == VideoProfile.AV1 ? EncoderInventory.AV1 : EncoderInventory.HEVC;
+        return probe.supports(mime, profile.width, profile.height, profile.fps, profile.bitrateKbps);
     }
-    public boolean available(){return supports(avc,1280,720,30)||supports(avc,1920,1080,30);}
-    public boolean supports(VideoProfile config){
-        return config!=null&&supports(config.codec==VideoProfile.H264?avc:config.codec==VideoProfile.AV1?av1:hevc,config.width,config.height,config.fps);
-    }
-    public int maxWidth(){return maxW;}
-    public int maxHeight(){return maxH;}
-    public int maxFps(){return maxFps;}
-    public int maxBitrateKbps(){return 80_000;}
-    public boolean hevc(){return maxHevcPixels>0;}
-    public int hevcPixels(){return maxHevcPixels;}
+
+    // Sampled for display only. The protocol parser has independent safety bounds;
+    // prepare() calls supports() on the actual profile including its bitrate.
+    public int maxWidth() { return maxW; }
+    public int maxHeight() { return maxH; }
+    public int maxFps() { return maxFps; }
+    int fpsAtMaxSize() { return fpsAtMaxSize; }
+    public int maxBitrateKbps() { return POLICY_MAX_KBPS; }
+    public boolean hevc() { return maxHevcPixels > 0; }
+    public int hevcPixels() { return maxHevcPixels; }
 }

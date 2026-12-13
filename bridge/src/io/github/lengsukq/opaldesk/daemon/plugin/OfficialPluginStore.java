@@ -118,19 +118,23 @@ public final class OfficialPluginStore {
 
     /** Export only a committed, re-verified IPv6 package, never a caller-selected path. */
     public synchronized byte[] exportIpv6(long expectedVersion) throws IOException, GeneralSecurityException {
-        var id = OfficialPluginVerifier.Id.IPV6;
+        return exportPackage(OfficialPluginVerifier.Id.IPV6, expectedVersion);
+    }
+
+    synchronized byte[] exportPackage(OfficialPluginVerifier.Id id, long expectedVersion) throws IOException, GeneralSecurityException {
+        if (id != OfficialPluginVerifier.Id.IPV6 && id.connector == null) throw new IOException("No Helper entry");
         recover(id);
         Floor record = floor(id);
         Path file = path(id);
-        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Missing IPv6 plugin");
+        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Missing plugin");
         byte[] bytes;
         try (InputStream input = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
-            bytes = io.github.lengsukq.opaldesk.daemon.util.BoundedInput.readUpTo(input, OfficialPluginCodePayload.MAX_IPV6_PACKAGE + 1);
+            bytes = io.github.lengsukq.opaldesk.daemon.util.BoundedInput.readUpTo(input, id.maxDownloadBytes + 1);
         }
-        if (bytes.length > OfficialPluginCodePayload.MAX_IPV6_PACKAGE) throw new IOException("IPv6 plugin too large");
+        if (bytes.length > id.maxDownloadBytes) throw new IOException("Plugin too large");
         var pkg = OfficialPluginPackage.read(new java.io.ByteArrayInputStream(bytes), trustedKey, id, abi, expectedVersion);
         if (pkg.manifest.version != expectedVersion || !record.matches(pkg.manifest)
-                || !"any".equals(pkg.manifest.abi) || pkg.manifest.size > OfficialPluginCodePayload.MAX_IPV6)
+                || !"any".equals(pkg.manifest.abi) || pkg.manifest.size > OfficialPluginCodePayload.maxPayload(id))
             throw new GeneralSecurityException("Plugin export version mismatch");
         return bytes;
     }

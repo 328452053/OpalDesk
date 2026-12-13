@@ -38,6 +38,25 @@ public class OfficialPluginVerifierTest {
         assertThrows(GeneralSecurityException.class,()->verifyManifest(legacy,sign(upgraded,key),key.getPublic(),Id.MOONLIGHT,"arm64-v8a",1));
     }
 
+    @Test public void narrowSdkNeedsNewSignedHostApiAndPreservesOldMoonlight() throws Exception {
+        var plugin = new io.github.lengsukq.opaldesk.extensions.moonlight.MoonlightExtensionImpl();
+        org.junit.Assert.assertEquals(3, plugin.apiVersion());
+        org.junit.Assert.assertEquals(Id.MOONLIGHT.hostApi, plugin.apiVersion());
+        org.junit.Assert.assertTrue(plugin.apiVersion() > PROJECTION_API);
+        KeyPair keys = key();
+        var current = record(Id.MOONLIGHT, 4, plugin.apiVersion(), "arm64-v8a");
+        verifyManifest(current, sign(current, keys), keys.getPublic(), Id.MOONLIGHT, "arm64-v8a", 1);
+        var older = record(Id.MOONLIGHT, 4, PROJECTION_API, "arm64-v8a");
+        verifyManifest(older, sign(older, keys), keys.getPublic(), Id.MOONLIGHT, "arm64-v8a", 1);
+        assertThrows(GeneralSecurityException.class, () ->
+                verifyManifest(older, sign(current, keys), keys.getPublic(), Id.MOONLIGHT, "arm64-v8a", 1));
+        org.junit.Assert.assertFalse(supportsApi(Id.IPV6, plugin.apiVersion()));
+        org.junit.Assert.assertTrue(supportsApi(Id.CARPLAY, 3));
+        org.junit.Assert.assertFalse(supportsApi(Id.CARPLAY, 4));
+        assertThrows(GeneralSecurityException.class, () ->
+                verifyManifest(current, sign(current, keys), keys.getPublic(), Id.CARPLAY, "arm64-v8a", 1));
+    }
+
     private static KeyPair key() throws Exception {
         KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
         generator.initialize(new ECGenParameterSpec("secp256r1"));
@@ -79,7 +98,7 @@ public class OfficialPluginVerifierTest {
                 record, sig, key.getPublic(), Id.MOONLIGHT, "x86_64", 1));
         assertThrows(GeneralSecurityException.class, () -> verifyManifest(
                 record, sig, key.getPublic(), Id.MOONLIGHT, "arm64-v8a", 3));
-        Manifest future = record(Id.MOONLIGHT, 2, PROJECTION_API + 1, "arm64-v8a");
+        Manifest future = record(Id.MOONLIGHT, 2, Id.MOONLIGHT.hostApi + 1, "arm64-v8a");
         assertThrows(GeneralSecurityException.class, () -> verifyManifest(
                 future, sign(future, key), key.getPublic(), Id.MOONLIGHT, "arm64-v8a", 1));
     }

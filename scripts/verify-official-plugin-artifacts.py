@@ -6,10 +6,12 @@ import os
 import base64
 from pathlib import Path
 import struct
+import runpy
 import subprocess
 import tempfile
 import zipfile
 
+POLICY = runpy.run_path(str(Path(__file__).with_name("plugin-policy.py")))["POLICY"]
 PREFIX = "Lio/github/lengsukq/opaldesk/extensions/"
 
 
@@ -55,6 +57,9 @@ def contains_dex_string(dex, value):
 
 
 def package(path, expected, key):
+    require(expected in POLICY, "Unknown plugin identity")
+    trusted = POLICY[expected]
+    require(path.stat().st_size <= trusted["maxDownloadBytes"], "Plugin exceeds Helper transfer bound")
     data = path.read_bytes()
     require(data[:4] == b"OPL1", "Invalid package magic")
     pos = 4
@@ -79,9 +84,10 @@ def package(path, expected, key):
     signature = data[pos:pos + sig_size]
     pos += sig_size
     payload = data[pos:]
-    require(expected in ("moonlight", "ipv6", "carplay"), "Unknown plugin identity")
-    require(identity == expected and api in {"moonlight": (1, 2), "ipv6": (1,), "carplay": (2,)}[expected] and 1 <= version <= 999999999, "Wrong plugin identity/API/version")
-    require(abi == ("arm64-v8a" if expected == "moonlight" else "any"), "Wrong ABI")
+    require(identity == expected and trusted["minApi"] <= api <= trusted["hostApi"]
+            and 1 <= version <= 999999999, "Wrong plugin identity/API/version")
+    require(abi == trusted["abi"], "Wrong ABI")
+    require(pos <= 2048 and size <= trusted["maxDownloadBytes"] - 2048, "Oversized plugin section")
     require(path.with_name(path.name + ".manifest").read_bytes() == data[:pos], "Sidecar mismatch")
     require(size == len(payload) and digest == hashlib.sha256(payload).hexdigest(), "Digest mismatch")
     canonical = f"OpalDeskPlugin/1\n{identity}\n{version}\n{api}\n{abi}\n{size}\n{digest}\n".encode("ascii")
@@ -92,17 +98,20 @@ def package(path, expected, key):
                        input=canonical, check=True, capture_output=True)
     require(payload[:4] == b"OPC2", "Wrong code payload")
     dex_size, native_size = struct.unpack_from(">II", payload, 4)
-    require(12 + dex_size + native_size == len(payload), "Bad code section sizes")
+    require(12 + dex_size + native_size == len(payload) and 112 <= dex_size <= 2 * 1024 * 1024
+            and (64 <= native_size <= 4 * 1024 * 1024 if trusted["native"] else native_size == 0),
+            "Bad code section sizes")
     dex = payload[12:12 + dex_size]
     native = payload[12 + dex_size:]
     names = classes(dex)
-    entry = PREFIX + {"moonlight":"moonlight/MoonlightExtensionImpl;","ipv6":"ipv6/Ipv6ExtensionImpl;","carplay":"carplay/CarPlayExtensionImpl;"}[expected]
+    entry = "L" + trusted["entry"].replace(".", "/") + ";"
     require(entry in names, "Missing plugin entry")
     # D8 emits this synthetic annotation for desugared lambda metadata.
     unexpected = names - {"Lcom/android/tools/r8/annotations/LambdaMethod;", "Lcom/android/tools/r8/RecordTag;"}
     codec_prefix = "Lio/github/jaredmdobson/concentus/"
     require(all(name.startswith(PREFIX + expected + "/") or
                 (expected == "moonlight" and name.startswith(codec_prefix)) or
+                (expected == "iccoa" and name.startswith("Lkotlin/")) or
                 (expected == "carplay" and name.startswith(("Lcom/mcarplay/app/", "Lkotlin/", "Lorg/bouncycastle/"))) for name in unexpected),
             "Unexpected class in plugin: " + repr(sorted(unexpected)))
     if expected == "moonlight":
@@ -111,15 +120,18 @@ def package(path, expected, key):
                     "GameStreamAudioSender", "GameStreamInputDecoder", "LanDiscovery"):
             require(PREFIX + "moonlight/" + cls + ";" in names, "Moonlight implementation missing: " + cls)
         require(native[:6] == b"\x7fELF\x02\x01" and native[16:20] == b"\x03\x00\xb7\x00", "Bad native ELF")
+    elif expected == "iccoa":
+        require(not native, "ICCOA must be DEX-only")
+        for cls in ("IccoaConnector", "IccoaAuth", "IccoaRtsp", "UsbMux", "IccoaTsMuxer"):
+            require(PREFIX + "iccoa/" + cls + ";" in names, "Missing ICCOA " + cls)
     elif expected == "ipv6":
         require(not native, "IPv6 must not contain native code")
-        require(len(data) <= 256 * 1024, "IPv6 package exceeds Helper transfer bound")
         for cls in ("DdnsProviderImpl", "DdnsSignatures"):
             require(PREFIX + "ipv6/" + cls + ";" in names, "IPv6 Helper implementation missing: " + cls)
     else:
         require(not native and 112 <= dex_size <= 2 * 1024 * 1024, "Invalid CarPlay DEX-only payload")
         for cls in ("Lcom/mcarplay/app/iap2/Iap2SenderSession;", "Lcom/mcarplay/app/video/VideoSender;",
-                    PREFIX + "carplay/protocol/CarPlayBluetoothLink;"):
+                    PREFIX + "carplay/CarPlayConnector;", PREFIX + "carplay/protocol/CarPlayBluetoothLink;"):
             require(cls in names, "CarPlay protocol implementation missing: " + cls)
     print(f"{expected}: {len(names)} DEX classes, {len(dex)} DEX bytes, {len(native)} native bytes; signed manifest verified")
 
@@ -127,14 +139,14 @@ def package(path, expected, key):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--core", required=True, type=Path)
-    for name in ("moonlight", "ipv6", "carplay", "key"):
+    for name in ("moonlight", "ipv6", "carplay", "iccoa", "key"):
         parser.add_argument("--" + name, type=Path)
     parser.add_argument("--helper", type=Path)
     parser.add_argument("--core-only", action="store_true", help="Verify the actual official APK and daemon without staged plugin packages")
     parser.add_argument("--verify-trust-key", action="store_true", help="Require the configured plugin public key in the actual DEX files")
     args = parser.parse_args()
     if args.core_only:
-        if not args.helper or any((args.moonlight, args.ipv6, args.carplay, args.key)):
+        if not args.helper or any((args.moonlight, args.ipv6, args.carplay, args.iccoa, args.key)):
             parser.error("--core-only requires --helper and no plugin package arguments")
     elif not all((args.moonlight, args.ipv6, args.key)):
         parser.error("--moonlight, --ipv6 and --key are required unless --core-only is used")
@@ -182,6 +194,8 @@ def main():
     if not args.core_only:
         package(args.moonlight, "moonlight", args.key)
         package(args.ipv6, "ipv6", args.key)
+        if args.iccoa:
+            package(args.iccoa, "iccoa", args.key)
         if args.carplay:
             package(args.carplay, "carplay", args.key)
 

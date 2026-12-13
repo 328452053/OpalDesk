@@ -39,6 +39,10 @@ public final class GameStreamStreamConfig {
             this.hevc = hevc;
         }
         public static Limits p0() { return new Limits(1920, 1080, 60, 30000, false); }
+        /** SDP safety bounds, not an advertisement. prepare() probes the exact requested tuple. */
+        public static Limits negotiation(int maxBitrateKbps, boolean hevc) {
+            return new Limits(4096, 4096, 120, maxBitrateKbps, hevc);
+        }
     }
 
     public static GameStreamStreamConfig parse(String sdp, Limits limits) {

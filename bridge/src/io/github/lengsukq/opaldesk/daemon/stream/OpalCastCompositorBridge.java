@@ -1,5 +1,10 @@
 package io.github.lengsukq.opaldesk.daemon.stream;
 
+import android.os.ParcelFileDescriptor;
+import io.github.lengsukq.opaldesk.daemon.plugin.OfficialPluginRuntime;
+import io.github.lengsukq.opaldesk.daemon.plugin.OfficialPluginVerifier.Id;
+import io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionProvider;
+import io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionResources;
 import android.hardware.display.VirtualDisplay;
 import android.os.Build;
 import android.view.Display;
@@ -779,8 +784,36 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
         }
     }
 
+    /** Transfer ownership only after construction. A failed start drains via ProjectionSessions. */
+    public boolean startProjection(Id id, long version, int width, int height, int fps,
+                                   ParcelFileDescriptor media, ParcelFileDescriptor control) throws Exception {
+        var provider = OfficialPluginRuntime.acquireProvider(id, version);
+        var handedOff = new java.util.concurrent.atomic.AtomicBoolean();
+        try {
+            var settings = OfficialPluginRuntime.settingValues(id.value);
+            var profile = new ProjectionResources.VideoProfile(width, height, fps, 8000, ProjectionResources.VideoProfile.H264);
+            String owner = "plugin/" + id.value;
+            return Boolean.TRUE.equals(projectionSessions.launch(owner,
+                    () -> reserveProjectionDesktop(false, false),
+                    resources -> {
+                        var session = provider.create(resources, profile, media, control, settings, ended -> {
+                            projectionSessions.ended(owner, ended);
+                            OfficialPluginRuntime.releaseProvider(id);
+                        });
+                        handedOff.set(session != null);
+                        return session;
+                    }, session -> { session.start(); return Boolean.TRUE; }));
+        } finally {
+            if (!handedOff.get()) OfficialPluginRuntime.releaseProvider(id);
+        }
+    }
+
     /** Authenticated projection plugins use the same exclusive registry and DeX lifecycle. */
     private io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionResources reserveProjectionDesktop(boolean legacyApi) {
+        return reserveProjectionDesktop(legacyApi, true);
+    }
+
+    private ProjectionDesktopResources reserveProjectionDesktop(boolean legacyApi, boolean allowDeviceAudio) {
         final var ownership = io.github.lengsukq.opaldesk.daemon.compositor.DesktopOwnership.INSTANCE;
         long desktopToken = ownership.reserveProjection();
         if (desktopToken == 0) return null;
@@ -795,6 +828,8 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
                     ? new GameStreamDesktopResources(server,services,config,sessionHandler,inputRouter,bridgeImeActiveSupplier,lease,desktopToken,compositor,inputBindingEngine)
                     : new ProjectionDesktopResources(server,services,config,sessionHandler,inputRouter,bridgeImeActiveSupplier,lease,desktopToken,compositor,inputBindingEngine);
             desktop.setTextCommitter(() -> directImeCommitter);
+            desktop.bindAudioScope(allowDeviceAudio && config.getAudioRouteMode() == BridgeProtocol.AUDIO_ROUTE_ALL_TO_DEX,
+                    mediaDevices::collectDexAppUids);
             return desktop;
         } catch (RuntimeException failure) {
             server.releaseProjectionLease(lease);
@@ -1123,37 +1158,39 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
         if (s != null) {
             synchronized (s.inputStateLock) { s.closed = true; }
             s.mediaQueue.close();
-            inputAdapter.releaseSessionHeldInput(s, noSessionsRemain);
+            try { inputAdapter.releaseSessionHeldInput(s, noSessionsRemain); }
+            catch (RuntimeException e) { System.err.println("OPALDESK_REMOTE_HELD_INPUT_RELEASE_WARN sid=" + sessionId + ": " + e); }
         }
-        mediaDevices.onSessionDisconnected(sessionId);
-        if (wasDesktop) {
-            displayModeCoordinator.unregisterMirrorDisplayListener();
-            if (mouseRouter != null) mouseRouter.releaseToLocal();
-            if (services != null && services.isHostScreenOff()) {
-                services.setPrimaryPhysicalDisplayPower(true);
+        try {
+            try {
+                mediaDevices.onSessionDisconnected(sessionId);
+                if (wasDesktop) {
+                    displayModeCoordinator.unregisterMirrorDisplayListener();
+                    if (mouseRouter != null) mouseRouter.releaseToLocal();
+                    if (services != null && services.isHostScreenOff()) services.setPrimaryPhysicalDisplayPower(true);
+                }
+            } catch (RuntimeException e) {
+                System.err.println("OPALDESK_REMOTE_AUX_RELEASE_WARN sid=" + sessionId + ": " + e);
+            } finally {
+                if (s != null) sessionHandler.closeSessionResources(s);
             }
-        }
-        if (s != null) {
-            sessionHandler.closeSessionResources(s);
-            if (!wasCompanion) {
+            if (s != null && !wasCompanion) {
                 final boolean wasStandalone = s.standalone;
                 worker.execute(() -> {
                     mediaDevices.reconcileAudioOwner();
                     if (wasStandalone) onCompositorWindowsChanged();
                 });
             }
-        }
-        if (noSessionsRemain) {
-            inputBindingEngine.clearActiveHeldState();
-        }
-        if (!hasAnyActiveSession()) {
-            if (services != null && services.isHostScreenOff()) {
-                services.setPrimaryPhysicalDisplayPower(true);
+            if (noSessionsRemain) inputBindingEngine.clearActiveHeldState();
+            if (!hasAnyActiveSession()) {
+                if (services != null && services.isHostScreenOff()) services.setPrimaryPhysicalDisplayPower(true);
+                wifiCoordinator.onAllSessionsDisconnected();
             }
-            wifiCoordinator.onAllSessionsDisconnected();
+        } finally {
+            // Keep admission closed until session cleanup and global resets finish.
+            io.github.lengsukq.opaldesk.daemon.compositor.DesktopOwnership.INSTANCE.finishRemoteDisconnect(sessionId);
+            if (!wasCompanion) notifyRemoteStateChanged();
         }
-        io.github.lengsukq.opaldesk.daemon.compositor.DesktopOwnership.INSTANCE.finishRemoteDisconnect(sessionId);
-        if (!wasCompanion) notifyRemoteStateChanged();
     }
 
     @Override
@@ -1556,7 +1593,10 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
         }
     }
 
-    public void applyAudioRouteMode(int mode) { mediaDevices.applyAudioRouteMode(mode); }
+    public void applyAudioRouteMode(int mode) {
+        projectionSessions.refreshAudioScope();
+        mediaDevices.applyAudioRouteMode(mode);
+    }
 
     public void applyRemoteMediaPolicy(boolean micEnabled, boolean cameraEnabled) {
         applyRemoteMediaPolicy(micEnabled, cameraEnabled, false, false);

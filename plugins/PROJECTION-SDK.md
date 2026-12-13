@@ -15,17 +15,29 @@
 | ProjectionCapabilities / ProjectionEncoderCapabilities | 实际硬件编码能力查询，与 GameStream SDP 解耦 |
 | ProjectionNetwork / ProjectionNetworkLease | 选定网络和本地地址下的 TCP/UDP 能力，限量并随会话关闭 |
 
-视频回调保留现有编码缓冲区、有效长度和 release callback，不增加逐帧 IPC 或中间拷贝；原生输入仍通过已有 per-display router。H.264/HEVC 的协商参数与 FEC、加密、包尺寸分开。PCM 维持 48 kHz stereo、UID 隔离和硬件时间戳。网络绑定不改变进程默认网络，CarPlay 在低频监视线程检查链路，媒体路径只读取缓存状态。
+视频回调保留现有编码缓冲区、有效长度和 release callback，不增加逐帧 Binder 调用；原生输入仍通过已有 per-display router。H.264/HEVC 的协商参数与 FEC、加密、包尺寸分开。PCM 维持 48 kHz stereo、UID 隔离和硬件时间戳。网络绑定不改变进程默认网络，CarPlay 的 TCP、UDP 与发现操作绑定到所选网络，编码回调使用本地有界队列。
+
+## API 3 手机连接入口
+
+[ICCOA Carlink](iccoa/README.md) 和 [CarPlay](carplay/README.md) 各自复用同一份已签名 DEX 的两个入口。该模式允许连接需要 Android 权限与系统界面的设备。协议发现、配对、解析和媒体封装保留在插件内部。
+
+1. 用户从手机面板发起连接。Helper 前台服务通过 TX 117 读取固定 ID 和版本的签名包，独立验签并校验加载器、入口和 API。共享接口 `ProjectionConnector` 由宿主提供。
+2. Helper 管理权限、网络请求、USB 授权和断开通知。`ProjectionTransport` 把监听限制在选定的本地地址，只接收指定对端，关闭时回收全部套接字。无需更改进程默认网络。
+3. 插件完成认证与协商后，TX 118 一次移交媒体和控制套接字。Daemon 复核插件版本、套接字和独占桌面准入，在 `ProjectionSessions.launch` 中构造 `ProjectionProvider.Session`。控制流承载该插件自己的事件。视频和音频不经过逐帧 Binder 调用。
+4. 现有视频回调和按显示器输入路由继续由宿主管理。两种车机插件的 AAC 和 PCM 租约仅授权桌面应用 UID，无法隔离时停止采集。断开、异常或宿主撤销会结束会话，排空后释放占用。
 
 ## 迁移
 
 - Moonlight API2 使用通用资源、能力、会话接口。原 GameStreamDesktopResources / GameStreamEncoderCapabilities 仅保留 API1 二进制兼容入口；API2 使用真正的通用实现。协议协商、封装和输入解码仍在插件内。
 - OpalCast 的 daemon-wide 外部会话断开、几何、占用判断及音频 UID 同步已改为共享会话入口，H.264/HEVC/AV1 视频回调统一经过 ProjectionVideoCallbacks，保留原协议配置字节、帧缓冲区和 release callback。现有多设备/镜像/独立窗口通道仍由原多会话架构管理，未强行套用独占 DeX 资源模型。尚未将 OpalCast 整体搬入插件。
-- CarPlay 仅在插件目录保留专用适配，候选入口使用通用资源和网络；已将真实上游 iAP2 bring-up、已配对 RFCOMM 采用、严格预配置证书 pin、控制链路保活、已认证 AirPlay、选定网络 TCP/UDP、真实 timing socket、视频、PCM、HID 路径编入独立实验 DEX。自动 Wi-Fi 入网、ctrl 邀请/事件通道、可信车机描述符和安全呈现协调器尚未端到端集成。现有宿主显示是完整 DeX，不可直接在行车场景启用。
-- 安装与注册仍使用现有签名和固定可信 ID。CarPlay 已登记为 API2 的本地签名实验包，支持版本、安装预检、设置检查和卸载；不自动下载、不自动启用、不进入生产发布列表。装载只依赖通用 ProjectionExtension 接口。Moonlight 与 IPv6 仍为正常发布 ID。协议特定配对/启动控制和真实车机联调仍需完成，不能据此宣称任意 ID 自动运行。
-- 新 Moonlight API2 的签名元数据与实际入口必须一致；IPv6 仍为 API1。先发布支持 API2 的宿主再发布新 Moonlight 包。保留已有签名资产。未对真实旧版 DEX 做 ART 动态加载验证。
+- ICCOA 的热点、Wi-Fi Direct 和 USB AOA 共用一次认证后的协议会话。保存配对身份需要同时满足认证确认已发出和收到加密控制帧。
+- CarPlay 由 Helper 端的签名入口处理蓝牙、配件挑战、热点入网、控制邀请和 AirPlay 验证。已建立的 USB 网络可以承载有线 AirPlay。Daemon 端通过本地套接字交付 H.264 和 PCM。只有经过验证的接收端声明的 HID 描述符可用于反控。
+- 两个车机插件均仅限本地签名包，不自动下载或发布。旧版 CarPlay API 2 包可查看设置。API 3 允许同一可信设备在已开始投屏后因传输故障重试两次。配对密钥按协议和设备分开，使用 Android Keystore 加密。车机身份变化需用户确认忘记旧身份后重新配对。
+- 新 Moonlight API3 的签名元数据与实际入口必须一致；IPv6 仍为 API1。先发布支持 API3 的宿主再发布新 Moonlight 包。保留已有签名资产。未对真实旧版 DEX 做 ART 动态加载验证。
 
 ## 构建与验收
+
+`bash scripts/verify-official-plugin-build.sh --keep-lab --device` 会为四个插件检查签名与 ART 加载。另以合成 H.264 帧验证 ICCOA 的 RTP 输出、CarPlay 的 H.264 传递及二者的关闭排空，并导出本地调试 APK 与两个车机实验包。此检查不包含车机实测。
 
 ```bash
 bash scripts/verify-android.sh :bridge:test :helper:testDebugUnitTest :helper:assembleDebug :bridge:dexMoonlightPlugin -PcarplayLab=true :carplay-lab:dexCarPlayLab
@@ -37,6 +49,8 @@ git diff --check
 CarPlay 采用 opt-in JVM JAR + R8 DEX 构建，解决 AGP AndroidLibrarySourceSet 类型冲突；使用当前 SDK 37.2/37、复用宿主 classpath，不打包宿主 SDK。可通过显式 --experimental-carplay 构建签名 OPL1 包；只有宿主信任的签名才可导入，临时测试签名不能用于生产宿主。插件实现不加入正式 APK 或自动生产发布。
 
 通用 ProjectionSessions.launch 统一资源申请、构造、注册、启动及异常清理：构造失败关闭资源，启动失败由会话 drain，旧回调不能清除新会话。Moonlight 已使用此入口。ProjectionVideoCallbacksTest 验证三种编码的格式字节和 pooled buffer 引用完全一致。使用 scripts/verify-official-plugin-build.sh --device 可在一台已授权连接的 Android 设备上执行隔离 ART 加载检查；它不会安装 APK 或修改真实插件仓库。
+
+### 历史验证记录（API 2）
 
 本轮 `--device` 最终退出码 0：Moonlight API2（3 个设置）、IPv6 API1（6 个设置）、CarPlay API2（1 个设置）均实际通过 Android ART 签名包预检和动态加载。Bridge 574 项（568 通过、6 跳过），Helper 813 项全部通过，无失败/错误；Native ENet、临时签名包、Helper Debug APK、核心隔离、目录式构建测试与 git diff --check 均通过。实验产物已随脚本清理；未安装 APK、未启用车机连接，未完成真实车机协议及性能验收。
 

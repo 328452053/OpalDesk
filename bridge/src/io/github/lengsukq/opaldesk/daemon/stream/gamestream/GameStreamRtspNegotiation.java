@@ -10,7 +10,7 @@ import io.github.lengsukq.opaldesk.daemon.plugin.sdk.MoonlightExtension;
  * exclusive desktop lease. The socket layer must bind requests to the launch peer.
  * The backend must reserve real media resources before this session is advertised.
  */
-public final class GameStreamRtspNegotiation implements AutoCloseable {
+public final class GameStreamRtspNegotiation implements MoonlightExtension.Session {
     public enum Track { AUDIO, VIDEO, CONTROL }
     public interface Backend {
         /** Actual bound UDP port, not an unreserved default. */

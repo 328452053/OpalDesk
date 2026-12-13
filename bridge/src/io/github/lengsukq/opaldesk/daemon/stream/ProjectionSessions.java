@@ -8,9 +8,14 @@ import java.util.function.Supplier;
 /** One current external protocol session. Replaces the Moonlight-only active reference;
  * DesktopOwnership and RemoteSessionRegistry still own admission, not this registry. */
 final class ProjectionSessions {
+    interface HostScope { void refreshAudioScope(); }
     private static final class Entry {
-        final String owner;final ProjectionSession session;
-        Entry(String owner,ProjectionSession session){this.owner=owner;this.session=session;}
+        final String owner;
+        final ProjectionSession session;
+        final HostScope scope;
+        Entry(String owner, ProjectionSession session, HostScope scope) {
+            this.owner = owner; this.session = session; this.scope = scope;
+        }
     }
     private final AtomicReference<Entry> active=new AtomicReference<>();
     @FunctionalInterface interface Factory<L extends AutoCloseable,S extends ProjectionSession>{
@@ -31,9 +36,10 @@ final class ProjectionSessions {
         try{
             session=factory.create(resources);
             if(session==null)throw new IllegalStateException("Projection session unavailable");
-            if(!attach(owner,session))throw new IllegalStateException("Another projection session is active");
-            R result=start.open(session);
-            if(result==null)throw new IllegalStateException("Projection start failed");
+            Entry entry = new Entry(owner, session, resources instanceof HostScope ? (HostScope) resources : null);
+            if (!active.compareAndSet(null, entry)) throw new IllegalStateException("Another projection session is active");
+            R result = start.open(session);
+            if (result == null || active.get() != entry) throw new IllegalStateException("Projection ended during start");
             return result;
         }catch(Exception|LinkageError failure){
             // Do not release a lease behind a session which is still draining its media.
@@ -44,7 +50,7 @@ final class ProjectionSessions {
     }
     boolean attach(String owner,ProjectionSession session){
         if(owner==null||owner.isEmpty()||session==null)throw new IllegalArgumentException("Projection session identity required");
-        return active.compareAndSet(null,new Entry(owner,session));
+        return active.compareAndSet(null,new Entry(owner,session,null));
     }
     boolean ended(String owner,ProjectionSession session){
         Entry e=active.get();return e!=null&&e.owner.equals(owner)&&e.session==session&&active.compareAndSet(e,null);
@@ -55,7 +61,16 @@ final class ProjectionSessions {
     }
     ProjectionResources.Geometry geometry(){Entry e=active.get();return e==null?null:e.session.projectionGeometry();}
     int displayId(){var g=geometry();return g==null?-1:g.displayId;}
-    void syncAudioUids(){Entry e=active.get();if(e!=null)e.session.syncAudioUids();}
+    void refreshAudioScope() {
+        Entry e = active.get();
+        if (e != null && e.scope != null) e.scope.refreshAudioScope();
+    }
+    void syncAudioUids() {
+        Entry e = active.get();
+        if (e == null) return;
+        if (e.scope != null) e.scope.refreshAudioScope();
+        e.session.syncAudioUids();
+    }
     boolean disconnect(long timeoutMillis){
         Entry e=active.get();if(e==null)return true;
         e.session.close();

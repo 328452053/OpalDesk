@@ -10,7 +10,6 @@ import android.view.KeyEvent;
 import android.view.Surface;
 
 import io.github.lengsukq.opaldesk.daemon.DaemonConfig;
-import io.github.lengsukq.opaldesk.daemon.WindowProfileStore;
 import io.github.lengsukq.opaldesk.daemon.compositor.CompositorEngine;
 import io.github.lengsukq.opaldesk.daemon.compositor.DesktopOwnership;
 import io.github.lengsukq.opaldesk.daemon.compositor.WindowSession;
@@ -20,26 +19,16 @@ import io.github.lengsukq.opaldesk.daemon.input.ExternalMouseRouter;
 import io.github.lengsukq.opaldesk.daemon.input.PerDisplayInputRouter;
 import io.github.lengsukq.opaldesk.daemon.platform.AndroidDisplayDriver;
 import io.github.lengsukq.opaldesk.daemon.platform.AndroidServices;
-import io.github.lengsukq.opaldesk.daemon.platform.HotspotController;
 import io.github.lengsukq.opaldesk.daemon.platform.TaskApiAdapter;
 import io.github.lengsukq.opaldesk.daemon.stream.OpalCastCompositorBridge;
 import io.github.lengsukq.opaldesk.daemon.stream.RemoteStreamServer;
 import io.github.lengsukq.opaldesk.daemon.util.DaemonLogBuffer;
-
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 
 /**
  * Binder IPC dispatcher for the OpalDesk Universal Compositor, External Display EDID controls,
  * physical mouse display routing, and MacOS OpalCast v1.1 remote streaming.
  */
 public final class BridgeBinderService extends Binder {
-    private static final long HOTSPOT_IPC_TIMEOUT_MS = 8_000L;
-
     private final AndroidServices services;
     private final DaemonConfig config;
     private final HelperClientBridge helperBridge;
@@ -49,58 +38,15 @@ public final class BridgeBinderService extends Binder {
     private final TaskApiAdapter taskApi;
     private final OpalCastCompositorBridge remoteBridge;
     private final Runnable shutdownTrigger;
-    private final ExecutorService hotspotExecutor = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "OpalBinderHotspot");
-        t.setDaemon(true);
-        return t;
-    });
+    private final PeerControlTransactions peers;
+    private final WindowProfileTransactions profiles;
     private volatile AndroidDisplayDriver displayDriver;
     private volatile DexImeManager imeManager;
     private volatile Runnable imePolicySyncTrigger;
     private volatile BetaPeripheralRouter betaPeripheralRouter;
-    private final Object usbReverseLock = new Object();
-    private IBinder usbReverseOwner;
-    private IBinder.DeathRecipient usbReverseDeath;
-    private String usbReverseSecret;
-
-    private RemoteStreamServer.UsbReverseConfig openUsbReverse(IBinder owner) {
-        synchronized (usbReverseLock) {
-            if (remoteBridge == null || owner == null || usbReverseOwner != null) return null;
-            RemoteStreamServer.UsbReverseConfig cfg = remoteBridge.openUsbReverse();
-            if (cfg == null) return null;
-            usbReverseOwner = owner;
-            usbReverseSecret = cfg.secret;
-            usbReverseDeath = () -> closeUsbReverse(cfg.secret);
-            try {
-                owner.linkToDeath(usbReverseDeath, 0);
-                return cfg;
-            } catch (RemoteException | RuntimeException e) {
-                closeUsbReverse(cfg.secret);
-                return null;
-            }
-        }
-    }
-
-    private boolean closeUsbReverse(String secret) {
-        synchronized (usbReverseLock) {
-            if (usbReverseOwner == null || !usbReverseSecret.equals(secret)) return false;
-            try { usbReverseOwner.unlinkToDeath(usbReverseDeath, 0); }
-            catch (RuntimeException ignored) {}
-            usbReverseOwner = null;
-            usbReverseDeath = null;
-            usbReverseSecret = null;
-            return remoteBridge.closeUsbReverse(secret);
-        }
-    }
 
     public void bindBetaPeripheralRouter(BetaPeripheralRouter router) {
         this.betaPeripheralRouter = router;
-    }
-
-    private static boolean permitsIdleMaintenance(int code) {
-        return code == BridgeProtocol.TX_CLOSE_ALL_WINDOWS || code == BridgeProtocol.TX_OPEN_WINDOW
-                || code == BridgeProtocol.TX_OPEN_INDEPENDENT_WINDOW || code == BridgeProtocol.TX_RESTORE_WINDOW_INSTANCE || code == BridgeProtocol.TX_UPDATE_WINDOW_FRAME
-                || code == BridgeProtocol.TX_WINDOW_ACTION;
     }
 
     public BridgeBinderService(
@@ -122,6 +68,8 @@ public final class BridgeBinderService extends Binder {
         this.taskApi = taskApi;
         this.remoteBridge = remoteBridge;
         this.shutdownTrigger = shutdownTrigger;
+        peers = new PeerControlTransactions(remoteBridge);
+        profiles = new WindowProfileTransactions(config, compositor);
         attachInterface(null, BridgeProtocol.BINDER_DESC);
     }
 
@@ -145,55 +93,26 @@ public final class BridgeBinderService extends Binder {
             System.err.println("OPALDESK_BINDER_REJECTED uid=" + callerUid + " code=" + code);
             throw new SecurityException("Untrusted OpalDesk caller uid=" + callerUid);
         }
-        if (code >= 10 && code <= BridgeProtocol.TX_HOST_LINK_PERMISSION) {
+        BridgeTransactionPolicy policy = BridgeTransactionPolicy.forCode(code);
+        if (policy != null || (code >= 10 && code <= BridgeProtocol.TX_HOST_LINK_PERMISSION)) {
             if (data == null) return false;
             data.enforceInterface(BridgeProtocol.BINDER_DESC);
         }
+        if (policy == null) return super.onTransact(code, data, reply, flags);
+        if (policy == BridgeTransactionPolicy.PEER) return peers.dispatch(code, data, reply);
+        if (policy == BridgeTransactionPolicy.PROFILE) return profiles.dispatch(code, data, reply);
 
-        boolean windowCommand = requiresWindowGrant(code);
         long windowGrantGeneration = 0L;
-        if (windowCommand) {
+        if (policy.requiresGrant) {
             IBinder owner = data.readStrongBinder();
-            long token = data.readLong();
-            windowGrantGeneration = token;
-            boolean allowed = permitsIdleMaintenance(code) && owner == null && token == 0
-                    ? DesktopOwnership.INSTANCE.beginIdleMaintenance()
-                    : DesktopOwnership.INSTANCE.beginSurface(owner, token, true);
-            if (!allowed) {
-                if (reply != null) reply.writeInt(code == BridgeProtocol.TX_OPEN_WINDOW
-                        || code == BridgeProtocol.TX_OPEN_INDEPENDENT_WINDOW
-                        || code == BridgeProtocol.TX_RESTORE_WINDOW_INSTANCE
-                        || code == BridgeProtocol.TX_PREPARE_WIDGET_ACTION ? -1 : 0);
+            windowGrantGeneration = data.readLong();
+            if (!policy.beginWindow(DesktopOwnership.INSTANCE, owner, windowGrantGeneration)) {
+                if (reply != null) reply.writeInt(policy.deniedReply);
                 return true;
             }
         }
         try {
         switch (code) {
-            case BridgeProtocol.TX_HOST_LINK_PERMISSION: {
-                String target = data.readString(); boolean allowed = data.readInt() != 0;
-                if (reply != null) reply.writeInt(remoteBridge != null && remoteBridge.setHostRemoteLinksAllowed(target, allowed) ? 1 : 0);
-                return true;
-            }
-            case BridgeProtocol.TX_HOST_SHARE_LINK: {
-                String target = data.readString(), url = data.readString();
-                boolean sent = remoteBridge != null && remoteBridge.offerHostLink(target, url);
-                if (reply != null) reply.writeInt(sent ? 1 : 0);
-                return true;
-            }
-            case BridgeProtocol.TX_HOST_SHARE_TARGETS: {
-                if (reply != null) reply.writeString(remoteBridge == null ? "[]" : remoteBridge.hostShareTargetsJson());
-                return true;
-            }
-            case BridgeProtocol.TX_HOST_SHARE_FILE: {
-                String target = data.readString();
-                String name = data.readString();
-                boolean accepted = false;
-                try (android.os.ParcelFileDescriptor fd = data.readFileDescriptor()) {
-                    if (remoteBridge != null) accepted = remoteBridge.offerHostFile(target, name, fd);
-                } catch (Exception ignored) { }
-                if (reply != null) reply.writeInt(accepted ? 1 : 0);
-                return true;
-            }
             case BridgeProtocol.TX_REMOTE_INPUT_HIT_MAP: {
                 int source = data.readInt();
                 boolean enabled = data.readInt() != 0;
@@ -238,24 +157,6 @@ public final class BridgeBinderService extends Binder {
                 if (reply != null) reply.writeInt(1);
                 return true;
             }
-            case BridgeProtocol.TX_OPEN_USB_REVERSE: {
-                if (reply == null) return false;
-                RemoteStreamServer.UsbReverseConfig cfg = openUsbReverse(data.readStrongBinder());
-                reply.writeInt(cfg == null ? 0 : cfg.port);
-                reply.writeString(cfg == null ? "" : cfg.fingerprint);
-                reply.writeString(cfg == null ? "" : cfg.secret);
-                return true;
-            }
-            case BridgeProtocol.TX_CLOSE_USB_REVERSE: {
-                boolean closed = closeUsbReverse(data.readString());
-                if (reply != null) reply.writeInt(closed ? 1 : 0);
-                return true;
-            }
-            case BridgeProtocol.TX_USB_REVERSE_STATE: {
-                String secret = data.readString();
-                if (reply != null) reply.writeInt(remoteBridge == null ? -1 : remoteBridge.usbReverseState(secret));
-                return true;
-            }
             case BridgeProtocol.TX_RESERVE_PHYSICAL_LAUNCH: {
                 long reservation = helperBridge.reservePhysicalLaunch(data.readStrongBinder(), data.readInt());
                 if (reply != null) reply.writeLong(reservation);
@@ -279,14 +180,18 @@ public final class BridgeBinderService extends Binder {
             case BridgeProtocol.TX_RELEASE_DESKTOP_OWNERSHIP: {
                 IBinder owner = data.readStrongBinder();
                 long token = data.readLong();
-                boolean ok = DesktopOwnership.INSTANCE.releaseConfirmed(owner, token, compositor::detachAllClientSurfaces);
+                boolean ok = DesktopOwnership.INSTANCE.releaseConfirmed(owner, token, () -> {
+                    inputRouter.clearRemoteInputHitMap(token);
+                    compositor.detachAllClientSurfaces();
+                });
                 if (reply != null) reply.writeInt(ok ? 1 : 0);
                 return true;
             }
             case BridgeProtocol.TX_DESKTOP_RENDERER_READY: {
                 IBinder owner = data.readStrongBinder();
                 long token = data.readLong();
-                boolean ok = DesktopOwnership.INSTANCE.rendererReady(owner, token);
+                int actualDisplayId = data.dataAvail() >= 4 ? data.readInt() : -1;
+                boolean ok = DesktopOwnership.INSTANCE.rendererReady(owner, token, actualDisplayId);
                 if (reply != null) reply.writeInt(ok ? 1 : 0);
                 return true;
             }
@@ -326,6 +231,10 @@ public final class BridgeBinderService extends Binder {
                 }
                 return true;
             }
+            case BridgeProtocol.TX_PROJECTION_CONNECTOR:
+            case BridgeProtocol.TX_PROJECTION_START:
+                if (reply != null) OfficialPluginTransactions.projection(code, data, reply, remoteBridge);
+                return true;
             case BridgeProtocol.TX_OFFICIAL_PLUGIN_SETTINGS: {
                 String id = data.readString();
                 long version = data.readLong();
@@ -396,18 +305,7 @@ public final class BridgeBinderService extends Binder {
                 return true;
             }
             case BridgeProtocol.TX_OFFICIAL_PLUGIN_STATE: {
-                if (reply != null) {
-                    reply.writeInt(io.github.lengsukq.opaldesk.daemon.plugin.OfficialPluginRuntime.supportsMoonlight() ? 1 : 0);
-                    reply.writeLong(io.github.lengsukq.opaldesk.daemon.plugin.OfficialPluginRuntime.moonlightVersion());
-                    reply.writeInt(io.github.lengsukq.opaldesk.daemon.stream.gamestream.GameStreamNativeLibrary.requiresRestartForChange() ? 1 : 0);
-                    reply.writeInt(io.github.lengsukq.opaldesk.daemon.plugin.OfficialPluginRuntime.configured() ? 1 : 0);
-                    reply.writeLong(io.github.lengsukq.opaldesk.daemon.plugin.OfficialPluginRuntime.ipv6Version());
-                    reply.writeInt(!io.github.lengsukq.opaldesk.daemon.plugin.OfficialPluginRuntime.configured()
-                            && io.github.lengsukq.opaldesk.daemon.stream.gamestream.GameStreamNativeLibrary.isPackaged() ? 1 : 0);
-                    reply.writeInt(!io.github.lengsukq.opaldesk.daemon.plugin.OfficialPluginRuntime.configured() ? 1 : 0);
-                    reply.writeInt(io.github.lengsukq.opaldesk.daemon.plugin.OfficialPluginRuntime.configured() ? 1 : 0);
-                    reply.writeLong(io.github.lengsukq.opaldesk.daemon.plugin.OfficialPluginRuntime.carPlayVersion());
-                }
+                if (reply != null) OfficialPluginTransactions.writeState(data, reply);
                 return true;
             }
             case BridgeProtocol.TX_OFFICIAL_PLUGIN_INSTALL: {
@@ -434,16 +332,7 @@ public final class BridgeBinderService extends Binder {
                                 }
                                 java.io.InputStream verifiedSource = new java.io.SequenceInputStream(
                                         new java.io.ByteArrayInputStream(actualHeader), input);
-                                if ("moonlight".equals(pluginId)) {
-                                    io.github.lengsukq.opaldesk.daemon.stream.gamestream.GameStreamNativeLibrary.installOfficial(verifiedSource);
-                                    result = "";
-                                } else if ("ipv6".equals(pluginId) && remoteBridge != null) {
-                                    remoteBridge.installPublicIpv6Plugin(verifiedSource);
-                                    result = "";
-                                } else if ("carplay".equals(pluginId)) {
-                                    io.github.lengsukq.opaldesk.daemon.plugin.OfficialPluginRuntime.installCarPlay(verifiedSource);
-                                    result = "";
-                                }
+                                result = OfficialPluginTransactions.install(pluginId, verifiedSource, remoteBridge);
                             }
                         }
                     }
@@ -456,16 +345,7 @@ public final class BridgeBinderService extends Binder {
                 String result = "unavailable";
                 String pluginId = data.readString();
                 try {
-                    if ("moonlight".equals(pluginId)) {
-                        io.github.lengsukq.opaldesk.daemon.stream.gamestream.GameStreamNativeLibrary.uninstallOfficial();
-                        result = "";
-                    } else if ("ipv6".equals(pluginId) && remoteBridge != null) {
-                        remoteBridge.uninstallPublicIpv6Plugin();
-                        result = "";
-                    } else if ("carplay".equals(pluginId)) {
-                        io.github.lengsukq.opaldesk.daemon.plugin.OfficialPluginRuntime.uninstallCarPlay();
-                        result = "";
-                    }
+                    result = OfficialPluginTransactions.uninstall(pluginId, remoteBridge);
                 } catch (IllegalStateException e) { result = "restart_required"; }
                 catch (Exception e) { System.err.println("OPALDESK_PLUGIN_REMOVE_FAILED " + e.getClass().getSimpleName()); }
                 if (reply != null) reply.writeString(result);
@@ -553,13 +433,6 @@ public final class BridgeBinderService extends Binder {
                 return true;
             }
             case BridgeProtocol.TX_ATTACH_WINDOW_SURFACE: {
-                IBinder owner = data.readStrongBinder();
-                long token = data.readLong();
-                if (!DesktopOwnership.INSTANCE.beginSurface(owner, token, true)) {
-                    if (reply != null) reply.writeInt(-1);
-                    return true;
-                }
-                try {
                 int winId = data.readInt();
                 int cw = data.readInt();
                 int ch = data.readInt();
@@ -570,18 +443,8 @@ public final class BridgeBinderService extends Binder {
                 int displayId = compositor.attachWindowSurface(winId, surf, cw, ch, dpi, fps);
                 if (reply != null) reply.writeInt(displayId);
                 return true;
-                } finally {
-                    DesktopOwnership.INSTANCE.endSurface();
-                }
             }
             case BridgeProtocol.TX_DETACH_WINDOW_SURFACE: {
-                IBinder owner = data.readStrongBinder();
-                long token = data.readLong();
-                if (!DesktopOwnership.INSTANCE.beginSurface(owner, token, false)) {
-                    if (reply != null) reply.writeInt(0);
-                    return true;
-                }
-                try {
                 int winId = data.readInt();
                 boolean releaseDisplay = data.readInt() != 0;
                 if (releaseDisplay) {
@@ -594,9 +457,6 @@ public final class BridgeBinderService extends Binder {
                 boolean ok = compositor.detachWindowSurface(winId, releaseDisplay);
                 if (reply != null) reply.writeInt(ok ? 1 : 0);
                 return true;
-                } finally {
-                    DesktopOwnership.INSTANCE.endSurface();
-                }
             }
             case BridgeProtocol.TX_UPDATE_WINDOW_FRAME: {
                 int winId = data.readInt();
@@ -1153,32 +1013,6 @@ public final class BridgeBinderService extends Binder {
                 if (reply != null) reply.writeInt(1);
                 return true;
             }
-            case BridgeProtocol.TX_GET_TRUSTED_PEERS: {
-                String json = (remoteBridge != null) ? remoteBridge.getTrustedPeersJson() : "[]";
-                if (reply != null) reply.writeString(json);
-                return true;
-            }
-            case BridgeProtocol.TX_REVOKE_TRUSTED_PEER: {
-                String clientId = data.readString();
-                boolean ok = remoteBridge != null && remoteBridge.revokeTrustedClient(clientId);
-                if (reply != null) reply.writeInt(ok ? 1 : 0);
-                return true;
-            }
-            case BridgeProtocol.TX_GET_PENDING_PAIRING: {
-                String qrProof = data.dataAvail() > 0 ? data.readString() : "";
-                String json = remoteBridge == null ? "" : qrProof == null || qrProof.isEmpty()
-                        ? remoteBridge.getPendingPairingJson() : remoteBridge.findReversePairingJson(qrProof);
-                if (reply != null) reply.writeString(json);
-                return true;
-            }
-            case BridgeProtocol.TX_RESPOND_PAIRING: {
-                String requestId = data.readString();
-                int decision = data.readInt();
-                String qrProof = data.dataAvail() > 0 ? data.readString() : "";
-                boolean ok = remoteBridge != null && remoteBridge.respondToPairing(requestId, decision, qrProof);
-                if (reply != null) reply.writeInt(ok ? 1 : 0);
-                return true;
-            }
             case BridgeProtocol.TX_INJECT_REMOTE_TRACKPAD: {
                 int action = data.readInt();
                 float x = data.readFloat();
@@ -1197,48 +1031,6 @@ public final class BridgeBinderService extends Binder {
                 int maxLines = data.readInt();
                 String logs = DaemonLogBuffer.snapshotTail(maxLines);
                 if (reply != null) reply.writeString(logs);
-                return true;
-            }
-            case BridgeProtocol.TX_SET_ADVANCED_DPI_CONFIG: {
-                int globalCustomDpi = data.readInt();
-                boolean replaceAppDpis = data.readInt() != 0;
-                String appDpisRaw = data.readString();
-                config.setGlobalCustomDpi(globalCustomDpi);
-                if (replaceAppDpis) {
-                    config.replaceAllAppCustomDpis(WindowProfileStore.parseAppDpisPayload(appDpisRaw));
-                }
-                compositor.reapplyWindowDpiScale();
-                if (reply != null) reply.writeInt(1);
-                return true;
-            }
-            case BridgeProtocol.TX_GET_APP_RENDER_RESOLUTION: {
-                int[] spec = config.getAppRenderResolution(data.readString());
-                if (reply != null) { reply.writeInt(spec == null ? 0 : spec[0]); reply.writeInt(spec == null ? 0 : spec[1]); }
-                return true;
-            }
-            case BridgeProtocol.TX_SET_APP_RENDER_RESOLUTION: {
-                String pkg = data.readString();
-                boolean ok = config.setAppRenderResolution(pkg, data.readInt(), data.readInt());
-                if (ok) compositor.reapplyAppDpi(pkg);
-                if (reply != null) reply.writeInt(ok ? 1 : 0);
-                return true;
-            }
-            case BridgeProtocol.TX_SET_APP_CUSTOM_DPI: {
-                String pkg = data.readString();
-                int customDpi = data.readInt();
-                config.setAppCustomDpi(pkg, customDpi);
-                compositor.reapplyAppDpi(pkg);
-                if (reply != null) reply.writeInt(1);
-                return true;
-            }
-            case BridgeProtocol.TX_SYNC_APP_WINDOW_BOUNDS: {
-                String boundsRaw = data.readString();
-                config.mergeWindowBounds(WindowProfileStore.parseAppBoundsPayload(boundsRaw));
-                if (reply != null) reply.writeInt(1);
-                return true;
-            }
-            case BridgeProtocol.TX_GET_ADVANCED_CONFIG_STATE: {
-                if (reply != null) reply.writeString(config.toAdvancedStateJson());
                 return true;
             }
             case BridgeProtocol.TX_SET_REMOTE_MEDIA_CONFIG: {
@@ -1388,38 +1180,6 @@ public final class BridgeBinderService extends Binder {
                 }
                 return true;
             }
-            case BridgeProtocol.TX_SYNC_NOTIFICATIONS: {
-                String notifJson = data.readString();
-                if (remoteBridge != null && notifJson != null && !notifJson.isEmpty()) {
-                    remoteBridge.onNotificationsSyncedFromHelper(notifJson);
-                }
-                if (reply != null) reply.writeInt(1);
-                return true;
-            }
-            case BridgeProtocol.TX_SYNC_MEDIA_STATE: {
-                String mediaJson = data.readString();
-                if (remoteBridge != null && mediaJson != null && !mediaJson.isEmpty()) {
-                    remoteBridge.onMediaStateSyncedFromHelper(mediaJson);
-                }
-                if (reply != null) reply.writeInt(1);
-                return true;
-            }
-            case BridgeProtocol.TX_SYNC_CALL_STATE: {
-                String callJson = data.readString();
-                if (remoteBridge != null && callJson != null && !callJson.isEmpty()) {
-                    remoteBridge.onCallStateSyncedFromHelper(callJson);
-                }
-                if (reply != null) reply.writeInt(1);
-                return true;
-            }
-            case BridgeProtocol.TX_TRIGGER_HOTSPOT: {
-                String clientId = data.readString();
-                String nonceHex = data.readString();
-                String hmacHex = data.readString();
-                String resultJson = executeHotspotTriggerBounded(clientId, nonceHex, hmacHex);
-                if (reply != null) reply.writeString(resultJson);
-                return true;
-            }
             case BridgeProtocol.TX_GET_SECONDARY_USER_APPS: {
                 String json = (services != null)
                         ? services.querySecondaryUserLaunchableAppsJson()
@@ -1504,66 +1264,7 @@ public final class BridgeBinderService extends Binder {
                 return super.onTransact(code, data, reply, flags);
         }
         } finally {
-            if (windowCommand) DesktopOwnership.INSTANCE.endSurface();
-        }
-    }
-
-    private static boolean requiresWindowGrant(int code) {
-        switch (code) {
-            case BridgeProtocol.TX_OPEN_WINDOW:
-            case BridgeProtocol.TX_OPEN_INDEPENDENT_WINDOW:
-            case BridgeProtocol.TX_RESTORE_WINDOW_INSTANCE:
-            case BridgeProtocol.TX_UPDATE_WINDOW_FRAME:
-            case BridgeProtocol.TX_RESIZE_WINDOW_DISPLAY:
-            case BridgeProtocol.TX_WINDOW_ACTION:
-            case BridgeProtocol.TX_CLOSE_ALL_WINDOWS:
-            case BridgeProtocol.TX_AUTOMATION_TAP:
-            case BridgeProtocol.TX_INJECT_WINDOW_KEY:
-            case BridgeProtocol.TX_INJECT_WINDOW_MOTION:
-            case BridgeProtocol.TX_INJECT_NATIVE_WINDOW_MOTION:
-            case BridgeProtocol.TX_INJECT_NATIVE_WINDOW_KEY:
-            case BridgeProtocol.TX_REMOTE_INPUT_HIT_MAP:
-            case BridgeProtocol.TX_PREPARE_WIDGET_ACTION:
-                return true;
-            default:
-                return false;
-        }
-    }
-
-    private String executeHotspotTriggerBounded(String clientId, String nonceHex, String hmacHex) {
-        if (remoteBridge == null) {
-            return HotspotController.HotspotResult.unauthorized(RemoteStreamServer.DEFAULT_WIFI_PORT).toJson();
-        }
-        Future<String> future = hotspotExecutor.submit(
-                () -> remoteBridge.triggerHotspotForBleClient(clientId, nonceHex, hmacHex));
-        try {
-            return future.get(HOTSPOT_IPC_TIMEOUT_MS, TimeUnit.MILLISECONDS);
-        } catch (TimeoutException te) {
-            future.cancel(true);
-            System.err.println("OPALDESK_HOTSPOT_IPC_TIMEOUT ms=" + HOTSPOT_IPC_TIMEOUT_MS);
-            return new HotspotController.HotspotResult(
-                    HotspotController.STATUS_NEEDS_USER_TOGGLE,
-                    "",
-                    "",
-                    RemoteStreamServer.DEFAULT_WIFI_PORT,
-                    HotspotController.MSG_NEEDS_USER_TOGGLE).toJson();
-        } catch (InterruptedException ie) {
-            Thread.currentThread().interrupt();
-            future.cancel(true);
-            return new HotspotController.HotspotResult(
-                    HotspotController.STATUS_NEEDS_USER_TOGGLE,
-                    "",
-                    "",
-                    RemoteStreamServer.DEFAULT_WIFI_PORT,
-                    HotspotController.MSG_NEEDS_USER_TOGGLE).toJson();
-        } catch (ExecutionException | RuntimeException e) {
-            System.err.println("OPALDESK_HOTSPOT_IPC_ERR: " + e.getMessage());
-            return new HotspotController.HotspotResult(
-                    HotspotController.STATUS_NEEDS_USER_TOGGLE,
-                    "",
-                    "",
-                    RemoteStreamServer.DEFAULT_WIFI_PORT,
-                    HotspotController.MSG_NEEDS_USER_TOGGLE).toJson();
+            if (policy.requiresGrant) DesktopOwnership.INSTANCE.endSurface();
         }
     }
 }

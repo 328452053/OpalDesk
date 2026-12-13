@@ -114,6 +114,8 @@ object BridgeProtocol {
         const val INJECT_NATIVE_WINDOW_KEY = 106
         const val REMOTE_INPUT_HIT_MAP = 107
         const val GAMESTREAM_COMMAND = 86
+        const val PROJECTION_CONNECTOR = 117
+        const val PROJECTION_START = 118
         const val OFFICIAL_PLUGIN_STATE = 87
         const val OFFICIAL_PLUGIN_INSTALL = 88
         const val OFFICIAL_PLUGIN_UNINSTALL = 89

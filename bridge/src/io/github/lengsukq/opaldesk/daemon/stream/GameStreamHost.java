@@ -93,7 +93,7 @@ final class GameStreamHost implements MoonlightControlPlane.DesktopBackend, Auto
     @Override public boolean active(){return current()!=null;}
     @Override public int codecSupport(){var c=capabilities;return c==null?1:c.codecSupport();}
     @Override public int hevcPixels(){var c=capabilities;return c==null?0:c.hevcPixels();}
-    GameStreamStreamConfig.Limits limits(){var c=capabilities;return c==null?GameStreamStreamConfig.Limits.p0():c.limits();}
+    GameStreamStreamConfig.Limits limits(){var c=capabilities;return c==null?GameStreamStreamConfig.Limits.p0():c.displayLimits();}
     GameStreamDesktopResources.Geometry geometry(){var session=current();return session==null?null:session.geometry();}
     int displayId(){var g=geometry();return g==null?-1:g.displayId;}
     void syncAudioUids(){var session=current();if(session!=null)session.syncAudioUids();}

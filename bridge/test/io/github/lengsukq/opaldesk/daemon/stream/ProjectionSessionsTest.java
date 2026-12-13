@@ -29,6 +29,17 @@ public class ProjectionSessionsTest {
         assertEquals("ready",registry.launch("third",()->resource,r->next,s->"ready"));
         assertSame(next,registry.get("third",Session.class));
     }
+    @Test public void aSessionThatEndsInsideOpenCannotAdvertiseSuccess() {
+        var registry = new ProjectionSessions();
+        var session = new Session();
+        assertThrows(IllegalStateException.class, () -> registry.launch("one", () -> (AutoCloseable) () -> {},
+                resource -> session, current -> {
+                    assertTrue(registry.ended("one", current));
+                    return "stale";
+                }));
+        assertTrue(session.closed);
+        assertFalse(registry.active());
+    }
     @Test public void sessionsAreProtocolNeutralAndStaleCallbacksCannotDetachReplacement(){
         var registry=new ProjectionSessions();var one=new Session();var two=new Session();
         assertTrue(registry.attach("moonlight",one));assertFalse(registry.attach("carplay",two));

@@ -18,7 +18,7 @@ import java.util.function.BooleanSupplier;
  * virtual-display cleanup. Only an authenticated, explicitly enabled host may reserve.
  * Does not create an OpalCast session or replace the original encoder pipeline.
  */
-public class ProjectionDesktopResources implements io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionResources {
+public class ProjectionDesktopResources implements io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionProvider.Resources, ProjectionSessions.HostScope {
     private final RemoteStreamServer server;
     private final AndroidServices services;
     private final DaemonConfig config;
@@ -43,6 +43,21 @@ public class ProjectionDesktopResources implements io.github.lengsukq.opaldesk.d
     private int currentBitrate;
     private int negotiatedBitrate;
     private ProjectionPcmLease pcmLease;
+    private java.util.function.Supplier<? extends java.util.Collection<Integer>> audioUids;
+    private boolean deviceAudioGranted;
+
+    final synchronized void bindAudioScope(boolean allowDeviceAudio,
+            java.util.function.Supplier<? extends java.util.Collection<Integer>> source) {
+        if (closed || audioUids != null) throw new IllegalStateException("Audio scope already bound");
+        deviceAudioGranted = allowDeviceAudio;
+        audioUids = java.util.Objects.requireNonNull(source);
+    }
+
+    @Override public void refreshAudioScope() {
+        ProjectionPcmLease lease;
+        synchronized (this) { lease = pcmLease; }
+        if (lease != null) lease.refreshScope();
+    }
     private boolean matchesDisplayGeometry() {
         android.view.Display current=services.displayManager.getDisplay(displayId);
         if(current==null||!current.isValid())return false;
@@ -95,13 +110,26 @@ public class ProjectionDesktopResources implements io.github.lengsukq.opaldesk.d
         }
     }
 
+    @Override public synchronized RoutedPcmCapture createAacCapture(Audio listener) {
+        if (audioUids == null || closed || pcmLease != null || !isReady() || listener == null)
+            throw new IllegalStateException("Projection audio unavailable");
+        var capture = io.github.lengsukq.opaldesk.daemon.audio.AudioStreamCapturer.forAppOnlyAac(services.context,
+                new io.github.lengsukq.opaldesk.daemon.audio.AudioStreamCapturer.AudioListener() {
+                    public void onAudioConfig(OpalCastProtocol.AudioConfig cfg, long pts) {}
+                    public void onAudioFrame(byte[] bytes, long pts) { listener.frame(bytes, pts); }
+                    public void onAudioStateChanged(boolean active) { listener.active(active); }
+                });
+        pcmLease = new ProjectionPcmLease(capture, () -> false, audioUids);
+        return pcmLease;
+    }
+
     @Override public synchronized PcmCapture createPcmCapture(PcmListener listener) {
-        if(closed||pcmLease!=null||!isReady()||listener==null)throw new IllegalStateException("Projection PCM lease unavailable");
+        if(audioUids==null||closed||pcmLease!=null||!isReady()||listener==null)throw new IllegalStateException("Projection PCM lease unavailable");
         pcmLease=new ProjectionPcmLease(io.github.lengsukq.opaldesk.daemon.audio.AudioStreamCapturer.forPcm(services.context,new io.github.lengsukq.opaldesk.daemon.audio.AudioStreamCapturer.PcmListener(){
             public void onPcm(byte[] pcm,int length){listener.onPcm(pcm,length);}
             public void onAudioStateChanged(boolean active){listener.onAudioStateChanged(active);}
             public void onCaptureTimestamp(long framePosition,long nanoTime){listener.onCaptureTimestamp(framePosition,nanoTime);}
-        }));
+        }), () -> deviceAudioGranted && config.getAudioRouteMode() == BridgeProtocol.AUDIO_ROUTE_ALL_TO_DEX, audioUids);
         return pcmLease;
     }
 

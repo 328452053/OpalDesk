@@ -19,17 +19,41 @@ public final class OfficialPluginVerifier {
     public static final int HOST_API = 1;
     public static final int PROJECTION_API = 2;
     public static boolean supportsApi(Id id,int api) {
-        return id!=null && (id==Id.CARPLAY ? api==PROJECTION_API :
-                api==HOST_API || (id==Id.MOONLIGHT && api==PROJECTION_API));
+        return id != null && api >= id.minApi && api <= id.hostApi;
     }
     public static final long MAX_ARTIFACT_BYTES = 32L * 1024 * 1024;
 
     private OfficialPluginVerifier() {}
 
     public enum Id {
-        MOONLIGHT("moonlight"), IPV6("ipv6"), CARPLAY("carplay");
-        public final String value;
-        Id(String value) { this.value = value; }
+        // BEGIN official-plugins.json (regenerate with python3 scripts/plugin-policy.py --write)
+        MOONLIGHT("moonlight", "arm64-v8a", 1, 3, 6293516, "libopal_enet.so",
+                "io.github.lengsukq.opaldesk.extensions.moonlight.MoonlightExtensionImpl", false, null),
+        IPV6("ipv6", "any", 1, 1, 262144, null,
+                "io.github.lengsukq.opaldesk.extensions.ipv6.Ipv6ExtensionImpl", false, null),
+        CARPLAY("carplay", "any", 2, 3, 2099212, null,
+                "io.github.lengsukq.opaldesk.extensions.carplay.CarPlayExtensionImpl", true, "io.github.lengsukq.opaldesk.extensions.carplay.CarPlayConnector"),
+        ICCOA("iccoa", "any", 3, 3, 2099212, null,
+                "io.github.lengsukq.opaldesk.extensions.iccoa.IccoaExtensionImpl", true, "io.github.lengsukq.opaldesk.extensions.iccoa.IccoaConnector");
+        // END official-plugins.json
+
+        public final String value, abi, nativeLibrary, entry, connector;
+        public final int minApi, hostApi, maxDownloadBytes;
+        public final boolean localOnly;
+
+        Id(String value, String abi, int minApi, int hostApi, int maxDownloadBytes,
+                String nativeLibrary, String entry, boolean localOnly, String connector) {
+            this.value = value;
+            this.abi = abi;
+            this.minApi = minApi;
+            this.hostApi = hostApi;
+            this.maxDownloadBytes = maxDownloadBytes;
+            this.nativeLibrary = nativeLibrary;
+            this.entry = entry;
+            this.localOnly = localOnly;
+            this.connector = connector;
+        }
+
         public static Id fromValue(String value) {
             for (Id id : values()) if (id.value.equals(value)) return id;
             return null;

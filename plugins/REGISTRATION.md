@@ -1,6 +1,6 @@
 # 官方插件注册与开发指南
 
-适用于当前 Host API 1 和投屏 SDK API 2。此规范针对 OpalDesk 仓库内的官方插件，不是第三方任意代码插件平台。正常发布插件为 `moonlight` 与 `ipv6`；`carplay` 仅登记为本地签名实验包，不开放车机连接或自动发布。新增插件 ID 仍需要宿主明确信任登记；通用设置和媒体能力不需要重复开发协议专用宿主接口。
+适用于 Host API 1–3。此规范针对 OpalDesk 仓库内的官方插件，不是第三方任意代码插件平台。正常发布插件为 `moonlight` 与 `ipv6`。`carplay` 与 `iccoa` 均支持签名实验包本地导入和 API 3 手机连接入口。新增插件 ID 仍需要宿主明确信任登记；通用设置和媒体能力不需要重复开发协议专用宿主接口。
 
 ## 1. 注册结构
 
@@ -24,11 +24,14 @@
 | --- | --- | --- | --- |
 | `moonlight` | `moonlight.MoonlightExtensionImpl` | `MoonlightExtension` | `arm64-v8a` |
 | `ipv6` | `ipv6.Ipv6ExtensionImpl` | `Ipv6Extension` | `any`（无 native） |
-| `carplay`（实验） | `carplay.CarPlayExtensionImpl` | `ProjectionExtension` | `any`（无 native） |
+| `carplay`（实验） | `carplay.CarPlayExtensionImpl` | `ProjectionProvider`（API 2 仅设置） | `any`（无 native） |
+| `iccoa`（实验） | `iccoa.IccoaExtensionImpl` | `ProjectionProvider` | `any`（无 native） |
+
+ICCOA 和 CarPlay 的 Helper 入口分别为 `iccoa.IccoaConnector` 与 `carplay.CarPlayConnector`，各自与对应的 Daemon 入口打在同一签名包。宿主在 `shared/plugins/official-plugins.json` 登记固定的 `connector`，目前只允许 API 3、无 native 且 `localOnly` 的插件使用。运行 `python3 scripts/plugin-policy.py` 检查登记。目录构建跳过本地实验插件。参见 [本地试用与协议范围](iccoa/README.md)。
 
 IPv6 另有 Helper 入口 `io.github.lengsukq.opaldesk.extensions.ipv6.DdnsProviderImpl`，实现 `shared/plugins/src/.../plugin/sdk/DdnsProviderExtension.java`，由 `DdnsPluginRuntime.kt` 验证并加载同一签名包。DDNS 凭据由宿主管理，不进入通用设置或 Daemon。
 
-每个 Daemon 入口返回与签名元数据一致的 `apiVersion()`，并实现 `settings()`。新构建的 Moonlight 使用 API 2；IPv6 使用 API 1。现有 API 1 Moonlight 包在新宿主继续走原入口；旧宿主会拒绝 API 2 包，必须先更新宿主再更新 Moonlight。使用现有 SDK 能力，不让插件自行拼接宿主 UI 或绕过宿主安全检查。新增选项需要由实际业务读取并使用，只有声明不会自动改变运行逻辑。
+每个 Daemon 入口返回与签名元数据一致的 `apiVersion()`，并实现 `settings()`。新构建的 Moonlight 使用 API 3，IPv6 使用 API 1。旧版 Moonlight 包保留兼容入口。请先更新宿主再更新插件。使用现有 SDK 能力，不让插件自行拼接宿主 UI 或绕过宿主安全检查。新增选项需要由实际业务读取并使用，只有声明不会自动改变运行逻辑。
 
 `OfficialPluginExtension` 是通用元数据契约；`ProjectionExtension` 在其基础上标识投屏插件。`projection/ProjectionResources` 提供宿主授予的独占显示、视频、PCM 和原生输入能力。新协议在插件内实现发现、认证、协商、封装及输入解码。统一加载预检验证实际 DEX 类加载器、专用接口、API 和设置面板权限。它不是可任意加载未知 ID 的动态执行权限；新增能力仍需宿主注册。详见 [统一投屏 SDK](PROJECTION-SDK.md)。
 

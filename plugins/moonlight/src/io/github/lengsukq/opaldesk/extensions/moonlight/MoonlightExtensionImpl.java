@@ -7,8 +7,8 @@ import io.github.lengsukq.opaldesk.daemon.stream.gamestream.GameStreamRtspNegoti
 import java.security.SecureRandom;
 import java.util.function.LongSupplier;
 
-public final class MoonlightExtensionImpl implements MoonlightExtension {
-    public int apiVersion() { return 2; }
+public final class MoonlightExtensionImpl implements MoonlightExtension.V3 {
+    public int apiVersion() { return 3; }
     @Override public io.github.lengsukq.opaldesk.daemon.plugin.sdk.PluginSettings settings() {
         return new io.github.lengsukq.opaldesk.daemon.plugin.sdk.PluginSettings(java.util.List.of(
             new io.github.lengsukq.opaldesk.daemon.plugin.sdk.PluginSettings.Option("streaming",
@@ -27,14 +27,6 @@ public final class MoonlightExtensionImpl implements MoonlightExtension {
     }
     @Override public JavaOpusEncoder createJavaOpus(int bitrate) throws Exception {
         return new JavaOpusFallback(bitrate);
-    }
-    @Override public io.github.lengsukq.opaldesk.daemon.plugin.sdk.MoonlightSession createSession(String fingerprint,
-            io.github.lengsukq.opaldesk.daemon.stream.GameStreamDesktopResources desktop, android.content.Context context,
-            java.net.Inet4Address bind, java.net.Inet4Address peer, byte[] key, int keyId,
-            int audioBitrate, boolean splitAudio, java.util.function.Supplier<java.util.Collection<Integer>> audioUids,
-            io.github.lengsukq.opaldesk.daemon.stream.GameStreamEncoderCapabilities capabilities,
-            java.util.function.Consumer<io.github.lengsukq.opaldesk.daemon.plugin.sdk.MoonlightSession> ended) {
-        return createProjectionSession(fingerprint,desktop,context,bind,peer,key,keyId,audioBitrate,splitAudio,audioUids,capabilities,ended);
     }
     @Override public io.github.lengsukq.opaldesk.daemon.plugin.sdk.MoonlightSession createProjectionSession(String fingerprint,
             io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionResources resources,android.content.Context context,

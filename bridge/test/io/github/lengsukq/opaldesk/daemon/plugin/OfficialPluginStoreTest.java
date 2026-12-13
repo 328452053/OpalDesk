@@ -51,7 +51,7 @@ public class OfficialPluginStoreTest {
     }
 
     private static byte[] pack(KeyPair key, long version, Id id) throws Exception {
-        Manifest m = new Manifest(id, version, HOST_API, id == Id.IPV6 ? "any" : "arm64-v8a", CONTENT.length, HASH);
+        Manifest m = new Manifest(id, version, id.connector == null ? HOST_API : id.hostApi, id.abi, CONTENT.length, HASH);
         Signature sig = Signature.getInstance("SHA256withECDSA");
         sig.initSign(key.getPrivate());
         sig.update(m.signedBytes());
@@ -95,6 +95,28 @@ public class OfficialPluginStoreTest {
         store.install(Id.IPV6,new ByteArrayInputStream(signed),1);
         assertTrue(store.uninstall(Id.IPV6));
         assertThrows(IOException.class, () -> store.exportIpv6(2));
+    }
+
+    @Test public void carPluginsInstallUpgradeAndUninstallIndependently() throws Exception {
+        var key = key();
+        var store = new OfficialPluginStore(temp.newFolder().toPath(),key.getPublic(),"arm64-v8a");
+        byte[] carPlay = pack(key,1000,Id.CARPLAY);
+        byte[] iccoa = pack(key,1000,Id.ICCOA);
+        store.install(Id.ICCOA,new ByteArrayInputStream(iccoa),1);
+        assertArrayEquals(iccoa,store.exportPackage(Id.ICCOA,1000));
+        assertFalse(store.exists(Id.CARPLAY));
+        assertThrows(GeneralSecurityException.class, () ->
+                store.install(Id.CARPLAY,new ByteArrayInputStream(iccoa),1));
+        store.install(Id.CARPLAY,new ByteArrayInputStream(carPlay),1);
+        store.install(Id.ICCOA,new ByteArrayInputStream(pack(key,2000,Id.ICCOA)),1);
+        assertArrayEquals(carPlay,store.exportPackage(Id.CARPLAY,1000));
+        assertThrows(GeneralSecurityException.class, () -> store.exportPackage(Id.ICCOA,1000));
+        assertTrue(store.uninstall(Id.ICCOA));
+        assertArrayEquals(carPlay,store.exportPackage(Id.CARPLAY,1000));
+        assertThrows(GeneralSecurityException.class, () ->
+                store.install(Id.ICCOA,new ByteArrayInputStream(iccoa),1));
+        assertTrue(store.uninstall(Id.CARPLAY));
+        assertFalse(store.exists(Id.ICCOA));
     }
 
     @Test public void installUpdateReadAndUninstall() throws Exception {
