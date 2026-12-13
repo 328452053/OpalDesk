@@ -11,7 +11,7 @@ import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil;
 import io.github.lengsukq.opaldesk.daemon.input.ExternalMouseRouter;
 import io.github.lengsukq.opaldesk.daemon.input.ImeDisplayPolicyResolver;
 import io.github.lengsukq.opaldesk.daemon.input.MouseRoutingPolicy;
-import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
+import io.github.lengsukq.opaldesk.daemon.platform.DisplayContract;
 import io.github.lengsukq.opaldesk.daemon.platform.AndroidServices;
 import io.github.lengsukq.opaldesk.daemon.platform.VirtualDisplayFactory;
 import io.github.lengsukq.opaldesk.daemon.sink.RemoteStreamSink;
@@ -270,7 +270,7 @@ final class OpalCastDisplayModeCoordinator {
                             OpalCastStandaloneSessionHandler.desktopVdCandidates(), 0f, newSurface, chosenFlags);
                     if (dexVd != null && dexVd.getDisplay() != null) {
                         boolean trusted = VirtualDisplayFactory.resolveTrusted(dexVd,
-                                (chosenFlags[0] & BridgeProtocol.VD_FLAG_TRUSTED) != 0);
+                                (chosenFlags[0] & DisplayContract.VD_FLAG_TRUSTED) != 0);
                         boolean aborted = false;
                         synchronized (s.lock) {
                             if (s.closed) {

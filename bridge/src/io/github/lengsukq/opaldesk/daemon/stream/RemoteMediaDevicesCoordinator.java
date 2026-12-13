@@ -3,11 +3,11 @@ package io.github.lengsukq.opaldesk.daemon.stream;
 import android.os.SystemClock;
 
 import io.github.lengsukq.opaldesk.daemon.DaemonConfig;
+import io.github.lengsukq.opaldesk.daemon.audio.AudioCaptureControl;
 import io.github.lengsukq.opaldesk.daemon.audio.AudioRoutingPolicy;
 import io.github.lengsukq.opaldesk.daemon.audio.AudioStreamCapturer;
 import io.github.lengsukq.opaldesk.daemon.audio.RemoteMicInjector;
 import io.github.lengsukq.opaldesk.daemon.compositor.CompositorEngine;
-import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
 import io.github.lengsukq.opaldesk.daemon.platform.AndroidDisplayDriver;
 import io.github.lengsukq.opaldesk.daemon.platform.AndroidServices;
 import io.github.lengsukq.opaldesk.daemon.platform.UserProfileAppPolicy;
@@ -49,7 +49,7 @@ final class RemoteMediaDevicesCoordinator {
 
     private final Object audioOpLock = new Object();
     private final Object audioLock = new Object();
-    private volatile AudioStreamCapturer audioCapturer;
+    private volatile AudioCaptureControl audioCapturer;
     private volatile int audioOwnerSessionId = -1;
     private volatile OpalCastProtocol.AudioConfig lastAudioConfig;
 
@@ -137,7 +137,7 @@ final class RemoteMediaDevicesCoordinator {
                 }
             }
             int prevOwner;
-            AudioStreamCapturer existingCap;
+            AudioCaptureControl existingCap;
             synchronized (audioLock) {
                 prevOwner = this.audioOwnerSessionId;
                 existingCap = this.audioCapturer;
@@ -150,7 +150,7 @@ final class RemoteMediaDevicesCoordinator {
             }
 
             boolean splitByApp = !isSessionInMirrorMode(nextOwner)
-                    && (config.getAudioRouteMode() == BridgeProtocol.AUDIO_ROUTE_SPLIT_BY_APP);
+                    && (config.getAudioRouteMode() == DaemonConfig.AUDIO_ROUTE_SPLIT_BY_APP);
             List<Integer> targetUids = splitByApp ? collectDexAppUids() : Collections.emptyList();
 
             if (existingCap == null || !existingCap.isActive()) {
@@ -178,8 +178,8 @@ final class RemoteMediaDevicesCoordinator {
 
     private void startAudioForOwnerUnderOpLock(int ownerSessionId, boolean splitByApp, List<Integer> initialUids) {
         stopAudioUnderOpLock();
-        final AudioStreamCapturer[] holder = new AudioStreamCapturer[1];
-        AudioStreamCapturer cap = new AudioStreamCapturer(services.context, new AudioStreamCapturer.AudioListener() {
+        final AudioCaptureControl[] holder = new AudioCaptureControl[1];
+        AudioCaptureControl cap = new AudioStreamCapturer(services.context, new AudioStreamCapturer.AudioListener() {
             @Override
             public void onAudioConfig(int sampleRate, int channels, byte[] asc, long tsUs) {
                 var cfg = new OpalCastProtocol.AudioConfig(OpalCastProtocol.AUDIO_CODEC_AAC_LC, sampleRate, channels, asc);
@@ -254,7 +254,7 @@ final class RemoteMediaDevicesCoordinator {
 
     void syncAudioRoutingForMode(boolean mirrorMode) {
         synchronized (audioOpLock) {
-            AudioStreamCapturer cap;
+            AudioCaptureControl cap;
             int ownerSid;
             synchronized (audioLock) {
                 cap = this.audioCapturer;
@@ -262,7 +262,7 @@ final class RemoteMediaDevicesCoordinator {
             }
             if (cap == null || !cap.isActive()) return;
             boolean effectiveMirror = mirrorMode && (ownerSid == desktopSessionIdSupplier.getAsInt());
-            boolean splitByApp = !effectiveMirror && (config.getAudioRouteMode() == BridgeProtocol.AUDIO_ROUTE_SPLIT_BY_APP);
+            boolean splitByApp = !effectiveMirror && (config.getAudioRouteMode() == DaemonConfig.AUDIO_ROUTE_SPLIT_BY_APP);
             List<Integer> uids = splitByApp ? collectDexAppUids() : Collections.emptyList();
             cap.setSplitMode(splitByApp, uids);
         }
@@ -270,13 +270,13 @@ final class RemoteMediaDevicesCoordinator {
 
     void syncSplitAudioUidsIfActive() {
         synchronized (audioOpLock) {
-            AudioStreamCapturer cap;
+            AudioCaptureControl cap;
             synchronized (audioLock) {
                 cap = this.audioCapturer;
             }
             if (cap != null && cap.isActive()
                     && !isAudioOwnerInMirrorMode()
-                    && config.getAudioRouteMode() == BridgeProtocol.AUDIO_ROUTE_SPLIT_BY_APP) {
+                    && config.getAudioRouteMode() == DaemonConfig.AUDIO_ROUTE_SPLIT_BY_APP) {
                 cap.updateTargetUids(collectDexAppUids());
             }
         }
@@ -285,13 +285,13 @@ final class RemoteMediaDevicesCoordinator {
     void applyAudioRouteMode(int mode) {
         worker.execute(() -> {
             synchronized (audioOpLock) {
-                AudioStreamCapturer cap;
+                AudioCaptureControl cap;
                 synchronized (audioLock) {
                     cap = this.audioCapturer;
                 }
                 if (cap == null || !cap.isActive()) return;
                 boolean splitByApp = !isAudioOwnerInMirrorMode()
-                        && (mode == BridgeProtocol.AUDIO_ROUTE_SPLIT_BY_APP);
+                        && (mode == DaemonConfig.AUDIO_ROUTE_SPLIT_BY_APP);
                 List<Integer> uids = splitByApp ? collectDexAppUids() : Collections.emptyList();
                 cap.setSplitMode(splitByApp, uids);
             }
@@ -334,7 +334,7 @@ final class RemoteMediaDevicesCoordinator {
     }
 
     private void stopAudioUnderOpLock() {
-        AudioStreamCapturer cap;
+        AudioCaptureControl cap;
         synchronized (audioLock) {
             cap = this.audioCapturer;
             this.audioCapturer = null;

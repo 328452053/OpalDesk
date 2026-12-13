@@ -14,7 +14,6 @@ import io.github.lengsukq.opaldesk.daemon.DaemonConfig.PackagePolicy;
 import io.github.lengsukq.opaldesk.daemon.compositor.CompositorEngine;
 import io.github.lengsukq.opaldesk.daemon.compositor.VirtualDisplayPool;
 import io.github.lengsukq.opaldesk.daemon.input.PerDisplayInputRouter;
-import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
 import io.github.lengsukq.opaldesk.daemon.util.ShellCommand;
 
 import java.io.File;
@@ -60,7 +59,7 @@ public final class AndroidDisplayDriver
     final Map<Integer, Integer> ownedDisplayWidths = new ConcurrentHashMap<>();
     private final AppOrientationCompatHelper orientationCompat;
     final Map<Integer, Boolean> trustedByDisplayId = new ConcurrentHashMap<>();
-    private volatile int desiredWindowImePolicy = BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
+    private volatile int desiredWindowImePolicy = DisplayContract.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
     volatile PerDisplayInputRouter inputRouter;
     private volatile Runnable allSurfacesDetachedListener;
     private volatile VirtualDisplayProvider customVirtualDisplayProvider;
@@ -108,7 +107,7 @@ public final class AndroidDisplayDriver
         for (Map.Entry<Integer, Boolean> entry : trustedByDisplayId.entrySet()) {
             int dispId = entry.getKey();
             boolean trusted = Boolean.TRUE.equals(entry.getValue());
-            int effective = trusted ? clamped : BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
+            int effective = trusted ? clamped : DisplayContract.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
             boolean ok = services.setDisplayImePolicy(dispId, effective);
             System.out.println("OPALDESK_VD_IME_POLICY displayId=" + dispId
                     + " policy=" + imePolicyName(effective)
@@ -122,16 +121,16 @@ public final class AndroidDisplayDriver
     }
 
     private static int normalizeImePolicy(int policy) {
-        if (policy == BridgeProtocol.DISPLAY_IME_POLICY_LOCAL
-                || policy == BridgeProtocol.DISPLAY_IME_POLICY_HIDE) {
+        if (policy == DisplayContract.DISPLAY_IME_POLICY_LOCAL
+                || policy == DisplayContract.DISPLAY_IME_POLICY_HIDE) {
             return policy;
         }
-        return BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
+        return DisplayContract.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
     }
 
     private static String imePolicyName(int policy) {
-        if (policy == BridgeProtocol.DISPLAY_IME_POLICY_LOCAL) return "LOCAL";
-        if (policy == BridgeProtocol.DISPLAY_IME_POLICY_HIDE) return "HIDE";
+        if (policy == DisplayContract.DISPLAY_IME_POLICY_LOCAL) return "LOCAL";
+        if (policy == DisplayContract.DISPLAY_IME_POLICY_HIDE) return "HIDE";
         return "FALLBACK";
     }
 
@@ -159,31 +158,31 @@ public final class AndroidDisplayDriver
             }
         }
 
-        int secBit = allowSecure ? BridgeProtocol.VD_FLAG_SECURE : 0;
-        int dcor = BridgeProtocol.VD_FLAG_DESTROY_CONTENT_ON_REMOVAL;
+        int secBit = allowSecure ? DisplayContract.VD_FLAG_SECURE : 0;
+        int dcor = DisplayContract.VD_FLAG_DESTROY_CONTENT_ON_REMOVAL;
         // Prefer VD_FLAGS_TRUSTED_FOCUS (0x04449: includes OWN_FOCUS, omits STEAL_TOP_FOCUS_DISABLED)
         // so both Display 0 (host IME bridge / Dock) and each OpalWin-* maintain independent
         // mCurrentFocus simultaneously — opening the host soft keyboard never strips cursor focus
         // from the managed app, while tapping inside the app still registers IMMS client requests.
         int[] candidates = allowSecure
                 ? new int[]{
-                        BridgeProtocol.VD_FLAGS_TRUSTED_FOCUS | dcor | secBit,
-                        BridgeProtocol.VD_FLAGS_TRUSTED_FOCUS | dcor,
-                        BridgeProtocol.VD_FLAGS_TRUSTED_FOCUS | secBit,
-                        BridgeProtocol.VD_FLAGS_TRUSTED_FOCUS,
-                        BridgeProtocol.VD_FLAGS_TRUSTED_IME | dcor | secBit,
-                        BridgeProtocol.VD_FLAGS_TRUSTED_IME | dcor,
-                        BridgeProtocol.VD_FLAGS_BASE_PUBLIC | dcor | secBit,
-                        BridgeProtocol.VD_FLAGS_BASE_PUBLIC | secBit,
-                        BridgeProtocol.VD_FLAGS_BASE_PUBLIC
+                        DisplayContract.VD_FLAGS_TRUSTED_FOCUS | dcor | secBit,
+                        DisplayContract.VD_FLAGS_TRUSTED_FOCUS | dcor,
+                        DisplayContract.VD_FLAGS_TRUSTED_FOCUS | secBit,
+                        DisplayContract.VD_FLAGS_TRUSTED_FOCUS,
+                        DisplayContract.VD_FLAGS_TRUSTED_IME | dcor | secBit,
+                        DisplayContract.VD_FLAGS_TRUSTED_IME | dcor,
+                        DisplayContract.VD_FLAGS_BASE_PUBLIC | dcor | secBit,
+                        DisplayContract.VD_FLAGS_BASE_PUBLIC | secBit,
+                        DisplayContract.VD_FLAGS_BASE_PUBLIC
                 }
                 : new int[]{
-                        BridgeProtocol.VD_FLAGS_TRUSTED_FOCUS | dcor,
-                        BridgeProtocol.VD_FLAGS_TRUSTED_FOCUS,
-                        BridgeProtocol.VD_FLAGS_TRUSTED_IME | dcor,
-                        BridgeProtocol.VD_FLAGS_TRUSTED_IME,
-                        BridgeProtocol.VD_FLAGS_BASE_PUBLIC | dcor,
-                        BridgeProtocol.VD_FLAGS_BASE_PUBLIC
+                        DisplayContract.VD_FLAGS_TRUSTED_FOCUS | dcor,
+                        DisplayContract.VD_FLAGS_TRUSTED_FOCUS,
+                        DisplayContract.VD_FLAGS_TRUSTED_IME | dcor,
+                        DisplayContract.VD_FLAGS_TRUSTED_IME,
+                        DisplayContract.VD_FLAGS_BASE_PUBLIC | dcor,
+                        DisplayContract.VD_FLAGS_BASE_PUBLIC
                 };
 
         float vdRefreshRate = (fps > 60.5f) ? fps : 0f;
@@ -215,10 +214,10 @@ public final class AndroidDisplayDriver
         int displayId = disp.getDisplayId();
         String uniqueId = VirtualDisplayFactory.getUniqueId(disp);
         boolean isTrusted = VirtualDisplayFactory.resolveTrusted(vd,
-                (chosenFlags[0] & BridgeProtocol.VD_FLAG_TRUSTED) != 0);
+                (chosenFlags[0] & DisplayContract.VD_FLAG_TRUSTED) != 0);
         int effectiveImePolicy = isTrusted
                 ? desiredWindowImePolicy
-                : BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
+                : DisplayContract.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
         trustedByDisplayId.put(displayId, isTrusted);
         ownedDisplayWidths.put(displayId, width);
         System.out.println("OPALDESK_VD_CREATED name=" + name

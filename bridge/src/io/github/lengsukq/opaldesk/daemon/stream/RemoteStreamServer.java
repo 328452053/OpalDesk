@@ -4,7 +4,6 @@ import android.net.LocalSocket;
 import android.os.Build;
 import android.os.SystemClock;
 
-import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
 import io.github.lengsukq.opaldesk.daemon.security.PairingApprovalCoordinator;
 import io.github.lengsukq.opaldesk.daemon.security.SelfSignedCertGenerator;
 import io.github.lengsukq.opaldesk.daemon.security.TrustStoreManager;
@@ -100,7 +99,7 @@ public final class RemoteStreamServer {
         public final String errorCode;
 
         public WifiConfigStatus(boolean enabled, int port, String certFingerprint) {
-            this(enabled, port, certFingerprint, BridgeProtocol.TLS_BIND_SCOPE_ALL);
+            this(enabled, port, certFingerprint, TlsBindScope.ALL);
         }
 
         public WifiConfigStatus(boolean enabled, int port, String certFingerprint, int bindScope) {
@@ -111,7 +110,7 @@ public final class RemoteStreamServer {
             this.enabled = enabled;
             this.port = port;
             this.certFingerprint = (certFingerprint != null) ? certFingerprint : "";
-            this.bindScope = BridgeProtocol.normalizeTlsBindScope(bindScope);
+            this.bindScope = TlsBindScope.normalize(bindScope);
             this.errorCode = enabled || errorCode == null ? "" : errorCode;
         }
     }
@@ -200,7 +199,7 @@ public final class RemoteStreamServer {
     public int usbReverseState(String secret) { return tlsAcceptor.usbReverseState(secret); }
 
     public WifiConfigStatus configureWifi(boolean enable, int requestedPort) {
-        return configureWifi(enable, requestedPort, BridgeProtocol.TLS_BIND_SCOPE_ALL);
+        return configureWifi(enable, requestedPort, TlsBindScope.ALL);
     }
 
     public WifiConfigStatus configureWifi(boolean enable, int requestedPort, int requestedBindScope) {

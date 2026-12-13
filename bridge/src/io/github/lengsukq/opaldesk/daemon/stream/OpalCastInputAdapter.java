@@ -13,7 +13,7 @@ import io.github.lengsukq.opaldesk.daemon.compositor.WindowSession;
 import io.github.lengsukq.opaldesk.daemon.input.ImmsDumpInspector;
 import io.github.lengsukq.opaldesk.daemon.input.InputBindingEngine;
 import io.github.lengsukq.opaldesk.daemon.input.PerDisplayInputRouter;
-import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
+import io.github.lengsukq.opaldesk.daemon.input.InputContract;
 import io.github.lengsukq.opaldesk.daemon.platform.AndroidDisplayDriver;
 import io.github.lengsukq.opaldesk.daemon.platform.AndroidServices;
 
@@ -106,7 +106,7 @@ final class OpalCastInputAdapter {
         long now = SystemClock.uptimeMillis();
         MotionEvent.PointerProperties prop = new MotionEvent.PointerProperties();
         prop.id = 0;
-        boolean touchSwipe = s.mouseButtons == BridgeProtocol.TRACKPAD_TOUCH_SWIPE;
+        boolean touchSwipe = s.mouseButtons == InputContract.TRACKPAD_TOUCH_SWIPE;
         prop.toolType = touchSwipe ? MotionEvent.TOOL_TYPE_FINGER : MotionEvent.TOOL_TYPE_MOUSE;
         MotionEvent.PointerCoords coord = new MotionEvent.PointerCoords();
         coord.x = s.lastMouseX;
@@ -455,7 +455,7 @@ final class OpalCastInputAdapter {
             s.directMouseCancelled = true;
         }
         // A token-owned phone swipe is a real touchscreen gesture, not a second mouse.
-        if (s.mouseOwner == 3 && s.mouseButtons == BridgeProtocol.TRACKPAD_TOUCH_SWIPE) return;
+        if (s.mouseOwner == 3 && s.mouseButtons == InputContract.TRACKPAD_TOUCH_SWIPE) return;
         io.github.lengsukq.opaldesk.input.DisplayGeometrySnapshot geometry = s.readInputGeometry();
         if (geometry == null) return;
         // Never pass a continuation from a rejected pointer transition to the backend.
@@ -630,7 +630,7 @@ final class OpalCastInputAdapter {
 
         long now = SystemClock.uptimeMillis();
         if (heldButtons != 0 && mouseDispId >= 0) {
-            boolean touchSwipe = heldButtons == BridgeProtocol.TRACKPAD_TOUCH_SWIPE;
+            boolean touchSwipe = heldButtons == InputContract.TRACKPAD_TOUCH_SWIPE;
             MotionEvent.PointerProperties[] props = new MotionEvent.PointerProperties[]{new MotionEvent.PointerProperties()};
             props[0].id = 0;
             props[0].toolType = touchSwipe ? MotionEvent.TOOL_TYPE_FINGER : MotionEvent.TOOL_TYPE_MOUSE;

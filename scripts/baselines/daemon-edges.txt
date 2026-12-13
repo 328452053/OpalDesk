@@ -1,10 +1,7 @@
-audio -> plugin
-compositor -> input
 compositor -> platform
 compositor -> root
 compositor -> util
 input -> compositor
-input -> ipc
 input -> platform
 input -> root
 input -> util
@@ -17,7 +14,6 @@ ipc -> stream
 ipc -> util
 platform -> compositor
 platform -> input
-platform -> ipc
 platform -> root
 platform -> util
 plugin -> root
@@ -38,7 +34,6 @@ sink -> stream
 stream -> audio
 stream -> compositor
 stream -> input
-stream -> ipc
 stream -> platform
 stream -> plugin
 stream -> root

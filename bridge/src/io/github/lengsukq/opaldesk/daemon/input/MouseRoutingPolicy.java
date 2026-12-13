@@ -389,7 +389,7 @@ public final class MouseRoutingPolicy {
                 hasPhysicalKeyboard,
                 remoteDesktopActive,
                 displayIsTrusted,
-                0 /* DEX_IME_DISPLAY_AUTO */,
+                InputContract.DEX_IME_DISPLAY_AUTO,
                 false);
     }
 
@@ -526,7 +526,7 @@ public final class MouseRoutingPolicy {
             int externalDisplayId,
             String displayUniqueId,
             int displayPhysicalPort) {
-        if (targetMode != 1 /* BridgeProtocol.MOUSE_TARGET_EXTERNAL */ || externalDisplayId <= 0) {
+        if (targetMode != InputContract.MOUSE_TARGET_EXTERNAL || externalDisplayId <= 0) {
             return false;
         }
         if (isVirtualCastDisplayUniqueId(displayUniqueId)) {
@@ -559,7 +559,7 @@ public final class MouseRoutingPolicy {
         if (localDesktopPinned || remoteDesktopActive) {
             return true;
         }
-        return hasObservedExternalDisplay && mouseTargetMode == 0 /* BridgeProtocol.MOUSE_TARGET_LOCAL */;
+        return hasObservedExternalDisplay && mouseTargetMode == InputContract.MOUSE_TARGET_LOCAL;
     }
 
     /**
@@ -588,7 +588,7 @@ public final class MouseRoutingPolicy {
             boolean hasExternalTouchscreen,
             int dexImeDisplayMode) {
         if (!isPhysicalExternal) return false;
-        return dexImeDisplayMode != 2 /* DEX_IME_DISPLAY_FALLBACK_HOST */;
+        return dexImeDisplayMode != InputContract.DEX_IME_DISPLAY_FALLBACK_HOST;
     }
 
     /**
@@ -601,7 +601,7 @@ public final class MouseRoutingPolicy {
             boolean isPhysicalKeyEvent,
             boolean hasVdUniqueId) {
         if (!isPhysicalKeyEvent || !hasVdUniqueId) return false;
-        return inputBackendMode != 1; // BridgeProtocol.INPUT_BACKEND_SYSTEM
+        return inputBackendMode != InputContract.INPUT_BACKEND_SYSTEM;
     }
 
     /**
@@ -613,7 +613,7 @@ public final class MouseRoutingPolicy {
             boolean hasPhysicalKeyboard,
             boolean remoteDesktopActive) {
         return shouldRunFallbackImeProbe(
-                localImeActive, hasPhysicalKeyboard, remoteDesktopActive, 0 /* DEX_IME_DISPLAY_AUTO */);
+                localImeActive, hasPhysicalKeyboard, remoteDesktopActive, InputContract.DEX_IME_DISPLAY_AUTO);
     }
 
     /**

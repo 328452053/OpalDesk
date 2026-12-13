@@ -7,7 +7,6 @@ import android.net.LocalServerSocket;
 import android.net.LocalSocket;
 import android.os.SystemClock;
 
-import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
 import io.github.lengsukq.opaldesk.daemon.security.PairingApprovalCoordinator;
 import io.github.lengsukq.opaldesk.daemon.security.SelfSignedCertGenerator;
 import io.github.lengsukq.opaldesk.daemon.sink.DisplaySink;
@@ -82,7 +81,7 @@ final class RemoteTlsAcceptor {
 
     long installPublicIpv6Plugin(java.io.InputStream source) throws java.io.IOException, java.security.GeneralSecurityException {
         synchronized (lifecycleLock) {
-            if (wifiEnabled && wifiBindScope == BridgeProtocol.TLS_BIND_SCOPE_PUBLIC_IPV6) {
+            if (wifiEnabled && wifiBindScope == TlsBindScope.PUBLIC_IPV6) {
                 throw new IllegalStateException("disable_required");
             }
 
@@ -93,8 +92,8 @@ final class RemoteTlsAcceptor {
     void uninstallPublicIpv6Plugin() throws java.io.IOException, java.security.GeneralSecurityException {
         synchronized (lifecycleLock) {
             OfficialPluginRuntime.uninstallIpv6();
-            if (wifiEnabled && wifiBindScope == BridgeProtocol.TLS_BIND_SCOPE_PUBLIC_IPV6) {
-                wifiBindScope = BridgeProtocol.TLS_BIND_SCOPE_ALL;
+            if (wifiEnabled && wifiBindScope == TlsBindScope.PUBLIC_IPV6) {
+                wifiBindScope = TlsBindScope.ALL;
                 closePublicClientsLocked();
             }
         }
@@ -115,7 +114,7 @@ final class RemoteTlsAcceptor {
 
     private volatile boolean wifiEnabled = false;
     private volatile int wifiPort = RemoteStreamServer.DEFAULT_WIFI_PORT;
-    private volatile int wifiBindScope = BridgeProtocol.TLS_BIND_SCOPE_ALL;
+    private volatile int wifiBindScope = TlsBindScope.ALL;
     private volatile String activeBindHost = "";
     private volatile SelfSignedCertGenerator.ServerIdentity tlsIdentity;
     private SSLServerSocket wifiServerSocket;
@@ -149,12 +148,12 @@ final class RemoteTlsAcceptor {
     boolean isStopped() { return stopped; }
     boolean isWifiEnabled() { return wifiEnabled; }
     int getWifiPort() { return wifiPort; }
-    int getWifiBindScope() { return wifiEnabled ? wifiBindScope : BridgeProtocol.TLS_BIND_SCOPE_ALL; }
+    int getWifiBindScope() { return wifiEnabled ? wifiBindScope : TlsBindScope.ALL; }
     String getActiveBindHost() { return wifiEnabled ? activeBindHost : ""; }
 
     String publicInvite() {
         synchronized (lifecycleLock) {
-            return wifiEnabled && wifiBindScope == BridgeProtocol.TLS_BIND_SCOPE_PUBLIC_IPV6 && publicPolicy != null
+            return wifiEnabled && wifiBindScope == TlsBindScope.PUBLIC_IPV6 && publicPolicy != null
                     ? invitation.current(publicPolicy.invitationTtlMs) : "";
         }
     }
@@ -166,7 +165,7 @@ final class RemoteTlsAcceptor {
     boolean allowPublicPairing(SSLSocket socket, String code) {
         synchronized (lifecycleLock) {
             if (socket.isClosed() || !wifiEnabled
-                    || wifiBindScope != BridgeProtocol.TLS_BIND_SCOPE_PUBLIC_IPV6 || publicPolicy == null
+                    || wifiBindScope != TlsBindScope.PUBLIC_IPV6 || publicPolicy == null
                     || !invitation.consume(code)) return false;
             if (publicIpv6Clients.containsKey(socket)) schedulePublicDeadlineLocked(socket, publicPolicy.approvalDeadlineMs);
             return true;
@@ -176,7 +175,7 @@ final class RemoteTlsAcceptor {
     boolean allowReversePairing(SSLSocket socket) {
         synchronized (lifecycleLock) {
             if (!publicIpv6Clients.containsKey(socket) || socket.isClosed()
-                    || !wifiEnabled || wifiBindScope != BridgeProtocol.TLS_BIND_SCOPE_PUBLIC_IPV6 || publicPolicy == null) return false;
+                    || !wifiEnabled || wifiBindScope != TlsBindScope.PUBLIC_IPV6 || publicPolicy == null) return false;
             schedulePublicDeadlineLocked(socket, publicPolicy.approvalDeadlineMs);
             return true;
         }
@@ -185,7 +184,7 @@ final class RemoteTlsAcceptor {
     boolean markPublicAuthenticated(SSLSocket socket) {
         synchronized (lifecycleLock) {
             if (!publicIpv6Clients.containsKey(socket) || socket.isClosed()
-                    || !wifiEnabled || wifiBindScope != BridgeProtocol.TLS_BIND_SCOPE_PUBLIC_IPV6 || publicPolicy == null
+                    || !wifiEnabled || wifiBindScope != TlsBindScope.PUBLIC_IPV6 || publicPolicy == null
                     || authenticatedPublicClients.size() >= publicPolicy.activeLimit) return false;
             java.util.concurrent.ScheduledFuture<?> deadline = publicIpv6Clients.put(socket, null);
             if (deadline != null) deadline.cancel(false);
@@ -248,7 +247,7 @@ final class RemoteTlsAcceptor {
     }
 
     RemoteStreamServer.WifiConfigStatus configureWifi(boolean enable, int requestedPort, int requestedBindScope) {
-        int effectiveScope = BridgeProtocol.normalizeTlsBindScope(requestedBindScope);
+        int effectiveScope = TlsBindScope.normalize(requestedBindScope);
         synchronized (lifecycleLock) {
             if (requestedPort >= 1024 && requestedPort <= 65535) {
                 wifiPort = requestedPort;
@@ -257,20 +256,20 @@ final class RemoteTlsAcceptor {
                 stopWifiListenerLocked();
                 sessions.disconnectMatching(s -> DisplaySink.isTlsNetworkSink(s.sinkType), "TLS stream server disabled");
                 return new RemoteStreamServer.WifiConfigStatus(
-                        false, wifiPort, getCertFingerprint(), BridgeProtocol.TLS_BIND_SCOPE_ALL);
+                        false, wifiPort, getCertFingerprint(), TlsBindScope.ALL);
             }
             if (stopped) {
                 return new RemoteStreamServer.WifiConfigStatus(
-                        false, wifiPort, getCertFingerprint(), BridgeProtocol.TLS_BIND_SCOPE_ALL, "engine_unavailable");
+                        false, wifiPort, getCertFingerprint(), TlsBindScope.ALL, "engine_unavailable");
             }
 
             PublicIpv6PluginPolicy requestedPolicy = null;
-            if (effectiveScope == BridgeProtocol.TLS_BIND_SCOPE_PUBLIC_IPV6) {
+            if (effectiveScope == TlsBindScope.PUBLIC_IPV6) {
                 requestedPolicy = OfficialPluginRuntime.ipv6PolicyForActivation();
-                if (requestedPolicy == null) effectiveScope = BridgeProtocol.TLS_BIND_SCOPE_ALL;
+                if (requestedPolicy == null) effectiveScope = TlsBindScope.ALL;
             }
             String targetBindHost = "";
-            if (effectiveScope == BridgeProtocol.TLS_BIND_SCOPE_USB_TETHER_ONLY) {
+            if (effectiveScope == TlsBindScope.USB_TETHER_ONLY) {
                 NetworkInterfaceClassifier.Endpoint usbEp = RemoteStreamServer.detectUsbTetherEndpoint();
                 if (!usbEp.isPresent()) {
                     System.err.println("OPALDESK_USB_TETHER_BIND_ABORTED reason=no_active_usb_tether_interface");
@@ -279,7 +278,7 @@ final class RemoteTlsAcceptor {
                             s -> DisplaySink.isTlsNetworkSink(s.sinkType),
                             "No active USB tethering interface");
                     return new RemoteStreamServer.WifiConfigStatus(
-                            false, wifiPort, getCertFingerprint(), BridgeProtocol.TLS_BIND_SCOPE_ALL, "usb_tether_missing");
+                            false, wifiPort, getCertFingerprint(), TlsBindScope.ALL, "usb_tether_missing");
                 }
                 targetBindHost = usbEp.ipv4;
             }
@@ -290,14 +289,14 @@ final class RemoteTlsAcceptor {
                 // LAN and public IPv6 share a socket. Scope toggles must not restart LAN streams.
                 if (wifiBindScope != effectiveScope) {
                     wifiBindScope = effectiveScope;
-                    if (effectiveScope != BridgeProtocol.TLS_BIND_SCOPE_PUBLIC_IPV6) closePublicClientsLocked();
+                    if (effectiveScope != TlsBindScope.PUBLIC_IPV6) closePublicClientsLocked();
                 }
                 publicPolicy = requestedPolicy;
                 return new RemoteStreamServer.WifiConfigStatus(true, wifiPort, getCertFingerprint(), wifiBindScope);
             }
 
             stopWifiListenerLocked();
-            if (effectiveScope == BridgeProtocol.TLS_BIND_SCOPE_USB_TETHER_ONLY) {
+            if (effectiveScope == TlsBindScope.USB_TETHER_ONLY) {
                 sessions.disconnectMatching(
                         s -> s.sinkType == DisplaySink.SINK_REMOTE_WIFI,
                         "Switched to USB tethering only mode");
@@ -328,7 +327,7 @@ final class RemoteTlsAcceptor {
                 wifiAcceptThread.setDaemon(true);
                 wifiAcceptThread.start();
                 System.out.println("OPALDESK_WIFI_TLS_LISTENING port=" + wifiPort
-                        + " scope=" + (effectiveScope == BridgeProtocol.TLS_BIND_SCOPE_USB_TETHER_ONLY ? "usb_tether_only" : "all")
+                        + " scope=" + (effectiveScope == TlsBindScope.USB_TETHER_ONLY ? "usb_tether_only" : "all")
                         + (targetBindHost.isEmpty() ? "" : " bind=" + targetBindHost)
                         + " fp=" + tlsIdentity.certFingerprintSha256.substring(0, 12));
             } catch (Throwable t) {
@@ -342,9 +341,9 @@ final class RemoteTlsAcceptor {
     }
 
     void reconcileUsbTetherBindIfNeeded() {
-        if (!wifiEnabled || wifiBindScope != BridgeProtocol.TLS_BIND_SCOPE_USB_TETHER_ONLY) return;
+        if (!wifiEnabled || wifiBindScope != TlsBindScope.USB_TETHER_ONLY) return;
         synchronized (lifecycleLock) {
-            if (!wifiEnabled || wifiBindScope != BridgeProtocol.TLS_BIND_SCOPE_USB_TETHER_ONLY) return;
+            if (!wifiEnabled || wifiBindScope != TlsBindScope.USB_TETHER_ONLY) return;
             NetworkInterfaceClassifier.Endpoint cur = RemoteStreamServer.detectUsbTetherEndpoint();
             if (!cur.isPresent()) {
                 System.out.println("OPALDESK_USB_TETHER_LOST closing USB-only listener");
@@ -356,7 +355,7 @@ final class RemoteTlsAcceptor {
             }
             if (!cur.ipv4.equals(activeBindHost)) {
                 System.out.println("OPALDESK_USB_TETHER_IP_CHANGED " + activeBindHost + "->" + cur.ipv4 + " rebinding");
-                configureWifi(true, wifiPort, BridgeProtocol.TLS_BIND_SCOPE_USB_TETHER_ONLY);
+                configureWifi(true, wifiPort, TlsBindScope.USB_TETHER_ONLY);
             }
         }
     }
@@ -419,7 +418,7 @@ final class RemoteTlsAcceptor {
                 boolean publicIpv6 = PublicIpv6Policy.isOffLinkGlobalPeer(ssl.getInetAddress(), ssl.getLocalAddress());
                 synchronized (lifecycleLock) {
                     if (stopped || !wifiEnabled || wifiServerSocket != serverSock
-                            || (publicIpv6 && (wifiBindScope != BridgeProtocol.TLS_BIND_SCOPE_PUBLIC_IPV6 || publicPolicy == null
+                            || (publicIpv6 && (wifiBindScope != TlsBindScope.PUBLIC_IPV6 || publicPolicy == null
                             || publicIpv6Clients.size() - authenticatedPublicClients.size() >= publicPolicy.pendingLimit))) {
                         ClientSession.closeTransportQuietly(ssl);
                         continue;
@@ -447,7 +446,7 @@ final class RemoteTlsAcceptor {
 
     private void stopWifiListenerLocked() {
         wifiEnabled = false;
-        wifiBindScope = BridgeProtocol.TLS_BIND_SCOPE_ALL;
+        wifiBindScope = TlsBindScope.ALL;
         activeBindHost = "";
         pairingCoordinator.cancelAll();
         closePublicClientsLocked();

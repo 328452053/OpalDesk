@@ -2,7 +2,8 @@ package io.github.lengsukq.opaldesk.daemon;
 
 import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil.IntRect;
 import io.github.lengsukq.opaldesk.daemon.input.InputBindingRule;
-import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
+import io.github.lengsukq.opaldesk.daemon.compositor.WindowContract;
+import io.github.lengsukq.opaldesk.daemon.input.InputContract;
 import io.github.lengsukq.opaldesk.daemon.util.DaemonStorage;
 
 import java.io.File;
@@ -34,6 +35,14 @@ public final class DaemonConfig {
     public static final String DEFAULT_BLACKOUT_BACKUP_PATH = DaemonStorage.BACKUP + "/opaldesk_blackout_backup.conf";
     public static final String DEFAULT_ROOT_ENHANCE_BACKUP_PATH = DaemonStorage.BACKUP + "/opaldesk_root_enhance_backup.conf";
     public static final String DEFAULT_INPUT_BINDINGS_PATH = DaemonStorage.CONFIG + "/opaldesk_input_bindings.json";
+    // Persisted downlink routing mode; only an explicit ALL selects device-wide audio.
+    public static final int AUDIO_ROUTE_ALL_TO_DEX = 0;
+    public static final int AUDIO_ROUTE_SPLIT_BY_APP = 1;
+
+    static int normalizeAudioRouteMode(int mode) {
+        return mode == AUDIO_ROUTE_ALL_TO_DEX ? AUDIO_ROUTE_ALL_TO_DEX : AUDIO_ROUTE_SPLIT_BY_APP;
+    }
+
     public static final int DEFAULT_ROOTLESS_MAX_VD = 6;
     public static final int DEFAULT_ROOT_ENHANCED_MAX_VD = 10;
     public static final int MIN_MAX_VD = 2;
@@ -64,7 +73,7 @@ public final class DaemonConfig {
             this.rightRatio = clampRatio(rightRatio, this.leftRatio + 0.10f, 1.5f);
             this.bottomRatio = clampRatio(bottomRatio, this.topRatio + 0.10f, 1.2f);
             this.presentation = (presentation != null && !presentation.isEmpty())
-                    ? presentation : BridgeProtocol.PRES_FLOATING;
+                    ? presentation : WindowContract.PRES_FLOATING;
             this.userAdjusted = userAdjusted;
         }
 
@@ -229,7 +238,7 @@ public final class DaemonConfig {
     int topBarReservedDp = DisplayGeometryUtil.TOP_BAR_HEIGHT_DP;
     int maxActiveDisplays = DEFAULT_ROOTLESS_MAX_VD;
     int resourceMode = 0;
-    int inputBackendMode = BridgeProtocol.INPUT_BACKEND_AUTO;
+    int inputBackendMode = InputContract.INPUT_BACKEND_AUTO;
     int targetFps = 0; // 0 = auto match display refresh rate
     int windowDpiScalePct = 100; // 85=compact, 100=standard/auto, 115=large
     int windowSupersampleMode = DisplayGeometryUtil.WINDOW_SUPERSAMPLE_COMPAT;
@@ -237,20 +246,20 @@ public final class DaemonConfig {
     boolean followAppOrientation = true;
     boolean mouseTouchCompatibility = false;
     int globalCustomDpi = 0; // 0 = auto (use profile + scalePct), 120..560 = fixed global DPI
-    int mouseTargetMode = BridgeProtocol.MOUSE_TARGET_EXTERNAL;
+    int mouseTargetMode = InputContract.MOUSE_TARGET_EXTERNAL;
     private boolean rootEnhanced = false;
     private boolean secureCaptureEnabled = false;
     boolean remoteMicEnabled = false;
     boolean remoteCameraEnabled = false;
-    int audioRouteMode = BridgeProtocol.AUDIO_ROUTE_SPLIT_BY_APP;
+    int audioRouteMode = AUDIO_ROUTE_SPLIT_BY_APP;
     int castAudioBitrate = 256_000;
     boolean pseudoBlackoutPreferred;
     boolean forcePhoneSpeaker = false;
     boolean preferLocalAudio = false;
-    int dexImeDisplayMode = BridgeProtocol.DEX_IME_DISPLAY_AUTO;
+    int dexImeDisplayMode = InputContract.DEX_IME_DISPLAY_AUTO;
     String dexLockedImeId = "";
     boolean muteHostImeOnCast = false;
-    int showImeWithHardKeyboard = BridgeProtocol.HARD_KBD_SOFT_IME_SYSTEM;
+    int showImeWithHardKeyboard = InputContract.HARD_KBD_SOFT_IME_SYSTEM;
     boolean autoBridgeImeOnCast = true;
     String inputBindingsJson = InputBindingRule.toJsonList(InputBindingRule.defaultRules());
 
@@ -375,18 +384,18 @@ public final class DaemonConfig {
             boolean muteHostOnCast,
             int showWithHardKbd,
             boolean autoBridgeOnCast) {
-        int clampedMode = (displayMode >= BridgeProtocol.DEX_IME_DISPLAY_AUTO
-                && displayMode <= BridgeProtocol.DEX_IME_DISPLAY_FALLBACK_HOST)
+        int clampedMode = (displayMode >= InputContract.DEX_IME_DISPLAY_AUTO
+                && displayMode <= InputContract.DEX_IME_DISPLAY_FALLBACK_HOST)
                 ? displayMode
-                : BridgeProtocol.DEX_IME_DISPLAY_AUTO;
+                : InputContract.DEX_IME_DISPLAY_AUTO;
         String cleanIme = (lockedImeId != null) ? lockedImeId.trim() : "";
         if (!cleanIme.isEmpty() && !PackagePolicy.isValidImeId(cleanIme)) {
             cleanIme = "";
         }
-        int clampedHardKbd = (showWithHardKbd == BridgeProtocol.HARD_KBD_SOFT_IME_HIDE
-                || showWithHardKbd == BridgeProtocol.HARD_KBD_SOFT_IME_SHOW)
+        int clampedHardKbd = (showWithHardKbd == InputContract.HARD_KBD_SOFT_IME_HIDE
+                || showWithHardKbd == InputContract.HARD_KBD_SOFT_IME_SHOW)
                 ? showWithHardKbd
-                : BridgeProtocol.HARD_KBD_SOFT_IME_SYSTEM;
+                : InputContract.HARD_KBD_SOFT_IME_SYSTEM;
         WindowProfileStore.ImeConfSnapshot snap;
         synchronized (lock) {
             this.dexImeDisplayMode = clampedMode;
@@ -589,9 +598,9 @@ public final class DaemonConfig {
 
     public void setMouseTargetMode(int mode) {
         synchronized (lock) {
-            this.mouseTargetMode = (mode == BridgeProtocol.MOUSE_TARGET_LOCAL)
-                    ? BridgeProtocol.MOUSE_TARGET_LOCAL
-                    : BridgeProtocol.MOUSE_TARGET_EXTERNAL;
+            this.mouseTargetMode = (mode == InputContract.MOUSE_TARGET_LOCAL)
+                    ? InputContract.MOUSE_TARGET_LOCAL
+                    : InputContract.MOUSE_TARGET_EXTERNAL;
         }
         saveMainConf();
     }
@@ -649,9 +658,7 @@ public final class DaemonConfig {
     }
 
     public void setAudioRouteMode(int mode) {
-        int clamped = (mode == BridgeProtocol.AUDIO_ROUTE_ALL_TO_DEX)
-                ? BridgeProtocol.AUDIO_ROUTE_ALL_TO_DEX
-                : BridgeProtocol.AUDIO_ROUTE_SPLIT_BY_APP;
+        int clamped = normalizeAudioRouteMode(mode);
         synchronized (lock) {
             this.audioRouteMode = clamped;
         }

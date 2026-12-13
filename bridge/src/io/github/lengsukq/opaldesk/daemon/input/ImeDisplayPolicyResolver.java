@@ -1,7 +1,7 @@
 package io.github.lengsukq.opaldesk.daemon.input;
 
 import io.github.lengsukq.opaldesk.daemon.DaemonConfig;
-import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
+import io.github.lengsukq.opaldesk.daemon.platform.DisplayContract;
 
 /**
  * Orthogonal single-source-of-truth resolver for VirtualDisplay {@code DisplayImePolicy} and
@@ -32,7 +32,7 @@ public final class ImeDisplayPolicyResolver {
             return false;
         }
         String trimmed = locked.trim();
-        return !trimmed.isEmpty() && !BridgeProtocol.isManagedOpalImeId(trimmed);
+        return !trimmed.isEmpty() && !InputContract.isManagedOpalImeId(trimmed);
     }
 
     public static int resolveWindowDisplayImePolicy(
@@ -46,26 +46,26 @@ public final class ImeDisplayPolicyResolver {
             int showImeWithHardKeyboard,
             boolean lockedSystemIme) {
         if (!displayIsTrusted) {
-            return BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
+            return DisplayContract.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
         }
         if (bridgeImeActive) {
-            return BridgeProtocol.DISPLAY_IME_POLICY_LOCAL;
+            return DisplayContract.DISPLAY_IME_POLICY_LOCAL;
         }
-        if (dexImeDisplayMode == BridgeProtocol.DEX_IME_DISPLAY_FALLBACK_HOST) {
-            return BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
+        if (dexImeDisplayMode == InputContract.DEX_IME_DISPLAY_FALLBACK_HOST) {
+            return DisplayContract.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
         }
-        if (dexImeDisplayMode == BridgeProtocol.DEX_IME_DISPLAY_ALWAYS_LOCAL || lockedSystemIme) {
-            return BridgeProtocol.DISPLAY_IME_POLICY_LOCAL;
+        if (dexImeDisplayMode == InputContract.DEX_IME_DISPLAY_ALWAYS_LOCAL || lockedSystemIme) {
+            return DisplayContract.DISPLAY_IME_POLICY_LOCAL;
         }
         if (remoteDesktopActive) {
             return muteHostImeOnCast
-                    ? BridgeProtocol.DISPLAY_IME_POLICY_LOCAL
-                    : BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
+                    ? DisplayContract.DISPLAY_IME_POLICY_LOCAL
+                    : DisplayContract.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
         }
         if (hasPhysicalExternalDisplay || hasPhysicalKeyboard) {
-            return BridgeProtocol.DISPLAY_IME_POLICY_LOCAL;
+            return DisplayContract.DISPLAY_IME_POLICY_LOCAL;
         }
-        return BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
+        return DisplayContract.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
     }
 
     public static int resolveRemoteOuterDisplayImePolicy(
@@ -75,20 +75,20 @@ public final class ImeDisplayPolicyResolver {
             boolean bridgeImeActive,
             boolean lockedSystemIme) {
         if (!displayIsTrusted) {
-            return BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
+            return DisplayContract.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
         }
         if (bridgeImeActive) {
-            return BridgeProtocol.DISPLAY_IME_POLICY_LOCAL;
+            return DisplayContract.DISPLAY_IME_POLICY_LOCAL;
         }
-        if (dexImeDisplayMode == BridgeProtocol.DEX_IME_DISPLAY_FALLBACK_HOST) {
-            return BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
+        if (dexImeDisplayMode == InputContract.DEX_IME_DISPLAY_FALLBACK_HOST) {
+            return DisplayContract.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
         }
-        if (dexImeDisplayMode == BridgeProtocol.DEX_IME_DISPLAY_ALWAYS_LOCAL
+        if (dexImeDisplayMode == InputContract.DEX_IME_DISPLAY_ALWAYS_LOCAL
                 || lockedSystemIme
                 || muteHostImeOnCast) {
-            return BridgeProtocol.DISPLAY_IME_POLICY_LOCAL;
+            return DisplayContract.DISPLAY_IME_POLICY_LOCAL;
         }
-        return BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
+        return DisplayContract.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
     }
 
     public static boolean shouldRunFallbackImeProbe(
@@ -104,10 +104,10 @@ public final class ImeDisplayPolicyResolver {
         if (bridgeImeActive || localImeActive) {
             return false;
         }
-        if (dexImeDisplayMode == BridgeProtocol.DEX_IME_DISPLAY_ALWAYS_LOCAL) {
+        if (dexImeDisplayMode == InputContract.DEX_IME_DISPLAY_ALWAYS_LOCAL) {
             return false;
         }
-        if (dexImeDisplayMode == BridgeProtocol.DEX_IME_DISPLAY_FALLBACK_HOST) {
+        if (dexImeDisplayMode == InputContract.DEX_IME_DISPLAY_FALLBACK_HOST) {
             return true;
         }
         if (lockedSystemIme) {
@@ -120,8 +120,8 @@ public final class ImeDisplayPolicyResolver {
             return false;
         }
         return !hasPhysicalKeyboard
-                || showImeWithHardKeyboardMode == BridgeProtocol.HARD_KBD_SOFT_IME_SHOW
-                || (showImeWithHardKeyboardMode != BridgeProtocol.HARD_KBD_SOFT_IME_HIDE
+                || showImeWithHardKeyboardMode == InputContract.HARD_KBD_SOFT_IME_SHOW
+                || (showImeWithHardKeyboardMode != InputContract.HARD_KBD_SOFT_IME_HIDE
                         && lastTapWasTouch);
     }
 }

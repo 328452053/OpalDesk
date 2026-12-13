@@ -12,7 +12,6 @@ import io.github.lengsukq.opaldesk.daemon.compositor.CompositorEngine;
 import io.github.lengsukq.opaldesk.daemon.input.ExternalMouseRouter;
 import io.github.lengsukq.opaldesk.daemon.input.InputBindingEngine;
 import io.github.lengsukq.opaldesk.daemon.input.PerDisplayInputRouter;
-import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
 import io.github.lengsukq.opaldesk.daemon.platform.AndroidDisplayDriver;
 import io.github.lengsukq.opaldesk.daemon.platform.AndroidServices;
 import io.github.lengsukq.opaldesk.daemon.platform.HotspotController;
@@ -406,7 +405,7 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
     public String getPublicIpv6Invite() { return server.getPublicIpv6Invite(); }
 
     public RemoteStreamServer.WifiConfigStatus configureWifi(boolean enable, int port) {
-        return configureWifi(enable, port, BridgeProtocol.TLS_BIND_SCOPE_ALL);
+        return configureWifi(enable, port, TlsBindScope.ALL);
     }
 
     public RemoteStreamServer.WifiConfigStatus configureWifi(boolean enable, int port, int bindScope) {

@@ -232,7 +232,7 @@ public final class OpalDeskDaemon implements Runnable {
                             && (remoteBridge.hasActiveDesktopSession() || hasReadyPhysicalDesktop()
                                 || (!remoteBridge.hasAnyActiveSession()
                                     && DesktopOwnership.INSTANCE.mayLaunchPhysical())),
-                    new io.github.lengsukq.opaldesk.daemon.platform.HostScreenBlackOverlay(services, helperBridge));
+                    new io.github.lengsukq.opaldesk.daemon.platform.HostScreenBlackOverlay(services, helperBridge::requestHostBlackout));
             services.setHostScreenPowerChangeListener(screenOff -> {
                 helperBridge.pushRemoteStateChanged();
                 bgExec.execute(() -> {

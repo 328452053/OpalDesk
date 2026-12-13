@@ -68,6 +68,18 @@ public class CompositorEngineTest {
                 ws.presentation, ws.frame, ws.frame, new IntRect(0, 0, 1920, 1080),
                 java.util.Collections.singletonMap(otherId, other.frame));
         assertTrue(ws == engine.getDirectRemoteWindow(withBlocker));
+        var layers = new java.util.HashMap<Integer, Integer>();
+        layers.put(wid, ws.zOrder);
+        layers.put(otherId, other.zOrder);
+        var geometry = new io.github.lengsukq.opaldesk.daemon.input.RemoteInputHitMap(1, 100, 10, 1920, 1080,
+                wid, ws.displayId, ws.taskId, ws.vdUniqueId, ws.contentWidth, ws.contentHeight,
+                ws.presentation, ws.frame, ws.frame, new IntRect(0, 0, 1920, 1080),
+                withBlocker.blockers, layers, withBlocker.occludingIds);
+        layers.clear(); // the renderer must not mutate the snapshot after publication
+        assertTrue(ws == engine.getDirectRemoteWindow(geometry));
+        other.zOrder++;
+        assertNull(engine.getDirectRemoteWindow(geometry));
+        other.zOrder--;
         other.frame = new IntRect(610, 100, 1210, 600);
         assertNull(engine.getDirectRemoteWindow(withBlocker));
     }

@@ -17,7 +17,6 @@ import android.view.MotionEvent;
 
 import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil;
 import io.github.lengsukq.opaldesk.daemon.input.ImmsDumpInspector;
-import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
 
 import java.io.File;
 import java.lang.reflect.Field;
@@ -266,7 +265,7 @@ public final class AndroidServices {
         displayPowerHelper.setHostScreenPowerChangeListener(listener);
     }
     public boolean setExternalDisplayMode(int displayId, int width, int height, float fps) {
-        return setExternalDisplayMode(displayId, width, height, fps, BridgeProtocol.EXTERNAL_SCALING_SMART_AUTO);
+        return setExternalDisplayMode(displayId, width, height, fps, DisplayContract.EXTERNAL_SCALING_SMART_AUTO);
     }
     public boolean setWiredDisplayRotation(int displayId, int rotation) {
         return displayPowerHelper.setWiredDisplayRotation(displayId, rotation);

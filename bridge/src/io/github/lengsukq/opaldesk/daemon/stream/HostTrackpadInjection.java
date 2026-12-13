@@ -5,7 +5,7 @@ import android.view.InputDevice;
 import android.view.MotionEvent;
 
 import io.github.lengsukq.opaldesk.daemon.input.MouseRoutingPolicy;
-import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
+import io.github.lengsukq.opaldesk.daemon.input.InputContract;
 
 import static io.github.lengsukq.opaldesk.daemon.stream.OpalCastInputAdapter.clearMouseState;
 
@@ -36,12 +36,12 @@ final class HostTrackpadInjection {
         if (geometry == null || !Float.isFinite(x) || !Float.isFinite(y)) return false;
         int masked = action & MotionEvent.ACTION_MASK;
         final int owner = airToken != 0L ? 3 : 2;
-        boolean requestedSwipe = buttonState == BridgeProtocol.TRACKPAD_TOUCH_SWIPE;
+        boolean requestedSwipe = buttonState == InputContract.TRACKPAD_TOUCH_SWIPE;
         if (requestedSwipe && (owner != 3 || (masked != MotionEvent.ACTION_DOWN && masked != MotionEvent.ACTION_MOVE
                 && masked != MotionEvent.ACTION_UP && masked != MotionEvent.ACTION_CANCEL))) return false;
         if (s.mouseOwner != 0 && s.mouseOwner != owner) return false;
         if (owner == 3 && s.mouseOwner == 3 && s.airMouseOwnerToken != airToken) return false;
-        if (owner == 3 && s.mouseOwner == 3 && requestedSwipe != (s.mouseButtons == BridgeProtocol.TRACKPAD_TOUCH_SWIPE)) return false;
+        if (owner == 3 && s.mouseOwner == 3 && requestedSwipe != (s.mouseButtons == InputContract.TRACKPAD_TOUCH_SWIPE)) return false;
         if ((masked == MotionEvent.ACTION_MOVE || masked == MotionEvent.ACTION_UP
                 || masked == MotionEvent.ACTION_CANCEL) && s.mouseOwner != owner) return false;
         if (s.mouseOwner == owner && (masked == MotionEvent.ACTION_CANCEL
@@ -72,7 +72,7 @@ final class HostTrackpadInjection {
         }
         boolean isScroll = (masked == MotionEvent.ACTION_SCROLL);
         boolean isHover = (masked == MotionEvent.ACTION_HOVER_MOVE || masked == MotionEvent.ACTION_HOVER_EXIT);
-        boolean touchSwipe = owner == 3 && s.mouseButtons == BridgeProtocol.TRACKPAD_TOUCH_SWIPE;
+        boolean touchSwipe = owner == 3 && s.mouseButtons == InputContract.TRACKPAD_TOUCH_SWIPE;
 
         MotionEvent.PointerProperties[] props = new MotionEvent.PointerProperties[]{new MotionEvent.PointerProperties()};
         props[0].id = 0;

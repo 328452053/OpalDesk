@@ -245,7 +245,7 @@ public final class CompositorEngine {
     public WindowSession getFocusedLiveWindow() { synchronized (lock) { return CompositorSceneSerializer.getFocusedLiveWindow(sessionsById.values()); } }
 
     /** Direct input is permitted only for the current, attached, confirmed and geometrically unchanged task. */
-    public WindowSession getDirectRemoteWindow(io.github.lengsukq.opaldesk.daemon.input.RemoteInputHitMap hit) {
+    public WindowSession getDirectRemoteWindow(RenderedWindowGeometry hit) {
         synchronized (lock) {
             WindowSession ws = sessionsById.get(hit.windowId);
             if (ws == null || !ws.isLive() || ws.isMinimized() || !ws.focused

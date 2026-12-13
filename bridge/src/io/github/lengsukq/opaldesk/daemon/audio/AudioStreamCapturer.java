@@ -34,7 +34,7 @@ import java.util.List;
  * Ordinary OpalCast may use REMOTE_SUBMIX if a split policy is rejected. Projection
  * scopes must fail closed before any device-wide source is opened.
  */
-public final class AudioStreamCapturer implements io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionResources.PcmCapture {
+public final class AudioStreamCapturer implements AudioCaptureControl {
     public static final int SAMPLE_RATE = 48_000;
     public static final int CHANNELS = 2;
     public static final int AAC_BITRATE = 256_000;
@@ -148,10 +148,12 @@ public final class AudioStreamCapturer implements io.github.lengsukq.opaldesk.da
     private static final int NOTIFY_INACTIVE = 1;
     private static final int NOTIFY_ACTIVE = 2;
 
+    @Override
     public boolean isActive() {
         return running && active;
     }
 
+    @Override
     public boolean isSplitPolicyActive() {
         return running && active && splitPolicyActive;
     }
@@ -164,6 +166,7 @@ public final class AudioStreamCapturer implements io.github.lengsukq.opaldesk.da
         return start(false, null);
     }
 
+    @Override
     public boolean start(boolean splitByUid, Collection<Integer> initialUids) {
         int[] notifyStateOut = new int[]{NOTIFY_NONE};
         boolean started;
@@ -186,6 +189,7 @@ public final class AudioStreamCapturer implements io.github.lengsukq.opaldesk.da
      * Switches live between {@code ALL_TO_DEX} and {@code SPLIT_BY_APP} without tearing down the
      * parent OpalCast video session.
      */
+    @Override
     public boolean setSplitMode(boolean splitByUid, Collection<Integer> currentUids) {
         int[] notifyStateOut = new int[]{NOTIFY_NONE};
         boolean ok;
@@ -213,6 +217,7 @@ public final class AudioStreamCapturer implements io.github.lengsukq.opaldesk.da
      * {@code SPLIT_BY_APP} mode. Uses zero-drop {@code AudioPolicy.updateMixingRules} on Android 14+
      * and seamless policy rebuild on Android 11–13.
      */
+    @Override
     public void updateTargetUids(Collection<Integer> uids) {
         List<Integer> normUids = AudioRoutingPolicy.normalizeTargetUids(uids);
         int[] notifyStateOut = new int[]{NOTIFY_NONE};
@@ -356,6 +361,7 @@ public final class AudioStreamCapturer implements io.github.lengsukq.opaldesk.da
         }
     }
 
+    @Override
     public void stop() {
         int[] notifyStateOut = new int[]{NOTIFY_NONE};
         synchronized (lock) {

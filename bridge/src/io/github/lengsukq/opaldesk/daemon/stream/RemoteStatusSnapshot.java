@@ -1,6 +1,5 @@
 package io.github.lengsukq.opaldesk.daemon.stream;
 
-import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
 
 public final class RemoteStatusSnapshot {
     public final boolean connected;
@@ -30,7 +29,7 @@ public final class RemoteStatusSnapshot {
             int desktopDisplayId) {
         this(connected, sinkType, peerName, width, height, fpsX100, bitrateKbps,
                 wifiEnabled, wifiPort, certFingerprint, activeSessionPermanent,
-                trustedCount, lanIp, desktopDisplayId, "", "", BridgeProtocol.TLS_BIND_SCOPE_ALL, "");
+                trustedCount, lanIp, desktopDisplayId, "", "", TlsBindScope.ALL, "");
     }
 
     public RemoteStatusSnapshot(
@@ -69,7 +68,7 @@ public final class RemoteStatusSnapshot {
         this.desktopDisplayId = desktopDisplayId;
         this.usbTetherIp = usbTetherIp != null ? usbTetherIp : "";
         this.usbTetherInterface = usbTetherInterface != null ? usbTetherInterface : "";
-        this.tlsBindScope = BridgeProtocol.normalizeTlsBindScope(tlsBindScope);
+        this.tlsBindScope = TlsBindScope.normalize(tlsBindScope);
         this.standalonePackagesCsv = standalonePackagesCsv != null ? standalonePackagesCsv : "";
     }
 }

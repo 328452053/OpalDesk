@@ -1,7 +1,8 @@
 package io.github.lengsukq.opaldesk.daemon;
 
 import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil.IntRect;
-import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
+import io.github.lengsukq.opaldesk.daemon.compositor.WindowContract;
+import io.github.lengsukq.opaldesk.daemon.platform.DisplayContract;
 import io.github.lengsukq.opaldesk.input.DisplayGeometryCore;
 
 /**
@@ -80,9 +81,9 @@ public final class WindowSnapGeometry {
 
     public static boolean shouldDisableScalingForNativeAnisotropy(
             int targetW, int targetH, int nativeW, int nativeH, boolean hasAnisotropy, int scalingModePref) {
-        if (scalingModePref == BridgeProtocol.EXTERNAL_SCALING_FORCE_SYSTEM_AUTO) return false;
+        if (scalingModePref == DisplayContract.EXTERNAL_SCALING_FORCE_SYSTEM_AUTO) return false;
         if (!matchesDimensionsIgnoringRotation(targetW, targetH, nativeW, nativeH)) return false;
-        if (scalingModePref == BridgeProtocol.EXTERNAL_SCALING_NATIVE_1TO1) return true;
+        if (scalingModePref == DisplayContract.EXTERNAL_SCALING_NATIVE_1TO1) return true;
         return hasAnisotropy;
     }
 
@@ -293,7 +294,7 @@ public final class WindowSnapGeometry {
     public static IntRect computeSnapFrame(
             String presentation, int canvasW, int canvasH, int canvasDpi, int dockInsetDp, int topBarInsetDp,
             int leftDockInsetDp, int rightDockInsetDp) {
-        if (BridgeProtocol.PRES_FULLSCREEN.equals(presentation)) {
+        if (WindowContract.PRES_FULLSCREEN.equals(presentation)) {
             int w = DisplayGeometryUtil.alignEven(Math.max(360, canvasW), 360, DisplayGeometryUtil.MAX_WINDOW_EDGE_PX);
             int h = DisplayGeometryUtil.alignEven(Math.max(360, canvasH), 360, DisplayGeometryUtil.MAX_WINDOW_EDGE_PX);
             return new IntRect(0, 0, w, h);
@@ -304,12 +305,12 @@ public final class WindowSnapGeometry {
         int midX = work.left + work.width() / 2;
         int midY = work.top + work.height() / 2;
 
-        if (BridgeProtocol.PRES_SNAP_LEFT.equals(presentation)) return new IntRect(work.left, work.top, midX - gap / 2, work.bottom);
-        if (BridgeProtocol.PRES_SNAP_RIGHT.equals(presentation)) return new IntRect(midX + gap / 2, work.top, work.right, work.bottom);
-        if (BridgeProtocol.PRES_SNAP_TL.equals(presentation)) return new IntRect(work.left, work.top, midX - gap / 2, midY - gap / 2);
-        if (BridgeProtocol.PRES_SNAP_TR.equals(presentation)) return new IntRect(midX + gap / 2, work.top, work.right, midY - gap / 2);
-        if (BridgeProtocol.PRES_SNAP_BL.equals(presentation)) return new IntRect(work.left, midY + gap / 2, midX - gap / 2, work.bottom);
-        if (BridgeProtocol.PRES_SNAP_BR.equals(presentation)) return new IntRect(midX + gap / 2, midY + gap / 2, work.right, work.bottom);
+        if (WindowContract.PRES_SNAP_LEFT.equals(presentation)) return new IntRect(work.left, work.top, midX - gap / 2, work.bottom);
+        if (WindowContract.PRES_SNAP_RIGHT.equals(presentation)) return new IntRect(midX + gap / 2, work.top, work.right, work.bottom);
+        if (WindowContract.PRES_SNAP_TL.equals(presentation)) return new IntRect(work.left, work.top, midX - gap / 2, midY - gap / 2);
+        if (WindowContract.PRES_SNAP_TR.equals(presentation)) return new IntRect(midX + gap / 2, work.top, work.right, midY - gap / 2);
+        if (WindowContract.PRES_SNAP_BL.equals(presentation)) return new IntRect(work.left, midY + gap / 2, midX - gap / 2, work.bottom);
+        if (WindowContract.PRES_SNAP_BR.equals(presentation)) return new IntRect(midX + gap / 2, midY + gap / 2, work.right, work.bottom);
         return work;
     }
 

@@ -8,7 +8,7 @@ import io.github.lengsukq.opaldesk.daemon.DaemonConfig;
 import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil;
 import io.github.lengsukq.opaldesk.daemon.input.ImeDisplayPolicyResolver;
 import io.github.lengsukq.opaldesk.daemon.input.PerDisplayInputRouter;
-import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
+import io.github.lengsukq.opaldesk.daemon.platform.DisplayContract;
 import io.github.lengsukq.opaldesk.daemon.platform.AndroidServices;
 import io.github.lengsukq.opaldesk.daemon.platform.VirtualDisplayFactory;
 import io.github.lengsukq.opaldesk.daemon.sink.DisplaySink;
@@ -131,7 +131,7 @@ public class ProjectionDesktopResources implements io.github.lengsukq.opaldesk.d
             public void onPcm(byte[] pcm,int length){listener.onPcm(pcm,length);}
             public void onAudioStateChanged(boolean active){listener.onAudioStateChanged(active);}
             public void onCaptureTimestamp(long framePosition,long nanoTime){listener.onCaptureTimestamp(framePosition,nanoTime);}
-        }), () -> deviceAudioGranted && config.getAudioRouteMode() == BridgeProtocol.AUDIO_ROUTE_ALL_TO_DEX, audioUids);
+        }), () -> deviceAudioGranted && config.getAudioRouteMode() == DaemonConfig.AUDIO_ROUTE_ALL_TO_DEX, audioUids);
         return pcmLease;
     }
 
@@ -178,7 +178,7 @@ public class ProjectionDesktopResources implements io.github.lengsukq.opaldesk.d
                 return false;
             }
             boolean trusted = VirtualDisplayFactory.resolveTrusted(display,
-                    (chosen[0] & BridgeProtocol.VD_FLAG_TRUSTED) != 0);
+                    (chosen[0] & DisplayContract.VD_FLAG_TRUSTED) != 0);
             int ime = ImeDisplayPolicyResolver.resolveRemoteOuterDisplayImePolicy(
                     config.getDexImeDisplayMode(), config.isMuteHostImeOnCast(), trusted,
                     bridgeImeActive.getAsBoolean(), ImeDisplayPolicyResolver.hasLockedSystemIme(config));

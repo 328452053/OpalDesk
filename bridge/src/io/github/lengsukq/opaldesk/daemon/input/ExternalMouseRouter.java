@@ -5,7 +5,7 @@ import android.hardware.input.InputManager;
 import android.os.Handler;
 
 import io.github.lengsukq.opaldesk.daemon.DaemonConfig;
-import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
+import io.github.lengsukq.opaldesk.daemon.platform.DisplayContract;
 import io.github.lengsukq.opaldesk.daemon.platform.AndroidServices;
 import io.github.lengsukq.opaldesk.daemon.util.AtomicFiles;
 
@@ -143,7 +143,7 @@ public final class ExternalMouseRouter {
     public void setPeripheralRoutingListener(Runnable listener) { peripheralRoutingListener = listener; }
     public boolean isNativeRoutingSuspended() {
         return localDesktopPinned || remoteDesktopActive
-                || temporaryMouseTargetMode == BridgeProtocol.MOUSE_TARGET_LOCAL;
+                || temporaryMouseTargetMode == InputContract.MOUSE_TARGET_LOCAL;
     }
     public void setComboKeyboardStateListener(Runnable listener) { this.comboKeyboardStateListener = listener; }
 
@@ -340,12 +340,12 @@ public final class ExternalMouseRouter {
     }
 
     public synchronized int setMouseTarget(int targetMode, int externalDisplayId, boolean persist) {
-        if (targetMode == BridgeProtocol.MOUSE_TARGET_PIN_LOCAL_DISPLAY0) {
+        if (targetMode == InputContract.MOUSE_TARGET_PIN_LOCAL_DISPLAY0) {
             localDesktopPinned = true;
             refreshPhysicalKeyboardState(true);
             return resyncBindings(false);
         }
-        if (targetMode == BridgeProtocol.MOUSE_TARGET_UNPIN_LOCAL_DISPLAY0) {
+        if (targetMode == InputContract.MOUSE_TARGET_UNPIN_LOCAL_DISPLAY0) {
             localDesktopPinned = false;
             int bound = resyncBindings(false);
             if (services != null && !hasPhysicalExternalDisplay()
@@ -355,7 +355,7 @@ public final class ExternalMouseRouter {
             }
             return bound;
         }
-        if (targetMode == BridgeProtocol.MOUSE_TARGET_RELEASE_EXTERNAL) {
+        if (targetMode == InputContract.MOUSE_TARGET_RELEASE_EXTERNAL) {
             releaseToLocal();
             return 0;
         }
@@ -391,7 +391,7 @@ public final class ExternalMouseRouter {
         }
         refreshPhysicalKeyboardState(true);
 
-        if (targetMode != BridgeProtocol.MOUSE_TARGET_EXTERNAL || externalDisplayId <= 0) {
+        if (targetMode != InputContract.MOUSE_TARGET_EXTERNAL || externalDisplayId <= 0) {
             synchronized (lock) {
                 activeExternalDisplayId = -1;
                 activeDisplayUniqueId = null;
@@ -575,7 +575,7 @@ public final class ExternalMouseRouter {
         int extId = observedExternalDisplayId;
         String extUid = observedExternalDisplayUniqueId;
         boolean isPhysicalExternal = extId > 0 && (extUid == null || !extUid.startsWith("virtual:"));
-        int dexImeMode = (config != null) ? config.getDexImeDisplayMode() : BridgeProtocol.DEX_IME_DISPLAY_AUTO;
+        int dexImeMode = (config != null) ? config.getDexImeDisplayMode() : InputContract.DEX_IME_DISPLAY_AUTO;
         boolean wantLocal = MouseRoutingPolicy.shouldForcePhysicalExternalDisplayLocalIme(
                 isPhysicalExternal, physicalKeyboardConnected, externalTouchscreenConnected, dexImeMode);
         int desiredTarget = wantLocal ? extId : -1;
@@ -583,10 +583,10 @@ public final class ExternalMouseRouter {
         restoreExternalDisplayImePolicyLocked();
         if (desiredTarget > 0) {
             int prior = synthesizer.getDisplayImePolicy(desiredTarget);
-            if (prior == BridgeProtocol.DISPLAY_IME_POLICY_LOCAL) return;
-            int restoreValue = (prior >= 0) ? prior : BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
+            if (prior == DisplayContract.DISPLAY_IME_POLICY_LOCAL) return;
+            int restoreValue = (prior >= 0) ? prior : DisplayContract.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
             writeExtImePolicyBackupLocked(desiredTarget, restoreValue);
-            if (synthesizer.setDisplayImePolicy(desiredTarget, BridgeProtocol.DISPLAY_IME_POLICY_LOCAL)) {
+            if (synthesizer.setDisplayImePolicy(desiredTarget, DisplayContract.DISPLAY_IME_POLICY_LOCAL)) {
                 imePolicyOverriddenDisplayId = desiredTarget;
                 imePolicyOriginalValue = restoreValue;
                 System.out.println("OPALDESK_EXT_DISPLAY_IME_POLICY displayId=" + desiredTarget

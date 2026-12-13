@@ -150,7 +150,7 @@ final class WindowMotionInjection {
         }
         boolean mapMouseClickToTouch = !isScroll && MouseRoutingPolicy.useTouchCompatibility(
                 masked, isMouse, buttonState, contactUsesTouch,
-                self.config != null && self.config.getInputBackendMode() != io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol.INPUT_BACKEND_SYSTEM
+                self.config != null && self.config.getInputBackendMode() != InputContract.INPUT_BACKEND_SYSTEM
                         && self.config.isMouseTouchCompatibility(), self.dispatcher.isUsingUhid());
         if (mapMouseClickToTouch) {
             props[0].toolType = MotionEvent.TOOL_TYPE_FINGER;

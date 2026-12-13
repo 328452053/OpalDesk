@@ -16,7 +16,7 @@ import io.github.lengsukq.opaldesk.daemon.input.ExternalMouseRouter;
 import io.github.lengsukq.opaldesk.daemon.input.ImeDisplayPolicyResolver;
 import io.github.lengsukq.opaldesk.daemon.input.MouseRoutingPolicy;
 import io.github.lengsukq.opaldesk.daemon.input.PerDisplayInputRouter;
-import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
+import io.github.lengsukq.opaldesk.daemon.platform.DisplayContract;
 import io.github.lengsukq.opaldesk.daemon.platform.AndroidDisplayDriver;
 import io.github.lengsukq.opaldesk.daemon.platform.AndroidServices;
 import io.github.lengsukq.opaldesk.daemon.platform.UserProfileAppPolicy;
@@ -96,23 +96,23 @@ final class OpalCastStandaloneSessionHandler {
     }
 
     static int[] desktopVdCandidates() {
-        int dcor = BridgeProtocol.VD_FLAG_DESTROY_CONTENT_ON_REMOVAL;
+        int dcor = DisplayContract.VD_FLAG_DESTROY_CONTENT_ON_REMOVAL;
         return new int[]{
-                BridgeProtocol.VD_FLAGS_TRUSTED_FOCUS | dcor,
-                BridgeProtocol.VD_FLAGS_TRUSTED_FOCUS,
-                BridgeProtocol.VD_FLAGS_BASE_PUBLIC | dcor,
-                BridgeProtocol.VD_FLAGS_BASE_PUBLIC
+                DisplayContract.VD_FLAGS_TRUSTED_FOCUS | dcor,
+                DisplayContract.VD_FLAGS_TRUSTED_FOCUS,
+                DisplayContract.VD_FLAGS_BASE_PUBLIC | dcor,
+                DisplayContract.VD_FLAGS_BASE_PUBLIC
         };
     }
 
     static int[] standaloneVdCandidates() {
-        int dcor = BridgeProtocol.VD_FLAG_DESTROY_CONTENT_ON_REMOVAL;
+        int dcor = DisplayContract.VD_FLAG_DESTROY_CONTENT_ON_REMOVAL;
         return new int[]{
-                BridgeProtocol.VD_FLAGS_TRUSTED_IME | dcor,
-                BridgeProtocol.VD_FLAGS_TRUSTED_IME,
-                BridgeProtocol.VD_FLAGS_TRUSTED_FOCUS | dcor,
-                BridgeProtocol.VD_FLAGS_BASE_PUBLIC | dcor,
-                BridgeProtocol.VD_FLAGS_BASE_PUBLIC
+                DisplayContract.VD_FLAGS_TRUSTED_IME | dcor,
+                DisplayContract.VD_FLAGS_TRUSTED_IME,
+                DisplayContract.VD_FLAGS_TRUSTED_FOCUS | dcor,
+                DisplayContract.VD_FLAGS_BASE_PUBLIC | dcor,
+                DisplayContract.VD_FLAGS_BASE_PUBLIC
         };
     }
 
@@ -591,7 +591,7 @@ final class OpalCastStandaloneSessionHandler {
                     services.displayManager, vdName, s.width, s.height, s.dpi, candidates, 0f, codecSurf, chosenFlags);
             s.vd = vd;
             s.vdTrusted = VirtualDisplayFactory.resolveTrusted(vd,
-                    (chosenFlags[0] & BridgeProtocol.VD_FLAG_TRUSTED) != 0);
+                    (chosenFlags[0] & DisplayContract.VD_FLAG_TRUSTED) != 0);
         }
         return vd;
     }

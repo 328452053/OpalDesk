@@ -2,7 +2,8 @@ package io.github.lengsukq.opaldesk.daemon;
 
 import io.github.lengsukq.opaldesk.daemon.DaemonConfig.PackagePolicy;
 import io.github.lengsukq.opaldesk.daemon.DaemonConfig.SavedWindowBounds;
-import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
+import io.github.lengsukq.opaldesk.daemon.compositor.WindowContract;
+import io.github.lengsukq.opaldesk.daemon.input.InputContract;
 import io.github.lengsukq.opaldesk.daemon.util.SimpleJson;
 import io.github.lengsukq.opaldesk.daemon.util.AtomicFiles;
 
@@ -218,7 +219,7 @@ public final class WindowProfileStore {
                         float t = Float.parseFloat(parts[1].trim());
                         float r = Float.parseFloat(parts[2].trim());
                         float b = Float.parseFloat(parts[3].trim());
-                        String pres = parts.length >= 5 ? parts[4].trim() : BridgeProtocol.PRES_FLOATING;
+                        String pres = parts.length >= 5 ? parts[4].trim() : WindowContract.PRES_FLOATING;
                         appWindowBounds.put(pkg, new SavedWindowBounds(l, t, r, b, pres,
                                 parts.length < 6 || !"0".equals(parts[5].trim())));
                     } catch (NumberFormatException ignored) {
@@ -256,10 +257,10 @@ public final class WindowProfileStore {
         if (!imeConfFile.isFile()) return null;
         try (BufferedReader br = new BufferedReader(
                 new InputStreamReader(new FileInputStream(imeConfFile), StandardCharsets.UTF_8))) {
-            int mode = BridgeProtocol.DEX_IME_DISPLAY_AUTO;
+            int mode = InputContract.DEX_IME_DISPLAY_AUTO;
             String locked = "";
             boolean muteCast = false;
-            int hardKbd = BridgeProtocol.HARD_KBD_SOFT_IME_SYSTEM;
+            int hardKbd = InputContract.HARD_KBD_SOFT_IME_SYSTEM;
             boolean autoBridgeCast = true;
             String ln;
             while ((ln = br.readLine()) != null) {
@@ -270,8 +271,8 @@ public final class WindowProfileStore {
                 try {
                     if ("displayMode".equals(k)) {
                         int parsed = Integer.parseInt(v);
-                        if (parsed >= BridgeProtocol.DEX_IME_DISPLAY_AUTO
-                                && parsed <= BridgeProtocol.DEX_IME_DISPLAY_FALLBACK_HOST) {
+                        if (parsed >= InputContract.DEX_IME_DISPLAY_AUTO
+                                && parsed <= InputContract.DEX_IME_DISPLAY_FALLBACK_HOST) {
                             mode = parsed;
                         }
                     } else if ("lockedImeId".equals(k)) {
@@ -280,9 +281,9 @@ public final class WindowProfileStore {
                         muteCast = Integer.parseInt(v) != 0;
                     } else if ("showWithHardKbd".equals(k)) {
                         int parsed = Integer.parseInt(v);
-                        hardKbd = (parsed == BridgeProtocol.HARD_KBD_SOFT_IME_HIDE
-                                || parsed == BridgeProtocol.HARD_KBD_SOFT_IME_SHOW)
-                                ? parsed : BridgeProtocol.HARD_KBD_SOFT_IME_SYSTEM;
+                        hardKbd = (parsed == InputContract.HARD_KBD_SOFT_IME_HIDE
+                                || parsed == InputContract.HARD_KBD_SOFT_IME_SHOW)
+                                ? parsed : InputContract.HARD_KBD_SOFT_IME_SYSTEM;
                     } else if ("autoBridgeImeOnCast".equals(k)) {
                         autoBridgeCast = Integer.parseInt(v) != 0;
                     }
@@ -392,7 +393,7 @@ public final class WindowProfileStore {
                 float t = Float.parseFloat(parts[1].trim());
                 float r = Float.parseFloat(parts[2].trim());
                 float b = Float.parseFloat(parts[3].trim());
-                String pres = parts.length >= 5 ? parts[4].trim() : BridgeProtocol.PRES_FLOATING;
+                String pres = parts.length >= 5 ? parts[4].trim() : WindowContract.PRES_FLOATING;
                 out.put(pkg, new SavedWindowBounds(l, t, r, b, pres,
                         parts.length < 6 || !"0".equals(parts[5].trim())));
             } catch (NumberFormatException ignored) {

@@ -1,7 +1,6 @@
 package io.github.lengsukq.opaldesk.daemon.stream;
 
 import io.github.lengsukq.opaldesk.daemon.DaemonConfig;
-import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
 import io.github.lengsukq.opaldesk.daemon.platform.HotspotController;
 import io.github.lengsukq.opaldesk.daemon.security.TrustStoreManager;
 import io.github.lengsukq.opaldesk.daemon.sink.DisplaySink;
@@ -42,7 +41,7 @@ final class OpalCastWifiUpgradeCoordinator {
     private boolean bleTemporaryUpgradeActive = false;
     private boolean prevWifiEnabled = false;
     private int prevWifiPort = RemoteStreamServer.DEFAULT_WIFI_PORT;
-    private int prevWifiBindScope = BridgeProtocol.TLS_BIND_SCOPE_ALL;
+    private int prevWifiBindScope = TlsBindScope.ALL;
     private ScheduledFuture<?> pendingRevertFuture;
 
     OpalCastWifiUpgradeCoordinator(
@@ -81,14 +80,14 @@ final class OpalCastWifiUpgradeCoordinator {
             boolean wasEnabled = server.isWifiEnabled();
             int oldPort = server.getWifiPort() > 0 ? server.getWifiPort() : RemoteStreamServer.DEFAULT_WIFI_PORT;
             int oldScope = server.getWifiBindScope();
-            if (!wasEnabled || oldScope == BridgeProtocol.TLS_BIND_SCOPE_USB_TETHER_ONLY) {
+            if (!wasEnabled || oldScope == TlsBindScope.USB_TETHER_ONLY) {
                 if (!bleTemporaryUpgradeActive) {
                     prevWifiEnabled = wasEnabled;
                     prevWifiPort = oldPort;
                     prevWifiBindScope = oldScope;
                 }
                 RemoteStreamServer.WifiConfigStatus st = server.configureWifi(
-                        true, targetPort, BridgeProtocol.TLS_BIND_SCOPE_ALL);
+                        true, targetPort, TlsBindScope.ALL);
                 if (st != null && st.port > 0) {
                     targetPort = st.port;
                 }

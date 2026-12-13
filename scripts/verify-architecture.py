@@ -52,19 +52,42 @@ def render(edges):
 def verify_binder():
     daemon = ROOT / 'bridge/src' / DAEMON
     java = (daemon / 'ipc/BridgeProtocol.java').read_text()
-    model = (daemon / 'compositor/WindowContract.java').read_text()
     kotlin = (ROOT / 'helper/src/io/github/lengsukq/opaldesk/protocol/BridgeProtocol.kt').read_text()
-    literals = dict(re.findall(r'public static final \w+ (\w+) = ([^;]+);', model))
-    host = dict(re.findall(r'public static final \w+ (\w+) = ([^;]+);', java))
+    # Resolve one explicit domain alias; neither drop a Binder field nor rely
+    # on the package graph to detect a numeric protocol regression.
+    def constants(source):
+        return dict(re.findall(r'public static final \w+ (\w+) =\s*([^;]+);', source))
+
+    contracts = {}
+    for path in ('compositor/WindowContract.java', 'input/InputContract.java',
+                 'platform/DisplayContract.java', 'platform/TaskLaunchPolicy.java',
+                 'DaemonConfig.java', 'stream/TlsBindScope.java'):
+        model = daemon / path
+        contracts[model.stem] = constants(model.read_text())
+
+    def resolve(value):
+        owner, _, field = value.partition('.')
+        return contracts[owner][field] if owner in contracts else value
+
+    host = {k: resolve(v) for k, v in constants(java).items()}
     host['PROVIDER_AUTHORITY'] = host['HELPER_PROVIDER_AUTHORITY']
     for field in ['TRACKPAD_TOUCH_SWIPE', 'ACTION_NEED_BINDER', 'PROTOCOL_VERSION', 'BINDER_DESC', 'CTL_SOCKET_NAME', 'PROVIDER_AUTHORITY']:
         if host[field] != re.search(r'const val ' + field + r' = ([^\n]+)', kotlin)[1].strip():
             raise ValueError(f'Binder mismatch: {field}')
-    for obj, prefix in [('Tx', 'TX_'), ('WinState', 'STATE_'), ('WinAction', 'WIN_ACTION_'), ('Presentation', 'PRES_')]:
+    mirrors = {
+        'Tx': 'TX_', 'WinState': 'STATE_', 'WinAction': 'WIN_ACTION_', 'Presentation': 'PRES_',
+        'MouseTarget': 'MOUSE_TARGET_', 'HardKbdSoftIme': 'HARD_KBD_SOFT_IME_',
+        'AudioRoute': 'AUDIO_ROUTE_', 'TlsBindScope': 'TLS_BIND_SCOPE_',
+        'ExternalScaling': 'EXTERNAL_SCALING_', 'DexImeDisplayMode': 'DEX_IME_DISPLAY_',
+        'DisplayImePolicy': 'DISPLAY_IME_POLICY_', 'InputBackend': 'INPUT_BACKEND_',
+    }
+    for obj, prefix in mirrors.items():
         body = kotlin.split('object ' + obj + ' {')[1].split('\n    }')[0]
-        client = {prefix + k: v for k, v in re.findall(r'const val (\w+) = (\S+)', body)}
-        expected = {k: literals[v.split('.')[1]] if v.startswith('WindowContract.') else v
-                    for k, v in host.items() if k.startswith(prefix)}
+        fields = re.findall(r'const val (\w+) = (\S+)', body)
+        prefixes = (prefix, 'INJECT_STATUS_') if obj == 'InputBackend' else (prefix,)
+        client = {('INJECT_' if obj == 'InputBackend' and k.startswith('STATUS_') else prefix) + k: v
+                  for k, v in fields}
+        expected = {k: v for k, v in host.items() if k.startswith(prefixes)}
         if not expected or client != expected:
             raise ValueError(f'{obj} mismatch: {sorted(client.items() ^ expected.items())}')
         if obj == 'Tx':
@@ -103,7 +126,9 @@ def main():
     if render(edges) != allowed:
         raise ValueError('Review dependency changes. Remove obsolete edges from the baseline.\n' +
                          ''.join(difflib.unified_diff(allowed.splitlines(True), render(edges).splitlines(True))))
-    print(f'{len(edges)} edges, historical components: {cycles(edges)}')
+    groups = cycles(edges)
+    internal = sum(any(a in group and b in group for group in groups) for a, b in edges)
+    print(f'{len(edges)} edges, {len(groups)} cyclic SCC(s), {internal} internal edges: {groups}')
     if args.classes:
         actual = abi(args.classes)
         expected = (BASE / 'plugin-sdk.txt').read_text()

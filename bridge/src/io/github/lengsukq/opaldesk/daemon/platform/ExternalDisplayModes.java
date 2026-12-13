@@ -5,7 +5,6 @@ import android.os.SystemClock;
 import android.view.Display;
 
 import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil;
-import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
 import io.github.lengsukq.opaldesk.daemon.util.ShellCommand;
 
 import java.lang.reflect.Method;
@@ -111,7 +110,7 @@ final class ExternalDisplayModes {
             }
 
             if (self.overrideJournal.hasScalingOverride(displayId)
-                    || scalingModePref == BridgeProtocol.EXTERNAL_SCALING_FORCE_SYSTEM_AUTO) {
+                    || scalingModePref == DisplayContract.EXTERNAL_SCALING_FORCE_SYSTEM_AUTO) {
                 self.setForcedExternalDisplayScalingMode(displayId, 0);
             }
 
@@ -159,7 +158,7 @@ final class ExternalDisplayModes {
         int afterW = 0;
         int afterH = 0;
 
-        if (scalingModePref == BridgeProtocol.EXTERNAL_SCALING_NATIVE_1TO1 && nativeW >= 320 && nativeH >= 320) {
+        if (scalingModePref == DisplayContract.EXTERNAL_SCALING_NATIVE_1TO1 && nativeW >= 320 && nativeH >= 320) {
             int[] alignedNative = DisplayGeometryUtil.alignExternalForcedSize(nativeW, nativeH);
             if (alignedNative != null) {
                 boolean pinned = self.setForcedExternalDisplaySize(displayId, alignedNative[0], alignedNative[1]);

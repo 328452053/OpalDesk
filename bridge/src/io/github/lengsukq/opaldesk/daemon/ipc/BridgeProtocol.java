@@ -1,9 +1,14 @@
 package io.github.lengsukq.opaldesk.daemon.ipc;
 
+import io.github.lengsukq.opaldesk.daemon.DaemonConfig;
 import io.github.lengsukq.opaldesk.daemon.compositor.WindowContract;
+import io.github.lengsukq.opaldesk.daemon.input.InputContract;
+import io.github.lengsukq.opaldesk.daemon.platform.DisplayContract;
+import io.github.lengsukq.opaldesk.daemon.platform.TaskLaunchPolicy;
+import io.github.lengsukq.opaldesk.daemon.stream.TlsBindScope;
 
 /**
- * Single source of truth for the OpalDesk v4 Universal Compositor Binder IPC wire protocol,
+ * Binder v4 wire identifiers and aliases to domain-owned values for the OpalDesk
  * LocalSocket control channel, Helper ContentProvider contracts, window profiles, and actions.
  *
  * <p>100% OEM-agnostic: zero freeform/multi-window mode hacks. Every window session runs
@@ -11,7 +16,7 @@ import io.github.lengsukq.opaldesk.daemon.compositor.WindowContract;
  */
 public final class BridgeProtocol {
     public static final int PROTOCOL_VERSION = 4;
-    public static final int TRACKPAD_TOUCH_SWIPE = 0x40000000;
+    public static final int TRACKPAD_TOUCH_SWIPE = InputContract.TRACKPAD_TOUCH_SWIPE;
 
     // ---- Binder, LocalSocket & Helper IPC identifiers ----
     public static final String BINDER_DESC = "io.github.lengsukq.opaldesk.daemon.IBridgeControl";
@@ -22,13 +27,11 @@ public final class BridgeProtocol {
     public static final String HELPER_ACTION_BINDER_PUSH = "io.github.lengsukq.opaldesk.BINDER_PUSH";
     public static final String HELPER_SERVICE_CLASS = "io.github.lengsukq.opaldesk.BridgeService";
     public static final String HELPER_RECEIVER_CLASS = "io.github.lengsukq.opaldesk.AdbPairingReceiver";
-    public static final String OPALDESK_BRIDGE_IME_SERVICE_SUFFIX = "/.ime.OpalDeskImeService";
-    public static final String OPALDESK_BRIDGE_IME_ID =
-            io.github.lengsukq.opaldesk.daemon.BridgeBuildConfig.HELPER_PACKAGE + OPALDESK_BRIDGE_IME_SERVICE_SUFFIX;
+    public static final String OPALDESK_BRIDGE_IME_SERVICE_SUFFIX = InputContract.OPALDESK_BRIDGE_IME_SERVICE_SUFFIX;
+    public static final String OPALDESK_BRIDGE_IME_ID = InputContract.OPALDESK_BRIDGE_IME_ID;
 
     public static boolean isManagedOpalImeId(String imeId) {
-        if (imeId == null || imeId.isEmpty()) return false;
-        return OPALDESK_BRIDGE_IME_ID.equals(imeId.trim());
+        return InputContract.isManagedOpalImeId(imeId);
     }
 
     public static final String PROVIDER_METHOD_SET_BINDER = "setBinder";
@@ -182,21 +185,20 @@ public final class BridgeProtocol {
 
     // ---- Downlink Audio Routing Modes (OpalCast DeX) ----
     /** Legacy/default: capture all system playback audio (REMOTE_SUBMIX) to DeX receiver. */
-    public static final int AUDIO_ROUTE_ALL_TO_DEX = 0;
+    public static final int AUDIO_ROUTE_ALL_TO_DEX = DaemonConfig.AUDIO_ROUTE_ALL_TO_DEX;
     /** Per-app split: phone Display 0 apps play on phone; DeX apps route exclusively to DeX receiver. */
-    public static final int AUDIO_ROUTE_SPLIT_BY_APP = 1;
+    public static final int AUDIO_ROUTE_SPLIT_BY_APP = DaemonConfig.AUDIO_ROUTE_SPLIT_BY_APP;
 
     // ---- TLS Stream Listener Bind Scopes (TX_SET_WIFI_STREAM_ENABLED) ----
     /** Default: bind wildcard 0.0.0.0 across Wi-Fi LAN and any active USB tethering interfaces. */
-    public static final int TLS_BIND_SCOPE_ALL = 0;
+    public static final int TLS_BIND_SCOPE_ALL = TlsBindScope.ALL;
     /** Beta opt-in: bind strictly to the active USB tethering IPv4 interface so Wi-Fi ports stay closed. */
-    public static final int TLS_BIND_SCOPE_USB_TETHER_ONLY = 1;
+    public static final int TLS_BIND_SCOPE_USB_TETHER_ONLY = TlsBindScope.USB_TETHER_ONLY;
     /** Explicit opt-in for off-link public IPv6 clients; LAN and USB behavior is retained. */
-    public static final int TLS_BIND_SCOPE_PUBLIC_IPV6 = 2;
+    public static final int TLS_BIND_SCOPE_PUBLIC_IPV6 = TlsBindScope.PUBLIC_IPV6;
 
     public static int normalizeTlsBindScope(int scope) {
-        return scope == TLS_BIND_SCOPE_USB_TETHER_ONLY || scope == TLS_BIND_SCOPE_PUBLIC_IPV6
-                ? scope : TLS_BIND_SCOPE_ALL;
+        return TlsBindScope.normalize(scope);
     }
 
     // ---- Interactive Pairing Approval Decisions (TX_RESPOND_PAIRING) ----
@@ -206,28 +208,28 @@ public final class BridgeProtocol {
 
     // ---- Physical External Display Scaling Modes (TX_SET_EXTERNAL_DISPLAY_MODE) ----
     /** Smart auto: disables OS scaling strictly at 1:1 native size when pixel anisotropy is detected. */
-    public static final int EXTERNAL_SCALING_SMART_AUTO = 0;
+    public static final int EXTERNAL_SCALING_SMART_AUTO = DisplayContract.EXTERNAL_SCALING_SMART_AUTO;
     /** Explicit user opt-in: 1:1 native pixel output with OS scaling disabled (fixes 4:3 / portable black bars). */
-    public static final int EXTERNAL_SCALING_NATIVE_1TO1 = 1;
+    public static final int EXTERNAL_SCALING_NATIVE_1TO1 = DisplayContract.EXTERNAL_SCALING_NATIVE_1TO1;
     /** Explicit restore/revert: always re-enable standard OS AUTO scaling (used by 15s black-screen auto-revert). */
-    public static final int EXTERNAL_SCALING_FORCE_SYSTEM_AUTO = 2;
+    public static final int EXTERNAL_SCALING_FORCE_SYSTEM_AUTO = DisplayContract.EXTERNAL_SCALING_FORCE_SYSTEM_AUTO;
 
     // ---- Physical External Mouse Output Routing Targets ----
-    public static final int MOUSE_TARGET_LOCAL = 0;
-    public static final int MOUSE_TARGET_EXTERNAL = 1;
+    public static final int MOUSE_TARGET_LOCAL = InputContract.MOUSE_TARGET_LOCAL;
+    public static final int MOUSE_TARGET_EXTERNAL = InputContract.MOUSE_TARGET_EXTERNAL;
     /** Transient runtime pin: associates external physical mice/keyboards to Display 0 while Local DeX is active. */
-    public static final int MOUSE_TARGET_PIN_LOCAL_DISPLAY0 = 2;
+    public static final int MOUSE_TARGET_PIN_LOCAL_DISPLAY0 = InputContract.MOUSE_TARGET_PIN_LOCAL_DISPLAY0;
     /** Releases transient Display 0 pin when Local DeX pauses or closes. */
-    public static final int MOUSE_TARGET_UNPIN_LOCAL_DISPLAY0 = 3;
+    public static final int MOUSE_TARGET_UNPIN_LOCAL_DISPLAY0 = InputContract.MOUSE_TARGET_UNPIN_LOCAL_DISPLAY0;
     /** Releases active external/remote display routing back to Display 0 without overwriting saved user prefs. */
-    public static final int MOUSE_TARGET_RELEASE_EXTERNAL = 4;
+    public static final int MOUSE_TARGET_RELEASE_EXTERNAL = InputContract.MOUSE_TARGET_RELEASE_EXTERNAL;
 
     // ---- Standard AOSP Windowing Mode (the ONLY mode used per isolated VirtualDisplay) ----
-    public static final int WINDOWING_MODE_FULLSCREEN = 1;
+    public static final int WINDOWING_MODE_FULLSCREEN = TaskLaunchPolicy.WINDOWING_MODE_FULLSCREEN;
 
     // ---- VirtualDisplay Flag Bitmasks (AOSP DisplayManager constants) ----
     /** VIRTUAL_DISPLAY_FLAG_PUBLIC (1<<0) | VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY (1<<3) */
-    public static final int VD_FLAGS_BASE_PUBLIC = (1 << 0) | (1 << 3);
+    public static final int VD_FLAGS_BASE_PUBLIC = DisplayContract.VD_FLAGS_BASE_PUBLIC;
     /**
      * Trusted VirtualDisplay flags granted to {@code com.android.shell} (uid=2000) that participate
      * in Android's global focus & InputMethodManagerService handoff:
@@ -236,20 +238,20 @@ public final class BridgeProtocol {
      * EditText inside an isolated app window transfers IMMS client focus and opens the system IME.
      * Excludes PRESENTATION (0x2) so video apps never show "casting to external screen" placeholders.
      */
-    public static final int VD_FLAGS_TRUSTED_IME = 0x00449;
-    public static final int VD_FLAGS_TRUSTED_ISOLATED = 0x14449;
-    public static final int VD_FLAGS_TRUSTED_FOCUS = 0x04449;
+    public static final int VD_FLAGS_TRUSTED_IME = DisplayContract.VD_FLAGS_TRUSTED_IME;
+    public static final int VD_FLAGS_TRUSTED_ISOLATED = DisplayContract.VD_FLAGS_TRUSTED_ISOLATED;
+    public static final int VD_FLAGS_TRUSTED_FOCUS = DisplayContract.VD_FLAGS_TRUSTED_FOCUS;
     /** DisplayManager.VIRTUAL_DISPLAY_FLAG_TRUSTED (1<<10): permits local IME & system input policies. */
-    public static final int VD_FLAG_TRUSTED = 1 << 10;
-    public static final int VD_FLAG_SECURE = 0x0004;
+    public static final int VD_FLAG_TRUSTED = DisplayContract.VD_FLAG_TRUSTED;
+    public static final int VD_FLAG_SECURE = DisplayContract.VD_FLAG_SECURE;
     /** DisplayManager.VIRTUAL_DISPLAY_FLAG_DESTROY_CONTENT_ON_REMOVAL (1<<8): never dump tasks onto Display 0. */
-    public static final int VD_FLAG_DESTROY_CONTENT_ON_REMOVAL = 1 << 8;
+    public static final int VD_FLAG_DESTROY_CONTENT_ON_REMOVAL = DisplayContract.VD_FLAG_DESTROY_CONTENT_ON_REMOVAL;
     /**
      * AOSP {@code WindowManager.REMOVE_CONTENT_MODE_DESTROY = 2}
      * ({@code UNDEFINED = 0}, {@code MOVE_TO_PRIMARY = 1}, {@code DESTROY = 2}):
      * destroys residual tasks on VirtualDisplay removal instead of migrating them onto Display 0.
      */
-    public static final int REMOVE_CONTENT_MODE_DESTROY = 2;
+    public static final int REMOVE_CONTENT_MODE_DESTROY = DisplayContract.REMOVE_CONTENT_MODE_DESTROY;
 
     // ---- Window Lifecycle States ----
     public static final String STATE_LIVE = WindowContract.STATE_LIVE;
@@ -284,31 +286,31 @@ public final class BridgeProtocol {
     public static final int WIN_ACTION_STAGE_PARK = WindowContract.WIN_ACTION_STAGE_PARK;
 
     // ---- Input Backends & Status ----
-    public static final int INPUT_BACKEND_AUTO = 0;
-    public static final int INPUT_BACKEND_SYSTEM = 1;
-    public static final int INPUT_BACKEND_UHID = 2;
+    public static final int INPUT_BACKEND_AUTO = InputContract.INPUT_BACKEND_AUTO;
+    public static final int INPUT_BACKEND_SYSTEM = InputContract.INPUT_BACKEND_SYSTEM;
+    public static final int INPUT_BACKEND_UHID = InputContract.INPUT_BACKEND_UHID;
 
-    public static final int INJECT_STATUS_SYSTEM = 1;
-    public static final int INJECT_STATUS_UHID = 2;
-    public static final int INJECT_STATUS_BLOCKED = -1;
+    public static final int INJECT_STATUS_SYSTEM = InputContract.INJECT_STATUS_SYSTEM;
+    public static final int INJECT_STATUS_UHID = InputContract.INJECT_STATUS_UHID;
+    public static final int INJECT_STATUS_BLOCKED = InputContract.INJECT_STATUS_BLOCKED;
 
     // ---- Display IME Policies (WindowManagerPolicyConstants) ----
-    public static final int DISPLAY_IME_POLICY_LOCAL = 0;
-    public static final int DISPLAY_IME_POLICY_FALLBACK_DISPLAY = 1;
-    public static final int DISPLAY_IME_POLICY_HIDE = 2;
+    public static final int DISPLAY_IME_POLICY_LOCAL = DisplayContract.DISPLAY_IME_POLICY_LOCAL;
+    public static final int DISPLAY_IME_POLICY_FALLBACK_DISPLAY = DisplayContract.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
+    public static final int DISPLAY_IME_POLICY_HIDE = DisplayContract.DISPLAY_IME_POLICY_HIDE;
 
     // ---- User-Configurable DeX IME Display Modes ----
     /** Smart automatic policy: LOCAL on external displays & physical keyboards, FALLBACK on Display 0 touch. */
-    public static final int DEX_IME_DISPLAY_AUTO = 0;
+    public static final int DEX_IME_DISPLAY_AUTO = InputContract.DEX_IME_DISPLAY_AUTO;
     /** Always render IME inside DeX / external monitor displays (never pop on Display 0). */
-    public static final int DEX_IME_DISPLAY_ALWAYS_LOCAL = 1;
+    public static final int DEX_IME_DISPLAY_ALWAYS_LOCAL = InputContract.DEX_IME_DISPLAY_ALWAYS_LOCAL;
     /** Always route IME back to host phone Display 0. */
-    public static final int DEX_IME_DISPLAY_FALLBACK_HOST = 2;
+    public static final int DEX_IME_DISPLAY_FALLBACK_HOST = InputContract.DEX_IME_DISPLAY_FALLBACK_HOST;
 
     // ---- Optional Physical Keyboard Soft-IME Override (show_ime_with_hard_keyboard) ----
-    public static final int HARD_KBD_SOFT_IME_SYSTEM = -1;
-    public static final int HARD_KBD_SOFT_IME_HIDE = 0;
-    public static final int HARD_KBD_SOFT_IME_SHOW = 1;
+    public static final int HARD_KBD_SOFT_IME_SYSTEM = InputContract.HARD_KBD_SOFT_IME_SYSTEM;
+    public static final int HARD_KBD_SOFT_IME_HIDE = InputContract.HARD_KBD_SOFT_IME_HIDE;
+    public static final int HARD_KBD_SOFT_IME_SHOW = InputContract.HARD_KBD_SOFT_IME_SHOW;
 
     private BridgeProtocol() {}
 }

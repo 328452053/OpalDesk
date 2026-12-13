@@ -3,12 +3,11 @@ package io.github.lengsukq.opaldesk.daemon.platform;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.os.Binder;
+import android.os.IBinder;
 import android.os.Bundle;
 import android.view.Display;
 
 import io.github.lengsukq.opaldesk.daemon.BridgeBuildConfig;
-import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
-import io.github.lengsukq.opaldesk.daemon.ipc.HelperClientBridge;
 
 import java.util.UUID;
 
@@ -17,14 +16,19 @@ import java.util.UUID;
  * The verified helper provider owns the request and confirms drawing/teardown.
  */
 public final class HostScreenBlackOverlay implements AndroidDisplayPowerHelper.BlackOverlay {
+    @FunctionalInterface
+    public interface Request {
+        boolean send(String operation, String token, IBinder daemonLifetime);
+    }
+
     private final AndroidServices services;
-    private final HelperClientBridge helper;
+    private final Request blackoutRequest;
     private final Binder daemonLifetime = new Binder();
     private String token;
 
-    public HostScreenBlackOverlay(AndroidServices services, HelperClientBridge helper) {
+    public HostScreenBlackOverlay(AndroidServices services, Request request) {
         this.services = services;
-        this.helper = helper;
+        this.blackoutRequest = request;
     }
 
     @Override
@@ -76,13 +80,8 @@ public final class HostScreenBlackOverlay implements AndroidDisplayPowerHelper.B
     }
 
     private boolean call(String operation, String request) {
-        Bundle extras = new Bundle();
-        extras.putString("operation", operation);
-        extras.putString("blackoutToken", request);
-        if ("prepare".equals(operation)) extras.putBinder("daemonLifetime", daemonLifetime);
         try {
-            Bundle result = helper.callHelperProvider(BridgeProtocol.PROVIDER_METHOD_HOST_BLACKOUT, extras);
-            return result != null && result.getBoolean("ok", false);
+            return blackoutRequest.send(operation, request, daemonLifetime);
         } catch (RuntimeException failure) {
             System.err.println("OPALDESK_PSEUDO_BLACKOUT_IPC_WARN: " + failure);
             return false;

@@ -5,7 +5,6 @@ import android.hardware.input.InputManager;
 import android.provider.Settings;
 import android.view.Display;
 
-import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
 import io.github.lengsukq.opaldesk.daemon.util.ShellCommand;
 
 import java.lang.reflect.Field;
@@ -55,8 +54,8 @@ final class AndroidImePolicyHelper {
                 Object val = services.shouldShowImeMethod.invoke(services.iWindowManager, displayId);
                 if (val instanceof Boolean) {
                     return ((Boolean) val)
-                            ? BridgeProtocol.DISPLAY_IME_POLICY_LOCAL
-                            : BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
+                            ? DisplayContract.DISPLAY_IME_POLICY_LOCAL
+                            : DisplayContract.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
                 }
             } catch (ReflectiveOperationException | RuntimeException ignored) {
             }
@@ -77,7 +76,7 @@ final class AndroidImePolicyHelper {
         }
         if (services.setShouldShowImeMethod != null) {
             try {
-                boolean local = (imePolicy == BridgeProtocol.DISPLAY_IME_POLICY_LOCAL);
+                boolean local = (imePolicy == DisplayContract.DISPLAY_IME_POLICY_LOCAL);
                 services.setShouldShowImeMethod.invoke(services.iWindowManager, displayId, local);
                 return true;
             } catch (ReflectiveOperationException | RuntimeException e) {
@@ -115,7 +114,7 @@ final class AndroidImePolicyHelper {
     static int resolveRemoveContentModeDestroy() {
         int cached = sRemoveContentModeDestroy;
         if (cached > 0) return cached;
-        int resolved = BridgeProtocol.REMOVE_CONTENT_MODE_DESTROY;
+        int resolved = DisplayContract.REMOVE_CONTENT_MODE_DESTROY;
         try {
             Field f = android.view.WindowManager.class.getField("REMOVE_CONTENT_MODE_DESTROY");
             int val = f.getInt(null);

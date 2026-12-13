@@ -6,7 +6,7 @@ import android.view.KeyEvent;
 import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil;
 import io.github.lengsukq.opaldesk.daemon.compositor.WindowSession;
 import io.github.lengsukq.opaldesk.daemon.input.InputBindingRule;
-import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
+import io.github.lengsukq.opaldesk.daemon.compositor.WindowContract;
 
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
@@ -46,12 +46,12 @@ final class CastSystemActions {
             case InputBindingRule.ACTION_TOGGLE_MAXIMIZE: {
                 WindowSession focused = self.compositor.getFocusedLiveWindow();
                 return focused != null && self.compositor.performWindowAction(
-                        focused.windowId, BridgeProtocol.WIN_ACTION_TOGGLE_MAXIMIZE, null);
+                        focused.windowId, WindowContract.WIN_ACTION_TOGGLE_MAXIMIZE, null);
             }
             case InputBindingRule.ACTION_TOGGLE_FULLSCREEN: {
                 WindowSession focused = self.compositor.getFocusedLiveWindow();
                 return focused != null && self.compositor.performWindowAction(
-                        focused.windowId, BridgeProtocol.WIN_ACTION_TOGGLE_FULLSCREEN, null);
+                        focused.windowId, WindowContract.WIN_ACTION_TOGGLE_FULLSCREEN, null);
             }
             case InputBindingRule.ACTION_SNAP_LEFT:
                 return self.compositor.snapFocusedWindow(true);
@@ -64,14 +64,14 @@ final class CastSystemActions {
                 if (focused == null) return false;
                 self.inputRouter.releaseAllHeldKeys();
                 return self.compositor.performWindowAction(
-                        focused.windowId, BridgeProtocol.WIN_ACTION_CLOSE, null);
+                        focused.windowId, WindowContract.WIN_ACTION_CLOSE, null);
             }
             case InputBindingRule.ACTION_MINIMIZE_WINDOW: {
                 WindowSession focused = self.compositor.getFocusedLiveWindow();
                 if (focused == null) return false;
                 self.inputRouter.releaseAllHeldKeys();
                 return self.compositor.performWindowAction(
-                        focused.windowId, BridgeProtocol.WIN_ACTION_MINIMIZE, null);
+                        focused.windowId, WindowContract.WIN_ACTION_MINIMIZE, null);
             }
             case InputBindingRule.ACTION_SWITCH_WINDOW:
                 self.inputRouter.releaseAllHeldKeys();

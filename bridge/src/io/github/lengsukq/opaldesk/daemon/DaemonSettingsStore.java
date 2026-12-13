@@ -1,7 +1,7 @@
 package io.github.lengsukq.opaldesk.daemon;
 
 import io.github.lengsukq.opaldesk.daemon.input.InputBindingRule;
-import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
+import io.github.lengsukq.opaldesk.daemon.input.InputContract;
 import io.github.lengsukq.opaldesk.daemon.util.AtomicFiles;
 
 import java.io.BufferedReader;
@@ -76,7 +76,7 @@ final class DaemonSettingsStore {
             int inputMode, int maxVd, int workW, int workH, int workDpi, int dockInsetDp, int topBarInsetDp,
             int leftDockInsetDp, int rightDockInsetDp) {
         synchronized (self.lock) {
-            if (inputMode >= BridgeProtocol.INPUT_BACKEND_AUTO && inputMode <= BridgeProtocol.INPUT_BACKEND_UHID) {
+            if (inputMode >= InputContract.INPUT_BACKEND_AUTO && inputMode <= InputContract.INPUT_BACKEND_UHID) {
                 self.inputBackendMode = inputMode;
             }
             if (maxVd >= MIN_MAX_VD && maxVd <= HARD_MAX_VD) {
@@ -144,7 +144,7 @@ final class DaemonSettingsStore {
                 }
                 self.canvasDpi = DisplayGeometryUtil.clampDpi(dpi);
                 self.maxActiveDisplays = Math.max(MIN_MAX_VD, Math.min(HARD_MAX_VD, maxVd));
-                if (inMode >= BridgeProtocol.INPUT_BACKEND_AUTO && inMode <= BridgeProtocol.INPUT_BACKEND_UHID) {
+                if (inMode >= InputContract.INPUT_BACKEND_AUTO && inMode <= InputContract.INPUT_BACKEND_UHID) {
                     self.inputBackendMode = inMode;
                 }
                 if (parts.length >= 6) {
@@ -157,9 +157,9 @@ final class DaemonSettingsStore {
                 }
                 if (parts.length >= 8) {
                     int mt = Integer.parseInt(parts[7].trim());
-                    self.mouseTargetMode = (mt == BridgeProtocol.MOUSE_TARGET_LOCAL)
-                            ? BridgeProtocol.MOUSE_TARGET_LOCAL
-                            : BridgeProtocol.MOUSE_TARGET_EXTERNAL;
+                    self.mouseTargetMode = (mt == InputContract.MOUSE_TARGET_LOCAL)
+                            ? InputContract.MOUSE_TARGET_LOCAL
+                            : InputContract.MOUSE_TARGET_EXTERNAL;
                 }
                 if (parts.length >= 9) {
                     int gDpi = Integer.parseInt(parts[8].trim());
@@ -174,9 +174,7 @@ final class DaemonSettingsStore {
                 }
                 if (parts.length >= 12) {
                     int arm = Integer.parseInt(parts[11].trim());
-                    self.audioRouteMode = (arm == BridgeProtocol.AUDIO_ROUTE_ALL_TO_DEX)
-                            ? BridgeProtocol.AUDIO_ROUTE_ALL_TO_DEX
-                            : BridgeProtocol.AUDIO_ROUTE_SPLIT_BY_APP;
+                    self.audioRouteMode = DaemonConfig.normalizeAudioRouteMode(arm);
                 }
                 if (parts.length >= 13) {
                     self.windowSupersampleMode = DisplayGeometryUtil.clampWindowSupersampleMode(

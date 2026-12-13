@@ -6,7 +6,7 @@ import io.github.lengsukq.opaldesk.daemon.plugin.OfficialPluginVerifier.Id;
 import io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionResources;
 
 import io.github.lengsukq.opaldesk.daemon.input.ImeDisplayPolicyResolver;
-import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
+import io.github.lengsukq.opaldesk.daemon.DaemonConfig;
 
 import io.github.lengsukq.opaldesk.daemon.util.Cleanup;
 
@@ -123,7 +123,7 @@ final class CastSessionControl {
                     ? new GameStreamDesktopResources(self.server,self.services,self.config,self.sessionHandler,self.inputRouter,self.bridgeImeActiveSupplier,lease,desktopToken,self.compositor,self.inputBindingEngine)
                     : new ProjectionDesktopResources(self.server,self.services,self.config,self.sessionHandler,self.inputRouter,self.bridgeImeActiveSupplier,lease,desktopToken,self.compositor,self.inputBindingEngine);
             desktop.setTextCommitter(() -> self.directImeCommitter);
-            desktop.bindAudioScope(allowDeviceAudio && self.config.getAudioRouteMode() == BridgeProtocol.AUDIO_ROUTE_ALL_TO_DEX,
+            desktop.bindAudioScope(allowDeviceAudio && self.config.getAudioRouteMode() == DaemonConfig.AUDIO_ROUTE_ALL_TO_DEX,
                     self.mediaDevices::collectDexAppUids);
             return desktop;
         } catch (RuntimeException failure) {
