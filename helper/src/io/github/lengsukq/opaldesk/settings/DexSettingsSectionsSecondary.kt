@@ -1,5 +1,6 @@
 package io.github.lengsukq.opaldesk.settings
 
+import io.github.lengsukq.opaldesk.ui.settingSearchHighlight
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -58,12 +59,14 @@ internal fun DexAudioSettingsSection(
 
     // 1. Audio Output & Cast Mute Routing
     DexSettingsGroupCard(
-        title = if (isZh) "音频输出与投屏" else "Audio Output",
+        settingId = SettingId.AUDIO_OUTPUT,
+        title = SettingId.AUDIO_OUTPUT.title(isZh),
     ) {
         HostAudioPreferenceSelector()
         DexSettingsDivider()
         OpalText(
-            text = if (isZh) "投屏音频分流模式" else "Cast Audio Routing Mode",
+            modifier = Modifier.settingSearchHighlight(SettingId.AUDIO_ROUTE),
+            text = SettingId.AUDIO_ROUTE.title(isZh),
             fontSize = 12.5.sp,
             color = OpalPalette.TextSecondary,
         )
@@ -89,7 +92,8 @@ internal fun DexAudioSettingsSection(
         )
         DexSettingsDivider()
         OpalSwitchRow(
-            title = if (isZh) "接收端麦克风回传" else "Remote Microphone",
+            modifier = Modifier.settingSearchHighlight(SettingId.MIC),
+            title = SettingId.MIC.title(isZh),
             subtitle = "",
             checked = remoteMicEnabled,
             onCheckedChange = { enabled ->
@@ -97,7 +101,8 @@ internal fun DexAudioSettingsSection(
             },
         )
         OpalSwitchRow(
-            title = if (isZh) "虚拟摄像头回传" else "Remote Camera",
+            modifier = Modifier.settingSearchHighlight(SettingId.CAMERA),
+            title = SettingId.CAMERA.title(isZh),
             subtitle = if (canUseRootCamera) "" else (if (isZh) "需开启 Root 增强" else "Requires Root enhancement"),
             checked = effectiveCamera,
             onCheckedChange = { enabled ->
@@ -116,7 +121,8 @@ internal fun DexAudioSettingsSection(
 
     // 2. Media Control & Notification Listener Permission
     DexSettingsGroupCard(
-        title = if (isZh) "通知与媒体权限" else "Notification Access",
+        settingId = SettingId.NOTIFICATION_ACCESS,
+        title = SettingId.NOTIFICATION_ACCESS.title(isZh),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -165,9 +171,9 @@ internal fun DexAudioSettingsSection(
         }
     }
     val desktopTheme by androidx.compose.runtime.remember(ctx) { io.github.lengsukq.opaldesk.prefs.DesktopThemePrefs.observe(ctx) }.collectAsState()
-    DexSettingsGroupCard(title = if (isZh) "桌面触控手势" else "Desktop touch gestures",
+    DexSettingsGroupCard(settingId = SettingId.TOUCH_GESTURES, title = SettingId.TOUCH_GESTURES.title(isZh),
         subtitle = if (isZh) "仅在桌面空白区域生效，不拦截应用内手势" else "Works on empty desktop space without intercepting app gestures") {
-        OpalSwitchRow(title = if (isZh) "启用多指手势" else "Enable multi-touch gestures",
+        OpalSwitchRow(modifier = Modifier.settingSearchHighlight(SettingId.MULTI_TOUCH), title = SettingId.MULTI_TOUCH.title(isZh),
             subtitle = if (isZh) "三指上滑：调度中心 · 左右滑：切换任务组 · 捏合：显示桌面" else "Three fingers: up for overview, sideways for stages, pinch for desktop",
             checked = desktopTheme.desktopGestures,
             onCheckedChange = { enabled -> io.github.lengsukq.opaldesk.prefs.DesktopThemePrefs.update(ctx) { it.copy(desktopGestures = enabled) } })
@@ -209,10 +215,12 @@ internal fun DexInputImeSettingsSection(
 
     // 1. Converged Input Method (Display Location + Auto/Locked System IME)
     DexSettingsGroupCard(
-        title = if (isZh) "输入法" else "Input Method",
+        settingId = SettingId.IME,
+        title = SettingId.IME.title(isZh),
     ) {
         OpalText(
-            text = if (isZh) "输入法显示位置" else "Keyboard Display Location",
+            modifier = Modifier.settingSearchHighlight(SettingId.IME_LOCATION),
+            text = SettingId.IME_LOCATION.title(isZh),
             fontSize = 12.5.sp,
             fontWeight = FontWeight.Medium,
             color = OpalPalette.TextPrimary,
@@ -280,10 +288,12 @@ internal fun DexInputImeSettingsSection(
 
     // 2. Key Bindings, Pointer & Trackpad
     DexSettingsGroupCard(
-        title = if (isZh) "外接设备与快捷键" else "External Input & Shortcuts",
+        settingId = SettingId.PERIPHERALS,
+        title = SettingId.PERIPHERALS.title(isZh),
     ) {
         DexSettingsActionRow(
-            title = if (isZh) "键鼠映射" else "Key & Mouse Bindings",
+            settingId = SettingId.KEY_BINDINGS,
+            title = SettingId.KEY_BINDINGS.title(isZh),
             subtitle = if (isZh) "${inputBindings.size} 条规则" else "${inputBindings.size} rules",
             actionLabel = if (isZh) "编辑" else "Edit",
             filled = true,
@@ -298,7 +308,7 @@ internal fun DexInputImeSettingsSection(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            OpalText(text = if (isZh) "虚拟触控板灵敏度" else "Virtual Trackpad Speed", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            OpalText(text = SettingId.TRACKPAD_SPEED.title(isZh), modifier = Modifier.settingSearchHighlight(SettingId.TRACKPAD_SPEED), fontSize = 13.sp, fontWeight = FontWeight.Medium)
             OpalStatusBadge(label = String.format(Locale.US, "%.2fx", trackpadSensitivity), color = OpalPalette.AccentAmber)
         }
         io.github.lengsukq.opaldesk.ui.OpalNumericControl(
@@ -309,7 +319,7 @@ internal fun DexInputImeSettingsSection(
         DexSettingsDivider()
         io.github.lengsukq.opaldesk.ui.MousePointerSettings()
         DexSettingsDivider()
-        OpalText(text = if (isZh) "外接鼠标默认目标屏" else "Default Mouse Target", fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
+        OpalText(text = SettingId.MOUSE_TARGET.title(isZh), modifier = Modifier.settingSearchHighlight(SettingId.MOUSE_TARGET), fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
         OpalSegmentedRow(
             options = if (isZh) listOf("手机本机屏", "外接 DeX 屏") else listOf("Host Screen", "External DeX"),
             selectedIndex = mouseTarget.coerceIn(AppPrefs.MOUSE_TARGET_LOCAL, AppPrefs.MOUSE_TARGET_EXTERNAL),
@@ -327,7 +337,8 @@ internal fun DexInputImeSettingsSection(
             }
         }
         OpalSwitchRow(
-            title = if (isZh) "原生外设路由（Beta）" else "Native Peripheral Routing (Beta)",
+            modifier = Modifier.settingSearchHighlight(SettingId.PERIPHERAL_ROUTING),
+            title = SettingId.PERIPHERAL_ROUTING.title(isZh),
             subtitle = when {
                 betaPeripheral.recovery > 0 -> if (isZh) "存在未确认恢复的外设关联，请重启引擎或重新开关实验功能" else "Unverified restoration; restart the engine or retry the experiment."
                 betaPeripheral.failed -> if (isZh) "系统未能完成绑定或恢复，请检查系统支持或重启引擎" else "Binding or restoration failed. Check system support or restart the engine."
@@ -353,7 +364,8 @@ internal fun DexInputImeSettingsSection(
         }
         val navigationPrefs by remember(ctx) { io.github.lengsukq.opaldesk.prefs.DesktopThemePrefs.observe(ctx) }.collectAsState()
         OpalSwitchRow(
-            title = if (isZh) "外接屏导航手势（Beta）" else "External Navigation Gestures (Beta)",
+            modifier = Modifier.settingSearchHighlight(SettingId.EXTERNAL_GESTURES),
+            title = SettingId.EXTERNAL_GESTURES.title(isZh),
             subtitle = if (isZh) "默认关闭。左右边缘内滑返回，底部上滑回桌面，上滑停留打开任务总览，底部横滑切换窗口。"
                 else "Off by default. Swipe in to go back, up for desktop, hold for overview, sideways to switch windows.",
             checked = navigationPrefs.externalNavigationGestures,
@@ -391,7 +403,8 @@ internal fun DexInputImeSettingsSection(
         }
         var showInputDiagnostics by remember { mutableStateOf(false) }
         DexSettingsActionRow(
-            title = if (isZh) "外接设备诊断" else "Peripheral Diagnostics",
+            settingId = SettingId.PERIPHERAL_DIAG,
+            title = SettingId.PERIPHERAL_DIAG.title(isZh),
             subtitle = if (isZh) "设备 · ID · 系统输入源 · 关联显示器 · 绑定状态" else "Device · ID · Android source · Display · Binding state",
             actionLabel = if (showInputDiagnostics) (if (isZh) "收起" else "Hide") else (if (isZh) "查看" else "View"),
             filled = false,
@@ -421,7 +434,8 @@ internal fun DexInputImeSettingsSection(
             )
         }
         OpalSwitchRow(
-            title = if (isZh) "全局快捷键" else "Global Shortcuts",
+            modifier = Modifier.settingSearchHighlight(SettingId.SHORTCUTS),
+            title = SettingId.SHORTCUTS.title(isZh),
             subtitle = "",
             checked = globalShortcuts,
             onCheckedChange = { AppPrefs.setGlobalShortcutsEnabled(ctx, it) },
@@ -449,9 +463,10 @@ internal fun DexWindowsSettingsSection(
 
     // 1. Multitasking & Layout Memory
     DexSettingsGroupCard(
-        title = if (isZh) "窗口与多任务" else "Windows & Multitasking",
+        settingId = SettingId.WINDOWS,
+        title = SettingId.WINDOWS.title(isZh),
     ) {
-        OpalText(if (isZh) "默认应用窗口尺寸" else "Default App Window Size", fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
+        OpalText(SettingId.WINDOW_SIZE.title(isZh), modifier = Modifier.settingSearchHighlight(SettingId.WINDOW_SIZE), fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
         OpalSegmentedRow(
             options = if (isZh) listOf("竖屏", "平板", "桌面") else listOf("Portrait", "Tablet", "Desktop"),
             selectedIndex = status.defaultWindowPreset,
@@ -464,7 +479,8 @@ internal fun DexWindowsSettingsSection(
             fontSize = 11.sp, color = OpalPalette.TextSecondary,
         )
         OpalSwitchRow(
-            title = if (isZh) "跟随应用方向请求" else "Follow App Orientation",
+            modifier = Modifier.settingSearchHighlight(SettingId.ORIENTATION),
+            title = SettingId.ORIENTATION.title(isZh),
             subtitle = if (isZh) "应用请求横竖屏时自动调整浮动窗口；手动调整优先，不改变长期窗口记忆。" else "Adapt floating windows to app orientation requests; manual changes take priority and saved bounds stay intact.",
             checked = status.followAppOrientation,
             enabled = status.connected && !status.restartRequired,
@@ -474,10 +490,11 @@ internal fun DexWindowsSettingsSection(
         OpalText(
             if (isZh) "窗口记忆：自动保存单个应用的位置、大小和窗口模式。"
             else "Remember App Window: automatically saves each app's position, size and window mode.",
-            fontSize = 11.sp, color = OpalPalette.TextSecondary,
+            modifier = Modifier.settingSearchHighlight(SettingId.WINDOW_MEMORY), fontSize = 11.sp, color = OpalPalette.TextSecondary,
         )
         OpalSwitchRow(
-            title = if (isZh) "台前调度" else "Stage Manager",
+            modifier = Modifier.settingSearchHighlight(SettingId.STAGE),
+            title = SettingId.STAGE.title(isZh),
             subtitle = if (isZh) "在桌面侧边切换任务组；也可在控制中心快速开启" else "Switch groups from desktop thumbnails; also available in Control Center",
             checked = uiState.stageRequested,
             enabled = status.connected && !uiState.stage.busy,
@@ -497,19 +514,21 @@ internal fun DexWindowsSettingsSection(
             checked = stagePrefs.autoHideRail, onCheckedChange = { enabled -> io.github.lengsukq.opaldesk.prefs.StageModePrefs.update(ctx) { it.copy(autoHideRail = enabled) } })
         DexSettingsDivider()
         OpalSwitchRow(
-            title = if (isZh) "互换窗口左右按钮" else "Swap Window Header Buttons",
+            modifier = Modifier.settingSearchHighlight(SettingId.SWAP_HEADER),
+            title = SettingId.SWAP_HEADER.title(isZh),
             subtitle = "",
             checked = swapHeaderButtons,
             onCheckedChange = { AppPrefs.setSwapWindowHeaderButtons(ctx, it) },
         )
         OpalSwitchRow(
-            title = if (isZh) "退出时记住窗口布局" else "Keep Layout on Exit",
+            modifier = Modifier.settingSearchHighlight(SettingId.KEEP_LAYOUT),
+            title = SettingId.KEEP_LAYOUT.title(isZh),
             subtitle = if (isZh) "保存整套桌面布局；单个应用窗口大小和位置会自动记忆。" else "Save the whole desktop layout; individual app size and position are remembered automatically.",
             checked = working.keepLayoutOnExit,
             onCheckedChange = { ProfileConfigStore.setWorkingKeepLayoutOnExit(it) },
         )
         DexSettingsDivider()
-        OpalText(text = if (isZh) "并发活跃窗口配额 (VirtualDisplay)" else "Active Window Pool Quota", fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
+        OpalText(text = SettingId.WINDOW_QUOTA.title(isZh), modifier = Modifier.settingSearchHighlight(SettingId.WINDOW_QUOTA), fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
         val quotaOptions = listOf(4, 6, 8, 10)
         val quotaIdx = quotaOptions.indexOf(effectiveQuota).let { if (it >= 0) it else 1 }
         OpalSegmentedRow(
@@ -541,7 +560,7 @@ internal fun DexWindowsSettingsSection(
         OpalText(text = if (isZh) "仅对长时间最小化的窗口进行额外回收；性能优先关闭软预算。" else "Extra reclamation applies only to long-minimized windows. Performance disables the soft budget.",
             fontSize = 11.sp, color = OpalPalette.TextSecondary)
         val strictSystem = (if (status.connected) status.inputBackendMode else working.inputBackendMode) == BridgeProtocol.InputBackend.SYSTEM
-        OpalText(text = if (isZh) "鼠标输入模式" else "Mouse Input Mode", fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
+        OpalText(text = SettingId.MOUSE_INPUT.title(isZh), modifier = Modifier.settingSearchHighlight(SettingId.MOUSE_INPUT), fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
         OpalSegmentedRow(
             options = if (isZh) listOf("原生鼠标", "触摸兼容") else listOf("Native Mouse", "Touch Compatibility"),
             selectedIndex = if (!strictSystem && status.mouseTouchCompatibility) 1 else 0,
@@ -554,7 +573,7 @@ internal fun DexWindowsSettingsSection(
         } else if (isZh) "默认保留真实鼠标按键事件；特殊应用可切换为左键模拟触摸。UHID 保留原有兼容行为。"
             else "Native mouse button events by default; switch to touch emulation for specific apps. UHID keeps its compatibility behavior.",
             fontSize = 11.sp, color = OpalPalette.TextSecondary)
-        OpalText(text = if (isZh) "窗口输入注入后端" else "Window Input Backend", fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
+        OpalText(text = SettingId.INPUT_BACKEND.title(isZh), modifier = Modifier.settingSearchHighlight(SettingId.INPUT_BACKEND), fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
         val backendIdx = when (if (status.connected) status.inputBackendMode else working.inputBackendMode) {
             BridgeProtocol.InputBackend.SYSTEM -> 1
             BridgeProtocol.InputBackend.UHID -> 2
@@ -580,16 +599,19 @@ internal fun DexWindowsSettingsSection(
 
     // 2. App Drawer & Quick Maintenance
     DexSettingsGroupCard(
-        title = if (isZh) "桌面与维护" else "Desktop & Maintenance",
+        settingId = SettingId.MAINTENANCE,
+        title = SettingId.MAINTENANCE.title(isZh),
     ) {
         OpalSwitchRow(
-            title = if (isZh) "按常用频率排序应用" else "Sort Apps by Usage",
+            modifier = Modifier.settingSearchHighlight(SettingId.SORT_APPS),
+            title = SettingId.SORT_APPS.title(isZh),
             subtitle = "",
             checked = sortByUsage,
             onCheckedChange = { AppPrefs.setSortAppsByUsage(ctx, it) },
         )
         OpalSwitchRow(
-            title = if (isZh) "显示桌面使用指南图标" else "Show Guide Icon",
+            modifier = Modifier.settingSearchHighlight(SettingId.GUIDE_ICON),
+            title = SettingId.GUIDE_ICON.title(isZh),
             subtitle = "",
             checked = showGuideIcon,
             onCheckedChange = { AppPrefs.setDesktopGuideIconVisible(ctx, it) },
@@ -628,7 +650,8 @@ internal fun DexSystemDiagSettingsSection(
 
     // 1. Shizuku / Daemon Runtime Status
     DexSettingsGroupCard(
-        title = if (isZh) "引擎与激活" else "Engine & Activation",
+        settingId = SettingId.ENGINE,
+        title = SettingId.ENGINE.title(isZh),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -669,7 +692,8 @@ internal fun DexSystemDiagSettingsSection(
         )
         DexSettingsDivider()
         OpalSwitchRow(
-            title = if (isZh) "启动时自动通过 Shizuku 激活" else "Auto-activate via Shizuku",
+            modifier = Modifier.settingSearchHighlight(SettingId.SHIZUKU),
+            title = SettingId.SHIZUKU.title(isZh),
             subtitle = "",
             checked = autoShizuku,
             onCheckedChange = { enabled ->
@@ -678,7 +702,8 @@ internal fun DexSystemDiagSettingsSection(
             },
         )
         OpalSwitchRow(
-            title = if (isZh) "启动时自动尝试 Root 激活" else "Auto-activate via Root",
+            modifier = Modifier.settingSearchHighlight(SettingId.ROOT),
+            title = SettingId.ROOT.title(isZh),
             subtitle = "",
             checked = autoRoot,
             onCheckedChange = { enabled ->
@@ -690,10 +715,12 @@ internal fun DexSystemDiagSettingsSection(
 
     // Keep the negotiated protocol with engine diagnostics; application details live under About.
     DexSettingsGroupCard(
-        title = if (isZh) "诊断与帮助" else "Diagnostics & Help",
+        settingId = SettingId.DIAGNOSTICS,
+        title = SettingId.DIAGNOSTICS.title(isZh),
     ) {
         DexSettingsActionRow(
-            title = if (isZh) "上传诊断日志" else "Upload Logs",
+            settingId = SettingId.LOGS,
+            title = SettingId.LOGS.title(isZh),
             subtitle = "",
             actionLabel = if (isZh) "上传" else "Upload",
             filled = true,
@@ -705,7 +732,8 @@ internal fun DexSystemDiagSettingsSection(
         )
         DexSettingsDivider()
         DexSettingsActionRow(
-            title = if (isZh) "常见问题 FAQ" else "FAQ",
+            settingId = SettingId.FAQ,
+            title = SettingId.FAQ.title(isZh),
             subtitle = "",
             actionLabel = if (isZh) "查看" else "Open",
             accent = OpalPalette.AccentEmerald,
@@ -720,7 +748,7 @@ internal fun DexSystemDiagSettingsSection(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            OpalText(text = if (isZh) "协议版本" else "Protocol version", fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+            OpalText(text = SettingId.PROTOCOL.title(isZh), modifier = Modifier.settingSearchHighlight(SettingId.PROTOCOL), fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
             OpalStatusBadge(label = "v${status.protocolVersion.takeIf { it > 0 } ?: BridgeProtocol.PROTOCOL_VERSION}", color = OpalPalette.AccentCyan)
         }
     }

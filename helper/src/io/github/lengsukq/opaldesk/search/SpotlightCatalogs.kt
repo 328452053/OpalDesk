@@ -78,6 +78,7 @@ object DexCommandIds {
     const val CLOSE_ALL = "dex_cmd_close_all"
     const val SCREENSHOT_WINDOW = "dex_cmd_screenshot_window"
     const val SCREENSHOT_DESKTOP = "dex_cmd_screenshot_desktop"
+    const val SCREENSHOT_REGION = "dex_cmd_screenshot_region"
     const val TOGGLE_BLACKOUT = "dex_cmd_toggle_blackout"
     const val TOGGLE_TRACKPAD = "dex_cmd_toggle_trackpad"
     const val OPEN_DPI = "dex_cmd_open_dpi"
@@ -562,7 +563,7 @@ object DexCommandCatalog {
         "控制台" to "控制台",
     )
 
-    fun buildItems(liveState: DexSpotlightState = DexSpotlightState()): List<SpotlightItem> = listOf(
+    fun buildItems(liveState: DexSpotlightState = DexSpotlightState()): List<SpotlightItem> = listOfNotNull(
         SpotlightItem(
             id = DexCommandIds.SPLIT_2,
             category = SpotlightCategory.DEX_ACTION,
@@ -656,25 +657,9 @@ object DexCommandCatalog {
             keywords = listOf("close all", "clear", "kill", "关闭全部", "全关", "清空窗口", "释放"),
             pinyinInitials = "gbqbyyck,gbqb,qg",
         ),
-        SpotlightItem(
-            id = DexCommandIds.SCREENSHOT_WINDOW,
-            category = SpotlightCategory.DEX_ACTION,
-            title = "截取当前焦点窗口",
-            subtitle = "高清截取当前聚焦应用窗口，保存相册并复制剪贴板",
-            badge = if (liveState.hasFocusedWindow) "焦点窗" else "无焦点",
-            keywords = listOf("screenshot", "capture", "snap", "window", "截图", "截屏", "窗口截图", "抓图"),
-            pinyinInitials = "jqdqjdck,jt,jp,ckjt",
-            pinned = true,
-        ),
-        SpotlightItem(
-            id = DexCommandIds.SCREENSHOT_DESKTOP,
-            category = SpotlightCategory.DEX_ACTION,
-            title = "截取整个 DeX 桌面",
-            subtitle = "截取完整工作站全屏画面并保存到 Pictures/OpalDesk",
-            badge = "全屏截图",
-            keywords = listOf("screenshot", "full", "desktop", "capture", "全屏截图", "截屏", "桌面截图", "截图"),
-            pinyinInitials = "jqzgdexzm,qpjt,zmjt,jp",
-        ),
+        DesktopCommandSpec.WINDOW.spotlightItem(liveState.hasFocusedWindow),
+        DesktopCommandSpec.DESKTOP.spotlightItem(liveState.hasFocusedWindow),
+        DesktopCommandSpec.REGION.spotlightItem(liveState.hasFocusedWindow),
         SpotlightItem(
             id = DexCommandIds.TOGGLE_BLACKOUT,
             category = SpotlightCategory.DEX_ACTION,

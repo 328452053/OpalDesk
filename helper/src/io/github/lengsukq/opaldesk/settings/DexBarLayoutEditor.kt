@@ -67,6 +67,23 @@ internal fun DexBarLayoutEditor(isZh: Boolean) {
     fun selectKind(next: BarKind) {
         kind = next; picked = null; dragging = null
     }
+    val searchTarget = LocalSettingSearchTarget.current
+    LaunchedEffect(searchTarget) {
+        when (searchTarget?.id) {
+            SettingId.TOP_VISIBLE -> selectKind(BarKind.TOP)
+            SettingId.DOCK_VISIBLE -> selectKind(BarKind.DOCK)
+            SettingId.DOCK_SEARCH, SettingId.DOCK_SETTINGS -> {
+                selectKind(BarKind.DOCK)
+                libraryQuery = ""
+            }
+            else -> Unit
+        }
+    }
+    fun dockAnchor(id: String): SettingId? = if (kind != BarKind.DOCK) null else when (id) {
+        BarComponentId.SEARCH -> SettingId.DOCK_SEARCH
+        BarComponentId.SETTINGS -> SettingId.DOCK_SETTINGS
+        else -> null
+    }
     fun drop(id: String, point: Offset) {
         val zone = BarRegion.entries.firstOrNull { zoneBounds[it]?.contains(point) == true } ?: return
         change { current ->
@@ -76,7 +93,7 @@ internal fun DexBarLayoutEditor(isZh: Boolean) {
         }
     }
     DexSettingsGroupCard(
-        title = if (isZh) "布局与工具栏" else "Layout & toolbars",
+        settingId = SettingId.BAR_LAYOUT, title = SettingId.BAR_LAYOUT.title(isZh),
         subtitle = if (isZh) "修改即时生效。拖动手柄跨区排序。" else "Changes take effect immediately. Drag handles to reorder across regions.",
     ) {
         OpalSegmentedRow(
@@ -96,10 +113,12 @@ internal fun DexBarLayoutEditor(isZh: Boolean) {
             },
         )
         when (kind) {
-            BarKind.TOP -> OpalSwitchRow(if (isZh) "显示顶部菜单栏" else "Show Top Menu Bar",
+            BarKind.TOP -> OpalSwitchRow(SettingId.TOP_VISIBLE.title(isZh),
                 if (isZh) "全部插槽生效；开启时自动处理顶部 Dock 避让" else "Global across slots; automatically keeps the top Dock clear", topVisible,
+                modifier = Modifier.settingSearchHighlight(SettingId.TOP_VISIBLE),
                 onCheckedChange = { io.github.lengsukq.opaldesk.compositor.TopMenuBarPolicy.toggleTopBarVisible(ctx, it) })
-            BarKind.DOCK -> OpalSwitchRow(if (isZh) "显示 Dock 栏" else "Show Dock", "", dockVisible,
+            BarKind.DOCK -> OpalSwitchRow(SettingId.DOCK_VISIBLE.title(isZh), "", dockVisible,
+                modifier = Modifier.settingSearchHighlight(SettingId.DOCK_VISIBLE),
                 onCheckedChange = { AppPrefs.setDockVisible(ctx, it) })
             BarKind.WINDOW -> OpalText(if (isZh) "可隐藏所有普通组件；保留窗口拖动区域与恢复操作。" else "Hide ordinary components while retaining window dragging and recovery.", fontSize = 11.sp)
         }
@@ -123,7 +142,7 @@ internal fun DexBarLayoutEditor(isZh: Boolean) {
                 OpalSwitchRow(regionLabel, "", zone.visible, onCheckedChange = { v -> change { it.changeZone(region) { z -> z.copy(visible = v) } } })
                 zone.items.forEachIndexed { index, item ->
                     key(item.id) {
-                        Row(Modifier.fillMaxWidth().onGloballyPositioned { rowBounds[item.id] = it.boundsInRoot() }
+                        Row(Modifier.fillMaxWidth().settingSearchHighlight(dockAnchor(item.id)).onGloballyPositioned { rowBounds[item.id] = it.boundsInRoot() }
                             .background(if (dragging == item.id || picked == item.id) OpalPalette.ChipActiveFill else OpalPalette.ChipFill, RoundedCornerShape(6.dp)).padding(3.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                             Box(Modifier.size(28.dp).onGloballyPositioned { handleOrigins[item.id] = it.localToRoot(Offset.Zero) }.pointerInput(item.id, currentKind) {
@@ -162,7 +181,13 @@ internal fun DexBarLayoutEditor(isZh: Boolean) {
         }
         registry.filter { libraryQuery.isBlank() || it.label(isZh).contains(libraryQuery, ignoreCase = true) || it.id.contains(libraryQuery, ignoreCase = true) }.chunked(2).forEach { pair ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                pair.forEach { item -> OpalButton(item.label(isZh), modifier = Modifier.weight(1f), filled = picked == item.id, compact = true, onClick = { picked = item.id }) }
+                pair.forEach { item ->
+                    val anchor = dockAnchor(item.id)?.takeUnless {
+                        BarRegion.entries.any { region -> layout.zone(region).items.any { it.id == item.id } }
+                    }
+                    OpalButton(item.label(isZh), modifier = Modifier.weight(1f).settingSearchHighlight(anchor),
+                        filled = picked == item.id, compact = true, onClick = { picked = item.id })
+                }
             }
         }
     }
@@ -172,7 +197,7 @@ internal fun DexBarLayoutEditor(isZh: Boolean) {
 internal fun DexTopBarAppearanceSettings(isZh: Boolean) {
     val ctx = LocalContext.current
     val appearance by TopBarAppearanceStore.observe(ctx).collectAsState()
-    DexSettingsGroupCard(if (isZh) "菜单栏外观" else "Menu bar appearance") {
+    DexSettingsGroupCard(SettingId.BAR_APPEARANCE.title(isZh), settingId = SettingId.BAR_APPEARANCE) {
         OpalText(if (isZh) "菜单标题（留空仅显示图标）" else "Menu title (empty for icon only)", fontSize = 12.sp)
         BasicTextField(value = appearance.title,
             onValueChange = { value -> TopBarAppearanceStore.update(ctx) { it.copy(title = value) } },

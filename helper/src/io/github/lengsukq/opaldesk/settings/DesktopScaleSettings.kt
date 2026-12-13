@@ -26,9 +26,10 @@ internal fun DesktopScaleSettings(isZh: Boolean) {
     var showExternal by remember { mutableStateOf(false) }
     val target = LocalSettingSearchTarget.current
     LaunchedEffect(target) {
-        when (target?.title) {
-            "外接桌面界面缩放", "External UI Scale" -> showExternal = true
-            "本机桌面界面缩放", "Local UI Scale" -> showExternal = false
+        when (target?.id) {
+            SettingId.EXTERNAL_SCALE -> showExternal = true
+            SettingId.LOCAL_SCALE -> showExternal = false
+            else -> Unit
         }
     }
     val active = if (showExternal) external else config.localUiScale
@@ -36,7 +37,7 @@ internal fun DesktopScaleSettings(isZh: Boolean) {
     val glass = OpalPalette.GlassSurface
     val preset by AppPrefs.wallpaperPresetFlow.collectAsState()
     val dark = OpalPalette.isDark
-    DexSettingsGroupCard(title = if (isZh) "桌面界面缩放" else "Desktop UI scale",
+    DexSettingsGroupCard(title = SettingId.DESKTOP_SCALE.title(isZh), settingId = SettingId.DESKTOP_SCALE,
         subtitle = if (isZh) "仅调节桌面界面大小；应用 DPI 与输出分辨率独立设置" else "Adjust desktop chrome separately from app DPI and output resolution") {
         OpalSegmentedRow(options = if (isZh) listOf("本机桌面", "外接桌面") else listOf("Local", "External"),
             selectedIndex = if (showExternal) 1 else 0, onSelect = { showExternal = it == 1 })
@@ -63,7 +64,8 @@ internal fun DesktopScaleSettings(isZh: Boolean) {
                 }
             }
         }
-        OpalText(text = if (showExternal) (if (isZh) "外接桌面界面缩放" else "External UI Scale") else (if (isZh) "本机桌面界面缩放" else "Local UI Scale"), fontSize = 13.sp)
+        val scaleId = if (showExternal) SettingId.EXTERNAL_SCALE else SettingId.LOCAL_SCALE
+        OpalText(text = scaleId.title(isZh), modifier = Modifier.settingSearchHighlight(scaleId), fontSize = 13.sp)
         key(showExternal) {
             OpalNumericControl(
                 value = active,

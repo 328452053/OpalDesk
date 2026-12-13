@@ -89,6 +89,7 @@ import io.github.lengsukq.opaldesk.ui.OpalText
 import io.github.lengsukq.opaldesk.ui.OpalTextInput
 import io.github.lengsukq.opaldesk.ui.LocalSettingSearchTarget
 import io.github.lengsukq.opaldesk.ui.SettingSearchTarget
+import io.github.lengsukq.opaldesk.ui.settingSearchHighlight
 import io.github.lengsukq.opaldesk.ui.liquidGlassSurface
 
 /**
@@ -122,14 +123,17 @@ internal fun DexSettingsOverlay(
     var dragOffset by remember { mutableStateOf(Offset.Zero) }
     val density = LocalDensity.current
 
-    val searchResults = remember(searchQuery) { DexSettingsSearchIndex.search(searchQuery) }
+    val daemonStatus by bridge.statusFlow.collectAsState()
+    val searchResults = remember(searchQuery, daemonStatus.connected) {
+        DexSettingsSearchIndex.search(searchQuery, daemonStatus.connected)
+    }
     val filteredCategories = remember(searchQuery, searchResults) {
         (filterDexSettingsCategories(searchQuery) + searchResults.map { it.category }).distinct()
     }
-    fun selectResult(result: DexSettingResult) {
+    fun selectResult(result: SettingId) {
         selectedCategory = result.category
         searchSequence += 1L
-        searchTarget = SettingSearchTarget(result.title(isZh), searchSequence)
+        searchTarget = SettingSearchTarget(result, searchSequence)
         phoneInDetail = true
         searchQuery = ""
     }
@@ -328,8 +332,8 @@ private fun DexSettingsDualPaneLayout(
     isZh: Boolean,
     searchQuery: String,
     onSearchChange: (String) -> Unit,
-    searchResults: List<DexSettingResult>,
-    onSelectResult: (DexSettingResult) -> Unit,
+    searchResults: List<SettingId>,
+    onSelectResult: (SettingId) -> Unit,
     categories: List<DexSettingsCategory>,
     selectedCategory: DexSettingsCategory,
     onSelectCategory: (DexSettingsCategory) -> Unit,
@@ -435,8 +439,8 @@ private fun DexSettingsPhoneLayout(
     inDetail: Boolean,
     searchQuery: String,
     onSearchChange: (String) -> Unit,
-    searchResults: List<DexSettingResult>,
-    onSelectResult: (DexSettingResult) -> Unit,
+    searchResults: List<SettingId>,
+    onSelectResult: (SettingId) -> Unit,
     categories: List<DexSettingsCategory>,
     selectedCategory: DexSettingsCategory,
     onOpenCategory: (DexSettingsCategory) -> Unit,
@@ -611,7 +615,7 @@ private fun DexSettingsCategoryContent(
 }
 
 @Composable
-private fun DexSettingResultList(results: List<DexSettingResult>, isZh: Boolean, onSelect: (DexSettingResult) -> Unit) {
+private fun DexSettingResultList(results: List<SettingId>, isZh: Boolean, onSelect: (SettingId) -> Unit) {
     if (results.isEmpty()) return
     OpalText(text = if (isZh) "设置项" else "Matching settings", color = OpalPalette.TextMuted, fontSize = 11.sp, modifier = Modifier.padding(6.dp))
     results.forEach { result ->
@@ -635,6 +639,7 @@ internal fun DexSettingsGroupCard(
     subtitle: String = "",
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(12.dp),
+    settingId: SettingId? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = OpalShapes.card
@@ -648,7 +653,7 @@ internal fun DexSettingsGroupCard(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            OpalText(text = title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            OpalText(text = title, modifier = Modifier.settingSearchHighlight(settingId), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             if (subtitle.isNotEmpty()) {
                 OpalText(text = subtitle, fontSize = 12.sp, color = OpalPalette.TextSecondary)
             }
@@ -693,6 +698,7 @@ internal fun DexSettingsActionRow(
     actionLabel: String,
     accent: Color = OpalPalette.AccentBlue,
     filled: Boolean = false,
+    settingId: SettingId? = null,
     onClick: () -> Unit,
 ) {
     Row(
@@ -703,7 +709,7 @@ internal fun DexSettingsActionRow(
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            OpalText(text = title, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+            OpalText(text = title, modifier = Modifier.settingSearchHighlight(settingId), fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
             if (subtitle.isNotEmpty()) {
                 OpalText(text = subtitle, fontSize = 11.5.sp, color = OpalPalette.TextSecondary)
             }

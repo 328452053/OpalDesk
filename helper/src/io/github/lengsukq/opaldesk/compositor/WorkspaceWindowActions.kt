@@ -49,6 +49,23 @@ internal object WorkspaceWindowActions {
         return true
     }
 
+    /** Dock and Spotlight prefer the active group's instance of the same user profile. */
+    fun preferredInstance(
+        windows: List<CompositorWindow>, appKey: String, groups: StageTaskGroups?,
+    ): CompositorWindow? {
+        val candidates = windows.filter { it.appKey == appKey }
+        val current = groups?.active?.windows
+        val pool = if (current == null) candidates else candidates.filter { it.windowId in current }.ifEmpty { candidates }
+        return pool.firstOrNull { it.focused && !it.isMinimized } ?: pool.firstOrNull { !it.isMinimized } ?: pool.firstOrNull()
+    }
+
+    // A Spotlight result may outlive the window or be from a different Android profile.
+    fun runningTarget(windows: List<CompositorWindow>, id: String, appKey: String): CompositorWindow? {
+        if (!id.startsWith("win:")) return null
+        val windowId = id.removePrefix("win:").toIntOrNull() ?: return null
+        return windows.firstOrNull { it.windowId == windowId && it.appKey == appKey }
+    }
+
     fun focus(ui: WorkspaceUiState, window: CompositorWindow) {
         if (ui.stageRequested) {
             if (ui.stage.busy) return

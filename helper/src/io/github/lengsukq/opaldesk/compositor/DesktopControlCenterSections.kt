@@ -40,6 +40,7 @@ import io.github.lengsukq.opaldesk.notifications.OpalMediaSessionMonitor
 import io.github.lengsukq.opaldesk.notifications.OpalNotificationStore
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
+import io.github.lengsukq.opaldesk.search.DesktopCommandSpec
 import io.github.lengsukq.opaldesk.ui.ChromeGlyph
 import io.github.lengsukq.opaldesk.ui.OpalButton
 import io.github.lengsukq.opaldesk.ui.OpalGlyphIcon
@@ -451,7 +452,9 @@ internal fun ControlCenterQuickTab(
         )
     }
 
-    // Window & Desktop Screenshot Actions
+    fun capture(command: DesktopCommandSpec) = runDesktopScreenshot(
+        command, ctx, desktopCaptureWindow, focusedWindowId, queueDesktopScreenshot, onDismissPopover,
+    )
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -460,12 +463,9 @@ internal fun ControlCenterQuickTab(
             label = stringResource(R.string.taskbar_cc_shot_window),
             compact = true,
             filled = false,
-            enabled = focusedWindowId > 0,
+            enabled = DesktopCommandSpec.WINDOW.available(focusedWindowId > 0),
             accent = OpalPalette.AccentCyan,
-            onClick = {
-                onDismissPopover()
-                ControlCenterActions.captureFocusedWindowScreenshot(ctx, focusedWindowId)
-            },
+            onClick = { capture(DesktopCommandSpec.WINDOW) },
             modifier = Modifier.weight(1f),
         )
         OpalButton(
@@ -473,10 +473,7 @@ internal fun ControlCenterQuickTab(
             compact = true,
             filled = false,
             accent = OpalPalette.AccentBlue,
-            onClick = {
-                queueDesktopScreenshot { ControlCenterActions.captureDesktopScreenshot(ctx, desktopCaptureWindow) }
-                onDismissPopover()
-            },
+            onClick = { capture(DesktopCommandSpec.DESKTOP) },
             modifier = Modifier.weight(1f),
         )
     }
@@ -486,10 +483,7 @@ internal fun ControlCenterQuickTab(
         compact = true,
         filled = false,
         accent = OpalPalette.AccentBlue,
-        onClick = {
-            queueDesktopScreenshot { ControlCenterActions.captureRegionScreenshot(ctx, desktopCaptureWindow) }
-            onDismissPopover()
-        },
+        onClick = { capture(DesktopCommandSpec.REGION) },
         modifier = Modifier.fillMaxWidth(),
     )
 

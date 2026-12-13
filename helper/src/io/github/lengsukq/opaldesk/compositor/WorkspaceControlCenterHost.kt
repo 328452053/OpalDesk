@@ -85,7 +85,7 @@ internal fun WorkspaceControlCenterHost(
     val resolutionEditable = isExternalMonitor || extDisplay != null || remote.connected
     val ccMaxH = (maxHeight - verticalReserveDp.dp).coerceAtLeast(240.dp)
 
-    val queueDesktopScreenshot = rememberAfterControlCenterExit { ui.showControlCenter }
+    val queueDesktopScreenshot = rememberAfterOverlayExit { ui.showControlCenter || ui.showSpotlight }
     MacControlCenterPopover(
         queueDesktopScreenshot = queueDesktopScreenshot,
         tray = trayInfo,

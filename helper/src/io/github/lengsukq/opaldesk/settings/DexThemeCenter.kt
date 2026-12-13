@@ -40,7 +40,7 @@ internal fun DexThemeCenter(isZh: Boolean, uiState: WorkspaceUiState, onPickCust
     }
     val names = if (isZh) listOf("默认蓝", "紫罗兰", "青绿", "玫瑰", "琥珀", "石墨", "随壁纸") else
         listOf("Blue", "Violet", "Teal", "Rose", "Amber", "Graphite", "Wallpaper")
-    DexSettingsGroupCard(title = if (isZh) "主题强调色" else "Accent color",
+    DexSettingsGroupCard(settingId = SettingId.ACCENT, title = SettingId.ACCENT.title(isZh),
         subtitle = if (isZh) "应用到按钮、选中状态与窗口边框" else "Applied to controls, selections and window borders") {
         DesktopAccent.entries.chunked(4).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -59,11 +59,11 @@ internal fun DexThemeCenter(isZh: Boolean, uiState: WorkspaceUiState, onPickCust
                 repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
-        DexSettingsActionRow(title = if (isZh) "恢复默认强调色" else "Reset accent", subtitle = "", actionLabel = if (isZh) "恢复" else "Reset", onClick = {
+        DexSettingsActionRow(settingId = SettingId.RESET_ACCENT, title = SettingId.RESET_ACCENT.title(isZh), subtitle = "", actionLabel = if (isZh) "恢复" else "Reset", onClick = {
             DesktopThemePrefs.update(ctx) { it.copy(accent = DesktopAccent.DEFAULT) }
         })
     }
-    DexSettingsGroupCard(title = if (isZh) "应用图标风格" else "App icon style",
+    DexSettingsGroupCard(settingId = SettingId.ICON_STYLE, title = SettingId.ICON_STYLE.title(isZh),
         subtitle = if (isZh) "桌面、Dock 与应用列表实时同步" else "Live across desktop, Dock and launcher") {
         val iconLabels = if (isZh) listOf("原生", "统一圆角", "单色") else listOf("Native", "Rounded", "Monochrome")
         val sampleApps = remember(uiState.allApps) { uiState.allApps.filter { it.userId == 0 }.take(3) }
@@ -132,7 +132,7 @@ internal fun DexThemeWallpaperSection(isZh: Boolean, onPickCustomWallpaper: () -
     }
     val labels = if (isZh) listOf("海湾晴空", "霞光暮色", "冰川青蓝", "星夜静谧") else
         listOf("Azure Sky", "Sunset Glow", "Glacier Cyan", "Obsidian Mist")
-    DexSettingsGroupCard(title = if (isZh) "主题与壁纸" else "Theme & Wallpaper") {
+    DexSettingsGroupCard(settingId = SettingId.THEME_WALLPAPER, title = SettingId.THEME_WALLPAPER.title(isZh)) {
         OpalSegmentedRow(
             options = if (isZh) listOf("浅色玻璃", "跟随系统", "深色玻璃") else listOf("Light", "System", "Dark"),
             selectedIndex = themeMode.coerceIn(AppPrefs.THEME_LIGHT, AppPrefs.THEME_DARK),
@@ -157,7 +157,7 @@ internal fun DexThemeWallpaperSection(isZh: Boolean, onPickCustomWallpaper: () -
                 }
             }
         }
-        DexSettingsActionRow(title = if (isZh) "自定义壁纸" else "Custom wallpaper", subtitle = if (isZh) "选择图片或视频（60 秒 / 100 MB 内）" else "Choose an image or video (up to 60 s / 100 MB)",
+        DexSettingsActionRow(settingId = SettingId.CUSTOM_WALLPAPER, title = SettingId.CUSTOM_WALLPAPER.title(isZh), subtitle = if (isZh) "选择图片或视频（60 秒 / 100 MB 内）" else "Choose an image or video (up to 60 s / 100 MB)",
             actionLabel = if (isZh) "选择" else "Choose", onClick = onPickCustomWallpaper)
         if (customPath.isNotBlank()) {
             custom?.let { Image(it, null, Modifier.fillMaxWidth().height(100.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop) }

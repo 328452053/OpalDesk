@@ -19,12 +19,12 @@ import io.github.lengsukq.opaldesk.protocol.CompositorScene
 import io.github.lengsukq.opaldesk.protocol.DaemonStatus
 import io.github.lengsukq.opaldesk.protocol.RemoteStreamStatus
 import io.github.lengsukq.opaldesk.protocol.WindowTilingLayout
+import io.github.lengsukq.opaldesk.search.DesktopCommandSpec
 import io.github.lengsukq.opaldesk.search.DexCommandIds
 import io.github.lengsukq.opaldesk.search.SpotlightCategory
 import io.github.lengsukq.opaldesk.search.SpotlightItem
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 internal fun togglePhoneTrackpadAction(
@@ -90,7 +90,7 @@ internal fun openNotificationAppAction(
     ui.dismissAllPopovers()
     val existing = scene.windows.firstOrNull { it.pkg == pkg }
     if (existing != null) {
-        BridgeClient.sendWindowActionAsync(existing.windowId, BridgeProtocol.WinAction.FOCUS)
+        WorkspaceWindowActions.focus(ui, existing)
         return
     }
     val entry = ui.allApps.firstOrNull { it.pkg == pkg }
@@ -135,10 +135,7 @@ internal fun launchOrToggleDockAppAction(
     if (ui.stageRequested && ui.stage.busy) return
     if (WorkspaceWindowActions.selectSplitCompanion(ui, appKey, scene)) return
     ui.dismissAllPopovers()
-    val candidates = scene.windows.filter { it.pkg == pkg && it.userId == userId }
-    val currentMembers = ui.stage.groups?.active?.windows.orEmpty()
-    val preferred = if (ui.stageRequested) candidates.filter { it.windowId in currentMembers }.ifEmpty { candidates } else candidates
-    val existing = preferred.firstOrNull { it.focused && !it.isMinimized } ?: preferred.firstOrNull { !it.isMinimized } ?: preferred.firstOrNull()
+    val existing = WorkspaceWindowActions.preferredInstance(scene.windows, appKey, ui.stage.groups.takeIf { ui.stageRequested })
     if (existing != null && existing.focused && !existing.isMinimized) {
         if (ui.stageRequested && existing.windowId in ui.stage.groups?.active?.windows.orEmpty()) {
             ui.stage.moveRequest = existing.windowId to StageTaskGroups.NEW_GROUP_TARGET
@@ -195,6 +192,19 @@ internal fun handleFeatureGuideAction(
     }
 }
 
+internal fun launchOrFocusSpotlightApp(
+    ctx: Context, scope: CoroutineScope, ui: WorkspaceUiState, scene: CompositorScene, app: InstalledAppEntry,
+) {
+    if (ui.stageRequested && ui.stage.busy) return
+    val existing = WorkspaceWindowActions.preferredInstance(scene.windows, app.appKey, ui.stage.groups.takeIf { ui.stageRequested })
+    if (existing != null) {
+        WorkspaceWindowActions.focus(ui, existing)
+    } else {
+        AppPrefs.recordAppLaunch(ctx, app.appKey)
+        scope.launch(Dispatchers.IO) { BridgeClient.openWindow(app.pkg, app.activityClass, userId = app.userId) }
+    }
+}
+
 internal fun handleWorkspaceSpotlightSelection(
     ctx: Context,
     scope: CoroutineScope,
@@ -218,34 +228,28 @@ internal fun handleWorkspaceSpotlightSelection(
     onPickCustomWallpaper: () -> Unit,
     onOpenConsole: () -> Unit,
     onOpenConsoleSection: ((tabIndex: Int, sectionKey: String) -> Unit)?,
-    desktopCaptureWindow: android.view.Window? = null,
+    desktopCaptureWindow: android.view.Window?,
+    queueDesktopScreenshot: (() -> Unit) -> Unit,
 ) {
     AppPrefs.recordSpotlightRecent(ctx, chosen.id)
+    if (chosen.category == SpotlightCategory.DEX_ACTION) {
+        DesktopCommandSpec.find(chosen.id)?.let { command ->
+            runDesktopScreenshot(command, ctx, desktopCaptureWindow, scene.focusedWindow?.windowId ?: -1,
+                queueDesktopScreenshot) { ui.showSpotlight = false }
+            return
+        }
+    }
     ui.showSpotlight = false
     when (chosen.category) {
         SpotlightCategory.RUNNING_WINDOW -> {
-            val winId = chosen.id.removePrefix("win:").toIntOrNull()
-            if (winId != null) {
-                BridgeClient.sendWindowActionAsync(winId, BridgeProtocol.WinAction.FOCUS)
+            WorkspaceWindowActions.runningTarget(scene.windows, chosen.id, chosen.payload)?.let {
+                WorkspaceWindowActions.focus(ui, it)
             }
         }
         SpotlightCategory.APP -> {
             val appKey = chosen.payload.ifBlank { chosen.id.removePrefix("app:") }
-            val (pkg, userId) = AppProfileKey.parse(appKey)
-            val existing = scene.windows.firstOrNull { it.pkg == pkg && it.userId == userId }
-            if (existing != null) {
-                BridgeClient.sendWindowActionAsync(existing.windowId, BridgeProtocol.WinAction.FOCUS)
-            } else {
-                val entry = appsByKey[appKey]
-                AppPrefs.recordAppLaunch(ctx, appKey)
-                scope.launch(Dispatchers.IO) {
-                    BridgeClient.openWindow(
-                        pkg,
-                        entry?.activityClass.orEmpty(),
-                        userId = userId,
-                    )
-                }
-            }
+            val app = appsByKey[appKey] ?: return
+            launchOrFocusSpotlightApp(ctx, scope, ui, scene, app)
         }
         SpotlightCategory.DEX_ACTION -> {
             when (chosen.id) {
@@ -280,18 +284,6 @@ internal fun handleWorkspaceSpotlightSelection(
                 DexCommandIds.EXPOSE -> ui.showExposeOverview = true
                 DexCommandIds.MINIMIZE_ALL -> WorkspaceWindowActions.minimizeAll(scene, ui)
                 DexCommandIds.CLOSE_ALL -> WorkspaceWindowActions.closeAll(scene, ui, removeTasks = true)
-                DexCommandIds.SCREENSHOT_WINDOW -> {
-                    ControlCenterActions.captureFocusedWindowScreenshot(
-                        ctx,
-                        scene.focusedWindow?.windowId ?: -1,
-                    )
-                }
-                DexCommandIds.SCREENSHOT_DESKTOP -> {
-                    scope.launch {
-                        delay(120L)
-                        ControlCenterActions.captureDesktopScreenshot(ctx, desktopCaptureWindow)
-                    }
-                }
                 DexCommandIds.TOGGLE_BLACKOUT -> toggleHostScreenPowerAction(ctx, status.hostScreenOff)
                 DexCommandIds.TOGGLE_TRACKPAD -> togglePhoneTrackpadAction(ctx, phoneTrackpadVisible, onOpenConsole)
                 DexCommandIds.OPEN_DPI -> ui.showDpiPopover = true

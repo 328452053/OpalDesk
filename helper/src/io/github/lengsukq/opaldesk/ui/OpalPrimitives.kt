@@ -330,7 +330,7 @@ fun OpalText(
 ) {
     BasicText(
         text = text,
-        modifier = modifier.settingSearchHighlight(text),
+        modifier = modifier,
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
         style = TextStyle(

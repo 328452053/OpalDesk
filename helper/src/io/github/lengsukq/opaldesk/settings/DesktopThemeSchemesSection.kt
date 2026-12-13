@@ -46,7 +46,7 @@ internal fun DesktopThemeSchemesSection(isZh: Boolean) {
             Toast.makeText(ctx, if (ok) label("主题方案已更新", "Theme scheme updated") else label("无法完成操作", "Unable to update scheme"), Toast.LENGTH_SHORT).show()
         }
     }
-    DexSettingsGroupCard(title = label("主题方案", "Theme schemes"), subtitle = label("保存配色、壁纸、图标与 Dock 材质", "Save colors, wallpaper, icons and Dock material")) {
+    DexSettingsGroupCard(settingId = SettingId.SCHEMES, title = label("主题方案", "Theme schemes"), subtitle = label("保存配色、壁纸、图标与 Dock 材质", "Save colors, wallpaper, icons and Dock material")) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             OpalText(text = "${schemes.size}/${DesktopThemeSchemeStore.LIMIT}", color = OpalPalette.TextSecondary, fontSize = 12.sp)
             OpalButton(label = label("+ 保存当前", "+ Save current"), compact = true, enabled = !busy && schemes.size < DesktopThemeSchemeStore.LIMIT, onClick = {

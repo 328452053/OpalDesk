@@ -1,5 +1,6 @@
 package io.github.lengsukq.opaldesk.ui
 
+import io.github.lengsukq.opaldesk.settings.SettingId
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -13,15 +14,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
-internal data class SettingSearchTarget(val title: String, val sequence: Long)
+internal data class SettingSearchTarget(val id: SettingId, val sequence: Long)
 internal val LocalSettingSearchTarget = compositionLocalOf<SettingSearchTarget?> { null }
 
 /** Scoped to the settings detail pane; other desktop text keeps its existing layout. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun Modifier.settingSearchHighlight(text: String): Modifier {
+internal fun Modifier.settingSearchHighlight(id: SettingId?): Modifier {
     val target = LocalSettingSearchTarget.current
-    if (target == null || target.title != text) return this
+    if (target == null || target.id.anchor != id) return this
     val requester = remember { BringIntoViewRequester() }
     var emphasized by remember(target) { mutableStateOf(false) }
     val fill by animateColorAsState(if (emphasized) OpalPalette.AccentBlue.copy(alpha = .22f) else Color.Transparent, tween(220), label = "settingHighlight")

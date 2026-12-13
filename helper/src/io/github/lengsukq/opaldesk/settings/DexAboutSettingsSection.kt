@@ -1,5 +1,6 @@
 package io.github.lengsukq.opaldesk.settings
 
+import io.github.lengsukq.opaldesk.ui.settingSearchHighlight
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.os.Build
@@ -85,16 +86,16 @@ internal fun DexAboutSettingsSection() {
     DexAboutDeviceCard()
     DexSettingsGroupCard(stringResource(R.string.dex_about_software), contentPadding = PaddingValues(16.dp)) {
         // Use this Android host variant, not the companion receiver or the bridge protocol version.
-        AboutValueRow(stringResource(R.string.dex_about_version), BuildConfig.VERSION_NAME)
+        AboutValueRow(stringResource(R.string.dex_about_version), BuildConfig.VERSION_NAME, SettingId.VERSION)
         DexSettingsDivider()
-        AboutValueRow(stringResource(R.string.dex_about_build), BuildConfig.VERSION_CODE.toString())
+        AboutValueRow(stringResource(R.string.dex_about_build), BuildConfig.VERSION_CODE.toString(), SettingId.BUILD)
     }
     val repo = OpalGuidePolicy.GITHUB_REPO_URL
     var copyNotice by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(copyNotice) {
         if (copyNotice != null) { delay(2200L); copyNotice = null }
     }
-    DexSettingsGroupCard(stringResource(R.string.dex_about_repo), contentPadding = PaddingValues(16.dp)) {
+    DexSettingsGroupCard(stringResource(R.string.dex_about_repo), settingId = SettingId.REPO, contentPadding = PaddingValues(16.dp)) {
         OpalText(repo.removePrefix("https://"), fontSize = 14.sp, color = OpalPalette.TextPrimary)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             OpalButton(label = stringResource(R.string.dex_about_open), onClick = { openAllowedGuideUrl(context, repo) })
@@ -178,10 +179,10 @@ private fun DexAboutDeviceCard() {
 }
 
 @Composable
-private fun AboutValueRow(label: String, value: String) {
+private fun AboutValueRow(label: String, value: String, settingId: SettingId? = null) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        OpalText(label, Modifier.weight(1f), color = OpalPalette.TextSecondary, fontSize = 13.sp)
+        OpalText(label, Modifier.weight(1f).settingSearchHighlight(settingId), color = OpalPalette.TextSecondary, fontSize = 13.sp)
         OpalText(value, Modifier.weight(1f), textAlign = TextAlign.End, fontSize = 14.sp, fontWeight = FontWeight.Medium)
     }
 }

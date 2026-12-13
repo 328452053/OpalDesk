@@ -40,17 +40,17 @@ internal fun DesktopChromeAppearanceCard(isZh: Boolean, appearance: DesktopChrom
     }
     DexSettingsGroupCard(title = if (isZh) "窗口动效与玻璃" else "Window motion & glass",
         subtitle = if (isZh) "拖动实时预览，松开自动保存。动画速度应用于下一次窗口操作。" else "Live preview while dragging; release to save. Motion speed applies to the next window action.") {
-        ChromeValue(isZh, if (isZh) "窗口动画速度" else "Window animation speed",
+        ChromeValue(isZh, SettingId.CHROME_SPEED,
             if (isZh) "打开、关闭、最小化、恢复、全屏与吸附。0% 关闭动效；关闭淡出有时长上限。" else "Open, close, minimize, restore, fullscreen and snap. 0% turns motion off; close fades are time-limited.",
             appearance.speed, 200, 25,
             preview = { v -> DesktopThemePrefs.previewChrome(v?.let { n -> { a: DesktopChromeAppearance -> a.copy(speed = n) } }) }
         ) { v -> update { it.copy(speed = v) } }
-        ChromeValue(isZh, if (isZh) "关闭时收缩" else "Shrink on close",
+        ChromeValue(isZh, SettingId.CHROME_SHRINK,
             if (isZh) "仅普通浮动窗口。0% 仅淡出，不影响分屏、全屏或台前调度。" else "Floating windows only. 0% fades without scaling. Tiled, fullscreen and Stage windows never shrink.",
             appearance.shrink, 6, 1,
             preview = { v -> DesktopThemePrefs.previewChrome(v?.let { n -> { a: DesktopChromeAppearance -> a.copy(shrink = n) } }) }
         ) { v -> update { it.copy(shrink = v) } }
-        ChromeValue(isZh, if (isZh) "玻璃通透度" else "Glass transparency",
+        ChromeValue(isZh, SettingId.CHROME_GLASS,
             if (isZh) "顶栏、菜单和标题栏。100% 跟随主题，0% 为实色；低内存设备使用实色。" else "Menu bar, menus and title bars. 100% uses the theme; 0% is opaque. Low-memory devices use opaque chrome.",
             appearance.glass, 125, 5,
             preview = { v -> DesktopThemePrefs.previewChrome(v?.let { n -> { a: DesktopChromeAppearance -> a.copy(glass = n) } }) }
@@ -102,12 +102,13 @@ private fun DesktopChromePreview(isZh: Boolean) {
 }
 
 @Composable
-private fun ChromeValue(isZh: Boolean, title: String, detail: String, value: Int, max: Int, step: Int,
+private fun ChromeValue(isZh: Boolean, id: SettingId, detail: String, value: Int, max: Int, step: Int,
     preview: (Int?) -> Unit, onChange: (Int) -> Unit) {
+    val title = id.title(isZh)
     var draft by remember(value) { mutableStateOf<Int?>(null) }
     val shown = draft ?: value
     fun snapped(index: Float) = index.roundToInt().coerceIn(0, max / step) * step
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Column(Modifier.fillMaxWidth().settingSearchHighlight(id), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             OpalText(title, fontSize = 13.sp, modifier = Modifier.weight(1f))
             OpalText("$shown%", fontSize = 12.sp, color = OpalPalette.TextSecondary)
