@@ -45,7 +45,13 @@ class ProjectionConnectionService : Service() {
         internal fun select(device:String) { current?.choose(device) }
         internal fun remembered(device:String) = current?.connector?.remembered(device) == true
         internal fun forget(device:String) { current?.connector?.forget(device) }
-        internal fun pair(pin:String) { current?.connector?.pair(pin) }
+        internal fun pair(pin:String) {
+            val snapshot = status.value
+            if (snapshot.state != State.PAIRING) return
+            if (snapshot.detail.startsWith("trust:") && pin != snapshot.detail) return
+            if (!snapshot.detail.startsWith("trust:") && pin.startsWith("trust:")) return
+            current?.connector?.pair(pin)
+        }
         internal fun stop() { current?.cancel() }
     }
 
@@ -244,7 +250,8 @@ class ProjectionConnectionService : Service() {
                     val stage = detail.takeIf { it in setOf("GATT", "Wi-Fi", "USB", "iAP2", "AirPlay") }.orEmpty()
                     OpalLogStore.i("Projection", "${id.value} state=$state stage=$stage")
                     if (state == State.STREAMING) streamed = true
-                    status.value = ProjectionStatus(id,state,detail.take(80))
+                    val limit = if (id == Id.CARPLAY && state == State.PAIRING && detail.startsWith("trust:")) 160 else 80
+                    status.value = ProjectionStatus(id,state,detail.take(limit))
                 }
             }
         }

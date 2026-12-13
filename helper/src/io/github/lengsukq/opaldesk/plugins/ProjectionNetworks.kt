@@ -89,18 +89,39 @@ internal class DirectConnection(context: Context, private val handler: Handler,
 internal class WiredConnection(private val manager:ConnectivityManager, address:String,
                                private val lease:NetworkLease, private val bound:(ProjectionTransport)->Unit)
     : ConnectivityManager.NetworkCallback() {
-    private val peer = InetAddresses.parseNumericAddress(address.substringBefore('%')).also {
+    private val configuredPeer = address.takeIf { it.isNotBlank() }?.let { InetAddresses.parseNumericAddress(it.substringBefore('%')) }?.also {
         require(!it.isLoopbackAddress && !it.isMulticastAddress && !it.isAnyLocalAddress)
     }
     private var selected:Network? = null
     private var local:InetAddress? = null
+    private var selectedPeer:InetAddress? = null
+
+    private fun isUsb(network:Network, properties:LinkProperties):Boolean {
+        val iface = properties.interfaceName ?: return false
+        val caps = manager.getNetworkCapabilities(network) ?: return false
+        return (Build.VERSION.SDK_INT >= 31 && caps.hasTransport(NetworkCapabilities.TRANSPORT_USB)) ||
+            (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) && iface.matches(Regex("(usb|ncm|rndis|cdc)[0-9]+")))
+    }
+
+    private fun gateway(properties:LinkProperties):InetAddress? = properties.routes.asSequence()
+        .filter { it.isDefaultRoute && it.hasGateway() && it.`interface` == properties.interfaceName }
+        .mapNotNull { it.gateway }.filter { !it.isAnyLocalAddress && !it.isLoopbackAddress && !it.isMulticastAddress }
+        .filter { peer -> properties.linkAddresses.any { it.address != peer && IpPrefix(it.address,it.prefixLength).contains(peer) } }
+        .distinct().toList().singleOrNull()
 
     override fun onLinkPropertiesChanged(network:Network, properties:LinkProperties) {
         if (selected != null && selected != network) return
         val iface = properties.interfaceName ?: return
-        val caps = manager.getNetworkCapabilities(network) ?: return
-        val usb = (Build.VERSION.SDK_INT >= 31 && caps.hasTransport(NetworkCapabilities.TRANSPORT_USB)) ||
-            (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) && iface.matches(Regex("(usb|ncm|rndis|cdc)[0-9]+")))
+        val usb = isUsb(network,properties)
+        // No address guessing or LAN probing: only a unique on-link gateway on a unique USB network.
+        val peer = configuredPeer ?: gateway(properties)
+        if (!usb || peer == null) {
+            if (selected == network) lease.lost()
+            return
+        }
+        if (configuredPeer == null && selected == null && manager.allNetworks.any { other ->
+                other != network && manager.getLinkProperties(other)?.let { isUsb(other,it) && gateway(it) != null } == true
+            }) return
         val source = properties.linkAddresses.firstOrNull { it.address != peer &&
             IpPrefix(it.address,it.prefixLength).contains(peer) }?.address
         if (!usb || source == null) {
@@ -108,7 +129,7 @@ internal class WiredConnection(private val manager:ConnectivityManager, address:
             return
         }
         if (selected != null) {
-            if (local != source) lease.lost()
+            if (local != source || selectedPeer != peer) lease.lost()
             return
         }
         runCatching {
@@ -117,6 +138,7 @@ internal class WiredConnection(private val manager:ConnectivityManager, address:
             val transport = ProjectionTransport(source,target) { network.socketFactory.createSocket() }
             selected = network
             local = source
+            selectedPeer = peer
             bound(transport)
             lease.connectedOn(network,transport)
         }.onFailure { lease.lost() }
