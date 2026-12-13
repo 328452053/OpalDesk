@@ -26,6 +26,7 @@ import io.github.lengsukq.opaldesk.external.ExternalTrackpadPolicy
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -48,9 +49,17 @@ internal fun rememberWorkspaceSystemTrayInfo(ctx: Context): SystemTrayInfo {
     val currentAppearance by rememberUpdatedState(appearance)
     fun clock() = TopBarClockFormatter.format(currentAppearance, Date(), ctx.resources.configuration.locales[0] ?: Locale.getDefault(), android.text.format.DateFormat.is24HourFormat(ctx))
 
-    fun refreshNow() {
-        val (time, date) = clock()
-        trayInfo = querySystemTrayStatus(ctx, time, date)
+    val refreshRequests = remember(ctx) { Channel<Unit>(Channel.CONFLATED) }
+    fun refreshNow() { refreshRequests.trySend(Unit) }
+
+    LaunchedEffect(ctx, refreshRequests) {
+        for (request in refreshRequests) {
+            val snapshot = withContext(Dispatchers.IO) {
+                querySystemTrayStatus(ctx.applicationContext, "", "")
+            }
+            val (time, date) = clock()
+            trayInfo = snapshot.copy(clockText = time, dateText = date)
+        }
     }
 
     LaunchedEffect(ctx, appearance) {
@@ -118,6 +127,7 @@ internal fun rememberWorkspaceSystemTrayInfo(ctx: Context): SystemTrayInfo {
         }.getOrDefault(false)
 
         onDispose {
+            refreshRequests.close()
             if (netRegistered) {
                 runCatching { cm?.unregisterNetworkCallback(netCallback) }
             }
