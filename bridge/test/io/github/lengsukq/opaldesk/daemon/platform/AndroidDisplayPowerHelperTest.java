@@ -19,74 +19,23 @@ import static org.junit.Assert.assertTrue;
 
 public class AndroidDisplayPowerHelperTest {
 
-    private static final class RecoveryScheduler extends java.util.concurrent.ScheduledThreadPoolExecutor {
-        Runnable action;
-        long delayMs;
-        RecoveryScheduler() { super(1); }
-        @Override public java.util.concurrent.ScheduledFuture<?> schedule(Runnable command, long delay,
-                java.util.concurrent.TimeUnit unit) {
-            action = command;
-            delayMs = unit.toMillis(delay);
-            return super.schedule(command, 1, java.util.concurrent.TimeUnit.DAYS);
-        }
-    }
-
     @Test
-    public void missingEvdevUsesBoundedPhysicalAttemptAndAutomaticWake() {
+    public void repeatedBlackoutWithoutEvdevStaysOffUntilExplicitWake() {
         FakeDisplayPowerBackend backend = new FakeDisplayPowerBackend();
         FakeBlackOverlay overlay = new FakeBlackOverlay();
-        RecoveryScheduler timer = new RecoveryScheduler();
-        try {
-            AndroidDisplayPowerHelper helper = new AndroidDisplayPowerHelper(null, backend,
-                    new HostScreenWakeMonitor((gen, onWake) -> {}, () -> false), timer);
-            helper.configurePseudoBlackout(() -> false, () -> true, overlay);
-            assertTrue(helper.setPrimaryPhysicalDisplayPower(false));
-            assertEquals(1, backend.surfaceOffCalls);
-            assertEquals(0, overlay.showCalls);
-            assertEquals(AndroidDisplayPowerHelper.GUARDED_BLACKOUT_MS, timer.delayMs);
-            Runnable old = timer.action;
-            assertTrue(helper.setPrimaryPhysicalDisplayPower(false));
-            assertEquals(1, backend.surfaceOffCalls);
-            old.run();
-            assertFalse(helper.isHostScreenOff());
-            assertEquals(1, backend.surfaceOnCalls);
-            assertTrue(helper.setPrimaryPhysicalDisplayPower(false));
-            old.run();
-            assertTrue(helper.isHostScreenOff());
-            assertTrue(helper.setPrimaryPhysicalDisplayPower(true));
-            timer.action.run();
-            assertEquals(2, backend.surfaceOnCalls);
-        } finally { timer.shutdownNow(); }
-    }
-
-    @Test
-    public void guardedWakeRetriesFailureAndPhysicalFailureFallsBack() {
-        FakeDisplayPowerBackend backend = new FakeDisplayPowerBackend();
-        FakeBlackOverlay overlay = new FakeBlackOverlay();
-        RecoveryScheduler timer = new RecoveryScheduler();
-        try {
-            AndroidDisplayPowerHelper helper = new AndroidDisplayPowerHelper(null, backend,
-                    new HostScreenWakeMonitor((gen, onWake) -> {}, () -> false), timer);
-            helper.configurePseudoBlackout(() -> false, () -> true, overlay);
-            assertTrue(helper.setPrimaryPhysicalDisplayPower(false));
-            backend.surfaceOnOk = backend.wakeUpOk = backend.userActivityOk = backend.keyEventOk = false;
-            timer.action.run();
-            assertTrue(helper.isHostScreenOff());
-            assertEquals(2000L, timer.delayMs);
-            backend.surfaceOnOk = true;
-            timer.action.run();
-            assertFalse(helper.isHostScreenOff());
-            backend.surfaceOffOk = false;
-            assertTrue(helper.setPrimaryPhysicalDisplayPower(false));
-            assertEquals(1, overlay.showCalls);
-            int calls = backend.surfaceOnCalls;
-            timer.action.run();
-            assertEquals(calls, backend.surfaceOnCalls);
-            assertTrue(helper.setPrimaryPhysicalDisplayPower(true));
-            assertTrue(helper.beginMirrorCapture());
-            assertFalse(helper.setPrimaryPhysicalDisplayPower(false));
-            helper.endMirrorCapture();
-        } finally { timer.shutdownNow(); }
+        AndroidDisplayPowerHelper helper = new AndroidDisplayPowerHelper(null, backend,
+                new HostScreenWakeMonitor((gen, onWake) -> {}, () -> false));
+        helper.configurePseudoBlackout(() -> false, () -> true, overlay);
+        assertTrue(helper.setPrimaryPhysicalDisplayPower(false));
+        assertTrue(helper.setPrimaryPhysicalDisplayPower(false));
+        assertTrue(helper.isHostScreenOff());
+        assertEquals(1, overlay.showCalls);
+        assertEquals(0, backend.surfaceOffCalls);
+        assertEquals(0, backend.surfaceOnCalls);
+        assertTrue(helper.setPrimaryPhysicalDisplayPower(true));
+        assertFalse(helper.isHostScreenOff());
+        assertEquals(1, overlay.hideCalls);
+        assertEquals(0, backend.surfaceOnCalls);
     }
 
     @Test

@@ -37,9 +37,6 @@ final class AndroidDisplayPowerHelper {
     private static final int USER_ACTIVITY_FLAGS = 0;
     private static final String WAKE_DETAILS = "opaldesk:wake";
     private static final long WAKE_KEYEVENT_TIMEOUT_MS = 2500L;
-    // Only used when the normal physical wake path cannot be verified.
-    static final long GUARDED_BLACKOUT_MS = 60_000L;
-    private static final long GUARDED_WAKE_RETRY_MS = 2_000L;
 
     interface DisplayPowerBackend {
         boolean setSurfaceControlPowerMode(boolean screenOn);
@@ -84,9 +81,6 @@ final class AndroidDisplayPowerHelper {
     private final ExternalDisplayOverrideJournal overrideJournal = new ExternalDisplayOverrideJournal();
     private final DisplayPowerBackend powerBackend;
     private final HostScreenWakeMonitor wakeMonitor;
-    private final java.util.concurrent.ScheduledExecutorService recoveryScheduler;
-    private java.util.concurrent.ScheduledFuture<?> recoveryFuture;
-    private long recoveryGeneration;
     private volatile File blackoutBackupFile;
     private volatile Consumer<Boolean> hostScreenPowerChangeListener;
     private volatile boolean hostScreenOff = false;
@@ -97,56 +91,16 @@ final class AndroidDisplayPowerHelper {
             DisplayBrightnessRestorer.BrightnessSnapshot.defaultSnapshot();
 
     AndroidDisplayPowerHelper(AndroidServices services) {
-        this(services, null, new HostScreenWakeMonitor(), createRecoveryScheduler());
+        this(services, null, new HostScreenWakeMonitor());
     }
 
     AndroidDisplayPowerHelper(
             AndroidServices services,
             DisplayPowerBackend powerBackend,
             HostScreenWakeMonitor wakeMonitor) {
-        this(services, powerBackend, wakeMonitor, null);
-    }
-
-    AndroidDisplayPowerHelper(AndroidServices services, DisplayPowerBackend powerBackend,
-            HostScreenWakeMonitor wakeMonitor, java.util.concurrent.ScheduledExecutorService recoveryScheduler) {
         this.services = services;
         this.powerBackend = (powerBackend != null) ? powerBackend : new DefaultDisplayPowerBackend();
         this.wakeMonitor = (wakeMonitor != null) ? wakeMonitor : new HostScreenWakeMonitor();
-        this.recoveryScheduler = recoveryScheduler;
-    }
-
-    private static java.util.concurrent.ScheduledExecutorService createRecoveryScheduler() {
-        java.util.concurrent.ScheduledThreadPoolExecutor scheduler = new java.util.concurrent.ScheduledThreadPoolExecutor(1, task -> {
-            Thread thread = new Thread(task, "OpalBlackoutRecovery");
-            thread.setDaemon(true);
-            return thread;
-        });
-        scheduler.setRemoveOnCancelPolicy(true);
-        return scheduler;
-    }
-
-    // All watchdog state is guarded by screenTransitionLock. A stale timer must never wake a new session.
-    private boolean scheduleRecovery(long generation, long delayMs) {
-        if (recoveryScheduler == null) return false;
-        try {
-            recoveryFuture = recoveryScheduler.schedule(() -> {
-                synchronized (screenTransitionLock) {
-                    if (generation != recoveryGeneration || !hostScreenOff) return;
-                    System.out.println("OPALDESK_GUARDED_BLACKOUT_RECOVERY generation=" + generation);
-                    if (!setPrimaryPhysicalDisplayPower(true)) scheduleRecovery(generation, GUARDED_WAKE_RETRY_MS);
-                }
-            }, delayMs, java.util.concurrent.TimeUnit.MILLISECONDS);
-            return true;
-        } catch (java.util.concurrent.RejectedExecutionException unavailable) {
-            System.err.println("OPALDESK_GUARDED_BLACKOUT_TIMER_UNAVAILABLE");
-            return false;
-        }
-    }
-
-    private void cancelRecovery() {
-        recoveryGeneration++;
-        if (recoveryFuture != null) recoveryFuture.cancel(false);
-        recoveryFuture = null;
     }
 
     void setOverrideBackupFile(File backupFile) {
@@ -223,15 +177,9 @@ final class AndroidDisplayPowerHelper {
             if (!screenOn && hostScreenOff) return true;
             boolean preferredPseudo = !screenOn && !hostScreenOff && preferPseudoBlackout.getAsBoolean();
             boolean wakeReadable = screenOn || hostScreenOff || preferredPseudo || wakeMonitor.hasReadableWakeDevice();
-            boolean guardedPhysical = false;
-            if (!screenOn && !preferredPseudo && !wakeReadable && pendingMirrorCaptures == 0
-                    && allowPseudoBlackout.getAsBoolean()) {
-                // Arm an independent bounded recovery BEFORE switching the panel off.
-                cancelRecovery();
-                guardedPhysical = scheduleRecovery(recoveryGeneration, GUARDED_BLACKOUT_MS);
-                if (guardedPhysical) System.out.println("OPALDESK_GUARDED_BLACKOUT_ARMED timeoutMs=" + GUARDED_BLACKOUT_MS);
-            }
-            if (!screenOn && !hostScreenOff && (preferredPseudo || (!wakeReadable && !guardedPhysical))) {
+            // Never time-limit blackout. If physical wake cannot be verified, use the
+            // dismissible overlay instead of switching the panel off unsafely.
+            if (!screenOn && !hostScreenOff && (preferredPseudo || !wakeReadable)) {
                 System.out.println("OPALDESK_BLACKOUT_POLICY preferredPseudo=" + preferredPseudo
                         + " wakePreflight=" + (preferredPseudo ? "skipped" : Boolean.toString(wakeReadable)));
                 if (pendingMirrorCaptures > 0 || !allowPseudoBlackout.getAsBoolean()) {
@@ -242,7 +190,6 @@ final class AndroidDisplayPowerHelper {
                 return setPseudoScreenOff(true);
             }
             boolean ok = setActualPhysicalDisplayPower(screenOn);
-            if ((screenOn && ok) || (!screenOn && !ok)) cancelRecovery();
             if (ok || screenOn || hostScreenOff) return ok;
             if (pendingMirrorCaptures > 0 || !allowPseudoBlackout.getAsBoolean()) {
                 System.out.println("OPALDESK_PSEUDO_BLACKOUT_FALLBACK_SKIPPED reason=mirror_or_no_extended_session");
