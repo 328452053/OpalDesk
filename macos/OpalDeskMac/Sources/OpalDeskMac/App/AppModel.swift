@@ -697,12 +697,12 @@ public final class AppModel {
 
     private func configureCallbacks() {
         videoRenderer.setCallbacks(
-            onRequestIDR: { [weak self] in self?.session.send(.requestIdr()) },
+            onRequestIDR: { [weak session = session] in session?.send(.requestIdr()) },
             onMetricsUpdate: { [weak self] metrics in
-                Task { @MainActor [weak self] in self?.videoMetrics = metrics }
+                self?.videoMetrics = metrics
             },
-            onAv1DecodeFailed: { [weak self] in self?.session.send(.av1DecodeFailed()) },
-            onAv1FallbackTimeout: { [weak self] in self?.session.disconnect() }
+            onAv1DecodeFailed: { [weak session = session] in session?.send(.av1DecodeFailed()) },
+            onAv1FallbackTimeout: { [weak session = session] in session?.disconnect() }
         )
     }
 

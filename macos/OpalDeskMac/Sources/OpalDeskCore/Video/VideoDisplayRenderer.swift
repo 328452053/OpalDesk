@@ -88,7 +88,7 @@ public final class VideoDisplayRenderer: @unchecked Sendable {
     private let state = OSAllocatedUnfairLock(initialState: DecoderState())
     private let callbacks = OSAllocatedUnfairLock<(
         onRequestIDR: (@Sendable () -> Void)?,
-        onMetricsUpdate: (@Sendable (VideoRendererMetrics) -> Void)?,
+        onMetricsUpdate: (@MainActor @Sendable (VideoRendererMetrics) -> Void)?,
         onAv1DecodeFailed: (@Sendable () -> Void)?,
         onAv1FallbackTimeout: (@Sendable () -> Void)?
     )>(initialState: (nil, nil, nil, nil))
@@ -105,7 +105,7 @@ public final class VideoDisplayRenderer: @unchecked Sendable {
 
     public func setCallbacks(
         onRequestIDR: (@Sendable () -> Void)?,
-        onMetricsUpdate: (@Sendable (VideoRendererMetrics) -> Void)?,
+        onMetricsUpdate: (@MainActor @Sendable (VideoRendererMetrics) -> Void)?,
         onAv1DecodeFailed: (@Sendable () -> Void)? = nil,
         onAv1FallbackTimeout: (@Sendable () -> Void)? = nil
     ) {
@@ -367,7 +367,7 @@ public final class VideoDisplayRenderer: @unchecked Sendable {
             // Flush previous stream geometry cleanly so VideoToolbox accepts the new format description.
             self.sampleRenderer.flush()
             OpalDeskLog.info("video", "Renderer configured: codec=\(config.codec), size=\(config.width)x\(config.height), formatReady=\(createdFormat != nil)")
-            self.emitMetrics(metricsSnapshot)
+            self.emitMetrics(metricsSnapshot, generation: configGeneration)
         }
     }
 
@@ -405,13 +405,13 @@ public final class VideoDisplayRenderer: @unchecked Sendable {
                 return true
             }
             guard stillCurrent else { return }
-            self.processVideoFrame(payload: payload, flags: flags, timestampUs: timestampUs)
+            self.processVideoFrame(payload: payload, flags: flags, timestampUs: timestampUs, generation: generation)
         }
     }
 
     // MARK: - Decode Pipeline (runs on `decodeQueue`)
 
-    private func processVideoFrame(payload: Data, flags: OpalCastVideoFrameFlags, timestampUs: Int64) {
+    private func processVideoFrame(payload: Data, flags: OpalCastVideoFrameFlags, timestampUs: Int64, generation: UInt64) {
         guard !payload.isEmpty else { return }
 
         let renderer = sampleRenderer
@@ -547,7 +547,7 @@ public final class VideoDisplayRenderer: @unchecked Sendable {
             }
         }
 
-        recordDecodedFrame(byteCount: payload.count, formatDescription: formatDescription)
+        recordDecodedFrame(byteCount: payload.count, formatDescription: formatDescription, generation: generation)
     }
 
     private func reportAv1Failure() {
@@ -722,11 +722,12 @@ public final class VideoDisplayRenderer: @unchecked Sendable {
         return sampleBuffer
     }
 
-    private func recordDecodedFrame(byteCount: Int, formatDescription: CMVideoFormatDescription) {
+    private func recordDecodedFrame(byteCount: Int, formatDescription: CMVideoFormatDescription, generation: UInt64) {
         let nowNs = DispatchTime.now().uptimeNanoseconds
         let dims = CMVideoFormatDescriptionGetDimensions(formatDescription)
 
         let updatedMetrics: VideoRendererMetrics? = state.withLock { s in
+            guard s.streamGeneration == generation else { return nil }
             s.metrics.totalFramesDecoded += 1
             if dims.width > 0 && dims.height > 0 {
                 s.metrics.width = Int(dims.width)
@@ -749,7 +750,7 @@ public final class VideoDisplayRenderer: @unchecked Sendable {
         }
 
         if let updatedMetrics {
-            emitMetrics(updatedMetrics)
+            emitMetrics(updatedMetrics, generation: generation)
         }
     }
 
@@ -768,9 +769,16 @@ public final class VideoDisplayRenderer: @unchecked Sendable {
         }
     }
 
-    private func emitMetrics(_ metrics: VideoRendererMetrics) {
-        let cb = callbacks.withLock { $0.onMetricsUpdate }
-        cb?(metrics)
+    private func emitMetrics(_ metrics: VideoRendererMetrics, generation: UInt64) {
+        // UI observers are MainActor-isolated. Never invoke them (or create their
+        // actor tasks) from the decode stack. Metrics are emitted only on config
+        // changes and the existing HUD interval, not on every frame.
+        guard callbacks.withLock({ $0.onMetricsUpdate != nil }) else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.state.withLock({ $0.streamGeneration == generation }) else { return }
+            let callback = self.callbacks.withLock { $0.onMetricsUpdate }
+            callback?(metrics)
+        }
     }
 
     // MARK: - On-Demand VideoToolbox Decode Helpers

@@ -204,18 +204,16 @@ public final class PopoutAppController: Identifiable {
         firstFrameNudgeTask?.cancel()
         applyWindowPinLevel()
         videoRenderer.setCallbacks(
-            onRequestIDR: { [weak self] in self?.session.send(.requestIdr()) },
+            onRequestIDR: { [weak session = session] in session?.send(.requestIdr()) },
             onMetricsUpdate: { [weak self] metrics in
-                Task { @MainActor [weak self] in
-                    self?.videoMetrics = metrics
-                    if metrics.totalFramesDecoded > 0 {
-                        self?.firstFrameNudgeTask?.cancel()
-                        self?.firstFrameNudgeTask = nil
-                    }
+                self?.videoMetrics = metrics
+                if metrics.totalFramesDecoded > 0 {
+                    self?.firstFrameNudgeTask?.cancel()
+                    self?.firstFrameNudgeTask = nil
                 }
             },
-            onAv1DecodeFailed: { [weak self] in self?.session.send(.av1DecodeFailed()) },
-            onAv1FallbackTimeout: { [weak self] in self?.session.disconnect() }
+            onAv1DecodeFailed: { [weak session = session] in session?.send(.av1DecodeFailed()) },
+            onAv1FallbackTimeout: { [weak session = session] in session?.disconnect() }
         )
         OpalDeskLog.info("popout", "Starting standalone window pkg=\(appPackage) device=\(deviceName) pinned=\(isPinnedOnTop)")
         connectCurrentEndpoint()
