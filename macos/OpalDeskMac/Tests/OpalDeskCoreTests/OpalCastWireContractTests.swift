@@ -30,4 +30,20 @@ struct OpalCastWireContractTests {
             #expect(decoder.bufferedByteCount == 0)
         }
     }
+
+    @Test func splitFrameAndInvalidLengths() throws {
+        let bytes = try #require(Data(base64Encoded: "T1BEMSIBAAAAAAAAAAAAAAAA"))
+        var decoder = OpalCastStreamDecoder()
+        decoder.append(Data(bytes.dropLast()))
+        #expect(try decoder.decodeAvailableFrames().isEmpty)
+        decoder.append(Data(bytes.suffix(1)))
+        #expect(try decoder.decodeAvailableFrames().count == 1)
+        for offset in [0, 4, 6] {
+            var invalid = bytes
+            invalid[offset] = 0xff
+            decoder.append(invalid)
+            #expect(throws: OpalCastCodecError.self) { try decoder.decodeAvailableFrames() }
+            #expect(decoder.bufferedByteCount == 0)
+        }
+    }
 }

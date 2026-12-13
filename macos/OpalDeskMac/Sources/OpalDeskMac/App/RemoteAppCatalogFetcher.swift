@@ -9,7 +9,7 @@ public struct RemoteAppCatalogResult: Sendable {
     public let isPermanentTrust: Bool
 }
 
-/// Lightweight one-shot `app_catalog` OpalCast client that fetches installed Android apps
+/// Lightweight `app_catalog` OpalCast client that fetches installed Android apps
 /// without spinning up a remote VirtualDisplay or hardware video encoder.
 @MainActor
 public final class RemoteAppCatalogFetcher {
@@ -26,7 +26,7 @@ public final class RemoteAppCatalogFetcher {
         }
     }
 
-    private var activeSession: OpalCastSession?
+    private(set) var activeSession: OpalCastSession?
     private var timeoutTask: Task<Void, Never>?
 
     public init() {}
@@ -34,8 +34,9 @@ public final class RemoteAppCatalogFetcher {
     public func cancel() {
         timeoutTask?.cancel()
         timeoutTask = nil
-        activeSession?.disconnect()
+        let previous = activeSession
         activeSession = nil
+        previous?.disconnect()
     }
 
     public func fetchApps(
@@ -45,6 +46,8 @@ public final class RemoteAppCatalogFetcher {
         authToken: String,
         trustStore: TrustStore,
         identityOnly: Bool = false,
+        onUpdate: (@MainActor ([RemoteAppInfo]) -> Void)? = nil,
+        onDisconnected: (@MainActor () -> Void)? = nil,
         onStatus: @escaping @MainActor (String) -> Void
     ) async throws -> RemoteAppCatalogResult {
         cancel()
@@ -57,11 +60,17 @@ public final class RemoteAppCatalogFetcher {
             let finish: @MainActor (Result<RemoteAppCatalogResult, Error>) -> Void = { [weak self] result in
                 guard !req.resumed else { return }
                 req.resumed = true
-                self?.timeoutTask?.cancel()
-                self?.timeoutTask = nil
-                session.disconnect()
                 if self?.activeSession === session {
-                    self?.activeSession = nil
+                    self?.timeoutTask?.cancel()
+                    self?.timeoutTask = nil
+                    if case .success = result, onUpdate != nil, !identityOnly {
+                        // The visible picker owns the authenticated catalog subscription.
+                    } else {
+                        self?.activeSession = nil
+                        session.disconnect()
+                    }
+                } else {
+                    session.disconnect()
                 }
                 continuation.resume(with: result)
             }
@@ -77,9 +86,28 @@ public final class RemoteAppCatalogFetcher {
 
             onStatus(OpalL10n.text("app.catalog.connecting"))
 
-            session.connect(to: endpoint) { event in
-                Task { @MainActor in
-                    guard !req.resumed else { return }
+            session.connect(to: endpoint) { [weak self] event in
+                Task { @MainActor [weak self] in
+                    guard let self, self.activeSession === session else {
+                        if !req.resumed { finish(.failure(CancellationError())) }
+                        return
+                    }
+                    if req.resumed {
+                        if case .frame(let frame) = event, frame.type == .appList,
+                           let list = try? AppListPayload.decode(from: frame.payload) {
+                            onUpdate?(list.apps)
+                        } else if case .stateChanged(let state) = event {
+                            switch state {
+                            case .disconnected, .failed:
+                                // Remote EOF leaves the transport handler installed. Explicit
+                                // teardown breaks its capture of the session and finish closure.
+                                self.cancel()
+                                onDisconnected?()
+                            default: break
+                            }
+                        }
+                        return
+                    }
                     switch event {
                     case .verifiedPeerFingerprint(let fp):
                         req.resolvedFingerprint = fp

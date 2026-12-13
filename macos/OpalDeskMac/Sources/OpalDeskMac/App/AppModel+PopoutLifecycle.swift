@@ -18,6 +18,8 @@ extension AppModel {
 
     public func refreshRemoteAppPicker() {
         guard var ctx = remoteAppPickerContext else { return }
+        remoteAppCatalogFetcher.cancel()
+        ctx.catalogRequestID = UUID()
         ctx.isLoading = true
         ctx.errorMessage = nil
         ctx.statusMessage = OpalL10n.text("app.popout.refreshing_apps")
@@ -195,7 +197,7 @@ extension AppModel {
             guard let self else { return }
             do {
                 let (endpoint, hint, token, fp, serial, host, port) = try await self.resolveCatalogEndpoint(for: currentCtx.target)
-                guard var ctx = self.remoteAppPickerContext, ctx.id == currentCtx.id else {
+                guard var ctx = self.remoteAppPickerContext, ctx.catalogRequestID == currentCtx.catalogRequestID else {
                     self.cleanupUnusedPopoutAdbForwards()
                     return
                 }
@@ -214,13 +216,28 @@ extension AppModel {
                     clientId: self.discovery.trustStore.clientId,
                     authToken: token,
                     trustStore: self.discovery.trustStore,
+                    onUpdate: { [weak self] apps in
+                        guard let self, var c = self.remoteAppPickerContext, c.catalogRequestID == currentCtx.catalogRequestID else { return }
+                        c.apps = apps
+                        self.remoteAppPickerContext = c
+                    },
+                    onDisconnected: { [weak self] in
+                        guard let self, var c = self.remoteAppPickerContext, c.catalogRequestID == currentCtx.catalogRequestID else { return }
+                        c.apps = []
+                        c.isLoading = false
+                        c.statusMessage = ""
+                        c.errorMessage = OpalL10n.text("app.catalog.connection_lost")
+                        self.remoteAppPickerContext = c
+                    },
                     onStatus: { [weak self] status in
-                        guard let self, var c = self.remoteAppPickerContext, c.id == currentCtx.id else { return }
+                        guard let self, var c = self.remoteAppPickerContext, c.catalogRequestID == currentCtx.catalogRequestID else { return }
                         c.statusMessage = status
                         self.remoteAppPickerContext = c
                     }
                 )
-                guard var updated = self.remoteAppPickerContext, updated.id == currentCtx.id else { return }
+                guard var updated = self.remoteAppPickerContext,
+                      updated.catalogRequestID == currentCtx.catalogRequestID,
+                      self.remoteAppCatalogFetcher.activeSession != nil else { return }
                 updated.apps = res.apps
                 if !res.deviceName.isEmpty { updated.deviceName = res.deviceName }
                 if !res.authToken.isEmpty { updated.resolvedAuthToken = res.authToken }
@@ -242,7 +259,8 @@ extension AppModel {
                 OpalDeskLog.info("popout", "Fetched \(res.apps.count) apps from \(updated.deviceName)")
             } catch {
                 OpalDeskLog.warn("popout", "Failed to load remote app catalog: \(error.localizedDescription)")
-                guard var failed = self.remoteAppPickerContext, failed.id == currentCtx.id else { return }
+                guard var failed = self.remoteAppPickerContext, failed.catalogRequestID == currentCtx.catalogRequestID else { return }
+                failed.apps = []
                 failed.isLoading = false
                 failed.statusMessage = ""
                 failed.errorMessage = error.localizedDescription

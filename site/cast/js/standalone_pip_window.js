@@ -8,6 +8,7 @@ import {
   decodeFrame,
   encodeFrame,
   encodeHello,
+  encodePingPong,
   formatAppKey,
   getProfileSearchKeywords,
   normalizeProfileType,
@@ -17,6 +18,7 @@ import {
   TYPE_AUTH_RESULT,
   TYPE_HELLO,
   TYPE_LIST_APPS,
+  TYPE_PING,
 } from './protocol.js';
 import { MAX_STANDALONE_WINDOWS, recordStandaloneLaunch } from './standalone_history.js';
 import { t } from './i18n.js';
@@ -272,8 +274,8 @@ export async function resolveAppCatalogWsUrl(ctrl, target) {
     if (isUsb) {
       const serial = target.adbSerial || ctrl.app.selectedAdbSerial;
       const fwd = await ctrl.desktop.bootstrapAndForwardUsb(serial);
-      ctrl.lobbyCatalogTarget.usbLocalPort = fwd.localPort;
-      ctrl.lobbyCatalogTarget.adbSerial = fwd.serial;
+      target.usbLocalPort = fwd.localPort;
+      target.adbSerial = fwd.serial;
       return { wsUrl: fwd.localWsUrl, isUsb };
     }
     const tunnel = await ctrl.app.ensureDesktopTlsTunnel(
@@ -283,7 +285,7 @@ export async function resolveAppCatalogWsUrl(ctrl, target) {
       target.certFingerprint || ''
     );
     if (!tunnel) return null;
-    ctrl.lobbyCatalogTarget.certFingerprint = tunnel.verifiedFingerprint;
+    target.certFingerprint = tunnel.verifiedFingerprint;
     return { wsUrl: tunnel.localWsUrl, isUsb };
   }
   return {
@@ -309,6 +311,7 @@ export function fetchAppCatalogOverWs(ctrl, wsUrl, isUsb, authToken) {
   }, 20000);
 
   ws.onopen = () => {
+    if (ctrl.lobbyCatalogWs !== ws) return;
     if ($('lobbyAppsStatusText')) {
       $('lobbyAppsStatusText').textContent = !isUsb && !authToken
         ? t('standalone.modalStatusAllowPhone')
@@ -368,10 +371,21 @@ export function fetchAppCatalogOverWs(ctrl, wsUrl, isUsb, authToken) {
         await ctrl.desktop.stageCastHandover(ctrl.lobbyCatalogTarget.certFingerprint, auth.authToken).catch(() => {});
       }
       if (ctrl.lobbyCatalogWs !== ws || ws.readyState !== WebSocket.OPEN) return;
+      // Wi-Fi TLS reads time out after 60 s, including the Windows WS bridge.
+      if (!isUsb && ctrl.lobbyCatalogPing == null) {
+        let pingId = 1;
+        ctrl.lobbyCatalogPing = setInterval(() => {
+          if (ctrl.lobbyCatalogWs !== ws || ws.readyState !== WebSocket.OPEN) return;
+          ws.send(encodeFrame(TYPE_PING, 0, undefined, encodePingPong(pingId++)));
+        }, 12_000);
+      }
       ws.send(encodeFrame(TYPE_LIST_APPS));
     } else if (frame.type === TYPE_APP_LIST) {
       ctrl.lobbyCatalogApps = decodeAppList(frame.payload);
-      ctrl.closeLobbyCatalogSocket();
+      // First response completes loading; keep the authenticated subscription
+      // while the picker is open so subsequent APP_LIST events update the UI.
+      clearTimeout(ctrl.lobbyCatalogTimeout);
+      ctrl.lobbyCatalogTimeout = null;
       if ($('lobbyAppsStatusText')) {
         $('lobbyAppsStatusText').textContent = t('standalone.modalStatusLoaded', { count: ctrl.lobbyCatalogApps.length });
       }
@@ -379,10 +393,16 @@ export function fetchAppCatalogOverWs(ctrl, wsUrl, isUsb, authToken) {
     }
   };
 
-  ws.onerror = () => {
-    if (ctrl.lobbyCatalogWs === ws && $('lobbyAppsStatusText')) {
-      $('lobbyAppsStatusText').textContent = t('standalone.modalStatusConnectFail');
-    }
+  ws.onclose = ws.onerror = () => {
+    if (ctrl.lobbyCatalogWs !== ws) return;
+    const loaded = ctrl.lobbyCatalogTimeout === null;
     ctrl.closeLobbyCatalogSocket();
+    ctrl.lobbyCatalogApps = [];
+    if ($('lobbyAppsList')) $('lobbyAppsList').replaceChildren();
+    if ($('lobbyAppsStatusText')) {
+      $('lobbyAppsStatusText').textContent = t(loaded
+        ? 'standalone.modalStatusDisconnected'
+        : 'standalone.modalStatusConnectFail');
+    }
   };
 }

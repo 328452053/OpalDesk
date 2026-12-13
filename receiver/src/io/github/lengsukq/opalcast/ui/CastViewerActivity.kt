@@ -33,14 +33,11 @@ import io.github.lengsukq.opalcast.compat.AndroidApiCompat
 import io.github.lengsukq.opalcast.media.CastCameraCapturer
 import io.github.lengsukq.opalcast.media.CastMicCapturer
 import io.github.lengsukq.opalcast.net.OpalCastClient
-import io.github.lengsukq.opalcast.net.UsbTetherDiscovery
 import io.github.lengsukq.opalcast.net.WifiLowLatencyLock
-import io.github.lengsukq.opalcast.policy.CameraGeometry
 import io.github.lengsukq.opalcast.policy.InputGuardPolicy
 import io.github.lengsukq.opalcast.policy.ReceiverPolicy
 import io.github.lengsukq.opalcast.prefs.ReceiverLocalePolicy
 import io.github.lengsukq.opalcast.prefs.ReceiverPrefs
-import kotlin.math.roundToInt
 
 /**
  * Fullscreen hardware-accelerated OpalCast v1.1 Receiver Workstation (Android 5.0–17, API 21–37).
@@ -59,47 +56,52 @@ class CastViewerActivity : Activity() {
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var client: OpalCastClient? = null
-    private var sessionGeneration = 0
-    private var wifiLowLatencyLock: WifiLowLatencyLock? = null
+    internal var client: OpalCastClient? = null
+    internal var sessionGeneration = 0
+    internal var wifiLowLatencyLock: WifiLowLatencyLock? = null
     private var micCapturer: CastMicCapturer? = null
-    private var cameraCapturer: CastCameraCapturer? = null
-    private var activeSurface: Surface? = null
+    internal var cameraCapturer: CastCameraCapturer? = null
+    internal var activeSurface: Surface? = null
     private var backInvokedCallback: Any? = null
 
-    private var targetHost = ""
-    private var usbAdbFingerprint = ""
-    private var usbAdbSecret = ""
-    private var targetPort = ReceiverPolicy.DEFAULT_CAST_PORT
-    private var targetLabel = ""
-    private var initialDisplayMode = OpalCastClient.DISPLAY_MODE_DEX
-    private var reqWidth = 1920
-    private var reqHeight = 1080
-    private var reqDpi = 240
-    private var reqFps = 60
+    internal var targetHost = ""
+    internal var usbAdbFingerprint = ""
+    internal var usbAdbSecret = ""
+    internal var targetPort = ReceiverPolicy.DEFAULT_CAST_PORT
+    internal var targetLabel = ""
+    internal var initialDisplayMode = OpalCastClient.DISPLAY_MODE_DEX
+    internal var reqWidth = 1920
+    internal var reqHeight = 1080
+    internal var reqDpi = 240
+    internal var reqFps = 60
 
-    private var peerName = ""
-    private var connected = false
-    private var videoW = 1920
-    private var videoH = 1080
-    private var videoFps = 60
-    private var displayMode = OpalCastClient.DISPLAY_MODE_DEX
-    private var remoteBlackout = false
-    private var remoteFullscreenTitle = ""
-    private var selectedBitrateKbps = 0
-    private var micEnabled = false
-    private var cameraEnabled = false
-    private var cameraFacing = "front"
+    internal var peerName = ""
+    internal var connected = false
+    internal var videoW = 1920
+    internal var videoH = 1080
+    internal var videoFps = 60
+    internal var displayMode = OpalCastClient.DISPLAY_MODE_DEX
+    internal var remoteBlackout = false
+    internal var remoteFullscreenTitle = ""
+    internal var selectedBitrateKbps = 0
+    internal var micEnabled = false
+    internal var cameraEnabled = false
+    internal var cameraFacing = "front"
     private var toolbarExpanded = true
-    private var lastInputModality = ReceiverPolicy.MODALITY_UNKNOWN
-    private var lastTouchDownUptimeMs = 0L
-    private var remoteApps: List<OpalCastClient.RemoteAppEntry> = emptyList()
-    private val heldForwardedKeyCodes = LinkedHashSet<Int>()
+    internal var lastInputModality = ReceiverPolicy.MODALITY_UNKNOWN
+    internal var lastTouchDownUptimeMs = 0L
+    internal var remoteApps: List<OpalCastClient.RemoteAppEntry> = emptyList()
+    internal var activeAppPicker: RemoteAppPickerDialog? = null
+    internal val heldForwardedKeyCodes = LinkedHashSet<Int>()
 
     private lateinit var rootFrame: FrameLayout
     private lateinit var surfaceView: SurfaceView
-    private lateinit var imeBridgeView: CastImeBridgeView
-    private lateinit var chrome: CastViewerChromeViews
+    internal fun hideInitializedIme() {
+        if (::imeBridgeView.isInitialized) imeBridgeView.hideIme()
+    }
+
+    internal lateinit var imeBridgeView: CastImeBridgeView
+    internal lateinit var chrome: CastViewerChromeViews
     private lateinit var performanceHud: TextView
     private var performanceEnabled = false
     private var hudSampleFrames = 0L
@@ -119,7 +121,7 @@ class CastViewerActivity : Activity() {
         }
     }
 
-    private fun refreshPerformanceHud() {
+    internal fun refreshPerformanceHud() {
         mainHandler.removeCallbacks(performanceTick)
         if (!::performanceHud.isInitialized) return
         val visible = performanceEnabled && connected && hasWindowFocus()
@@ -217,6 +219,16 @@ class CastViewerActivity : Activity() {
         }
         backInvokedCallback = cb
         onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        activeAppPicker?.resumeCatalog()
+    }
+
+    override fun onStop() {
+        activeAppPicker?.pauseCatalog()
+        super.onStop()
     }
 
     override fun onPause() {
@@ -352,14 +364,19 @@ class CastViewerActivity : Activity() {
                 onOpenAppPicker = {
                     if (usbAdbFingerprint.isEmpty()) {
                     setToolbarExpanded(false)
-                    client?.requestAppList()
-                    RemoteAppPickerDialog(
+                    activeAppPicker?.dismiss()
+                    val useViewer = connected && client != null
+                    activeAppPicker = RemoteAppPickerDialog(
                         activity = this,
                         host = targetHost,
                         port = targetPort,
                         peerLabel = peerName,
                         preloadedApps = remoteApps.takeIf { it.isNotEmpty() },
-                    ).show()
+                        externalCatalog = useViewer,
+                    ).also { picker ->
+                        picker.show { if (activeAppPicker === picker) activeAppPicker = null }
+                    }
+                    if (useViewer) client?.requestAppList()
                     }
                 },
                 onRefreshKeyFrame = { client?.requestKeyFrame() },
@@ -398,7 +415,7 @@ class CastViewerActivity : Activity() {
         refreshToolbarStates(imeVis = false)
     }
 
-    private fun updateSurfaceAspectBounds() {
+    internal fun updateSurfaceAspectBounds() {
         val parentW = rootFrame.width
         val parentH = rootFrame.height
         if (parentW <= 0 || parentH <= 0 || videoW <= 0 || videoH <= 0) return
@@ -414,225 +431,7 @@ class CastViewerActivity : Activity() {
         }
     }
 
-    private fun startPeerSession() {
-        val generation = ++sessionGeneration
-        fun updateSession(action: () -> Unit) = runOnUiThread {
-            if (generation == sessionGeneration && !isDestroyed && !isFinishing) action()
-        }
-        chrome.resetSecondaryControls()
-        client?.stop()
-        client = null
-        connected = false
-        refreshPerformanceHud()
-        displayMode = initialDisplayMode
-        remoteBlackout = false
-        chrome.overlayTitle.text = peerName
-        chrome.overlaySubtitle.text = getString(R.string.viewer_connecting_tls)
-        chrome.overlayRetryBtn.visibility = View.GONE
-        chrome.overlayCard.visibility = View.VISIBLE
-
-        val usbForward = io.github.lengsukq.opaldesk.net.UsbAdbForwardRoutes.isRoute(targetHost)
-        val boundNet = if (!usbForward && usbAdbFingerprint.isEmpty() && ReceiverPrefs.isUsbTetherEnabled(this)) {
-            UsbTetherDiscovery.resolveBoundNetworkForHost(targetHost)
-        } else {
-            null
-        }
-        val wifiLock = wifiLowLatencyLock ?: WifiLowLatencyLock(this, "OpalCast:ViewerRx").also {
-            wifiLowLatencyLock = it
-        }
-        if (boundNet == null && !usbForward && usbAdbFingerprint.isEmpty()) wifiLock.acquire() else wifiLock.release()
-
-        val peerClient = OpalCastClient(
-            host = targetHost,
-            port = targetPort,
-            savedAuthToken = "",
-            usbAdbFingerprint = usbAdbFingerprint,
-            usbAdbSecret = usbAdbSecret,
-            pinContext = applicationContext,
-            clientId = ReceiverPrefs.getOrCreateClientId(this),
-            reqWidth = reqWidth,
-            reqHeight = reqHeight,
-            reqDpi = reqDpi,
-            reqFps = reqFps,
-            sessionRole = OpalCastClient.SESSION_ROLE_DESKTOP,
-            audioEnabled = true,
-            initialDisplayMode = initialDisplayMode,
-            targetNetwork = boundNet,
-            preferredCodec = AndroidApiCompat.resolvePreferredCastCodec(ReceiverPrefs.getVideoCodecPref(this)),
-            preferredBitrateKbps = selectedBitrateKbps,
-            defaultDisconnectReason = getString(R.string.client_disconnected),
-            defaultRejectedMessage = getString(R.string.client_rejected),
-            listener = object : OpalCastClient.Listener {
-                override fun onWaitingForApproval() {
-                    updateSession {
-                        chrome.overlaySubtitle.text = getString(R.string.viewer_waiting_approval)
-                    }
-                }
-
-                override fun onAuthenticated(peerName: String, authToken: String, permanent: Boolean, certFingerprint: String) {
-                    val resolvedName = peerName.ifBlank { targetLabel }
-                    if (usbAdbFingerprint.isEmpty()) ReceiverPrefs.recordRecentPeer(this@CastViewerActivity, targetHost, targetPort, resolvedName)
-                    updateSession {
-                        this@CastViewerActivity.peerName = resolvedName
-                        connected = true
-                        refreshPerformanceHud()
-                        chrome.overlayTitle.text = resolvedName
-                        chrome.overlaySubtitle.text = getString(R.string.viewer_connected_waiting_frame)
-                        chrome.statusLabel.text = getString(R.string.viewer_status_connected_fmt, resolvedName)
-                        refreshToolbarStates(imeVis = imeBridgeView.isImeVisible)
-                        scheduleAutoCollapse(2_400L)
-                    }
-                }
-
-                override fun onAppListReceived(apps: List<OpalCastClient.RemoteAppEntry>) {
-                    updateSession { remoteApps = apps }
-                }
-
-                override fun onRemoteImeRequest(show: Boolean, inputType: Int) {
-                    updateSession {
-                        if (show) {
-                            val elapsed = if (lastTouchDownUptimeMs > 0L) {
-                                (SystemClock.uptimeMillis() - lastTouchDownUptimeMs).coerceAtLeast(0L)
-                            } else {
-                                Long.MAX_VALUE
-                            }
-                            val allowSoft = ReceiverPolicy.shouldAutoShowReceiverSoftKeyboard(
-                                hasPhysicalKeyboard = hasConnectedPhysicalKeyboard(),
-                                lastModality = lastInputModality,
-                                msSinceLastTouch = elapsed,
-                            )
-                            if (allowSoft) {
-                                imeBridgeView.showIme(inputType)
-                            } else {
-                                // Bind local IME silently so Bluetooth/USB keyboards compose CJK
-                                // locally on the receiver without popping up the soft keyboard.
-                                imeBridgeView.focusForHardwareIme(inputType)
-                            }
-                        } else if (imeBridgeView.isImeVisible || imeBridgeView.isHardwareImeFocused) {
-                            imeBridgeView.hideIme()
-                        }
-                    }
-                }
-
-                override fun onRemoteMicState(active: Boolean, supported: Boolean, message: String) {
-                    updateSession {
-                        if (!active) {
-                            stopLocalMicCaptureOnly()
-                            micEnabled = false
-                        } else {
-                            micEnabled = true
-                        }
-                        refreshToolbarStates(imeVis = imeBridgeView.isImeVisible)
-                        if (message.isNotBlank()) Toast.makeText(this@CastViewerActivity, message, Toast.LENGTH_SHORT).show()
-                    }
-                }
-
-                override fun onRemoteCameraState(active: Boolean, supported: Boolean, rootRequired: Boolean, message: String, facing: String) {
-                    updateSession {
-                        if (!active) {
-                            stopLocalCameraCaptureOnly()
-                            cameraEnabled = false
-                        } else {
-                            cameraEnabled = true
-                            if (facing.isNotBlank()) {
-                                val nextFacing = CameraGeometry.normalizeFacing(facing)
-                                if (nextFacing != cameraFacing) {
-                                    cameraFacing = nextFacing
-                                    cameraCapturer?.switchFacing(nextFacing)
-                                }
-                            }
-                        }
-                        refreshToolbarStates(imeVis = imeBridgeView.isImeVisible)
-                        if (message.isNotBlank()) Toast.makeText(this@CastViewerActivity, message, Toast.LENGTH_LONG).show()
-                    }
-                }
-
-                override fun onRemoteBlackoutChanged(blackout: Boolean) {
-                    updateSession {
-                        remoteBlackout = blackout
-                        refreshToolbarStates(imeVis = imeBridgeView.isImeVisible)
-                    }
-                }
-
-                override fun onRemoteFullscreenChanged(windowTitle: String) {
-                    updateSession {
-                        val entered = remoteFullscreenTitle.isEmpty() && windowTitle.isNotEmpty()
-                        remoteFullscreenTitle = windowTitle
-                        if (windowTitle.isNotEmpty()) {
-                            chrome.fullscreenExitChip.text = getString(R.string.viewer_exit_fullscreen)
-                            chrome.fullscreenExitChip.contentDescription = getString(R.string.viewer_exit_fullscreen_fmt, windowTitle)
-                            chrome.fullscreenExitChip.visibility = View.VISIBLE
-                            if (entered && connected) setToolbarExpanded(true)
-                        } else {
-                            chrome.fullscreenExitChip.visibility = View.GONE
-                        }
-                    }
-                }
-
-                override fun onDisplayModeChanged(displayMode: Int) {
-                    updateSession {
-                        this@CastViewerActivity.displayMode = displayMode
-                        updateStatusLabel()
-                        refreshToolbarStates(imeVis = imeBridgeView.isImeVisible)
-                    }
-                }
-
-                override fun onVideoSizeChanged(width: Int, height: Int, fps: Int) {
-                    updateSession {
-                        videoW = width.coerceAtLeast(2)
-                        videoH = height.coerceAtLeast(2)
-                        videoFps = fps
-                        chrome.overlayCard.visibility = View.GONE
-                        updateStatusLabel()
-                        updateSurfaceAspectBounds()
-                    }
-                }
-
-                override fun onError(message: String) {
-                    updateSession {
-                        chrome.resetSecondaryControls()
-                        chrome.overlayTitle.text = getString(R.string.viewer_error_title)
-                        chrome.overlaySubtitle.text = message
-                        chrome.overlayRetryBtn.visibility = View.VISIBLE
-                        chrome.overlayCard.visibility = View.VISIBLE
-                    }
-                }
-
-                override fun onDisconnected(reason: String) {
-                    updateSession {
-                        if (usbAdbFingerprint.isNotEmpty()) {
-                            if (!isFinishing && !isDestroyed) {
-                                Toast.makeText(this@CastViewerActivity, R.string.viewer_disconnected_title, Toast.LENGTH_SHORT).show()
-                                finish()
-                            }
-                            return@updateSession
-                        }
-                        chrome.resetSecondaryControls()
-                        connected = false
-                        refreshPerformanceHud()
-                        heldForwardedKeyCodes.clear()
-                        if (::imeBridgeView.isInitialized) imeBridgeView.hideIme()
-                        stopLocalMicCaptureOnly()
-                        stopLocalCameraCaptureOnly()
-                        micEnabled = false
-                        cameraEnabled = false
-                        refreshToolbarStates(imeVis = false)
-                        if (chrome.overlayCard.visibility != View.VISIBLE) {
-                            chrome.overlayTitle.text = getString(R.string.viewer_disconnected_title)
-                            chrome.overlaySubtitle.text = reason
-                            chrome.overlayRetryBtn.visibility = View.VISIBLE
-                            chrome.overlayCard.visibility = View.VISIBLE
-                        }
-                    }
-                }
-            },
-        )
-        client = peerClient
-        activeSurface?.let { s -> if (s.isValid) peerClient.attachSurface(s) }
-        peerClient.start()
-    }
-
-    private fun updateStatusLabel() {
+    internal fun updateStatusLabel() {
         val prefix = if (displayMode == OpalCastClient.DISPLAY_MODE_MIRROR) {
             getString(R.string.viewer_mode_mirror)
         } else {
@@ -641,7 +440,7 @@ class CastViewerActivity : Activity() {
         chrome.statusLabel.text = getString(R.string.viewer_status_stream_fmt, peerName, prefix, videoW, videoH, videoFps)
     }
 
-    private fun setToolbarExpanded(expanded: Boolean) {
+    internal fun setToolbarExpanded(expanded: Boolean) {
         toolbarExpanded = expanded
         chrome.expandedToolbar.visibility = if (expanded) View.VISIBLE else View.GONE
         if (!expanded) {
@@ -654,14 +453,14 @@ class CastViewerActivity : Activity() {
         if (expanded && connected) scheduleAutoCollapse(5_000L)
     }
 
-    private fun scheduleAutoCollapse(delayMs: Long) {
+    internal fun scheduleAutoCollapse(delayMs: Long) {
         mainHandler.removeCallbacks(autoCollapseRunnable)
         if (connected && toolbarExpanded) {
             mainHandler.postDelayed(autoCollapseRunnable, delayMs)
         }
     }
 
-    private fun refreshToolbarStates(imeVis: Boolean) {
+    internal fun refreshToolbarStates(imeVis: Boolean) {
         chrome.performanceBtn.isSelected = performanceEnabled
         chrome.performanceBtn.setAction(getString(R.string.workspace_performance) + " · " +
             getString(if (performanceEnabled) R.string.common_on else R.string.common_off), CastToolbarGlyph.PERFORMANCE)
@@ -754,7 +553,7 @@ class CastViewerActivity : Activity() {
         peer.sendMicConfig(true)
     }
 
-    private fun stopLocalMicCaptureOnly() {
+    internal fun stopLocalMicCaptureOnly() {
         micCapturer?.stop()
         micCapturer = null
     }
@@ -806,7 +605,7 @@ class CastViewerActivity : Activity() {
         client?.sendCameraConfig(true, facing = next)
     }
 
-    private fun stopLocalCameraCaptureOnly() {
+    internal fun stopLocalCameraCaptureOnly() {
         cameraCapturer?.stop()
         cameraCapturer = null
     }
@@ -935,7 +734,7 @@ class CastViewerActivity : Activity() {
         return isExternal || dev.keyboardType == android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC
     }
 
-    private fun hasConnectedPhysicalKeyboard(): Boolean {
+    internal fun hasConnectedPhysicalKeyboard(): Boolean {
         return runCatching {
             val ids = android.view.InputDevice.getDeviceIds()
             ids.any { id ->
@@ -958,6 +757,8 @@ class CastViewerActivity : Activity() {
     }
 
     override fun onDestroy() {
+        activeAppPicker?.dismiss()
+        activeAppPicker = null
         releaseHeldKeysAndResetIme()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             (backInvokedCallback as? OnBackInvokedCallback)?.let { cb ->

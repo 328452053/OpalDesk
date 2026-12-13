@@ -220,3 +220,9 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
     testImplementation("junit:junit:4.13.2")
 }
+
+// Changes to shared fixtures must invalidate cached codec and viewport test results.
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    inputs.dir(rootProject.file("shared/opalcast/test-vectors"))
+    inputs.dir(rootProject.file("shared/input/test-vectors"))
+}

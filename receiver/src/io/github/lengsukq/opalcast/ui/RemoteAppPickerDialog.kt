@@ -45,10 +45,13 @@ internal class RemoteAppPickerDialog(
     private val onLaunched: () -> Unit = {},
     private val quickLaunchAppKey: String? = null,
     private val onFavoritesChanged: () -> Unit = {},
+    private val externalCatalog: Boolean = false,
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var dialog: Dialog? = null
-    private var catalogClient: OpalCastClient? = null
+    private val catalog = PickerCatalogSubscription(
+        ::createCatalogClient, OpalCastClient::start, OpalCastClient::stop,
+    )
     private var allApps: List<OpalCastClient.RemoteAppEntry> = preloadedApps.orEmpty()
     private var query: String = ""
     private var statusTextView: TextView? = null
@@ -56,12 +59,15 @@ internal class RemoteAppPickerDialog(
     private var handoverToken: String = ""
     private var pendingQuickLaunch = quickLaunchAppKey
 
-    fun show() {
+    fun show(onDismissed: () -> Unit = {}) {
         val pal = OpalCastTheme.resolve(activity)
         val dlg = Dialog(activity).apply {
             requestWindowFeature(Window.FEATURE_NO_TITLE)
             setCanceledOnTouchOutside(true)
-            setOnDismissListener { cleanup() }
+            setOnDismissListener {
+                cleanup()
+                onDismissed()
+            }
         }
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -164,18 +170,52 @@ internal class RemoteAppPickerDialog(
         if (allApps.isNotEmpty()) {
             renderApps()
             maybeQuickLaunch()
-        } else {
-            fetchRemoteCatalog()
         }
+        resumeCatalog()
     }
 
-    private fun fetchRemoteCatalog() {
+    /** Caller is the existing viewer session on the main thread. */
+    fun updateApps(apps: List<OpalCastClient.RemoteAppEntry>) {
+        if (dialog?.isShowing != true) return
+        allApps = apps
+        statusTextView?.text = activity.getString(R.string.picker_remote_count_fmt, apps.size)
+        renderApps()
+        maybeQuickLaunch()
+    }
+
+    fun dismiss() {
+        cleanup()
+        dialog?.dismiss()
+    }
+
+    // Only a stand-alone subscription belongs to this dialog. Never stop the viewer.
+    fun resumeCatalog() {
+        if (externalCatalog || dialog?.isShowing != true) return
+        catalog.resume()
+    }
+
+    fun pauseCatalog() {
+        if (externalCatalog) return
+        catalog.pause()
+        handoverToken = ""
+        allApps = emptyList()
+        listContainer?.removeAllViews()
+        statusTextView?.text = activity.getString(R.string.picker_loading_list)
+    }
+
+    private fun createCatalogClient(): OpalCastClient {
         val boundNet = if (ReceiverPrefs.isUsbTetherEnabled(activity)) {
             UsbTetherDiscovery.resolveBoundNetworkForHost(host)
         } else {
             null
         }
-        val c = OpalCastClient(
+        lateinit var client: OpalCastClient
+        fun postIfCurrent(action: () -> Unit) {
+            mainHandler.post {
+                if (catalog.owns(client) && dialog?.isShowing == true) action()
+            }
+        }
+        client = OpalCastClient(
             host = host,
             port = port,
             savedAuthToken = "",
@@ -192,39 +232,36 @@ internal class RemoteAppPickerDialog(
             defaultRejectedMessage = activity.getString(R.string.client_rejected),
             listener = object : OpalCastClient.Listener {
                 override fun onWaitingForApproval() {
-                    mainHandler.post { statusTextView?.text = activity.getString(R.string.viewer_waiting_approval) }
+                    postIfCurrent { statusTextView?.text = activity.getString(R.string.viewer_waiting_approval) }
                 }
 
                 override fun onAuthenticated(peerName: String, authToken: String, permanent: Boolean, certFingerprint: String) {
-                    if (!permanent && authToken.isNotBlank()) {
-                        handoverToken = authToken
+                    postIfCurrent {
+                        handoverToken = if (permanent) "" else authToken
+                        statusTextView?.text = activity.getString(R.string.picker_connected_loading_fmt, peerName)
+                        client.requestAppList()
                     }
-                    mainHandler.post { statusTextView?.text = activity.getString(R.string.picker_connected_loading_fmt, peerName) }
-                    catalogClient?.requestAppList()
                 }
 
                 override fun onAppListReceived(apps: List<OpalCastClient.RemoteAppEntry>) {
-                    mainHandler.post {
-                        if (dialog?.isShowing != true) return@post
-                        allApps = apps
-                        statusTextView?.text = activity.getString(R.string.picker_remote_count_fmt, apps.size)
-                        renderApps()
-                        maybeQuickLaunch()
-                    }
-                    catalogClient?.stop()
+                    postIfCurrent { updateApps(apps) }
                 }
 
                 override fun onVideoSizeChanged(width: Int, height: Int, fps: Int) = Unit
 
                 override fun onError(message: String) {
-                    mainHandler.post { statusTextView?.text = activity.getString(R.string.picker_load_failed_fmt, message) }
+                    postIfCurrent { statusTextView?.text = activity.getString(R.string.picker_load_failed_fmt, message) }
                 }
 
-                override fun onDisconnected(reason: String) = Unit
+                override fun onDisconnected(reason: String) {
+                    postIfCurrent {
+                        pauseCatalog()
+                        statusTextView?.text = activity.getString(R.string.picker_load_failed_fmt, reason)
+                    }
+                }
             },
         )
-        catalogClient = c
-        c.start()
+        return client
     }
 
     private fun maybeQuickLaunch() {
@@ -409,9 +446,33 @@ internal class RemoteAppPickerDialog(
 
     private fun cleanup() {
         pendingQuickLaunch = null
-        catalogClient?.stop()
-        catalogClient = null
+        catalog.pause()
+        handoverToken = ""
     }
 
     private fun dp(v: Int): Int = OpalCastTheme.dp(activity, v)
+}
+
+/** Main-thread owner. A client is single-use; invalidate it before any stop callbacks. */
+internal class PickerCatalogSubscription<T : Any>(
+    private val create: () -> T,
+    private val start: (T) -> Unit,
+    private val stop: (T) -> Unit,
+) {
+    private var current: T? = null
+
+    fun owns(client: T): Boolean = current === client
+
+    fun resume() {
+        if (current != null) return
+        val client = create()
+        current = client
+        start(client)
+    }
+
+    fun pause() {
+        val client = current ?: return
+        current = null
+        stop(client)
+    }
 }
