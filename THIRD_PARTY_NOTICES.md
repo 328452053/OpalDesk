@@ -6,6 +6,10 @@
 
 ## 1. Upstream Project Attribution
 
+- **[FT](https://github.com/OneAboveAll1964/ft-app/tree/b38809fde6f9a7be0183e3eb58dbd00106ca1d27)** (experimental ICCOA plugin)
+  - Copyright 2026 [OneAboveAll1964](https://github.com/OneAboveAll1964). This product includes software developed by OneAboveAll1964.
+  - [Apache License 2.0](plugins/iccoa/vendor/LICENSE) · [NOTICE](plugins/iccoa/vendor/NOTICE) · [Source and modifications](plugins/iccoa/THIRD-PARTY-NOTICES.md)
+
 - **[ExtBridge](https://github.com/duppjuzo/ExtBridge)**
   - Copyright (c) 2026 ExtBridge Contributors (`duppjuzo`)
   - License: [MIT License](LICENSE)

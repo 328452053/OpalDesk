@@ -1,0 +1,36 @@
+# OpalDesk ICCOA Carlink 手机发送端
+
+实验版将独立桌面投到车机。已验证协议回环与 Android 动态加载，尚未用原厂车机验证兼容性、画质、音画同步或触控精度。请先在停放的车辆或测试台上验证。插件不根据车速自动断开，响应车机暂停、恢复和结束请求。驾驶时请勿操作桌面。
+
+每批调试 APK 按临时公钥隔离引擎的插件包、版本记录和插件配置。换批次后请重新导入所需的同批插件。两个插件可以单独安装，也可以共存，同一时间只有一个可以占用独立桌面。
+
+## 本地试用
+
+1. 在测试设备上使用同一目录的 `helper-debug.apk` 与 `iccoa.oplugin`。每次验证生成独立的临时公钥，不能与正式版或其他批次混用。APK 与现有安装可能签名冲突，请保留原有数据。完成 OpalDesk 引擎激活，结束其他独占投屏会话。
+2. 在手机插件中心本地导入 `iccoa.oplugin`，进入 ICCOA Carlink 设置。默认最高 30 fps、8 Mbps，声音和反控开启。帧率、码率、声音、反控和水平／垂直触控偏移在重新连接后生效。
+3. 无线优先。打开车机 Carlink 的热点配对页，在手机点“查找车机”，授权附近设备和本地网络，选择自己的车机，输入车机显示的六位码，确认系统 Wi-Fi 请求。支持车机 WPA2 热点（1002）和 Wi-Fi Direct 自主群组（1001）。后者要求系统支持 P2P、车机提供符合 Android 要求的 DIRECT- 群组名与密码，且手机没有其他冲突群组。扫描列表也可能包含其他蓝牙设备。部分车机会限制手机厂商身份。
+4. 有线时请使用数据线连接车机互联口，待车机切换至 Android Open Accessory 模式后点“USB 连接”并确认系统授权。匹配 ICCOA / CarLink 配件和包含配对字段的序列号。当前 AOA 配置使用 57209 认证和 15550 媒体端口。
+5. 手机面板或常驻通知可断开。手机保存随机客户端标识。首次认证成功且收到已验证的加密 CONTROL 帧后，才会用 Android Keystore 加密保存双方配对身份。不会保存配对码或热点密码。再次选择相同蓝牙地址可快速认证。车机更换密钥时，请在设备列表点“忘记配对”后重新输入验证码。声音仅采集宿主授权的桌面应用，设备不支持时可能无声。失败时记录车型、车机固件、手机系统、连接方式、阶段和错误码，请勿分享配对码、热点密码或 USB 序列号。
+
+已开始投屏的会话遇到网络或控制链路中断时，宿主最多重试两次，间隔 2.5 秒和 5 秒。用户断开、明确的车机结束指令和认证失败不会触发自动重试。蓝牙地址变化时需要重新选择。
+
+同目录的 `carplay.oplugin` 为 CarPlay 实验包。使用条件和授权步骤见 CarPlay 试用说明（仓库内 `plugins/carplay/README.md`，试用包内 `carplay/README.md`）。
+
+## 实现和验证
+
+Helper 端 IccoaConnector 负责 BLE、配对、AUTH、CONTROL、WFD RTSP、UIBC 与 AOA 分路。Daemon 端 IccoaExtensionImpl 通过通用 ProjectionProvider 使用独占桌面、H.264、限定 UID 的 AAC-LC、触控与按键。无线媒体经移交的 TCP socket 发送，USB 经本地 socket 与 AOA 复用。两种连接共用 MPEG-TS、RTP/TCP 和有界队列。
+
+在仓库根目录运行
+
+```bash
+bash scripts/verify-android.sh -PiccoaLab=true :iccoa-lab:test :iccoa-lab:dexIccoaLab
+bash scripts/verify-official-plugin-build.sh --keep-lab
+# 已连接一台授权 Android 设备时可追加 ART 验证
+bash scripts/verify-official-plugin-build.sh --keep-lab --device
+```
+
+输出在 `build/projection-lab.*`。用 `shasum -a 256 -c SHA256SUMS` 在产物目录校验。脚本不安装 APK，不保留临时插件私钥。省略 `--keep-lab` 不导出试用包。仅限本地调试，不可发布。
+
+Wi-Fi 回环覆盖指定网络接口的认证与加密确认，USB 模拟车机覆盖分路、协商、音视频封装及输入。ART 冒烟测试用合成帧和本地 socket 检查动态插件发送及退出。BLE、系统授权、USB 实际传输、硬件编码和真实车机仍需联调。
+
+代码包含 [OneAboveAll1964](https://github.com/OneAboveAll1964) 开发的 FT 组件。请保留随附的 ICCOA 第三方说明、LICENSE 和 NOTICE。
