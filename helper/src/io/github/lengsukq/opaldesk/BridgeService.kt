@@ -170,6 +170,27 @@ class BridgeService : Service() {
         @Volatile
         private var activeInstance: BridgeService? = null
         private val foregroundStartGate = BridgeServiceLifecyclePolicy.StartGate()
+        private val daemonRecoveryGate = BridgeServiceLifecyclePolicy.RecoveryGate()
+
+        /** Recover only with an already enabled activation method and an existing foreground service. */
+        internal fun recoverUnexpectedDaemonDeath() {
+            val svc = activeInstance ?: return
+            svc.handler.postDelayed({
+                if (activeInstance !== svc || !svc.foregroundPromoted || sUserStopping ||
+                    BridgeClient.isBinderAliveFast() || AdbBootstrap.isBootstrapActive()) return@postDelayed
+                val shizuku = AppPrefs.isAutoShizukuEnabled(svc) &&
+                    io.github.lengsukq.opaldesk.adb.ShizukuBootstrap.isReadyAndGranted()
+                val root = AppPrefs.isAutoRootEnabled(svc) && AdbBootstrap.hasSuBinaryHint()
+                if (!shizuku && !root) return@postDelayed
+                if (!daemonRecoveryGate.tryBegin(android.os.SystemClock.elapsedRealtime())) {
+                    OpalLogStore.w("Service", "Daemon automatic recovery throttled; manual activation available")
+                    return@postDelayed
+                }
+                OpalLogStore.i("Service", "Recovering unexpectedly stopped daemon")
+                if (shizuku) AdbBootstrap.shizukuBootstrapAsync(svc, markAutoShizuku = false, listener = null)
+                else AdbBootstrap.rootBootstrapAsync(svc, markAutoRoot = false, listener = null)
+            }, 1500L)
+        }
 
         private val _externalDisplayFlow = MutableStateFlow<ExternalDisplayInfo?>(null)
         val externalDisplayFlow: StateFlow<ExternalDisplayInfo?> = _externalDisplayFlow.asStateFlow()

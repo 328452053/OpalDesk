@@ -46,6 +46,7 @@ object AdbBootstrap {
         Thread(r, "OpalAdbPostmortem").apply { isDaemon = true }
     }
     private val bootstrapActiveCount = java.util.concurrent.atomic.AtomicInteger(0)
+    internal fun isBootstrapActive(): Boolean = bootstrapActiveCount.get() > 0
     private val mainHandler = Handler(Looper.getMainLooper())
 
     class DiscoveryState {

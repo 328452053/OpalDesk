@@ -102,6 +102,30 @@ public final class SelfSignedCertGenerator {
             try {
                 ServerIdentity loaded = loadFromFile(storeFile, pass);
                 if (loaded != null && isCertificateUsable(loaded.certificate)) {
+                    // Old releases issued certificates without SAN. Migrate only this
+                    // obsolete format, not every LAN address change (clients pin the cert).
+                    if (loaded.certificate.getSubjectAlternativeNames() == null
+                            || loaded.certificate.getSubjectAlternativeNames().isEmpty()) {
+                        try {
+                            String cn = (commonName == null || commonName.trim().isEmpty()) ? "OpalDesk" : commonName.trim();
+                            KeyPair pair = new KeyPair(loaded.certificate.getPublicKey(), loaded.privateKey);
+                            byte[] der = buildSelfSignedX509Der(pair, cn, loaded.certificate.getNotBefore(),
+                                    loaded.certificate.getNotAfter(), extraSanIps, new SecureRandom());
+                            X509Certificate cert = (X509Certificate) CertificateFactory.getInstance("X.509")
+                                    .generateCertificate(new ByteArrayInputStream(der));
+                            cert.verify(pair.getPublic());
+                            KeyStore updated = KeyStore.getInstance("PKCS12");
+                            updated.load(null, null);
+                            updated.setKeyEntry(KEY_ALIAS, loaded.privateKey, pass, new Certificate[]{cert});
+                            ByteArrayOutputStream out = new ByteArrayOutputStream();
+                            updated.store(out, pass);
+                            AtomicFiles.writeAtomic(storeFile, out.toByteArray(), AtomicFiles.MODE_OWNER_RW);
+                            System.out.println("OPALDESK_TLS_LEGACY_SAN_MIGRATED: certificate changed; re-approve its fingerprint once");
+                            return new ServerIdentity(updated, pass, cert, loaded.privateKey, sha256Hex(cert.getEncoded()));
+                        } catch (Exception migrationError) {
+                            System.err.println("OPALDESK_TLS_SAN_MIGRATION_FAILED: " + migrationError.getMessage());
+                        }
+                    }
                     return loaded;
                 }
                 System.err.println("OPALDESK_TLS_STORE_ROTATE path=" + storeFile.getAbsolutePath()

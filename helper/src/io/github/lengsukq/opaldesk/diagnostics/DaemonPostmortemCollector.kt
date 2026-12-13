@@ -212,7 +212,7 @@ object DaemonPostmortemCollector {
             triggerReason = "link_to_death",
             delayMs = DEATH_FLUSH_DELAY_MS,
             force = true,
-            onDone = null,
+            onDone = { BridgeService.recoverUnexpectedDaemonDeath() },
         )
     }
 

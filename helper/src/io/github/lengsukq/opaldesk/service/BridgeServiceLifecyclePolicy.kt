@@ -41,6 +41,19 @@ object BridgeServiceLifecyclePolicy {
         }
     }
 
+    /** Bound crash recovery across repeated Binder deaths; never loop on a broken daemon. */
+    internal class RecoveryGate {
+        private var lastAttempt: Long? = null
+
+        @Synchronized
+        fun tryBegin(nowMs: Long): Boolean {
+            val last = lastAttempt
+            if (last != null && nowMs - last in 0 until 60_000L) return false
+            lastAttempt = nowMs
+            return true
+        }
+    }
+
     /**
      * Returns true when calling `Context.startForegroundService(BridgeService)` is both needed and
      * safe against Android 14–17 background FGS ANRs.

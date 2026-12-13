@@ -32,6 +32,16 @@ public class SelfSignedCertGeneratorTest {
     public TemporaryFolder tmpDir = new TemporaryFolder();
 
     @Test
+    public void testSanCertificateKeepsIdentityAcrossNetworkAddressChanges() throws Exception {
+        File store = new File(tmpDir.newFolder(), "opaldesk_tls.p12");
+        var first = SelfSignedCertGenerator.loadOrCreate(store, "OpalDesk-Test", List.of("192.168.1.10"));
+        assertTrue(first.certificate.getSubjectAlternativeNames().stream().anyMatch(e ->
+                Integer.valueOf(7).equals(e.get(0)) && "192.168.1.10".equals(e.get(1))));
+        var second = SelfSignedCertGenerator.loadOrCreate(store, "OpalDesk-Test", List.of("192.168.2.10"));
+        assertEquals(first.certFingerprintSha256, second.certFingerprintSha256);
+    }
+
+    @Test
     public void testGenerateValidX509CertAndPersistPkcs12() throws Exception {
         File p12File = new File(tmpDir.newFolder(), "opaldesk_tls.p12");
         SelfSignedCertGenerator.ServerIdentity id = SelfSignedCertGenerator.loadOrCreate(p12File, "OpalDesk-Test");

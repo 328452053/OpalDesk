@@ -64,6 +64,10 @@ public class TrustStoreManagerTest {
                 "tab-01", "Xiaomi Pad 7", token, "192.168.1.10");
         assertTrue(tokenAuth.isAuthenticated());
         assertTrue(tokenAuth.isPermanent());
+        // The fourth column records creation, not expiry; permanent device credentials
+        // remain valid across clock advancement and changes to the client's network address.
+        now.addAndGet(365L * 24 * 60 * 60 * 1000);
+        assertTrue(reloaded.verifyTokenOrCheckRateLimit("tab-01", "Xiaomi Pad", token, "192.168.2.10").isAuthenticated());
 
         // Bad/stale token falls back to NEEDS_APPROVAL instead of hard-locking out revoked clients
         TrustStoreManager.TokenVerifyResult badTok = reloaded.verifyTokenOrCheckRateLimit(
