@@ -92,23 +92,7 @@ fun DockWidgetsStripHost(
         }.getOrNull() ?: Locale.getDefault().language
         lang.equals("zh", ignoreCase = true)
     }
-    val needsTelemetry = remember(activeWidgets) {
-        activeWidgets.any { it.needsTelemetry }
-    }
-    val telemetry = rememberDockTelemetrySnapshot(enabled = needsTelemetry)
     val widgetOptions by remember(ctx) { DockWidgetOptionsStore.observe(ctx) }.collectAsState()
-    val mediaSnap by OpalMediaSessionMonitor.snapshotFlow.collectAsState()
-    val needsWeather = activeWidgets.contains(DockWidgetType.TIME_WEATHER)
-    val weatherSnap = if (needsWeather) {
-        val snapshot by remember(ctx) { WidgetWeatherRepository.observe(ctx) }.collectAsState()
-        androidx.compose.runtime.LaunchedEffect(ctx) {
-            while (true) {
-                kotlinx.coroutines.delay(30L * 60_000L)
-                WidgetWeatherRepository.refresh(ctx)
-            }
-        }
-        snapshot
-    } else remember { WidgetWeatherRepository.emptySnapshot(isZh) }
 
     var activeIndex by remember(activeWidgets) { mutableIntStateOf(0) }
     var slideDir by remember { mutableIntStateOf(1) }
@@ -208,6 +192,28 @@ fun DockWidgetsStripHost(
                 else translationX = dragOffsetPx
             },
         ) { widgetType ->
+            // Subscribe only for a visible page (including a page animating out), not the whole stack.
+            val telemetry = when (widgetType) {
+                DockWidgetType.PERF_POWER -> rememberWidgetReading(WidgetFeed.PERFORMANCE).dock
+                DockWidgetType.TIME_STATUS_COMBO -> rememberWidgetReading(WidgetFeed.STATUS).dock
+                DockWidgetType.BATTERY_CHARGE -> rememberWidgetReading(WidgetFeed.BATTERY).dock
+                DockWidgetType.TIME_WEATHER -> rememberWidgetReading(WidgetFeed.CLOCK).dock
+                DockWidgetType.NET_FPS -> rememberWidgetReading(WidgetFeed.NETWORK).dock
+                DockWidgetType.MINI_MEDIA, DockWidgetType.TALLY -> DockTelemetrySnapshot()
+            }
+            val mediaSnap = if (widgetType == DockWidgetType.MINI_MEDIA) {
+                OpalMediaSessionMonitor.snapshotFlow.collectAsState().value
+            } else null
+            val weatherSnap = if (widgetType == DockWidgetType.TIME_WEATHER) {
+                val snapshot by remember(ctx) { WidgetWeatherRepository.observe(ctx) }.collectAsState()
+                androidx.compose.runtime.LaunchedEffect(ctx) {
+                    while (true) {
+                        kotlinx.coroutines.delay(30L * 60_000L)
+                        WidgetWeatherRepository.refresh(ctx)
+                    }
+                }
+                snapshot
+            } else remember(isZh) { WidgetWeatherRepository.emptySnapshot(isZh) }
             DockWidgetCapsule(
                 type = widgetType,
                 vertical = vertical,
@@ -215,9 +221,9 @@ fun DockWidgetsStripHost(
                 height = slotH,
                 telemetry = telemetry,
                 weather = weatherSnap,
-                mediaTitle = mediaSnap.title,
-                mediaPlaying = mediaSnap.playing,
-                mediaArtworkBase64 = mediaSnap.artworkBase64,
+                mediaTitle = mediaSnap?.title.orEmpty(),
+                mediaPlaying = mediaSnap?.playing == true,
+                mediaArtworkBase64 = mediaSnap?.artworkBase64.orEmpty(),
                 isZh = isZh,
                 interactive = true,
                 reserveDotsInset = canSwipe,
@@ -896,10 +902,18 @@ private fun NetFpsCapsuleBody(
     accent: Color,
     showRefresh: Boolean,
 ) {
-    val statusText = if (showRefresh) t.refreshText else if (t.networkOnline) "ON" else "OFF"
+    val statusText = if (showRefresh) t.refreshText else when (t.networkOnline) {
+        true -> "ON"
+        false -> "OFF"
+        null -> "—"
+    }
     val downText = DockTelemetryMath.formatNetSpeed(t.rxBytesPerSec)
     val upText = DockTelemetryMath.formatNetSpeed(t.txBytesPerSec)
-    val dotColor = if (t.networkOnline) OpalPalette.AccentEmerald else OpalPalette.AccentAmber
+    val dotColor = when (t.networkOnline) {
+        true -> OpalPalette.AccentEmerald
+        false -> OpalPalette.AccentAmber
+        null -> OpalPalette.TextSecondary
+    }
     if (vertical) {
         Column(
             modifier = Modifier.fillMaxSize(),

@@ -1,14 +1,5 @@
 package io.github.lengsukq.opaldesk.widgets.renderers
 
-import android.app.ActivityManager
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import android.net.TrafficStats
-import android.os.BatteryManager
-import android.os.Environment
-import android.os.StatFs
-import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -43,7 +34,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -55,12 +45,11 @@ import io.github.lengsukq.opaldesk.ui.OpalPalette
 import io.github.lengsukq.opaldesk.ui.OpalText
 import io.github.lengsukq.opaldesk.widgets.DesktopWidgetInstance
 import io.github.lengsukq.opaldesk.widgets.DockTelemetryMath
-import io.github.lengsukq.opaldesk.widgets.readBatteryPowerWatts
+import io.github.lengsukq.opaldesk.widgets.WidgetFeed
+import io.github.lengsukq.opaldesk.widgets.rememberWidgetReading
 import io.github.lengsukq.opaldesk.widgets.WidgetSizeClass
 import io.github.lengsukq.opaldesk.widgets.options
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.PI
@@ -72,21 +61,6 @@ import kotlin.math.sin
 // System Performance Monitor Widget
 // ---------------------------------------------------------------------------
 
-private data class SystemMonitorSample(
-    val ramPercent: Float = 0f,
-    val ramUsedGb: Float = 0f,
-    val ramTotalGb: Float = 0f,
-    val storagePercent: Float = 0f,
-    val storageUsedGb: Float = 0f,
-    val storageTotalGb: Float = 0f,
-    val rxBytesPerSec: Long = 0L,
-    val txBytesPerSec: Long = 0L,
-    val batteryTempC: Float = 0f,
-    val batteryLevel: Int = 100,
-    val batteryPowerWatts: Float = Float.NaN,
-    val isCharging: Boolean = false,
-)
-
 @Composable
 fun SystemMonitorWidgetContent(
     instance: DesktopWidgetInstance,
@@ -94,47 +68,16 @@ fun SystemMonitorWidgetContent(
     isZh: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val ctx = LocalContext.current
     val colors = LocalOpalColors.current
-    var sample by remember(instance.id) { mutableStateOf(SystemMonitorSample()) }
+    val stats = rememberWidgetReading(WidgetFeed.MONITOR, instance.options().optInt("sampleSeconds", 5))
+    val sample = stats.dock
+    val gib = 1024f * 1024f * 1024f
 
-    val sampleSeconds = instance.options().optInt("sampleSeconds",5).coerceIn(2,30)
-    LaunchedEffect(ctx, instance.id, sampleSeconds) {
-        var prevRx = safeTrafficBytes { TrafficStats.getTotalRxBytes() }
-        var prevTx = safeTrafficBytes { TrafficStats.getTotalTxBytes() }
-        var prevTimeMs = SystemClock.elapsedRealtime()
-
-        while (true) {
-            val next = withContext(Dispatchers.IO) {
-                val nowMs = SystemClock.elapsedRealtime()
-                val curRx = safeTrafficBytes { TrafficStats.getTotalRxBytes() }
-                val curTx = safeTrafficBytes { TrafficStats.getTotalTxBytes() }
-                val dtSec = ((nowMs - prevTimeMs).coerceAtLeast(250L)) / 1000.0
-                val rxRate = if (curRx >= 0L && prevRx >= 0L && curRx >= prevRx) {
-                    ((curRx - prevRx) / dtSec).toLong()
-                } else {
-                    0L
-                }
-                val txRate = if (curTx >= 0L && prevTx >= 0L && curTx >= prevTx) {
-                    ((curTx - prevTx) / dtSec).toLong()
-                } else {
-                    0L
-                }
-                prevRx = curRx
-                prevTx = curTx
-                prevTimeMs = nowMs
-                collectSystemMetrics(ctx, rxRate, txRate)
-            }
-            sample = next
-            delay(sampleSeconds * 1000L)
-        }
-    }
-
-    val ramColor = metricTintColor(sample.ramPercent, colors.accentCyan, colors.accentAmber, colors.accentDanger)
-    val storageColor = metricTintColor(sample.storagePercent, colors.accentEmerald, colors.accentAmber, colors.accentDanger)
+    val ramColor = metricTintColor(stats.memory.fraction, colors.accentCyan, colors.accentAmber, colors.accentDanger)
+    val storageColor = metricTintColor(stats.storage.fraction, colors.accentEmerald, colors.accentAmber, colors.accentDanger)
     val tempColor = when {
-        sample.batteryTempC >= 42f -> colors.accentDanger
-        sample.batteryTempC >= 37f -> colors.accentAmber
+        sample.tempCelsius >= 42f -> colors.accentDanger
+        sample.tempCelsius >= 37f -> colors.accentAmber
         else -> colors.accentBlue
     }
     val isCompact = sizeClass == WidgetSizeClass.COMPACT
@@ -172,17 +115,17 @@ fun SystemMonitorWidgetContent(
                 )
                 WidgetGlassBadge(
                     text = buildString {
-                        if (sample.batteryPowerWatts.isFinite()) {
-                            append(DockTelemetryMath.formatWatts(sample.batteryPowerWatts, sample.isCharging))
+                        if (sample.powerWatts.isFinite()) {
+                            append(DockTelemetryMath.formatWatts(sample.powerWatts, sample.isCharging))
                             append(" · ")
                         }
-                        if (sample.batteryTempC > 0f) {
-                            append(String.format(Locale.US, if (isCompact) "%.0f°" else "%.1f°C", sample.batteryTempC))
+                        if (sample.tempCelsius.isFinite()) {
+                            append(String.format(Locale.US, if (isCompact) "%.0f°" else "%.1f°C", sample.tempCelsius))
                         } else {
-                            append("${sample.batteryLevel}%")
+                            append(sample.batteryText)
                         }
                     },
-                    accent = if (sample.batteryPowerWatts.isFinite() && sample.isCharging) colors.accentEmerald else tempColor,
+                    accent = if (sample.powerWatts.isFinite() && sample.isCharging) colors.accentEmerald else tempColor,
                 )
             }
 
@@ -200,11 +143,11 @@ fun SystemMonitorWidgetContent(
                 horizontalArrangement = Arrangement.SpaceEvenly,
             ) {
                 LiquidArcGauge(
-                    progress = sample.ramPercent,
-                    valueText = "${(sample.ramPercent * 100f).roundToInt()}%",
+                    progress = stats.memory.fraction,
+                    valueText = if (stats.memory.known) "${(stats.memory.fraction * 100f).roundToInt()}%" else "—",
                     label = if (isZh) "内存" else "RAM",
-                    sublabel = if (!isCompact && sample.ramTotalGb > 0f) {
-                        String.format(Locale.US, "%.1f/%.0fG", sample.ramUsedGb, sample.ramTotalGb)
+                    sublabel = if (!isCompact && stats.memory.known) {
+                        String.format(Locale.US, "%.1f/%.0fG", stats.memory.used / gib, stats.memory.total / gib)
                     } else {
                         null
                     },
@@ -212,11 +155,11 @@ fun SystemMonitorWidgetContent(
                     gaugeSize = gaugeSize,
                 )
                 LiquidArcGauge(
-                    progress = sample.storagePercent,
-                    valueText = "${(sample.storagePercent * 100f).roundToInt()}%",
+                    progress = stats.storage.fraction,
+                    valueText = if (stats.storage.known) "${(stats.storage.fraction * 100f).roundToInt()}%" else "—",
                     label = if (isZh) "存储" else "Disk",
-                    sublabel = if (!isCompact && sample.storageTotalGb > 0f) {
-                        String.format(Locale.US, "%.0f/%.0fG", sample.storageUsedGb, sample.storageTotalGb)
+                    sublabel = if (!isCompact && stats.storage.known) {
+                        String.format(Locale.US, "%.0f/%.0fG", stats.storage.used / gib, stats.storage.total / gib)
                     } else {
                         null
                     },
@@ -224,12 +167,12 @@ fun SystemMonitorWidgetContent(
                     gaugeSize = gaugeSize,
                 )
                 if (isExpanded) {
-                    val tempNorm = ((sample.batteryTempC - 20f) / 30f).coerceIn(0f, 1f)
+                    val tempNorm = if (sample.tempCelsius.isFinite()) ((sample.tempCelsius - 20f) / 30f).coerceIn(0f, 1f) else 0f
                     LiquidArcGauge(
                         progress = tempNorm,
-                        valueText = String.format(Locale.US, "%.0f°", sample.batteryTempC),
+                        valueText = if (sample.tempCelsius.isFinite()) String.format(Locale.US, "%.0f°", sample.tempCelsius) else "—",
                         label = if (isZh) "电池温度" else "Temp",
-                        sublabel = "${sample.batteryLevel}%",
+                        sublabel = sample.batteryText,
                         accent = tempColor,
                         gaugeSize = gaugeSize,
                     )
@@ -384,74 +327,9 @@ private fun LiquidArcGauge(
     }
 }
 
-private fun collectSystemMetrics(
-    context: Context,
-    rxBytesPerSec: Long,
-    txBytesPerSec: Long,
-): SystemMonitorSample {
-    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-    val memInfo = ActivityManager.MemoryInfo()
-    am?.getMemoryInfo(memInfo)
-    val totalMem = memInfo.totalMem.coerceAtLeast(1L)
-    val usedMem = (totalMem - memInfo.availMem).coerceIn(0L, totalMem)
-    val ramPct = (usedMem.toDouble() / totalMem.toDouble()).toFloat().coerceIn(0f, 1f)
-    val gib = 1024f * 1024f * 1024f
-
-    var storagePct = 0f
-    var storageUsedGb = 0f
-    var storageTotalGb = 0f
-    runCatching {
-        val stat = StatFs(Environment.getDataDirectory().path)
-        val totalBytes = stat.totalBytes.coerceAtLeast(1L)
-        val availBytes = stat.availableBytes.coerceIn(0L, totalBytes)
-        val usedBytes = totalBytes - availBytes
-        storagePct = (usedBytes.toDouble() / totalBytes.toDouble()).toFloat().coerceIn(0f, 1f)
-        storageUsedGb = usedBytes / gib
-        storageTotalGb = totalBytes / gib
-    }
-
-    var tempC = 0f
-    var levelPct = 100
-    var powerWatts = Float.NaN
-    var isCharging = false
-    runCatching {
-        val batteryIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        if (batteryIntent != null) {
-            powerWatts = readBatteryPowerWatts(context, batteryIntent)
-            val status = batteryIntent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
-            isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
-                status == BatteryManager.BATTERY_STATUS_FULL
-            val tempTenths = batteryIntent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0)
-            if (tempTenths > 0) tempC = tempTenths / 10f
-            val level = batteryIntent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-            val scale = batteryIntent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
-            if (level >= 0) levelPct = ((level * 100f) / scale).roundToInt().coerceIn(0, 100)
-        }
-    }
-
-    return SystemMonitorSample(
-        ramPercent = ramPct,
-        ramUsedGb = usedMem / gib,
-        ramTotalGb = totalMem / gib,
-        storagePercent = storagePct,
-        storageUsedGb = storageUsedGb,
-        storageTotalGb = storageTotalGb,
-        rxBytesPerSec = rxBytesPerSec,
-        txBytesPerSec = txBytesPerSec,
-        batteryTempC = tempC,
-        batteryLevel = levelPct,
-        batteryPowerWatts = powerWatts,
-        isCharging = isCharging,
-    )
-}
-
-private fun safeTrafficBytes(reader: () -> Long): Long = runCatching {
-    val value = reader()
-    if (value == TrafficStats.UNSUPPORTED.toLong() || value < 0L) -1L else value
-}.getOrDefault(-1L)
-
 private fun formatNetRate(bytesPerSec: Long): String {
-    val safe = bytesPerSec.coerceAtLeast(0L)
+    if (bytesPerSec < 0) return "—"
+    val safe = bytesPerSec
     return when {
         safe >= 1024L * 1024L -> String.format(Locale.US, "%.1f MB/s", safe / (1024.0 * 1024.0))
         safe >= 1024L -> String.format(Locale.US, "%.0f KB/s", safe / 1024.0)
