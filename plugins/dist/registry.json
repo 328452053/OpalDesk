@@ -23,11 +23,11 @@
     },
     {
       "id": "carplay",
-      "version": "0.2.1",
-      "versionCode": 2001,
+      "version": "0.2.2",
+      "versionCode": 2002,
       "hostApi": 3,
       "abi": "any",
-      "payloadSha256": "ef224913a5d44d4a2974bbc4ad79e3b5bfad453315e40b272859a69e6472a45d",
+      "payloadSha256": "004449ec58d7b42c42b9967ae2f86e0d34734e00c33e9b060a80ee702656adf4",
       "path": "carplay/opaldesk-carplay.oplugin",
       "manifest": "carplay/opaldesk-carplay.oplugin.manifest"
     },

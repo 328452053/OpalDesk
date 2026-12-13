@@ -82,8 +82,8 @@ internal fun NearbyVehicles(installed: Set<Id>, zh: Boolean, choose: (VehicleCan
             MacGlassSectionCard(modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth()) {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OpalText(if (zh) "发现可能的车机" else "Possible receivers nearby")
-                    OpalText(if (zh) "请在驻车时确认设备。蓝牙音响也可能出现在这里，CarPlay 无线连接还需要可信证书指纹。"
-                        else "Confirm while parked. Car audio may also appear. Wireless CarPlay requires a trusted certificate fingerprint.")
+                    OpalText(if (zh) "请在驻车时确认设备。蓝牙音响也可能出现在这里，CarPlay 需要验证车机身份。"
+                        else "Confirm while parked. Car audio may also appear. CarPlay requires receiver identity verification.")
                     candidates.values.forEach { peer ->
                         val title = if (peer.plugin == Id.CARPLAY) "CarPlay" else "ICCOA"
                         val action = if (!peer.needsBond) "" else if (zh) " · 去配对" else " · Pair"
