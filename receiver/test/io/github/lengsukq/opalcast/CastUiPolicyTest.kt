@@ -24,6 +24,8 @@ class CastUiPolicyTest {
     @Test fun toolbarAdaptsToViewportAndTextSize() {
         assertTrue(compactCastToolbar(360f, 1f))
         assertFalse(compactCastToolbar(960f, 1f))
-        assertTrue(compactCastToolbar(960f, 1.5f))
+        assertFalse(compactCastToolbar(960f, 1.5f))
+        assertFalse(compactCastToolbar(600f, 1f))
+        assertTrue(compactCastToolbar(440f, 1.5f))
     }
 }

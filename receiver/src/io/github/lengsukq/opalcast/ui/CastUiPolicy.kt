@@ -18,4 +18,4 @@ internal fun castDeviceKey(host: String, port: Int, verifiedFingerprint: String?
     verifiedFingerprint?.takeIf { it.isNotBlank() } ?: CastTargetGate.endpoint(host, port)
 
 internal fun compactCastToolbar(widthDp: Float, fontScale: Float) =
-    widthDp < 780f * fontScale.coerceAtLeast(1f)
+    widthDp < 420f || (fontScale >= 1.3f && widthDp < 480f)

@@ -59,6 +59,22 @@ internal fun BridgeClient.setExternalDisplayModeAsyncImpl(
     }
 }
 
+internal fun BridgeClient.syncSlotDisplayPrefsSync(svc: IBinder, profile: WorkspaceProfileConfig) {
+    val prefs = profile.displayPreferences
+    transact(svc, BridgeProtocol.Tx.UPDATE_DISPLAY_PREFS, oneway = false, writeArgs = { d ->
+        d.writeInt(profile.targetFps)
+        d.writeInt(profile.windowDpiScalePct)
+        prefs.windowSupersampleMode?.let { d.writeInt(it) }
+    }) { it.readInt() }
+    syncSlotCastPrefsSync(svc, profile)
+}
+
+internal fun BridgeClient.syncSlotCastPrefsSync(svc: IBinder, profile: WorkspaceProfileConfig) {
+    val prefs = profile.displayPreferences
+    transact(svc, BridgeProtocol.Tx.SET_CAST_AUDIO_BITRATE, oneway = false, writeArgs = { d -> d.writeInt(prefs.audioBitrate) }) { it.readInt() }
+    transact(svc, BridgeProtocol.Tx.SET_PSEUDO_BLACKOUT_MODE, oneway = false, writeArgs = { d -> d.writeInt(if (prefs.pseudoBlackout) 1 else 0) }) { it.readInt() }
+}
+
 internal fun BridgeClient.updateMouseTouchCompatibilityAsyncImpl(enabled: Boolean) {
     ioExec.execute {
         val svc = getService() ?: return@execute
@@ -106,6 +122,12 @@ internal fun BridgeClient.setHostScreenPowerAsyncImpl(screenOn: Boolean, onDone:
         val start = android.os.SystemClock.elapsedRealtime()
         OpalLogStore.i("ScreenPower", "request on=$screenOn daemon=${svc != null} previouslyOff=${_statusFlow.value.hostScreenOff} cast=${_remoteStatusFlow.value.connected}")
         val ok = if (svc != null) {
+            // Read the current slot preference at execution time, before any blackout request.
+            if (!screenOn) {
+                transact(svc, BridgeProtocol.Tx.SET_PSEUDO_BLACKOUT_MODE, oneway = false, writeArgs = { d ->
+                    d.writeInt(if (ProfileConfigStore.workingConfig.displayPreferences.pseudoBlackout) 1 else 0)
+                }) { it.readInt() }
+            }
             transact(
                 svc,
                 BridgeProtocol.Tx.SET_HOST_SCREEN_POWER,
@@ -147,21 +169,11 @@ internal fun BridgeClient.updateDisplayPrefsAsyncImpl(
         ctx = appContext,
         targetFps = targetFps,
         windowDpiScalePct = windowDpiScalePct,
+        windowSupersampleMode = windowSupersampleMode,
     )
-    ioExec.execute {
+    desktopControlExec.execute {
         val svc = getService() ?: return@execute
-        transact(
-            svc,
-            BridgeProtocol.Tx.UPDATE_DISPLAY_PREFS,
-            oneway = false,
-            writeArgs = { d ->
-                d.writeInt(targetFps)
-                d.writeInt(windowDpiScalePct)
-                if (windowSupersampleMode >= 0) {
-                    d.writeInt(windowSupersampleMode)
-                }
-            },
-        ) { it.readInt() }
+        syncSlotDisplayPrefsSync(svc, ProfileConfigStore.workingConfig)
         refreshStatus()
         refreshSceneSnapshot()
     }
@@ -260,10 +272,13 @@ internal fun BridgeClient.syncProfileToDaemonAsyncImpl(
     profile: WorkspaceProfileConfig,
     onDone: (() -> Unit)?,
 ) {
-    ioExec.execute {
+    val revision = ProfileConfigStore.stateFlow.value.loadRevision
+    desktopControlExec.execute {
+        val current = ProfileConfigStore.stateFlow.value
+        if (current.loadRevision != revision || current.activeSlotId != profile.id) return@execute
         val svc = getService()
         if (svc != null) {
-            syncProfileToDaemonSync(svc, profile)
+            syncProfileToDaemonSync(svc, current.workingConfig)
             refreshStatus()
             refreshSceneSnapshot()
         }
@@ -440,15 +455,7 @@ internal fun BridgeClient.syncProfileToDaemonSync(
             d.writeInt(-1)
         },
     ) { it.readInt() }
-    transact(
-        svc,
-        BridgeProtocol.Tx.UPDATE_DISPLAY_PREFS,
-        oneway = false,
-        writeArgs = { d ->
-            d.writeInt(profile.targetFps)
-            d.writeInt(profile.windowDpiScalePct)
-        },
-    ) { it.readInt() }
+    syncSlotDisplayPrefsSync(svc, profile)
     // Reconnection must not replace the daemon's newer persisted window memory
     // with the last explicitly saved slot. Explicit slot switches still apply
     // their saved bounds, without dropping entries absent from the slot.
