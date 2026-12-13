@@ -109,4 +109,15 @@ public class OfficialPluginVerifierTest {
         assertThrows(GeneralSecurityException.class, () -> verifyArtifact(record, new ByteArrayInputStream(new byte[]{97})));
         assertThrows(IOException.class, () -> verifyArtifact(record, new ByteArrayInputStream(new byte[]{97, 98, 99, 100})));
     }
+
+    @Test public void signedApiMustMatchLoadedEntryWithinRegisteredRange() {
+        for (Id id : Id.values()) {
+            for (int api = id.minApi; api <= id.hostApi; api++) {
+                org.junit.Assert.assertTrue(id.matchesEntryApi(api, api));
+                org.junit.Assert.assertFalse(id.matchesEntryApi(api, api + 1));
+            }
+            org.junit.Assert.assertFalse(id.matchesEntryApi(id.hostApi + 1, id.hostApi + 1));
+            org.junit.Assert.assertFalse(id.matchesEntryApi(0, 0));
+        }
+    }
 }

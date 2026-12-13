@@ -50,8 +50,6 @@ import io.github.lengsukq.opaldesk.ui.desktopPanelEntrance
 import io.github.lengsukq.opaldesk.ui.desktopMotionClick
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.runtime.key
 import androidx.compose.ui.res.stringResource
@@ -109,20 +107,12 @@ private fun NotificationAppIcon(
     iconSize: Dp,
     modifier: Modifier = Modifier,
 ) {
-    val ctx = LocalContext.current
-    val pkg = item.packageName
-    var bitmap by remember(pkg) { mutableStateOf<ImageBitmap?>(AppCatalogRepository.getCachedIcon(pkg)) }
-    LaunchedEffect(ctx, pkg) {
-        if (bitmap == null && pkg.isNotBlank()) {
-            bitmap = AppCatalogRepository.loadAppIconAsync(ctx, pkg)
-        }
-    }
+    val icon = rememberCatalogAppIcon(item.packageName)
     val shape = RoundedCornerShape(iconSize * 0.28f)
     Box(
         modifier = modifier.size(iconSize).clip(shape),
         contentAlignment = Alignment.Center,
     ) {
-        val icon = bitmap
         if (icon != null) {
             Image(
                 bitmap = icon,

@@ -2,7 +2,6 @@ package io.github.lengsukq.opaldesk.daemon.platform;
 
 import android.content.ComponentName;
 import android.content.Intent;
-import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.hardware.display.VirtualDisplay;
 import android.os.Build;
@@ -54,15 +53,15 @@ public final class AndroidDisplayDriver
         }
     }
 
-    private final AndroidServices services;
-    private final TaskApiAdapter taskApi;
+    final AndroidServices services;
+    final TaskApiAdapter taskApi;
     private final VirtualDisplayStatusBarInset statusBarInset;
-    private final TaskLocalStatusInset taskLocalStatusInset;
-    private final Map<Integer, Integer> ownedDisplayWidths = new ConcurrentHashMap<>();
+    final TaskLocalStatusInset taskLocalStatusInset;
+    final Map<Integer, Integer> ownedDisplayWidths = new ConcurrentHashMap<>();
     private final AppOrientationCompatHelper orientationCompat;
-    private final Map<Integer, Boolean> trustedByDisplayId = new ConcurrentHashMap<>();
+    final Map<Integer, Boolean> trustedByDisplayId = new ConcurrentHashMap<>();
     private volatile int desiredWindowImePolicy = BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
-    private volatile PerDisplayInputRouter inputRouter;
+    volatile PerDisplayInputRouter inputRouter;
     private volatile Runnable allSurfacesDetachedListener;
     private volatile VirtualDisplayProvider customVirtualDisplayProvider;
 
@@ -243,91 +242,10 @@ public final class AndroidDisplayDriver
 
     @Override
     public boolean resizeAndVerify(Object handle, int width, int height, int dpi) {
-        if (!(handle instanceof VirtualDisplay)) return false;
-        VirtualDisplay vd = (VirtualDisplay) handle;
-        Display disp = vd.getDisplay();
-        Surface savedSurface = vd.getSurface();
-        int displayId = (disp != null) ? disp.getDisplayId() : -1;
-        try {
-            PerDisplayInputRouter router = inputRouter;
-            if (router != null && !displayMatchesSpec(disp, width, height, dpi)) {
-                router.cancelMotionsForDisplay(displayId);
-            }
-            VirtualDisplayResizeCoordinator.ResizeOutcome outcome =
-                    VirtualDisplayResizeCoordinator.performResize(
-                            Build.VERSION.SDK_INT,
-                            width,
-                            height,
-                            dpi,
-                            new VirtualDisplayResizeCoordinator.ResizeAdapter() {
-                                @Override
-                                public boolean hasValidAttachedSurface() {
-                                    return savedSurface != null && savedSurface.isValid();
-                                }
-
-                                @Override
-                                public boolean matchesTargetSpec(int targetW, int targetH, int targetDpi) {
-                                    return displayMatchesSpec(disp, targetW, targetH, targetDpi);
-                                }
-
-                                @Override
-                                public void detachSurface() {
-                                    vd.setSurface(null);
-                                }
-
-                                @Override
-                                public boolean isDisplayStateOff() {
-                                    return disp != null && disp.getState() == Display.STATE_OFF;
-                                }
-
-                                @Override
-                                public void applyResize(int targetW, int targetH, int targetDpi) {
-                                    vd.resize(targetW, targetH, targetDpi);
-                                }
-
-                                @Override
-                                public void reattachSurface() {
-                                    if (savedSurface != null && savedSurface.isValid()) {
-                                        vd.setSurface(savedSurface);
-                                    }
-                                }
-
-                                @Override
-                                public void sleepMs(long ms) {
-                                    if (ms > 0L) {
-                                        SystemClock.sleep(ms);
-                                    }
-                                }
-
-                                @Override
-                                public long uptimeMs() {
-                                    return SystemClock.uptimeMillis();
-                                }
-                            });
-            if (outcome.usedOffSurfacePath) {
-                System.out.println("OPALDESK_VD_RESIZE_OFF_SURFACE displayId=" + displayId
-                        + " size=" + width + "x" + height + "@" + dpi + "dpi"
-                        + " off=" + outcome.observedStateOff + "(" + outcome.stateOffElapsedMs + "ms)"
-                        + " spec=" + outcome.observedTargetSpec + "(" + outcome.resizeAppliedElapsedMs + "ms)");
-            }
-            long deadline = SystemClock.uptimeMillis() + 64L;
-            while (!displayMatchesSpec(disp, width, height, dpi) && SystemClock.uptimeMillis() < deadline) {
-                SystemClock.sleep(4L);
-            }
-            boolean verified = displayMatchesSpec(disp, width, height, dpi);
-            if (verified && trustedByDisplayId.containsKey(displayId)) {
-                services.verifyVirtualDisplayDecorPolicy(displayId);
-                ownedDisplayWidths.put(displayId, width);
-                taskLocalStatusInset.resize(displayId, width);
-            }
-            return verified;
-        } catch (RuntimeException e) {
-            System.err.println("OPALDESK_VD_RESIZE_WARN: " + e.getMessage());
-            return false;
-        }
+        return DisplayResize.resizeAndVerify(this, handle, width, height, dpi);
     }
 
-    private static boolean displayMatchesSpec(Display disp, int width, int height, int dpi) {
+    static boolean displayMatchesSpec(Display disp, int width, int height, int dpi) {
         if (disp == null) return false;
         try {
             Display.Mode mode = disp.getMode();
@@ -411,48 +329,12 @@ public final class AndroidDisplayDriver
 
     @Override
     public boolean supportsIndependentLaunch(String pkg, String cls, int userId) {
-        // If metadata cannot be verified for the target user, fail closed.
-        try {
-            Intent intent = resolveSafeLaunchIntent(pkg, cls, userId);
-            if (intent == null || intent.getComponent() == null || userId != 0) return false;
-            android.content.pm.ActivityInfo info = services.context.getPackageManager().getActivityInfo(intent.getComponent(), 0);
-            return (info.launchMode == android.content.pm.ActivityInfo.LAUNCH_MULTIPLE ||
-                    info.launchMode == android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP)
-                    && info.documentLaunchMode != android.content.pm.ActivityInfo.DOCUMENT_LAUNCH_NEVER
-                    && info.documentLaunchMode != android.content.pm.ActivityInfo.DOCUMENT_LAUNCH_INTO_EXISTING;
-        } catch (Exception e) { return false; }
+        return DisplayResize.supportsIndependentLaunch(this, pkg, cls, userId);
     }
 
     @Override
     public int launchIndependentFullscreenApp(String pkg, String cls, int userId, int displayId, int ownedTaskId) {
-        if (displayId <= 0 || PackagePolicy.isBlockedWindowPkg(pkg)) return CompositorEngine.LAUNCH_REJECTED;
-        int existing = taskApi.findExactTaskOnDisplay(displayId, pkg, userId);
-        if (existing > 0 && (ownedTaskId <= 0 || existing == ownedTaskId)) {
-            focusConfirmedLaunchTarget(displayId, pkg, userId, existing);
-            return existing;
-        }
-        if (ownedTaskId > 0) {
-            TaskApiAdapter.TaskCandidate owned = taskApi.inspectTaskById(ownedTaskId);
-            if (owned != null && owned.displayId != displayId) {
-                if (!taskApi.matchesTaskIdentity(ownedTaskId, pkg, userId)) return CompositorEngine.LAUNCH_REJECTED;
-                taskApi.moveRootTaskToDisplay(ownedTaskId, displayId);
-                if (taskApi.findExactTaskOnDisplay(displayId, pkg, userId) == ownedTaskId) return ownedTaskId;
-                return CompositorEngine.LAUNCH_REJECTED;
-            }
-        }
-        if (!supportsIndependentLaunch(pkg, cls, userId)) return CompositorEngine.LAUNCH_REJECTED;
-        Intent intent = resolveSafeLaunchIntent(pkg, cls, userId);
-        if (intent == null) return CompositorEngine.LAUNCH_REJECTED;
-        // Never recycle another package task, use CLEAR_TASK, or fall back to global task lookup.
-        intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
-        Bundle opts = TaskApiAdapter.makeFullscreenLaunchOptions(displayId).toBundle();
-        if (!startActivityWithAmFallback(intent, opts, displayId, false, userId)) return CompositorEngine.LAUNCH_REJECTED;
-        for (int i = 0; i < 10; i++) {
-            int task = taskApi.findExactTaskOnDisplay(displayId, pkg, userId);
-            if (task > 0) { focusConfirmedLaunchTarget(displayId, pkg, userId, task); return task; }
-            SystemClock.sleep(50L);
-        }
-        return CompositorEngine.LAUNCH_REJECTED;
+        return DisplayResize.launchIndependentFullscreenApp(this, pkg, cls, userId, displayId, ownedTaskId);
     }
 
     @Override
@@ -650,7 +532,7 @@ public final class AndroidDisplayDriver
      * created empty virtual display to global top focus: Display 0 can otherwise lose its
      * focused window while the new app is still starting. Input routing can focus it later.
      */
-    private void focusConfirmedLaunchTarget(int displayId, String pkg, int userId, int taskId) {
+    void focusConfirmedLaunchTarget(int displayId, String pkg, int userId, int taskId) {
         if (taskId <= 0) return;
         int visibleTaskId = taskApi.findTopVisibleTaskIdOnDisplay(displayId, pkg, userId);
         if (TaskLaunchPolicy.shouldPromoteLaunchedDisplay(taskId, visibleTaskId,
@@ -675,7 +557,7 @@ public final class AndroidDisplayDriver
      * {@code am start [--user <userId>] --display <id> --windowingMode 1} if an OEM ROM rejects
      * direct hidden-API Binder calls.
      */
-    private boolean startActivityWithAmFallback(
+    boolean startActivityWithAmFallback(
             Intent launchIntent, Bundle launchOpts, int displayId, boolean clearTask, int userId) {
         return services.startActivityAsShellWithAmFallback(launchIntent, launchOpts, displayId, clearTask, userId);
     }
@@ -835,7 +717,7 @@ public final class AndroidDisplayDriver
         }
     }
 
-    private Intent resolveSafeLaunchIntent(String pkg, String cls, int userId) {
+    Intent resolveSafeLaunchIntent(String pkg, String cls, int userId) {
         ResolvedLaunchIntent info = resolveLaunchIntentInfo(pkg, cls, userId);
         return (info != null) ? info.intent : null;
     }

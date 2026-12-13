@@ -41,4 +41,20 @@ public class OpalCastWireContractTest {
         }
         assertTrue(count > 0);
     }
+
+    @Test public void rejectPartialFramesAndOversizeBeforeAllocation() throws Exception {
+        byte[] bytes = new byte[OpalCastProtocol.HEADER_SIZE + 1];
+        OpalCastProtocol.encodeHeader(bytes, 255, 255, 1, Long.MAX_VALUE);
+        for (int n = 1; n < bytes.length; n++) {
+            var truncated = new ByteArrayInputStream(bytes, 0, n);
+            assertThrows(java.io.IOException.class, () -> OpalCastProtocol.readFrame(truncated));
+        }
+        var unknown = OpalCastProtocol.readFrame(new ByteArrayInputStream(bytes));
+        assertEquals(255, unknown.type);
+        assertEquals(255, unknown.flags);
+        assertEquals(Long.MAX_VALUE, unknown.timestampUs);
+        java.nio.ByteBuffer.wrap(bytes).putInt(6, OpalCastProtocol.MAX_PAYLOAD_LEN + 1);
+        assertThrows(OpalCastProtocol.ProtocolException.class,
+                () -> OpalCastProtocol.readFrame(new ByteArrayInputStream(bytes)));
+    }
 }

@@ -10,7 +10,7 @@ internal fun BridgeClient.fetchInputBindingsSyncImpl(): List<InputBindingRule> {
     val svc = getService() ?: return _inputBindingsFlow.value
     val json = transact(
         svc,
-        BridgeProtocol.TX_GET_INPUT_BINDINGS,
+        BridgeProtocol.Tx.GET_INPUT_BINDINGS,
         oneway = false,
         writeArgs = {},
     ) { reply ->
@@ -49,7 +49,7 @@ internal fun BridgeClient.saveInputBindingsAsyncImpl(
         }
         val res = transact(
             svc,
-            BridgeProtocol.TX_SET_INPUT_BINDINGS,
+            BridgeProtocol.Tx.SET_INPUT_BINDINGS,
             oneway = false,
             writeArgs = { d -> d.writeString(payload) },
         ) { reply ->
@@ -80,7 +80,7 @@ internal fun BridgeClient.resetInputBindingsAsyncImpl(
         }
         val res = transact(
             svc,
-            BridgeProtocol.TX_SET_INPUT_BINDINGS,
+            BridgeProtocol.Tx.SET_INPUT_BINDINGS,
             oneway = false,
             writeArgs = { d -> d.writeString("") },
         ) { reply ->
@@ -111,7 +111,7 @@ internal fun BridgeClient.controlInputBindingCaptureAsyncImpl(
         }
         val res = transact(
             svc,
-            BridgeProtocol.TX_INPUT_BINDING_CAPTURE,
+            BridgeProtocol.Tx.INPUT_BINDING_CAPTURE,
             oneway = false,
             writeArgs = { d -> d.writeInt(op) },
         ) { reply ->

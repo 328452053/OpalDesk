@@ -41,6 +41,11 @@ public final class OfficialPluginVerifier {
         public final int minApi, hostApi, maxDownloadBytes;
         public final boolean localOnly;
 
+        /** Runtime entry, signed package and registered host range must agree. */
+        public boolean matchesEntryApi(int signedApi, int entryApi) {
+            return supportsApi(this, signedApi) && signedApi == entryApi;
+        }
+
         Id(String value, String abi, int minApi, int hostApi, int maxDownloadBytes,
                 String nativeLibrary, String entry, boolean localOnly, String connector) {
             this.value = value;

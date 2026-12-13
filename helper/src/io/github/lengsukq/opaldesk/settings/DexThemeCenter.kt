@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.compositor.WorkspaceUiState
+import io.github.lengsukq.opaldesk.compositor.rememberCatalogAppIcon
 import io.github.lengsukq.opaldesk.prefs.*
 import io.github.lengsukq.opaldesk.ui.*
 import kotlinx.coroutines.Dispatchers
@@ -67,11 +68,7 @@ internal fun DexThemeCenter(isZh: Boolean, uiState: WorkspaceUiState, onPickCust
         subtitle = if (isZh) "桌面、Dock 与应用列表实时同步" else "Live across desktop, Dock and launcher") {
         val iconLabels = if (isZh) listOf("原生", "统一圆角", "单色") else listOf("Native", "Rounded", "Monochrome")
         val sampleApps = remember(uiState.allApps) { uiState.allApps.filter { it.userId == 0 }.take(3) }
-        val sampleIcons by produceState<List<androidx.compose.ui.graphics.ImageBitmap>>(emptyList(), sampleApps) {
-            value = withContext(Dispatchers.IO) {
-                sampleApps.mapNotNull { io.github.lengsukq.opaldesk.compositor.AppCatalogRepository.getAppIcon(ctx, it.pkg, it.userId, it.profileType) }
-            }
-        }
+        val sampleIcons = sampleApps.mapNotNull { rememberCatalogAppIcon(it.pkg, it.userId, it.profileType) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DesktopIconStyle.entries.forEach { style ->
                 ThemePreviewTile(iconLabels[style.ordinal], style == config.iconStyle, Modifier.weight(1f), onClick = {

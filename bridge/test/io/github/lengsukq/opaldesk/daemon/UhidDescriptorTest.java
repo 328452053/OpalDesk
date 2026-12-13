@@ -2,7 +2,7 @@ package io.github.lengsukq.opaldesk.daemon;
 
 import android.view.KeyEvent;
 
-import io.github.lengsukq.opaldesk.daemon.stream.UhidProtocol;
+import io.github.lengsukq.opaldesk.daemon.input.UhidProtocol;
 
 import org.junit.Test;
 

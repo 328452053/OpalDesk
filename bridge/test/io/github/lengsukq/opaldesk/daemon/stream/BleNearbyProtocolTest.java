@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk.daemon.stream;
 
+import io.github.lengsukq.opaldesk.daemon.security.HotspotAuthenticator;
+
 import io.github.lengsukq.opaldesk.daemon.security.TrustStoreManager;
 import io.github.lengsukq.opaldesk.daemon.util.CryptoHex;
 
@@ -91,26 +93,26 @@ public class BleNearbyProtocolTest {
         String expectedHmac = CryptoHex.toHex(refMac.doFinal(
                 ("OPAL_HOTSPOT_V1:mac-pro-01:aabbccdd00112233445566778899eeff").getBytes(StandardCharsets.UTF_8)));
 
-        String computed = BleNearbyProtocol.computeHotspotHmacHex(authToken, "  mac-pro-01 ", nonceHex);
+        String computed = HotspotAuthenticator.computeHotspotHmacHex(authToken, "  mac-pro-01 ", nonceHex);
         assertEquals(64, computed.length());
         assertEquals(expectedHmac, computed);
-        assertEquals(expectedHmac, BleNearbyProtocol.computeHotspotHmacFromTokenHashHex(tokenSha256, clientId, nonceHex));
+        assertEquals(expectedHmac, HotspotAuthenticator.computeHotspotHmacFromTokenHashHex(tokenSha256, clientId, nonceHex));
 
         // Exact and uppercase hex verify cleanly
-        assertTrue(BleNearbyProtocol.verifyHotspotHmac(authToken, clientId, nonceHex, computed));
-        assertTrue(BleNearbyProtocol.verifyHotspotHmacWithTokenHash(
+        assertTrue(HotspotAuthenticator.verifyHotspotHmac(authToken, clientId, nonceHex, computed));
+        assertTrue(HotspotAuthenticator.verifyHotspotHmacWithTokenHash(
                 tokenSha256, clientId, nonceHex.toLowerCase(), computed.toUpperCase()));
 
         // Tamper rejections
         char flipped = computed.charAt(0) == 'a' ? 'b' : 'a';
         String tamperedHmac = flipped + computed.substring(1);
-        assertFalse(BleNearbyProtocol.verifyHotspotHmac(authToken, clientId, nonceHex, tamperedHmac));
-        assertFalse(BleNearbyProtocol.verifyHotspotHmac(authToken, "mac-pro-02", nonceHex, computed));
-        assertFalse(BleNearbyProtocol.verifyHotspotHmac(authToken, clientId, "0000", computed));
-        assertFalse(BleNearbyProtocol.verifyHotspotHmac("wrong-token", clientId, nonceHex, computed));
-        assertFalse(BleNearbyProtocol.verifyHotspotHmac(authToken, clientId, nonceHex, ""));
-        assertFalse(BleNearbyProtocol.verifyHotspotHmac(authToken, clientId, nonceHex, null));
-        assertFalse(BleNearbyProtocol.verifyHotspotHmac("", clientId, nonceHex, computed));
+        assertFalse(HotspotAuthenticator.verifyHotspotHmac(authToken, clientId, nonceHex, tamperedHmac));
+        assertFalse(HotspotAuthenticator.verifyHotspotHmac(authToken, "mac-pro-02", nonceHex, computed));
+        assertFalse(HotspotAuthenticator.verifyHotspotHmac(authToken, clientId, "0000", computed));
+        assertFalse(HotspotAuthenticator.verifyHotspotHmac("wrong-token", clientId, nonceHex, computed));
+        assertFalse(HotspotAuthenticator.verifyHotspotHmac(authToken, clientId, nonceHex, ""));
+        assertFalse(HotspotAuthenticator.verifyHotspotHmac(authToken, clientId, nonceHex, null));
+        assertFalse(HotspotAuthenticator.verifyHotspotHmac("", clientId, nonceHex, computed));
     }
 
     @Test
@@ -119,7 +121,7 @@ public class BleNearbyProtocolTest {
         TrustStoreManager mgr = new TrustStoreManager(storeFile);
         String rawAuthToken = mgr.grantPermanentTrust("mac-ble-1", "MacBook Pro", "192.168.1.5");
         String nonce = "deadbeefcafebabe0123456789abcdef";
-        String validHmac = BleNearbyProtocol.computeHotspotHmacHex(rawAuthToken, "mac-ble-1", nonce);
+        String validHmac = HotspotAuthenticator.computeHotspotHmacHex(rawAuthToken, "mac-ble-1", nonce);
 
         // Reload from disk (only tokenSha256 exists on disk!) and verify HMAC succeeds
         TrustStoreManager reloaded = new TrustStoreManager(storeFile);

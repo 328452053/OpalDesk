@@ -132,6 +132,8 @@ enum BridgeTransactionPolicy {
             case TX_GET_SYSTEM_IME_STATE:
             case TX_NOTIFY_BRIDGE_IME_EVENT:
             case TX_GET_SECONDARY_USER_APPS:
+            case TX_GET_WINDOW_LAYER_FPS:
+            case TX_GET_DEVICE_HARDWARE:
             case TX_GET_INPUT_BINDINGS:
             case TX_SET_INPUT_BINDINGS:
             case TX_INPUT_BINDING_CAPTURE:

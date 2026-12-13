@@ -49,7 +49,8 @@ public interface ProjectionResources extends AutoCloseable {
     }
     interface VideoListener {
         void onVideoConfig(VideoFormat config,long timestampUs);
-        /** Same borrowed encoder buffer and release callback; no extra copy or IPC. */
+        /** Use only [0, length). Return the original buffer exactly once via a non-null release callback,
+         * including on rejection, send failure and shutdown. A null callback requires no return. */
         void onVideoFrame(byte[] data,int length,boolean keyFrame,boolean configInline,long timestampUs,Consumer<byte[]> release);
         void onEncoderError(String reason);
         default void onEncoderRuntimeError(String reason){onEncoderError(reason);}

@@ -3,7 +3,7 @@ package io.github.lengsukq.opaldesk.daemon;
 import io.github.lengsukq.opaldesk.daemon.DaemonConfig.PackagePolicy;
 import io.github.lengsukq.opaldesk.daemon.DaemonConfig.SavedWindowBounds;
 import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
-import io.github.lengsukq.opaldesk.daemon.stream.SimpleJson;
+import io.github.lengsukq.opaldesk.daemon.util.SimpleJson;
 import io.github.lengsukq.opaldesk.daemon.util.AtomicFiles;
 
 import java.io.BufferedReader;

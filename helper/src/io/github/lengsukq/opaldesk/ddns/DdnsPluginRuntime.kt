@@ -38,7 +38,7 @@ internal object DdnsPluginRuntime {
             val type = Class.forName(ENTRY, false, loader)
             require(type.classLoader == loader && DdnsProviderExtension::class.java.isAssignableFrom(type))
             val entry = DdnsProviderExtension::class.java.cast(type.getDeclaredConstructor().newInstance())!!
-            require(entry.apiVersion() == OfficialPluginVerifier.HOST_API && currentVersion() == version)
+            require(OfficialPluginVerifier.Id.IPV6.matchesEntryApi(OfficialPluginVerifier.HOST_API, entry.apiVersion()) && currentVersion() == version)
             return Loaded(version, entry)
         } catch (_: Exception) { throw DdnsFailure(DdnsError.PLUGIN_UNAVAILABLE) }
         catch (_: LinkageError) { throw DdnsFailure(DdnsError.PLUGIN_UNAVAILABLE) }

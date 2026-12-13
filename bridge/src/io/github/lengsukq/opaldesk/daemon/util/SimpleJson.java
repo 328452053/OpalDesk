@@ -1,4 +1,4 @@
-package io.github.lengsukq.opaldesk.daemon.stream;
+package io.github.lengsukq.opaldesk.daemon.util;
 
 import java.util.ArrayList;
 import java.util.Collections;

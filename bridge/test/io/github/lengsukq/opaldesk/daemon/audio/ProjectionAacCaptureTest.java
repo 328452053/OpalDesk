@@ -1,6 +1,5 @@
 package io.github.lengsukq.opaldesk.daemon.audio;
 
-import io.github.lengsukq.opaldesk.daemon.stream.OpalCastProtocol;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.Test;
@@ -10,7 +9,7 @@ public class ProjectionAacCaptureTest {
     private static final class Listener implements AudioStreamCapturer.AudioListener {
         final List<Boolean> states = new ArrayList<>();
         int callbacks;
-        public void onAudioConfig(OpalCastProtocol.AudioConfig config, long pts) { callbacks++; }
+        public void onAudioConfig(int sampleRate, int channels, byte[] asc, long pts) { callbacks++; }
         public void onAudioFrame(byte[] data, long pts) { callbacks++; }
         public void onAudioStateChanged(boolean active) { states.add(active); }
     }

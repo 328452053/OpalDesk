@@ -1,4 +1,4 @@
-package io.github.lengsukq.opaldesk.daemon.stream;
+package io.github.lengsukq.opaldesk.daemon.input;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;

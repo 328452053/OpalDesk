@@ -123,7 +123,7 @@ class ProjectionConnectionService : Service() {
                         val entry = Class.forName(checkNotNull(id.connector),false,loader)
                         require(entry.classLoader === loader && ProjectionConnector::class.java.isAssignableFrom(entry))
                         val result = entry.getDeclaredConstructor().newInstance() as ProjectionConnector
-                        if (result.apiVersion() != id.hostApi) throw LinkageError()
+                        if (!id.matchesEntryApi(id.hostApi, result.apiVersion())) throw LinkageError()
                         check(BridgeClient.officialPluginState()[id].version == version)
                         val settings = checkNotNull(BridgeClient.readOfficialPluginSettings(id.value,version))
                         result.initialize(applicationContext,this@Attempt,settings.associate { it.id to it.value })

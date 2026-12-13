@@ -1,6 +1,5 @@
 package io.github.lengsukq.opaldesk.cast
 
-import android.annotation.SuppressLint
 import android.content.Context
 import io.github.lengsukq.opaldesk.net.Ipv6TlsPinStore
 import android.net.Network
@@ -25,19 +24,14 @@ import java.net.Socket
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.charset.StandardCharsets
-import java.security.SecureRandom
-import java.security.cert.X509Certificate
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import javax.net.SocketFactory
-import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
-import javax.net.ssl.TrustManager
-import javax.net.ssl.X509TrustManager
 
 /**
  * Pure Kotlin OpalCast v1.1 TLS Peer Receiver Client (100% wire-compatible with
@@ -48,9 +42,9 @@ import javax.net.ssl.X509TrustManager
  * - Full multi-touch, mouse (hover/buttons/scroll), key, IME text, resize, and system-action back-channel
  */
 class OpalCastPeerClient(
-    private val host: String,
-    private val port: Int,
-    private val savedAuthToken: String,
+    internal val host: String,
+    internal val port: Int,
+    internal val savedAuthToken: String,
     private val clientId: String,
     private val reqWidth: Int,
     private val reqHeight: Int,
@@ -62,13 +56,13 @@ class OpalCastPeerClient(
     private val appUserId: Int = 0,
     private val audioEnabled: Boolean = defaultAudioEnabled(sessionRole),
     private val initialDisplayMode: Int = DISPLAY_MODE_DEX,
-    private val targetNetwork: Network? = null,
+    internal val targetNetwork: Network? = null,
     private val isUsbTether: Boolean = (targetNetwork != null),
     private val preferredBitrateKbps: Int = 0,
-    private val listener: Listener,
-    private val pinContext: Context? = null,
-    private val usbAdbFingerprint: String = "",
-    private val usbAdbSecret: String = "",
+    internal val listener: Listener,
+    internal val pinContext: Context? = null,
+    internal val usbAdbFingerprint: String = "",
+    internal val usbAdbSecret: String = "",
 ) {
     data class RemoteAppEntry(
         val pkg: String,
@@ -124,12 +118,12 @@ class OpalCastPeerClient(
         private const val TYPE_MIC_STATE = 0x17
         private const val TYPE_CAMERA_STATE = 0x18
         private const val TYPE_PONG = 0x1F
-        private const val MAX_TX_BATCH = 32
+        internal const val MAX_TX_BATCH = 32
         private const val IDR_THROTTLE_MS = 500L
 
         private const val TYPE_HELLO = 0x20
         private const val TYPE_RESIZE_CONFIG = 0x21
-        private const val TYPE_REQUEST_IDR = 0x22
+        internal const val TYPE_REQUEST_IDR = 0x22
         private const val TYPE_INPUT_MOUSE = 0x23
         private const val TYPE_INPUT_TOUCH = 0x24
         private const val TYPE_INPUT_KEY = 0x25
@@ -139,7 +133,7 @@ class OpalCastPeerClient(
         private const val TYPE_MIC_CONFIG = 0x2C
         private const val TYPE_MIC_FRAME = 0x2D
         private const val TYPE_CAMERA_CONFIG = 0x2E
-        private const val TYPE_PING = 0x2F
+        internal const val TYPE_PING = 0x2F
         private const val TYPE_CAMERA_FRAME = 0x30
 
         const val DISPLAY_MODE_DEX = 0
@@ -250,23 +244,23 @@ class OpalCastPeerClient(
         }
     }
 
-    private val running = AtomicBoolean(false)
-    private val stopping = AtomicBoolean(false)
-    private val closed = AtomicBoolean(false)
+    internal val running = AtomicBoolean(false)
+    internal val stopping = AtomicBoolean(false)
+    internal val closed = AtomicBoolean(false)
     private val authCompleted = AtomicBoolean(false)
-    private val outQueue = LinkedBlockingQueue<OpalPeerUplinkFrame>(256)
+    internal val outQueue = LinkedBlockingQueue<OpalPeerUplinkFrame>(256)
     private val textSeq = AtomicLong(1L)
     private val lastIdrRequestMs = AtomicLong(0L)
     private val sideNavTouchFilter = CompositorGeometry.SideNavigationTouchFilter()
-    private val frameCodec = OpalCastPeerFrameCodec(TAG)
-    private val lastRxActivityMs = AtomicLong(0L)
+    internal val frameCodec = OpalCastPeerFrameCodec(TAG)
+    internal val lastRxActivityMs = AtomicLong(0L)
     private var lastMouseButtonState = 0
     private var suppressedNonPrimaryTouch = false
 
     @Volatile
-    private var socket: SSLSocket? = null
+    internal var socket: SSLSocket? = null
     private val usbForward = io.github.lengsukq.opaldesk.net.UsbAdbForwardRoutes.isRoute(host)
-    @Volatile private var usbPipe: io.github.lengsukq.opaldesk.net.UsbAdbForwardRoutes.Pipe? = null
+    @Volatile internal var usbPipe: io.github.lengsukq.opaldesk.net.UsbAdbForwardRoutes.Pipe? = null
 
     @Volatile
     private var pendingUdpSocket: DatagramSocket? = null
@@ -578,46 +572,7 @@ class OpalCastPeerClient(
         outQueue.offer(OpalPeerUplinkFrame(type, flags, safeElapsedRealtimeNanos() / 1000L, payload))
     }
 
-    private var effectiveAuthToken = savedAuthToken
-
-    @SuppressLint("CustomX509TrustManager", "TrustAllX509TrustManager")
-    private fun openTlsSocket(): Pair<SSLSocket, String> {
-        val trustAll = arrayOf<TrustManager>(
-            object : X509TrustManager {
-                override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) = Unit
-                override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) = Unit
-                override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
-            },
-        )
-        val ctx = SSLContext.getInstance("TLS")
-        ctx.init(null, trustAll, SecureRandom())
-        val ssl = openConnectedTlsSocket(
-            sslSocketFactory = ctx.socketFactory,
-            targetHost = host,
-            targetPort = port,
-            boundSocketFactory = targetNetwork?.socketFactory,
-            targetAddress = Ipv6TlsPinStore.resolveEnrolledDomainEndpoint(pinContext, host, port),
-        )
-        try {
-            ssl.soTimeout = 10_000
-            ssl.startHandshake()
-            val peerCert = ssl.session.peerCertificates.firstOrNull() as? X509Certificate
-            val fp = if (peerCert != null) frameCodec.sha256Hex(peerCert.encoded) else ""
-            if (usbAdbFingerprint.isNotEmpty() && (host != "127.0.0.1" ||
-                    !io.github.lengsukq.opaldesk.net.UsbAdbReceiverLaunch.validSecret(usbAdbSecret) ||
-                    !io.github.lengsukq.opaldesk.net.UsbAdbReceiverLaunch.validFingerprint(usbAdbFingerprint) ||
-                    !usbAdbFingerprint.equals(fp, ignoreCase = true))) {
-                throw javax.net.ssl.SSLHandshakeException("USB sender certificate mismatch")
-            }
-            effectiveAuthToken = if (usbAdbFingerprint.isNotEmpty()) "" else
-                Ipv6TlsPinStore.validateBeforeAuth(pinContext, host, ssl, fp, savedAuthToken)
-            ssl.soTimeout = 70_000
-            return ssl to fp
-        } catch (t: Throwable) {
-            try { ssl.close() } catch (_: Throwable) {}
-            throw t
-        }
-    }
+    internal var effectiveAuthToken = savedAuthToken
 
     private fun ioLoop() {
         runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY) }
@@ -729,80 +684,7 @@ class OpalCastPeerClient(
         }
     }
 
-    private val av1FallbackRetry = io.github.lengsukq.opaldesk.net.Av1FallbackRetry()
-
-    private fun sendLoop(out: OutputStream) {
-        var lastPingMs = safeUptimeMillis()
-        var pingSeq = 1L
-        val rawBatch = ArrayList<OpalPeerUplinkFrame>(MAX_TX_BATCH)
-        val coalescedBatch = ArrayList<OpalPeerUplinkFrame>(MAX_TX_BATCH)
-        val pingPayload = ByteArray(8)
-        try {
-            while (running.get() && !closed.get()) {
-                val first = outQueue.poll(1000L, TimeUnit.MILLISECONDS)
-                var wroteAny = false
-                coalescedBatch.clear()
-                if (first != null) {
-                    rawBatch.clear()
-                    rawBatch.add(first)
-                    outQueue.drainTo(rawBatch, MAX_TX_BATCH - 1)
-                    OpalPeerUplinkCoalescer.coalesceBatch(rawBatch, coalescedBatch)
-                    for (i in 0 until coalescedBatch.size) {
-                        val pkt = coalescedBatch[i]
-                        frameCodec.writeFrame(out, pkt.type, pkt.flags, pkt.tsUs, pkt.payload)
-                    }
-                    wroteAny = true
-                }
-                val now = safeUptimeMillis()
-                // Control request bypasses the bounded input queue; VIDEO_CONFIG acknowledges it.
-                if (!stopping.get()) when (av1FallbackRetry.poll(now)) {
-                    io.github.lengsukq.opaldesk.net.Av1FallbackRetry.Action.SEND -> {
-                        frameCodec.writeFrame(out, TYPE_REQUEST_IDR,
-                            io.github.lengsukq.opaldesk.net.Av1DecoderCapabilities.DOWNGRADE_FLAG, now * 1000L, ByteArray(0))
-                        wroteAny = true
-                    }
-                    io.github.lengsukq.opaldesk.net.Av1FallbackRetry.Action.TIMEOUT -> {
-                        listener.onError("AV1 codec downgrade timed out")
-                        runCatching { socket?.close() }
-                        runCatching { usbPipe?.close() }
-                        break
-                    }
-                    else -> Unit
-                }
-                val idleMs = now - lastRxActivityMs.get()
-                val pingIntervalMs = if (idleMs >= 3_500L) 4_000L else 10_000L
-                if (now - lastPingMs >= pingIntervalMs && !stopping.get()) {
-                    lastPingMs = now
-                    val id = pingSeq++
-                    pingPayload[0] = ((id ushr 56) and 0xFF).toByte()
-                    pingPayload[1] = ((id ushr 48) and 0xFF).toByte()
-                    pingPayload[2] = ((id ushr 40) and 0xFF).toByte()
-                    pingPayload[3] = ((id ushr 32) and 0xFF).toByte()
-                    pingPayload[4] = ((id ushr 24) and 0xFF).toByte()
-                    pingPayload[5] = ((id ushr 16) and 0xFF).toByte()
-                    pingPayload[6] = ((id ushr 8) and 0xFF).toByte()
-                    pingPayload[7] = (id and 0xFF).toByte()
-                    frameCodec.writeFrame(out, TYPE_PING, 0, now * 1000L, pingPayload)
-                    wroteAny = true
-                }
-                if (wroteAny) {
-                    out.flush()
-                    for (i in 0 until coalescedBatch.size) {
-                        coalescedBatch[i].onFlushed?.invoke()
-                    }
-                }
-            }
-        } catch (_: Throwable) {
-        } finally {
-            for (i in 0 until coalescedBatch.size) {
-                coalescedBatch[i].onFlushed?.invoke()
-            }
-            while (true) {
-                val pending = outQueue.poll() ?: break
-                pending.onFlushed?.invoke()
-            }
-        }
-    }
+    internal val av1FallbackRetry = io.github.lengsukq.opaldesk.net.Av1FallbackRetry()
 
     private fun handleDownlinkFrame(frame: OpalCastRxFrame, peerFp: String, ssl: SSLSocket?) {
         when (frame.type) {

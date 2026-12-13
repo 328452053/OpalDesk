@@ -602,15 +602,9 @@ private fun ExposeWindowCard(
     onSelect: () -> Unit,
     onClose: () -> Unit,
 ) {
-    val ctx = LocalContext.current
     val isDark = OpalPalette.isDark
-    var icon by remember(win.appKey) { mutableStateOf(AppCatalogRepository.getCachedIcon(win.pkg, win.userId)) }
+    val icon = rememberCatalogAppIcon(win.pkg, win.userId, win.profileType)
     val displayTitle = rememberWindowAppTitle(win)
-    LaunchedEffect(win.appKey) {
-        if (icon == null) {
-            icon = AppCatalogRepository.loadAppIconAsync(ctx, win.pkg, win.userId, win.profileType)
-        }
-    }
     var previewBmp by remember(win.windowId) { mutableStateOf<Bitmap?>(LiveWindowPreviewRegistry.getCachedPreview(win.windowId)) }
     LaunchedEffect(win.windowId, win.snapshotVersion, isOpen) {
         if (!isOpen) return@LaunchedEffect

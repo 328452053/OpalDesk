@@ -18,7 +18,7 @@ import io.github.lengsukq.opaldesk.daemon.stream.OpalCastProtocol.TouchPointer;
 import io.github.lengsukq.opaldesk.daemon.stream.OpalCastProtocol.VideoConfig;
 import io.github.lengsukq.opaldesk.daemon.stream.OpalCastProtocol.WifiUpgradeReadyMsg;
 import io.github.lengsukq.opaldesk.daemon.stream.OpalCastProtocol.WindowActionMsg;
-import io.github.lengsukq.opaldesk.daemon.stream.SimpleJson;
+import io.github.lengsukq.opaldesk.daemon.util.SimpleJson;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;

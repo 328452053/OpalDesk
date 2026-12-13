@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk.daemon.compositor;
 
+import io.github.lengsukq.opaldesk.daemon.util.Cleanup;
+
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -412,14 +414,20 @@ public final class VirtualDisplayPool {
     }
 
     public void releaseAll() {
-        List<Lease> snapshot;
-        synchronized (this) {
-            snapshot = new ArrayList<>(activeLeases.values());
-            for (Lease lease : snapshot) lease.resizeRevision++;
-            activeLeases.clear();
-        }
+        releaseClaimed(claimAll());
+    }
+
+    // Claim before unlocking the scene. A new scene may bind displays during teardown.
+    synchronized List<Lease> claimAll() {
+        List<Lease> snapshot = new ArrayList<>(activeLeases.values());
+        for (Lease lease : snapshot) lease.resizeRevision++;
+        activeLeases.clear();
+        return snapshot;
+    }
+
+    void releaseClaimed(List<Lease> snapshot) {
         for (Lease lease : snapshot) {
-            releaseLeaseHandle(lease);
+            Cleanup.run("window display", () -> releaseLeaseHandle(lease));
         }
     }
 

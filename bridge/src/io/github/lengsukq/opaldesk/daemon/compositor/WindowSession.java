@@ -1,9 +1,8 @@
 package io.github.lengsukq.opaldesk.daemon.compositor;
 
 import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil.IntRect;
-import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
 import io.github.lengsukq.opaldesk.daemon.platform.UserProfileAppPolicy;
-import io.github.lengsukq.opaldesk.daemon.stream.SimpleJson;
+import io.github.lengsukq.opaldesk.daemon.util.SimpleJson;
 
 /**
  * State container for a single desktop window in the Universal Per-Window Compositor.
@@ -107,8 +106,8 @@ public final class WindowSession {
         this.title = (title != null && !title.isEmpty()) ? title : this.pkg;
         // Start in LIVE so client mounts TextureView and calls attachWindowSurface() immediately;
         // isLive() remains false until displayId > 0 is assigned.
-        this.state = BridgeProtocol.STATE_LIVE;
-        this.presentation = BridgeProtocol.PRES_FLOATING;
+        this.state = WindowContract.STATE_LIVE;
+        this.presentation = WindowContract.PRES_FLOATING;
         this.frame = initialFrame;
         this.restoreFrame = initialFrame;
         this.contentWidth = contentWidth;
@@ -137,11 +136,11 @@ public final class WindowSession {
     }
 
     public boolean isLive() {
-        return BridgeProtocol.STATE_LIVE.equals(state) && displayId > 0;
+        return WindowContract.STATE_LIVE.equals(state) && displayId > 0;
     }
 
     public boolean isMinimized() {
-        return stageParked || BridgeProtocol.STATE_MINIMIZED.equals(state);
+        return stageParked || WindowContract.STATE_MINIMIZED.equals(state);
     }
 
     public boolean isStageProtected() {
@@ -149,7 +148,7 @@ public final class WindowSession {
     }
 
     public boolean isHibernated() {
-        return BridgeProtocol.STATE_HIBERNATED.equals(state);
+        return WindowContract.STATE_HIBERNATED.equals(state);
     }
 
     public String toJson() {
@@ -185,7 +184,7 @@ public final class WindowSession {
             b.put("profileType", profileType);
         }
         if (!manualOrientationOverride && orientationRequest != Integer.MIN_VALUE && preStageFrame == null
-                && !(userAdjustedGeometry && BridgeProtocol.PRES_FLOATING.equals(presentation))) {
+                && !(userAdjustedGeometry && WindowContract.PRES_FLOATING.equals(presentation))) {
             b.put("appOrientationDirection", AppOrientationPolicy.direction(orientationRequest));
         }
         if (preAutoOrientationFrame != null) {

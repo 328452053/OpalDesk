@@ -2,7 +2,6 @@ package io.github.lengsukq.opaldesk.daemon.compositor;
 
 import io.github.lengsukq.opaldesk.daemon.DaemonConfig;
 import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil;
-import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
 import io.github.lengsukq.opaldesk.daemon.platform.TaskLaunchPolicy;
 
 import java.util.ArrayList;
@@ -186,7 +185,7 @@ final class CompositorTaskReconciler {
             return false;
         }
         boolean applied = dispatcher.performGuardedAction(windowId,
-                stillRunningInBg ? BridgeProtocol.WIN_ACTION_MINIMIZE : BridgeProtocol.WIN_ACTION_CLOSE,
+                stillRunningInBg ? WindowContract.WIN_ACTION_MINIMIZE : WindowContract.WIN_ACTION_CLOSE,
                 stillRunningInBg,
                 ws -> sameTarget.test(ws) && ws.lastResizeAtMs == resizeAt && ws.lastActiveAtMs == activeAt
                         && !inResizeGrace(ws, System.currentTimeMillis()));
@@ -372,7 +371,7 @@ final class CompositorTaskReconciler {
         }
 
         for (int wid : toMinimize) {
-            dispatcher.performGuardedAction(wid, BridgeProtocol.WIN_ACTION_MINIMIZE, true,
+            dispatcher.performGuardedAction(wid, WindowContract.WIN_ACTION_MINIMIZE, true,
                     ws -> stillObserved.test(ws) && !inResizeGrace(ws, now));
         }
         for (int wid : toDetachMovedToHost) {
@@ -386,7 +385,7 @@ final class CompositorTaskReconciler {
             }
         }
         for (int wid : toClose) {
-            dispatcher.performGuardedAction(wid, BridgeProtocol.WIN_ACTION_CLOSE, false,
+            dispatcher.performGuardedAction(wid, WindowContract.WIN_ACTION_CLOSE, false,
                     ws -> stillObserved.test(ws) && !inResizeGrace(ws, now));
         }
     }

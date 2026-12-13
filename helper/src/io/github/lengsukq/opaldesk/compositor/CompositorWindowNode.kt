@@ -192,9 +192,7 @@ fun CompositorWindowFrameNode(
         tween(DesktopMotion.FOCUS, easing = DesktopMotion.Ease), label = "windowBorder")
     val headerBg by animateColorAsState(if (window.focused) OpalPalette.GlassHeaderFocused else OpalPalette.GlassHeaderUnfocused,
         tween(DesktopMotion.FOCUS, easing = DesktopMotion.Ease), label = "windowHeader")
-    val appIcon = remember(window.appKey) {
-        AppCatalogRepository.getAppIcon(ctx, window.pkg, window.userId, window.profileType)
-    }
+    val appIcon = rememberCatalogAppIcon(window.pkg, window.userId, window.profileType)
 
     val frameWidthDp = with(density) { activeFrame.width.coerceAtLeast(220).toDp() }
     val frameHeightDp = with(density) { activeFrame.height.coerceAtLeast(220).toDp() }

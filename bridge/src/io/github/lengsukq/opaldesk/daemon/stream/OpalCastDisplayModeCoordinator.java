@@ -32,14 +32,14 @@ final class OpalCastDisplayModeCoordinator {
     private final ExternalMouseRouter mouseRouter;
     private final RemoteStreamServer server;
     private final RemoteMediaDevicesCoordinator mediaDevices;
-    private final Map<Integer, OpalCastCompositorBridge.ActiveRemoteSession> sessions;
+    private final Map<Integer, ActiveRemoteSession> sessions;
     private final IntSupplier desktopSessionIdSupplier;
     private final BooleanSupplier bridgeImeActiveSupplier;
     private final ExecutorService worker;
-    private final Consumer<OpalCastCompositorBridge.ActiveRemoteSession> pushDeviceState;
+    private final Consumer<ActiveRemoteSession> pushDeviceState;
     private final Runnable notifyRemoteStateChanged;
     private final OpalCastStandaloneSessionHandler sessionHandler;
-    private volatile Consumer<OpalCastCompositorBridge.ActiveRemoteSession> releaseHeldInput = s -> {};
+    private volatile Consumer<ActiveRemoteSession> releaseHeldInput = s -> {};
 
     private final Object mirrorListenerLock = new Object();
     private DisplayManager.DisplayListener mirrorDisplayListener;
@@ -50,11 +50,11 @@ final class OpalCastDisplayModeCoordinator {
             ExternalMouseRouter mouseRouter,
             RemoteStreamServer server,
             RemoteMediaDevicesCoordinator mediaDevices,
-            Map<Integer, OpalCastCompositorBridge.ActiveRemoteSession> sessions,
+            Map<Integer, ActiveRemoteSession> sessions,
             IntSupplier desktopSessionIdSupplier,
             BooleanSupplier bridgeImeActiveSupplier,
             ExecutorService worker,
-            Consumer<OpalCastCompositorBridge.ActiveRemoteSession> pushDeviceState,
+            Consumer<ActiveRemoteSession> pushDeviceState,
             Runnable notifyRemoteStateChanged,
             OpalCastStandaloneSessionHandler sessionHandler) {
         this.services = services;
@@ -71,13 +71,13 @@ final class OpalCastDisplayModeCoordinator {
         this.sessionHandler = sessionHandler;
     }
 
-    void setReleaseHeldInputConsumer(Consumer<OpalCastCompositorBridge.ActiveRemoteSession> consumer) {
+    void setReleaseHeldInputConsumer(Consumer<ActiveRemoteSession> consumer) {
         this.releaseHeldInput = (consumer != null) ? consumer : s -> {};
     }
 
     boolean reconfigureActiveDesktop(int reqW, int reqH, float reqFps) {
         int sid = desktopSessionIdSupplier.getAsInt();
-        OpalCastCompositorBridge.ActiveRemoteSession s = (sid > 0) ? sessions.get(sid) : null;
+        ActiveRemoteSession s = (sid > 0) ? sessions.get(sid) : null;
         if (s == null || s.closed) return false;
         boolean resetToNative = (reqW <= 0 && reqH <= 0 && reqFps <= 0f);
         int targetW = resetToNative ? s.initialWidth : (reqW > 0 ? reqW : s.width);
@@ -101,7 +101,7 @@ final class OpalCastDisplayModeCoordinator {
         return true;
     }
 
-    void switchDesktopDisplayMode(OpalCastCompositorBridge.ActiveRemoteSession s, int targetMode) {
+    void switchDesktopDisplayMode(ActiveRemoteSession s, int targetMode) {
         if (s == null || s.standalone) return;
         int normalized = (targetMode == OpalCastProtocol.DISPLAY_MODE_MIRROR)
                 ? OpalCastProtocol.DISPLAY_MODE_MIRROR
@@ -120,7 +120,7 @@ final class OpalCastDisplayModeCoordinator {
         }
     }
 
-    private void switchModeWithInputReset(OpalCastCompositorBridge.ActiveRemoteSession s, int mode, float fps) {
+    private void switchModeWithInputReset(ActiveRemoteSession s, int mode, float fps) {
         s.beginGeometryTransition();
         try {
             releaseHeldInput.accept(s);
@@ -131,7 +131,7 @@ final class OpalCastDisplayModeCoordinator {
         }
     }
 
-    private void switchToMirrorMode(OpalCastCompositorBridge.ActiveRemoteSession s, float fps) {
+    private void switchToMirrorMode(ActiveRemoteSession s, float fps) {
         if (!services.beginMirrorCapture()) {
             pushDeviceState.accept(s);
             return;
@@ -143,7 +143,7 @@ final class OpalCastDisplayModeCoordinator {
         }
     }
 
-    private void switchToMirrorModeInternal(OpalCastCompositorBridge.ActiveRemoteSession s, float fps) {
+    private void switchToMirrorModeInternal(ActiveRemoteSession s, float fps) {
         RemoteStreamSink sink;
         int dexW, dexH, codecPref, sinkType;
         synchronized (s.lock) {
@@ -230,7 +230,7 @@ final class OpalCastDisplayModeCoordinator {
                 + " vdDisplayId=" + s.displayId);
     }
 
-    private void switchToDexMode(OpalCastCompositorBridge.ActiveRemoteSession s, float fps) {
+    private void switchToDexMode(ActiveRemoteSession s, float fps) {
         unregisterMirrorDisplayListener();
         restoreDexDisplay(s, fps);
         if (!s.closed) {
@@ -239,7 +239,7 @@ final class OpalCastDisplayModeCoordinator {
         }
     }
 
-    private void restoreDexDisplay(OpalCastCompositorBridge.ActiveRemoteSession s, float fps) {
+    private void restoreDexDisplay(ActiveRemoteSession s, float fps) {
         RemoteStreamSink sink;
         int targetW, targetH, targetDpi, dexReqBitrate, codecPref, sinkType;
         synchronized (s.lock) {
@@ -342,7 +342,7 @@ final class OpalCastDisplayModeCoordinator {
                 @Override public void onDisplayChanged(int displayId) {
                     if (displayId != Display.DEFAULT_DISPLAY) return;
                     int sid = desktopSessionIdSupplier.getAsInt();
-                    OpalCastCompositorBridge.ActiveRemoteSession s = (sid > 0) ? sessions.get(sid) : null;
+                    ActiveRemoteSession s = (sid > 0) ? sessions.get(sid) : null;
                     if (s != null && !s.closed && s.isMirror()) {
                         s.mediaQueue.submit(worker, () -> syncMirrorOrientationIfChanged(s));
                     }
@@ -373,7 +373,7 @@ final class OpalCastDisplayModeCoordinator {
         }
     }
 
-    private void syncMirrorOrientationIfChanged(OpalCastCompositorBridge.ActiveRemoteSession s) {
+    private void syncMirrorOrientationIfChanged(ActiveRemoteSession s) {
         synchronized (s.mediaTransitionLock) {
             if (s.closed || !s.isMirror() || s.sink == null || s.vd == null) return;
             var source = sessionHandler.readPrimaryMirrorSource(services.getPrimaryDisplayState());
@@ -384,7 +384,7 @@ final class OpalCastDisplayModeCoordinator {
         }
     }
 
-    void recoverFailedEncoder(OpalCastCompositorBridge.ActiveRemoteSession s) {
+    void recoverFailedEncoder(ActiveRemoteSession s) {
         synchronized (s.mediaTransitionLock) {
             while (!s.closed && s.sink != null && !s.sink.isActive()) {
                 if (s.vd == null) {
@@ -416,11 +416,11 @@ final class OpalCastDisplayModeCoordinator {
         }
     }
 
-    void reconfigureSession(OpalCastCompositorBridge.ActiveRemoteSession s, OpalCastProtocol.ResizeConfig cfg) {
+    void reconfigureSession(ActiveRemoteSession s, OpalCastProtocol.ResizeConfig cfg) {
         reconfigureSession(s, cfg, false);
     }
 
-    void downgradeAv1Session(OpalCastCompositorBridge.ActiveRemoteSession s) {
+    void downgradeAv1Session(ActiveRemoteSession s) {
         synchronized (s.mediaTransitionLock) {
             if (s.closed || s.sink == null || s.sink.getCodecId() != OpalCastProtocol.VIDEO_CODEC_AV1) return;
             s.codecPref = s.codecPref == RemoteStreamSink.CODEC_PREF_AV1_HEVC
@@ -432,7 +432,7 @@ final class OpalCastDisplayModeCoordinator {
         }
     }
 
-    private void reconfigureSession(OpalCastCompositorBridge.ActiveRemoteSession s, OpalCastProtocol.ResizeConfig cfg,
+    private void reconfigureSession(ActiveRemoteSession s, OpalCastProtocol.ResizeConfig cfg,
                                     boolean forceEncoder) {
         synchronized (s.mediaTransitionLock) {
             RemoteStreamSink sink;
@@ -614,7 +614,7 @@ final class OpalCastDisplayModeCoordinator {
     }
 
     /** Commit geometry only after the platform accepts the resized display and Surface. */
-    private void applyEncodedGeometry(OpalCastCompositorBridge.ActiveRemoteSession s,
+    private void applyEncodedGeometry(ActiveRemoteSession s,
             VirtualDisplay vd, RemoteStreamSink sink, android.view.Surface surface,
             int width, int height, int dpi, int bitrate) {
         synchronized (s.lock) {

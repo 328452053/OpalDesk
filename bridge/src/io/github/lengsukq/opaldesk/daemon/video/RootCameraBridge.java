@@ -7,8 +7,7 @@ import android.net.LocalSocket;
 import android.os.Build;
 import android.view.Surface;
 
-import io.github.lengsukq.opaldesk.daemon.stream.OpalCastProtocol;
-import io.github.lengsukq.opaldesk.daemon.stream.SimpleJson;
+import io.github.lengsukq.opaldesk.daemon.util.SimpleJson;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -76,9 +75,9 @@ public final class RootCameraBridge {
     }
 
     private volatile boolean running = false;
-    private volatile int activeWidth = OpalCastProtocol.DEFAULT_CAMERA_WIDTH;
-    private volatile int activeHeight = OpalCastProtocol.DEFAULT_CAMERA_HEIGHT;
-    private volatile int activeFps = OpalCastProtocol.DEFAULT_CAMERA_FPS;
+    private volatile int activeWidth = CameraFormat.DEFAULT_CAMERA_WIDTH;
+    private volatile int activeHeight = CameraFormat.DEFAULT_CAMERA_HEIGHT;
+    private volatile int activeFps = CameraFormat.DEFAULT_CAMERA_FPS;
     private volatile String activeFacing = "front";
     private volatile String activeBackend = BACKEND_ROOT_MJPEG_FEED;
     private volatile FacingChangeListener facingChangeListener;
@@ -136,22 +135,22 @@ public final class RootCameraBridge {
     }
 
     public static int clampWidth(int w) {
-        return Math.max(160, Math.min(1920, w > 0 ? w : OpalCastProtocol.DEFAULT_CAMERA_WIDTH));
+        return Math.max(160, Math.min(1920, w > 0 ? w : CameraFormat.DEFAULT_CAMERA_WIDTH));
     }
 
     public static int clampHeight(int h) {
-        return Math.max(120, Math.min(1080, h > 0 ? h : OpalCastProtocol.DEFAULT_CAMERA_HEIGHT));
+        return Math.max(120, Math.min(1080, h > 0 ? h : CameraFormat.DEFAULT_CAMERA_HEIGHT));
     }
 
     public static int clampFps(int fps) {
-        return Math.max(5, Math.min(30, fps > 0 ? fps : OpalCastProtocol.DEFAULT_CAMERA_FPS));
+        return Math.max(5, Math.min(30, fps > 0 ? fps : CameraFormat.DEFAULT_CAMERA_FPS));
     }
 
     public static String buildMetaJson(
             boolean active, int width, int height, int fps, String facing, long seq) {
         return new SimpleJson.ObjectBuilder()
                 .put("active", active)
-                .put("codec", OpalCastProtocol.CAMERA_CODEC_MJPEG)
+                .put("codec", CameraFormat.CAMERA_CODEC_MJPEG)
                 .put("width", width)
                 .put("height", height)
                 .put("fps", fps)
@@ -257,8 +256,8 @@ public final class RootCameraBridge {
 
     public void feedJpeg(byte[] jpegBytes) {
         if (!running || jpegBytes == null || jpegBytes.length == 0) return;
-        if (jpegBytes.length > OpalCastProtocol.MAX_CAMERA_FRAME_BYTES) return;
-        if (!OpalCastProtocol.isValidJpegHeader(jpegBytes)) return;
+        if (jpegBytes.length > CameraFormat.MAX_CAMERA_FRAME_BYTES) return;
+        if (!CameraFormat.isValidJpegHeader(jpegBytes)) return;
         if (!frameQueue.offer(jpegBytes)) {
             frameQueue.poll();
             frameQueue.offer(jpegBytes);

@@ -146,6 +146,8 @@ object BridgeProtocol {
         const val HOST_SHARE_FILE = 114
         const val HOST_SHARE_LINK = 115
         const val HOST_LINK_PERMISSION = 116
+        const val GET_WINDOW_LAYER_FPS = 119
+        const val GET_DEVICE_HARDWARE = 120
         // Transaction 60 retired: old independent-window parcel layout.
         const val OPEN_INDEPENDENT_WINDOW = 69
         const val HOLD_RESOURCE_RECLAIM = 61
@@ -156,9 +158,6 @@ object BridgeProtocol {
         const val SHUTDOWN = 99
     }
 
-    const val TX_GET_INPUT_BINDINGS = Tx.GET_INPUT_BINDINGS
-    const val TX_SET_INPUT_BINDINGS = Tx.SET_INPUT_BINDINGS
-    const val TX_INPUT_BINDING_CAPTURE = Tx.INPUT_BINDING_CAPTURE
 
     const val INPUT_CAPTURE_OP_STOP = 0
     const val INPUT_CAPTURE_OP_START = 1

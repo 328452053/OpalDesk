@@ -34,21 +34,21 @@ public final class PluginCodeRuntime {
             case MOONLIGHT:return prepareMoonlight(payload,signedApi);
             case IPV6:return prepareIpv6(payload);
             case CARPLAY:
-                if (signedApi == 2) return prepare(payload,id.value,id.entry,
+                if (signedApi == OfficialPluginVerifier.PROJECTION_API) return prepare(payload, id,
                         io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionExtension.class,signedApi);
                 // API 3 has a companion entry and a media provider.
             case ICCOA:
-                return prepare(payload,id.value,id.entry,
+                return prepare(payload, id,
                         io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionProvider.class,signedApi);
             default:throw new IOException("Unknown plugin");
         }
     }
 
     private static <T extends OfficialPluginExtension> T prepare(OfficialPluginCodePayload payload,
-            String id, String name, Class<T> contract, int expectedApi) throws IOException {
-        T entry = load(payload, name, contract);
-        if (entry.apiVersion() != expectedApi) throw new IOException("Incompatible plugin SDK: " + id);
-        validateSettings(id, entry.settings());
+            OfficialPluginVerifier.Id id, Class<T> contract, int expectedApi) throws IOException {
+        T entry = load(payload, id.entry, contract);
+        if (!id.matchesEntryApi(expectedApi, entry.apiVersion())) throw new IOException("Incompatible plugin SDK: " + id);
+        validateSettings(id.value, entry.settings());
         return entry;
     }
     static Ipv6Extension previewIpv6() throws IOException {
@@ -64,7 +64,7 @@ public final class PluginCodeRuntime {
 
     public static MoonlightExtension prepareMoonlight(OfficialPluginCodePayload payload,int signedApi) throws IOException {
         if(!OfficialPluginVerifier.supportsApi(OfficialPluginVerifier.Id.MOONLIGHT,signedApi))throw new IOException("Unsupported projection SDK");
-        return prepare(payload, "moonlight", MOONLIGHT, MoonlightExtension.class,signedApi);
+        return prepare(payload, OfficialPluginVerifier.Id.MOONLIGHT, MoonlightExtension.class,signedApi);
     }
 
     public static void activateMoonlight(MoonlightExtension entry) { moonlight = entry; }
@@ -78,7 +78,7 @@ public final class PluginCodeRuntime {
     }
 
     static Ipv6Extension prepareIpv6(OfficialPluginCodePayload payload) throws IOException {
-        return prepare(payload, "ipv6", IPV6, Ipv6Extension.class,OfficialPluginVerifier.HOST_API);
+        return prepare(payload, OfficialPluginVerifier.Id.IPV6, Ipv6Extension.class,OfficialPluginVerifier.HOST_API);
     }
 
     static void activateIpv6(Ipv6Extension entry) { ipv6 = entry; }

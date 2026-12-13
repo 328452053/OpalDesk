@@ -9,8 +9,8 @@ import static io.github.lengsukq.opaldesk.daemon.stream.OpalCastProtocol.*;
 import static org.junit.Assert.*;
 
 public class OpalCastPointerOwnershipTest {
-    private static OpalCastInputAdapter.ButtonEdge edge(int held, int reported, int changed, boolean down) {
-        return OpalCastInputAdapter.ButtonEdge.of(held, reported, changed, down);
+    private static ButtonEdge edge(int held, int reported, int changed, boolean down) {
+        return ButtonEdge.of(held, reported, changed, down);
     }
 
     @Test public void remoteMouseContactCannotCrossDisplayIdentityOrResize() {
@@ -20,13 +20,13 @@ public class OpalCastPointerOwnershipTest {
         s.mouseTargetUniqueId = "original";
         s.mouseTargetWidth = 1280;
         s.mouseTargetHeight = 720;
-        assertTrue(OpalCastInputAdapter.PointerState.matchesMouseTarget(s,
+        assertTrue(PointerState.matchesMouseTarget(s,
                 new DisplayGeometrySnapshot(1, 10, "original", 1280, 720, 1280, 720, 320, 0, 60)));
-        assertFalse(OpalCastInputAdapter.PointerState.matchesMouseTarget(s,
+        assertFalse(PointerState.matchesMouseTarget(s,
                 new DisplayGeometrySnapshot(2, 10, "replacement", 1280, 720, 1280, 720, 320, 0, 60)));
-        assertFalse(OpalCastInputAdapter.PointerState.matchesMouseTarget(s,
+        assertFalse(PointerState.matchesMouseTarget(s,
                 new DisplayGeometrySnapshot(3, 10, "original", 1920, 1080, 1920, 1080, 320, 0, 60)));
-        assertFalse(OpalCastInputAdapter.PointerState.matchesMouseTarget(s,
+        assertFalse(PointerState.matchesMouseTarget(s,
                 new DisplayGeometrySnapshot(4, 11, "original", 1280, 720, 1280, 720, 320, 0, 60)));
     }
 
@@ -41,8 +41,8 @@ public class OpalCastPointerOwnershipTest {
                 down.motionAction, add.motionAction, remove.motionAction, up.motionAction});
         assertFalse(down.isChord()); assertTrue(add.isChord()); assertTrue(remove.isChord()); assertFalse(up.isChord());
         assertEquals(m, add.changed); assertEquals(m, remove.changed);
-        assertEquals(p | m, OpalCastInputAdapter.PointerState.routedMouseButtons(add.motionAction, add.next, false));
-        assertEquals(p, OpalCastInputAdapter.PointerState.routedMouseButtons(remove.motionAction, remove.next, false));
+        assertEquals(p | m, PointerState.routedMouseButtons(add.motionAction, add.next, false));
+        assertEquals(p, PointerState.routedMouseButtons(remove.motionAction, remove.next, false));
         assertEquals(0, up.next);
         assertEquals(p, down.changed);
         assertEquals(m, add.changed);
@@ -53,13 +53,13 @@ public class OpalCastPointerOwnershipTest {
     @Test public void uhidKeepsPrimaryTouchAliveWhileMiddleIsHeldAndDoesNotInventBack() {
         int p = BUTTON_PRIMARY, m = BUTTON_TERTIARY;
         int move = MotionEvent.ACTION_MOVE;
-        int addOrDrag = OpalCastInputAdapter.PointerState.routedMouseButtons(move, p | m, true);
+        int addOrDrag = PointerState.routedMouseButtons(move, p | m, true);
         assertEquals(p, addOrDrag);
         assertTrue(MouseRoutingPolicy.shouldMapPrimaryMouseClickToTouch(move, true, addOrDrag, true));
         assertFalse(MouseRoutingPolicy.shouldMapPrimaryMouseClickToTouch(move, true, addOrDrag, false));
         var right = edge(0, BUTTON_SECONDARY, BUTTON_SECONDARY, true);
         assertEquals(MotionEvent.ACTION_DOWN, right.motionAction);
-        assertEquals(BUTTON_SECONDARY, OpalCastInputAdapter.PointerState.routedMouseButtons(right.motionAction, right.next, true));
+        assertEquals(BUTTON_SECONDARY, PointerState.routedMouseButtons(right.motionAction, right.next, true));
         assertEquals(MotionEvent.ACTION_UP, edge(right.next, 0, BUTTON_SECONDARY, false).motionAction);
     }
 
@@ -78,8 +78,8 @@ public class OpalCastPointerOwnershipTest {
         assertEquals(0, edge(p, BUTTON_SECONDARY, p, false).next);
     }
 
-    private static OpalCastCompositorBridge.ActiveRemoteSession session() {
-        var s = new OpalCastCompositorBridge.ActiveRemoteSession(1, 1, false, false, "", "", 0, "");
+    private static ActiveRemoteSession session() {
+        var s = new ActiveRemoteSession(1, 1, false, false, "", "", 0, "");
         s.displayId = 10;
         return s;
     }
@@ -90,16 +90,16 @@ public class OpalCastPointerOwnershipTest {
         return new OpalCastProtocol.TouchEventMsg(action, index, pointers);
     }
 
-    private static boolean accepts(OpalCastCompositorBridge.ActiveRemoteSession s, int action, int index, int... ids) {
-        return OpalCastInputAdapter.PointerState.matchesTouchContacts(s, frame(action, index, ids));
+    private static boolean accepts(ActiveRemoteSession s, int action, int index, int... ids) {
+        return PointerState.matchesTouchContacts(s, frame(action, index, ids));
     }
 
-    private static void dispatch(OpalCastCompositorBridge.ActiveRemoteSession s, int action, int index,
+    private static void dispatch(ActiveRemoteSession s, int action, int index,
             boolean backendAccepted, long at, int... ids) {
         var msg = frame(action, index, ids);
-        assertTrue(OpalCastInputAdapter.PointerState.matchesTouchContacts(s, msg));
-        if (OpalCastInputAdapter.PointerState.updateTouchOwnership(s, action, s.readInputGeometry(), at, backendAccepted)) {
-            for (int i = 0; i < ids.length; i++) OpalCastInputAdapter.PointerState.recordPoint(s, msg, i, msg.pointers[i].x, msg.pointers[i].y);
+        assertTrue(PointerState.matchesTouchContacts(s, msg));
+        if (PointerState.updateTouchOwnership(s, action, s.readInputGeometry(), at, backendAccepted)) {
+            for (int i = 0; i < ids.length; i++) PointerState.recordPoint(s, msg, i, msg.pointers[i].x, msg.pointers[i].y);
         }
     }
 
@@ -153,15 +153,15 @@ public class OpalCastPointerOwnershipTest {
             return attempts.incrementAndGet() > 2;
         };
         // The immediate cancellation was rejected; do not retry at MOVE frequency.
-        assertFalse(OpalCastInputAdapter.PointerState.cancelOwnedTouch(s, cancel, false));
+        assertFalse(PointerState.cancelOwnedTouch(s, cancel, false));
         for (int action : new int[] {TOUCH_MOVE, TOUCH_POINTER_UP, TOUCH_POINTER_DOWN}) {
-            assertFalse(OpalCastInputAdapter.PointerState.resumeAfterCancellation(s, action, s.readInputGeometry(), cancel));
+            assertFalse(PointerState.resumeAfterCancellation(s, action, s.readInputGeometry(), cancel));
         }
         assertEquals(1, attempts.get());
         assertFalse(accepts(s, TOUCH_MOVE, 0, 2, 19));
-        assertFalse(OpalCastInputAdapter.PointerState.resumeAfterCancellation(s, TOUCH_UP, s.readInputGeometry(), cancel));
+        assertFalse(PointerState.resumeAfterCancellation(s, TOUCH_UP, s.readInputGeometry(), cancel));
         assertTrue(s.touchCancelPending);
-        assertTrue(OpalCastInputAdapter.PointerState.resumeAfterCancellation(s, TOUCH_DOWN, s.readInputGeometry(), cancel));
+        assertTrue(PointerState.resumeAfterCancellation(s, TOUCH_DOWN, s.readInputGeometry(), cancel));
         dispatch(s, TOUCH_DOWN, 0, true, 160, 3);
         assertFalse(accepts(s, TOUCH_MOVE, 0, 2, 19)); // delayed old frame cannot target new gesture
         assertEquals(160, s.touchDownTimeMs);
@@ -172,7 +172,7 @@ public class OpalCastPointerOwnershipTest {
         var s = session();
         dispatch(s, TOUCH_DOWN, 0, true, 1, 9);
         dispatch(s, TOUCH_POINTER_DOWN, 0, false, 2, 3, 9);
-        assertTrue(OpalCastInputAdapter.PointerState.cancelOwnedTouch(s, () -> {
+        assertTrue(PointerState.cancelOwnedTouch(s, () -> {
             assertEquals(java.util.Set.of(9), s.activeTouchPointers.keySet());
             assertArrayEquals(new float[]{19, 29}, s.activeTouchPointers.get(9), 0f);
             return true;
@@ -198,8 +198,8 @@ public class OpalCastPointerOwnershipTest {
         dispatch(s, TOUCH_POINTER_DOWN, 1, true, 2, 9, 3);
         dispatch(s, TOUCH_POINTER_UP, 1, false, 3, 9, 3);
         var changed = new DisplayGeometrySnapshot(9, 12, "other", 1280, 720, 1280, 720, 320, 0, 60);
-        assertFalse(OpalCastInputAdapter.PointerState.resumeAfterCancellation(s, TOUCH_DOWN, changed, () -> { throw new AssertionError(); }));
-        assertFalse(OpalCastInputAdapter.PointerState.cancelOwnedTouch(s, () -> {
+        assertFalse(PointerState.resumeAfterCancellation(s, TOUCH_DOWN, changed, () -> { throw new AssertionError(); }));
+        assertFalse(PointerState.cancelOwnedTouch(s, () -> {
             assertEquals(10, s.touchTargetDisplayId);
             assertEquals(java.util.Set.of(9, 3), s.activeTouchPointers.keySet());
             return false;
@@ -207,6 +207,6 @@ public class OpalCastPointerOwnershipTest {
         assertTrue(s.activeTouchPointers.isEmpty());
         assertFalse(s.touchCancelPending);
         assertEquals(-1, s.touchTargetDisplayId);
-        assertTrue(OpalCastInputAdapter.PointerState.cancelOwnedTouch(s, () -> { throw new AssertionError(); }, true));
+        assertTrue(PointerState.cancelOwnedTouch(s, () -> { throw new AssertionError(); }, true));
     }
 }

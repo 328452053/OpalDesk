@@ -6,22 +6,16 @@ import android.os.IBinder;
 import android.os.SystemClock;
 import android.view.Display;
 
-import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil;
-import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
 import io.github.lengsukq.opaldesk.daemon.util.AtomicFiles;
 import io.github.lengsukq.opaldesk.daemon.util.ShellCommand;
 
 import java.io.File;
 import java.io.IOException;
-import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 import java.util.function.Consumer;
 
 /**
@@ -29,7 +23,7 @@ import java.util.function.Consumer;
  * EDID mode, refresh rate, forced logical size, and forced scaling overrides.
  */
 final class AndroidDisplayPowerHelper {
-    private static final int DISPLAY_MODE_FLAG_ANISOTROPY_CORRECTION = 1 << 2;
+    static final int DISPLAY_MODE_FLAG_ANISOTROPY_CORRECTION = 1 << 2;
     private static final int POWER_MODE_OFF = 0;
     private static final int POWER_MODE_NORMAL = 2;
     private static final int WAKE_REASON_APPLICATION = 2;
@@ -64,7 +58,7 @@ final class AndroidDisplayPowerHelper {
         }
     }
 
-    private final AndroidServices services;
+    final AndroidServices services;
     private final Object displayPowerLock = new Object();
     private final Object screenTransitionLock = new Object();
     interface BlackOverlay {
@@ -78,7 +72,7 @@ final class AndroidDisplayPowerHelper {
     private volatile java.util.function.BooleanSupplier preferPseudoBlackout = () -> false;
     private volatile java.util.function.BooleanSupplier allowPseudoBlackout = () -> false;
     private int pendingMirrorCaptures;
-    private final ExternalDisplayOverrideJournal overrideJournal = new ExternalDisplayOverrideJournal();
+    final ExternalDisplayOverrideJournal overrideJournal = new ExternalDisplayOverrideJournal();
     private final DisplayPowerBackend powerBackend;
     private final HostScreenWakeMonitor wakeMonitor;
     private volatile File blackoutBackupFile;
@@ -554,429 +548,64 @@ final class AndroidDisplayPowerHelper {
 
     /** Explicit per-display rotation, never falls back to the primary display or a global setting. */
     synchronized boolean setWiredDisplayRotation(int displayId, int rotation) {
-        if (displayId <= Display.DEFAULT_DISPLAY || rotation < 0 || rotation > 3 || services.displayManager == null) return false;
-        try {
-            Display display = services.displayManager.getDisplay(displayId);
-            if (display == null || !display.isValid() || (display.getFlags() & Display.FLAG_PRIVATE) != 0) return false;
-            // TYPE_EXTERNAL (2) covers USB-C DisplayPort and HDMI; reject wireless/virtual displays.
-            Object type = Display.class.getMethod("getType").invoke(display);
-            if (!(type instanceof Integer) || ((Integer) type) != 2) return false;
-            if (display.getRotation() == rotation) return true;
-            overrideJournal.markRotation(displayId, true);
-            ShellCommand.Result result = ShellCommand.runWithTimeout(3000L, "/system/bin/wm",
-                    "user-rotation", "-d", Integer.toString(displayId), "lock", Integer.toString(rotation));
-            if (!result.isSuccess()) {
-                overrideJournal.markRotation(displayId, false);
-                return false;
-            }
-            // Some vendor WMS implementations accept the command but ignore it. Verify the actual
-            // logical display rotation rather than reporting success just from the exit code.
-            for (int i = 0; i < 16; i++) {
-                Display current = services.displayManager.getDisplay(displayId);
-                if (current == null || !current.isValid()) return false;
-                if (current.getRotation() == rotation) return true;
-                SystemClock.sleep(100L);
-            }
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            System.err.println("OPALDESK_EXT_ROTATION_WARN id=" + displayId + ": " + AndroidServices.unwrapMessage(e));
-        }
-        return false;
+        return ExternalDisplayModes.setWiredDisplayRotation(this, displayId, rotation);
     }
 
     boolean clearWiredDisplayRotation(int displayId) {
-        if (displayId <= Display.DEFAULT_DISPLAY) return false;
-        overrideJournal.markRotation(displayId, false);
-        ShellCommand.Result result = ShellCommand.runWithTimeout(
-                2500L, "/system/bin/wm", "user-rotation", "-d", Integer.toString(displayId), "free");
-        return result != null && result.isSuccess();
+        return ExternalDisplayModes.clearWiredDisplayRotation(this, displayId);
     }
 
     @SuppressWarnings("deprecation")
     boolean setExternalDisplayMode(int displayId, int width, int height, float fps, int scalingModePref) {
-        if (displayId <= 0 || services.displayManager == null) return false;
-        try {
-            Display disp = services.displayManager.getDisplay(displayId);
-            if (disp == null) return false;
-            Display.Mode curMode = disp.getMode();
-            int nativeW = (curMode != null) ? curMode.getPhysicalWidth() : 0;
-            int nativeH = (curMode != null) ? curMode.getPhysicalHeight() : 0;
-            android.util.DisplayMetrics extMetrics = new android.util.DisplayMetrics();
-            try { disp.getRealMetrics(extMetrics); } catch (RuntimeException ignored) {}
-
-            Display.Mode[] modes = disp.getSupportedModes();
-            int modeCount = (modes != null) ? modes.length : 0;
-            int[] widths = new int[modeCount];
-            int[] heights = new int[modeCount];
-            float[] rates = new float[modeCount];
-            boolean[] syntheticFlags = new boolean[modeCount];
-            for (int i = 0; i < modeCount; i++) {
-                widths[i] = modes[i].getPhysicalWidth();
-                heights[i] = modes[i].getPhysicalHeight();
-                rates[i] = modes[i].getRefreshRate();
-                syntheticFlags[i] = isSyntheticOrAnisotropyMode(modes[i]);
-            }
-
-            boolean hasAnisotropy = DisplayGeometryUtil.hasExternalPixelAnisotropy(
-                    nativeW, nativeH, extMetrics.xdpi, extMetrics.ydpi, widths, heights, syntheticFlags);
-
-            if (width <= 0 || height <= 0) {
-                return resetExternalDisplayMode(displayId, disp, nativeW, nativeH, extMetrics, hasAnisotropy, scalingModePref);
-            }
-
-            boolean disableScaling = DisplayGeometryUtil.shouldDisableScalingForNativeAnisotropy(
-                    width, height, nativeW, nativeH, hasAnisotropy, scalingModePref);
-            if (disableScaling) {
-                int[] aligned = DisplayGeometryUtil.alignExternalForcedSize(width, height);
-                if (aligned == null) return false;
-                if (fps > 1f && modeCount > 0) {
-                    int fpsIdx = DisplayGeometryUtil.selectBestEdidModeIndex(
-                            widths, heights, rates, syntheticFlags, nativeW, nativeH, fps);
-                    if (fpsIdx >= 0 && !syntheticFlags[fpsIdx]) {
-                        applyUserPreferredDisplayMode(disp, displayId, modes[fpsIdx]);
-                    }
-                }
-                boolean forcedOk = setForcedExternalDisplaySize(displayId, aligned[0], aligned[1]);
-                boolean scalingOffOk = setForcedExternalDisplayScalingMode(displayId, 1);
-                System.out.println("OPALDESK_SET_DISP_MODE_NATIVE_1TO1 id=" + displayId
-                        + " req=" + width + "x" + height + "@" + fps
-                        + " native=" + nativeW + "x" + nativeH
-                        + " dpi=" + Math.round(extMetrics.xdpi) + "x" + Math.round(extMetrics.ydpi)
-                        + " anisotropy=" + hasAnisotropy
-                        + " applied=" + aligned[0] + "x" + aligned[1]
-                        + " scalingOff=" + scalingOffOk + " ok=" + forcedOk);
-                return forcedOk;
-            }
-
-            if (overrideJournal.hasScalingOverride(displayId)
-                    || scalingModePref == BridgeProtocol.EXTERNAL_SCALING_FORCE_SYSTEM_AUTO) {
-                setForcedExternalDisplayScalingMode(displayId, 0);
-            }
-
-            int exactIdx = DisplayGeometryUtil.selectBestEdidModeIndex(
-                    widths, heights, rates, syntheticFlags, width, height, fps);
-            if (exactIdx >= 0) {
-                clearForcedExternalDisplaySize(displayId);
-                if (applyUserPreferredDisplayMode(disp, displayId, modes[exactIdx])) {
-                    System.out.println("OPALDESK_SET_DISP_MODE_EDID id=" + displayId
-                            + " mode=" + widths[exactIdx] + "x" + heights[exactIdx] + "@" + rates[exactIdx]
-                            + " synthetic=" + syntheticFlags[exactIdx]);
-                    return true;
-                }
-            }
-
-            int[] aligned = DisplayGeometryUtil.alignExternalForcedSize(width, height);
-            if (aligned == null) return false;
-            if (fps > 1f && modeCount > 0) {
-                int fpsIdx = DisplayGeometryUtil.selectBestEdidModeForRefreshRate(
-                        widths, heights, rates, nativeW, nativeH, fps);
-                if (fpsIdx >= 0) {
-                    applyUserPreferredDisplayMode(disp, displayId, modes[fpsIdx]);
-                }
-            }
-            boolean forcedOk = setForcedExternalDisplaySize(displayId, aligned[0], aligned[1]);
-            System.out.println("OPALDESK_SET_DISP_MODE_FORCED id=" + displayId
-                    + " req=" + width + "x" + height + "@" + fps
-                    + " applied=" + aligned[0] + "x" + aligned[1] + " ok=" + forcedOk);
-            return forcedOk;
-        } catch (RuntimeException e) {
-            System.err.println("OPALDESK_SET_DISP_MODE_WARN id=" + displayId + ": " + AndroidServices.unwrapMessage(e));
-        }
-        return false;
+        return ExternalDisplayModes.setExternalDisplayMode(this, displayId, width, height, fps, scalingModePref);
     }
 
     @SuppressWarnings("deprecation")
-    private boolean resetExternalDisplayMode(
+    boolean resetExternalDisplayMode(
             int displayId, Display disp, int nativeW, int nativeH,
             android.util.DisplayMetrics extMetrics, boolean hasAnisotropy, int scalingModePref) {
-        boolean clearedForced = clearForcedExternalDisplaySize(displayId);
-        boolean clearedEdid = clearUserPreferredDisplayMode(disp, displayId);
-        boolean scalingReset = setForcedExternalDisplayScalingMode(displayId, 0);
-        boolean appliedNative1To1 = false;
-        boolean recoveredMirror = false;
-        int afterW = 0;
-        int afterH = 0;
-
-        if (scalingModePref == BridgeProtocol.EXTERNAL_SCALING_NATIVE_1TO1 && nativeW >= 320 && nativeH >= 320) {
-            int[] alignedNative = DisplayGeometryUtil.alignExternalForcedSize(nativeW, nativeH);
-            if (alignedNative != null) {
-                boolean pinned = setForcedExternalDisplaySize(displayId, alignedNative[0], alignedNative[1]);
-                boolean offOk = setForcedExternalDisplayScalingMode(displayId, 1);
-                appliedNative1To1 = pinned && offOk;
-            }
-        } else {
-            android.os.SystemClock.sleep(60L);
-            Display freshDisp = services.displayManager.getDisplay(displayId);
-            android.graphics.Point afterPt = new android.graphics.Point();
-            if (freshDisp != null) {
-                try { freshDisp.getRealSize(afterPt); } catch (RuntimeException ignored) {}
-            }
-            afterW = afterPt.x;
-            afterH = afterPt.y;
-            int[] primaryState = services.getPrimaryDisplayState();
-            boolean mirrorCollapsed = DisplayGeometryUtil.isMirroredPrimaryDisplayCollapse(
-                    nativeW, nativeH, afterW, afterH, primaryState[0], primaryState[1]);
-            boolean autoDisableScaling = DisplayGeometryUtil.shouldDisableScalingForNativeAnisotropy(
-                    nativeW, nativeH, nativeW, nativeH, hasAnisotropy, scalingModePref);
-            if (autoDisableScaling && nativeW >= 320 && nativeH >= 320) {
-                int[] alignedNative = DisplayGeometryUtil.alignExternalForcedSize(nativeW, nativeH);
-                if (alignedNative != null) {
-                    boolean pinned = setForcedExternalDisplaySize(displayId, alignedNative[0], alignedNative[1]);
-                    boolean offOk = setForcedExternalDisplayScalingMode(displayId, 1);
-                    appliedNative1To1 = pinned && offOk;
-                }
-            } else if (mirrorCollapsed && nativeW >= 320 && nativeH >= 320) {
-                int[] alignedNative = DisplayGeometryUtil.alignExternalForcedSize(nativeW, nativeH);
-                if (alignedNative != null) {
-                    recoveredMirror = setForcedExternalDisplaySize(displayId, alignedNative[0], alignedNative[1]);
-                }
-            }
-        }
-
-        System.out.println("OPALDESK_RESET_DISP_MODE id=" + displayId
-                + " native=" + nativeW + "x" + nativeH
-                + " dpi=" + Math.round(extMetrics.xdpi) + "x" + Math.round(extMetrics.ydpi)
-                + " anisotropy=" + hasAnisotropy
-                + " forcedCleared=" + clearedForced
-                + " edidCleared=" + clearedEdid
-                + " scalingReset=" + scalingReset
-                + " after=" + afterW + "x" + afterH
-                + " mirrorRecovered=" + recoveredMirror
-                + " native1to1=" + appliedNative1To1);
-        return clearedForced || clearedEdid || scalingReset || appliedNative1To1 || recoveredMirror;
+        return ExternalDisplayModes.resetExternalDisplayMode(this, displayId, disp, nativeW, nativeH, extMetrics,
+                hasAnisotropy, scalingModePref);
     }
 
     static boolean isSyntheticOrAnisotropyMode(Display.Mode mode) {
-        if (mode == null) return false;
-        try {
-            Method mSynth = AndroidServices.findMethodOrNull(Display.Mode.class, "isSynthetic");
-            if (mSynth != null && Boolean.TRUE.equals(mSynth.invoke(mode))) return true;
-        } catch (ReflectiveOperationException | RuntimeException ignored) {
-        }
-        try {
-            Method mFlags = AndroidServices.findMethodOrNull(Display.Mode.class, "getFlags");
-            if (mFlags != null) {
-                Object val = mFlags.invoke(mode);
-                if (val instanceof Number
-                        && ((((Number) val).intValue()) & DISPLAY_MODE_FLAG_ANISOTROPY_CORRECTION) != 0) {
-                    return true;
-                }
-            }
-        } catch (ReflectiveOperationException | RuntimeException ignored) {
-        }
-        return false;
+        return ExternalDisplayModes.isSyntheticOrAnisotropyMode(mode);
     }
 
     boolean setExternalDisplayRefreshRate(int displayId, float fps) {
-        if (displayId <= 0 || services.displayManager == null || fps <= 1f) return false;
-        try {
-            Display disp = services.displayManager.getDisplay(displayId);
-            if (disp == null) return false;
-            Display.Mode[] modes = disp.getSupportedModes();
-            if (modes == null || modes.length == 0) return false;
-            int[] widths = new int[modes.length];
-            int[] heights = new int[modes.length];
-            float[] rates = new float[modes.length];
-            for (int i = 0; i < modes.length; i++) {
-                widths[i] = modes[i].getPhysicalWidth();
-                heights[i] = modes[i].getPhysicalHeight();
-                rates[i] = modes[i].getRefreshRate();
-            }
-            Display.Mode cur = disp.getMode();
-            int curW = (cur != null) ? cur.getPhysicalWidth() : 0;
-            int curH = (cur != null) ? cur.getPhysicalHeight() : 0;
-            int idx = DisplayGeometryUtil.selectBestEdidModeForRefreshRate(widths, heights, rates, curW, curH, fps);
-            if (idx < 0) return false;
-            boolean ok = applyUserPreferredDisplayMode(disp, displayId, modes[idx]);
-            if (ok) {
-                System.out.println("OPALDESK_SET_EXT_FPS_EDID id=" + displayId
-                        + " mode=" + widths[idx] + "x" + heights[idx] + "@" + rates[idx]);
-            }
-            return ok;
-        } catch (RuntimeException e) {
-            System.err.println("OPALDESK_SET_EXT_FPS_WARN id=" + displayId + ": " + AndroidServices.unwrapMessage(e));
-            return false;
-        }
+        return ExternalDisplayModes.setExternalDisplayRefreshRate(this, displayId, fps);
     }
 
-    private boolean applyUserPreferredDisplayMode(Display disp, int displayId, Display.Mode chosen) {
-        if (displayId <= 0 || chosen == null) return false;
-        overrideJournal.markPreferredMode(displayId, true);
-        boolean ok = invokeSetUserPreferredDisplayMode(disp, displayId, chosen);
-        if (!ok) {
-            overrideJournal.markPreferredMode(displayId, false);
-        }
-        return ok;
+    boolean applyUserPreferredDisplayMode(Display disp, int displayId, Display.Mode chosen) {
+        return ExternalDisplayModes.applyUserPreferredDisplayMode(this, disp, displayId, chosen);
     }
 
-    private boolean invokeSetUserPreferredDisplayMode(Display disp, int displayId, Display.Mode chosen) {
-        if (disp != null) {
-            try {
-                Method dispSet = AndroidServices.findMethodOrNull(Display.class, "setUserPreferredDisplayMode", Display.Mode.class);
-                if (dispSet != null) { dispSet.invoke(disp, chosen); return true; }
-            } catch (ReflectiveOperationException | RuntimeException e) {
-                System.err.println("OPALDESK_SET_EDID_DISP_WARN id=" + displayId + ": " + AndroidServices.unwrapMessage(e));
-            }
-        }
-        try {
-            Class<?> dmgCls = Class.forName("android.hardware.display.DisplayManagerGlobal");
-            Object dmg = dmgCls.getMethod("getInstance").invoke(null);
-            Method dmgSet = AndroidServices.findMethodOrNull(dmgCls, "setUserPreferredDisplayMode", int.class, Display.Mode.class);
-            if (dmg != null && dmgSet != null) { dmgSet.invoke(dmg, displayId, chosen); return true; }
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            System.err.println("OPALDESK_SET_EDID_DMG_WARN id=" + displayId + ": " + AndroidServices.unwrapMessage(e));
-        }
-        try {
-            Method setM = AndroidServices.findMethodOrNull(DisplayManager.class, "setUserPreferredDisplayMode", int.class, Display.Mode.class);
-            if (setM != null && services.displayManager != null) {
-                setM.invoke(services.displayManager, displayId, chosen);
-                return true;
-            }
-            if (services.iDisplayManager != null) {
-                for (Method m : services.iDisplayManager.getClass().getMethods()) {
-                    if (!"setUserPreferredDisplayMode".equals(m.getName())) continue;
-                    int pc = m.getParameterCount();
-                    if (pc == 2) { m.invoke(services.iDisplayManager, displayId, chosen); return true; }
-                    if (pc == 3 && m.getParameterTypes()[2] == boolean.class) {
-                        m.invoke(services.iDisplayManager, displayId, chosen, true);
-                        return true;
-                    }
-                }
-            }
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            System.err.println("OPALDESK_SET_EDID_MODE_WARN id=" + displayId + ": " + AndroidServices.unwrapMessage(e));
-        }
-        ShellCommand.Result res = ShellCommand.runWithTimeout(
-                new String[]{
-                        "/system/bin/cmd", "display", "set-user-preferred-display-mode",
-                        Integer.toString(chosen.getPhysicalWidth()),
-                        Integer.toString(chosen.getPhysicalHeight()),
-                        String.format(Locale.US, "%.2f", chosen.getRefreshRate()),
-                        Integer.toString(displayId)
-                }, 2500L);
-        return isCmdDisplaySuccess(res);
+    boolean invokeSetUserPreferredDisplayMode(Display disp, int displayId, Display.Mode chosen) {
+        return ExternalDisplayModes.invokeSetUserPreferredDisplayMode(this, disp, displayId, chosen);
     }
 
-    private boolean clearUserPreferredDisplayMode(Display disp, int displayId) {
-        if (displayId <= 0) return false;
-        overrideJournal.markPreferredMode(displayId, false);
-        if (disp != null) {
-            try {
-                Method dispClear = AndroidServices.findMethodOrNull(Display.class, "clearUserPreferredDisplayMode");
-                if (dispClear != null) { dispClear.invoke(disp); return true; }
-            } catch (ReflectiveOperationException | RuntimeException e) {
-                System.err.println("OPALDESK_CLEAR_EDID_DISP_WARN id=" + displayId + ": " + AndroidServices.unwrapMessage(e));
-            }
-        }
-        try {
-            Class<?> dmgCls = Class.forName("android.hardware.display.DisplayManagerGlobal");
-            Object dmg = dmgCls.getMethod("getInstance").invoke(null);
-            Method dmgSet = AndroidServices.findMethodOrNull(dmgCls, "setUserPreferredDisplayMode", int.class, Display.Mode.class);
-            if (dmg != null && dmgSet != null) { dmgSet.invoke(dmg, displayId, null); return true; }
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            System.err.println("OPALDESK_CLEAR_EDID_DMG_WARN id=" + displayId + ": " + AndroidServices.unwrapMessage(e));
-        }
-        try {
-            Method clearM = AndroidServices.findMethodOrNull(DisplayManager.class, "clearUserPreferredDisplayMode", int.class);
-            if (clearM != null && services.displayManager != null) {
-                clearM.invoke(services.displayManager, displayId);
-                return true;
-            }
-            if (services.iDisplayManager != null) {
-                for (Method m : services.iDisplayManager.getClass().getMethods()) {
-                    if ("clearUserPreferredDisplayMode".equals(m.getName()) && m.getParameterCount() == 1) {
-                        m.invoke(services.iDisplayManager, displayId);
-                        return true;
-                    }
-                }
-                for (Method m : services.iDisplayManager.getClass().getMethods()) {
-                    if (!"setUserPreferredDisplayMode".equals(m.getName())) continue;
-                    int pc = m.getParameterCount();
-                    if (pc == 2) { m.invoke(services.iDisplayManager, displayId, null); return true; }
-                    if (pc == 3 && m.getParameterTypes()[2] == boolean.class) {
-                        m.invoke(services.iDisplayManager, displayId, null, true);
-                        return true;
-                    }
-                }
-            }
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            System.err.println("OPALDESK_CLEAR_EDID_MODE_WARN id=" + displayId + ": " + AndroidServices.unwrapMessage(e));
-        }
-        ShellCommand.Result res = ShellCommand.runWithTimeout(
-                new String[]{"/system/bin/cmd", "display", "clear-user-preferred-display-mode", Integer.toString(displayId)},
-                2500L);
-        return isCmdDisplaySuccess(res);
+    boolean clearUserPreferredDisplayMode(Display disp, int displayId) {
+        return ExternalDisplayModes.clearUserPreferredDisplayMode(this, disp, displayId);
     }
 
-    private static boolean isCmdDisplaySuccess(ShellCommand.Result res) {
-        if (res == null || !res.isSuccess()) return false;
-        String out = (res.output != null) ? res.output.toLowerCase(Locale.US) : "";
-        return !out.contains("error") && !out.contains("exception") && !out.contains("unknown command");
+    static boolean isCmdDisplaySuccess(ShellCommand.Result res) {
+        return ExternalDisplayModes.isCmdDisplaySuccess(res);
     }
 
     boolean setForcedExternalDisplayScalingMode(int displayId, int mode) {
-        if (displayId <= 0) return false;
-        int safeMode = (mode == 1) ? 1 : 0;
-        overrideJournal.markScaling(displayId, safeMode == 1);
-        if (services.iWindowManager != null && services.setForcedDisplayScalingModeMethod != null) {
-            try {
-                services.setForcedDisplayScalingModeMethod.invoke(services.iWindowManager, displayId, safeMode);
-                return true;
-            } catch (ReflectiveOperationException | RuntimeException e) {
-                System.err.println("OPALDESK_FORCED_SCALING_BINDER_WARN id=" + displayId
-                        + " mode=" + safeMode + ": " + AndroidServices.unwrapMessage(e));
-            }
-        }
-        String arg = (safeMode == 1) ? "off" : "auto";
-        ShellCommand.Result res = ShellCommand.runWithTimeout(
-                new String[]{"/system/bin/cmd", "window", "scaling", arg, "-d", Integer.toString(displayId)}, 2500L);
-        boolean ok = isCmdDisplaySuccess(res);
-        if (!ok && safeMode == 1) {
-            overrideJournal.markScaling(displayId, false);
-        }
-        return ok;
+        return ExternalDisplayModes.setForcedExternalDisplayScalingMode(this, displayId, mode);
     }
 
     boolean setForcedExternalDisplaySize(int displayId, int width, int height) {
-        if (displayId <= 0 || width <= 0 || height <= 0) return false;
-        overrideJournal.markSize(displayId, true);
-        if (services.iWindowManager != null && services.setForcedDisplaySizeMethod != null) {
-            try {
-                services.setForcedDisplaySizeMethod.invoke(services.iWindowManager, displayId, width, height);
-                return true;
-            } catch (ReflectiveOperationException | RuntimeException e) {
-                System.err.println("OPALDESK_FORCED_SIZE_BINDER_WARN id=" + displayId + ": " + AndroidServices.unwrapMessage(e));
-            }
-        }
-        ShellCommand.Result res = ShellCommand.runWithTimeout(
-                new String[]{"/system/bin/cmd", "window", "size", width + "x" + height, "-d", Integer.toString(displayId)},
-                2500L);
-        if (res.isSuccess()) {
-            return true;
-        }
-        overrideJournal.markSize(displayId, false);
-        return false;
+        return ExternalDisplayModes.setForcedExternalDisplaySize(this, displayId, width, height);
     }
 
     boolean clearForcedExternalDisplaySize(int displayId) {
-        if (displayId <= 0) return false;
-        overrideJournal.markSize(displayId, false);
-        if (services.iWindowManager != null && services.clearForcedDisplaySizeMethod != null) {
-            try {
-                services.clearForcedDisplaySizeMethod.invoke(services.iWindowManager, displayId);
-                return true;
-            } catch (ReflectiveOperationException | RuntimeException e) {
-                System.err.println("OPALDESK_CLEAR_FORCED_SIZE_BINDER_WARN id=" + displayId + ": " + AndroidServices.unwrapMessage(e));
-            }
-        }
-        ShellCommand.Result res = ShellCommand.runWithTimeout(
-                new String[]{"/system/bin/cmd", "window", "size", "reset", "-d", Integer.toString(displayId)},
-                2500L);
-        return res.isSuccess();
+        return ExternalDisplayModes.clearForcedExternalDisplaySize(this, displayId);
     }
 
     void clearAllForcedExternalDisplaySizes() {
-        ExternalDisplayOverrideJournal.Snapshot snap = overrideJournal.drainAll();
-        ExternalDisplayOverrideJournal.applySnapshot(snap, createOverrideResetter());
+        ExternalDisplayModes.clearAllForcedExternalDisplaySizes(this);
     }
 
     /**
@@ -988,217 +617,18 @@ final class AndroidDisplayPowerHelper {
      * @return number of previously disabled physical external displays successfully enabled
      */
     synchronized int enableDisabledConnectedExternalDisplays() {
-        Set<Integer> enabledIds = new HashSet<>();
-        Set<Integer> standbyPowerOffIds = new LinkedHashSet<>();
-        boolean primaryDisplayOn = false;
-        if (services.displayManager != null) {
-            try {
-                Display d0 = services.displayManager.getDisplay(Display.DEFAULT_DISPLAY);
-                if (d0 != null) {
-                    primaryDisplayOn = d0.getState() != Display.STATE_OFF;
-                }
-                Display[] active = services.displayManager.getDisplays();
-                if (active != null) {
-                    for (Display d : active) {
-                        if (d == null || d.getDisplayId() < 0) continue;
-                        int id = d.getDisplayId();
-                        enabledIds.add(id);
-                        int type = queryDisplayTypeReflective(d);
-                        if (ConnectedDisplayEnablerPolicy.isStandbyExternalDisplayForWake(
-                                id, d.getName(), type, d.getState(), primaryDisplayOn)) {
-                            standbyPowerOffIds.add(id);
-                        }
-                    }
-                }
-            } catch (RuntimeException ignored) {
-            }
-        }
-
-        Set<Integer> candidates = new LinkedHashSet<>();
-
-        // Path 1: DisplayManager.getDisplays(DISPLAY_CATEGORY_ALL_INCLUDING_DISABLED)
-        if (services.displayManager != null) {
-            try {
-                Display[] all = services.displayManager.getDisplays(
-                        ConnectedDisplayEnablerPolicy.DISPLAY_CATEGORY_ALL_INCLUDING_DISABLED);
-                if (all != null) {
-                    for (Display d : all) {
-                        if (d == null) continue;
-                        int id = d.getDisplayId();
-                        int type = queryDisplayTypeReflective(d);
-                        if (ConnectedDisplayEnablerPolicy.isCandidateDisabledExternalDisplay(
-                                id, d.getName(), type, enabledIds.contains(id))) {
-                            candidates.add(id);
-                        }
-                    }
-                }
-            } catch (RuntimeException e) {
-                System.err.println("OPALDESK_EXT_ENABLE_ALL_CAT_WARN: " + AndroidServices.unwrapMessage(e));
-            }
-        }
-
-        // Path 2: IDisplayManager.getDisplayIds(true) + getDisplayInfo(id)
-        if (services.iDisplayManager != null) {
-            try {
-                Method getIdsM = AndroidServices.findMethodOrNull(
-                        services.iDisplayManager.getClass(), "getDisplayIds", boolean.class);
-                Method getInfoM = AndroidServices.findMethodOrNull(
-                        services.iDisplayManager.getClass(), "getDisplayInfo", int.class);
-                if (getIdsM != null) {
-                    Object rawIds = getIdsM.invoke(services.iDisplayManager, true);
-                    if (rawIds instanceof int[]) {
-                        for (int id : (int[]) rawIds) {
-                            if (id <= 0 || enabledIds.contains(id) || candidates.contains(id)) continue;
-                            int type = ConnectedDisplayEnablerPolicy.TYPE_UNKNOWN;
-                            String name = "";
-                            if (getInfoM != null) {
-                                Object info = getInfoM.invoke(services.iDisplayManager, id);
-                                if (info != null) {
-                                    type = readIntFieldQuietly(info, "type", ConnectedDisplayEnablerPolicy.TYPE_UNKNOWN);
-                                    name = readStringFieldQuietly(info, "name");
-                                }
-                            }
-                            if (ConnectedDisplayEnablerPolicy.isCandidateDisabledExternalDisplay(
-                                    id, name, type, false)) {
-                                candidates.add(id);
-                            }
-                        }
-                    }
-                }
-            } catch (ReflectiveOperationException | RuntimeException e) {
-                System.err.println("OPALDESK_EXT_ENABLE_IDM_LIST_WARN: " + AndroidServices.unwrapMessage(e));
-            }
-        }
-
-        // Path 3: Shell fallback via `cmd display get-displays`
-        if (candidates.isEmpty()) {
-            ShellCommand.Result res = ShellCommand.runWithTimeout(
-                    2500L, "/system/bin/cmd", "display", "get-displays", "-t", "EXTERNAL");
-            if (res != null && res.isSuccess() && res.output != null && !res.output.isEmpty()) {
-                candidates.addAll(ConnectedDisplayEnablerPolicy
-                        .parseDisabledExternalDisplayIdsFromCmdOutput(res.output, enabledIds));
-            }
-        }
-        if (candidates.isEmpty()) {
-            ShellCommand.Result res = ShellCommand.runWithTimeout(
-                    2500L, "/system/bin/cmd", "display", "get-displays", "-c",
-                    ConnectedDisplayEnablerPolicy.DISPLAY_CATEGORY_ALL_INCLUDING_DISABLED);
-            if (res != null && res.isSuccess() && res.output != null && !res.output.isEmpty()) {
-                candidates.addAll(ConnectedDisplayEnablerPolicy
-                        .parseDisabledExternalDisplayIdsFromCmdOutput(res.output, enabledIds));
-            }
-        }
-
-        if (!primaryDisplayOn || isHostScreenOff()) return 0;
-        int enabledCount = 0;
-        for (int displayId : candidates) {
-            if (enableSingleConnectedDisplay(displayId)) {
-                enabledCount++;
-            }
-        }
-        for (int displayId : standbyPowerOffIds) {
-            if (candidates.contains(displayId)) continue;
-            if (powerOnSingleExternalDisplay(displayId)) {
-                enabledCount++;
-            }
-        }
-        if (!candidates.isEmpty() || !standbyPowerOffIds.isEmpty()) {
-            System.out.println("OPALDESK_EXT_ENABLE_SCAN disabled=" + candidates.size()
-                    + " standby=" + standbyPowerOffIds.size()
-                    + " woken=" + enabledCount);
-        }
-        return enabledCount;
+        return ExternalDisplayActivation.enableDisabledConnectedExternalDisplays(this);
     }
 
-    private boolean powerOnSingleExternalDisplay(int displayId) {
-        if (displayId <= 0) return false;
-        ShellCommand.Result res = ShellCommand.runWithTimeout(
-                2500L, "/system/bin/cmd", "display", "power-on", Integer.toString(displayId));
-        boolean ok = isCmdDisplaySuccess(res);
-        System.out.println("OPALDESK_POWER_ON_EXT_DISPLAY id=" + displayId + " ok=" + ok);
-        return ok;
+    boolean powerOnSingleExternalDisplay(int displayId) {
+        return ExternalDisplayActivation.powerOnSingleExternalDisplay(this, displayId);
     }
 
-    private boolean enableSingleConnectedDisplay(int displayId) {
-        if (displayId <= 0) return false;
-        if (services.iDisplayManager != null) {
-            try {
-                Method m = AndroidServices.findMethodOrNull(
-                        services.iDisplayManager.getClass(), "enableConnectedDisplay", int.class);
-                if (m != null) {
-                    m.invoke(services.iDisplayManager, displayId);
-                    System.out.println("OPALDESK_ENABLE_CONNECTED_DISPLAY id=" + displayId + " ok=true via=IDisplayManager");
-                    return true;
-                }
-            } catch (ReflectiveOperationException | RuntimeException e) {
-                System.err.println("OPALDESK_ENABLE_DISP_IDM_WARN id=" + displayId + ": " + AndroidServices.unwrapMessage(e));
-            }
-        }
-        if (services.displayManager != null) {
-            try {
-                Method m = AndroidServices.findMethodOrNull(
-                        DisplayManager.class, "enableConnectedDisplay", int.class);
-                if (m != null) {
-                    m.invoke(services.displayManager, displayId);
-                    System.out.println("OPALDESK_ENABLE_CONNECTED_DISPLAY id=" + displayId + " ok=true via=DisplayManager");
-                    return true;
-                }
-            } catch (ReflectiveOperationException | RuntimeException e) {
-                System.err.println("OPALDESK_ENABLE_DISP_DM_WARN id=" + displayId + ": " + AndroidServices.unwrapMessage(e));
-            }
-        }
-        try {
-            Class<?> dmgCls = Class.forName("android.hardware.display.DisplayManagerGlobal");
-            Object dmg = dmgCls.getMethod("getInstance").invoke(null);
-            Method m = AndroidServices.findMethodOrNull(dmgCls, "enableConnectedDisplay", int.class);
-            if (dmg != null && m != null) {
-                m.invoke(dmg, displayId);
-                System.out.println("OPALDESK_ENABLE_CONNECTED_DISPLAY id=" + displayId + " ok=true via=DisplayManagerGlobal");
-                return true;
-            }
-        } catch (ReflectiveOperationException | RuntimeException ignored) {
-        }
-        ShellCommand.Result res = ShellCommand.runWithTimeout(
-                2500L, "/system/bin/cmd", "display", "enable-display", Integer.toString(displayId));
-        boolean ok = isCmdDisplaySuccess(res);
-        System.out.println("OPALDESK_ENABLE_CONNECTED_DISPLAY id=" + displayId + " ok=" + ok + " via=cmd");
-        return ok;
+    boolean enableSingleConnectedDisplay(int displayId) {
+        return ExternalDisplayActivation.enableSingleConnectedDisplay(this, displayId);
     }
 
-    private static int queryDisplayTypeReflective(Display d) {
-        if (d == null) return ConnectedDisplayEnablerPolicy.TYPE_UNKNOWN;
-        try {
-            Method m = AndroidServices.findMethodOrNull(Display.class, "getType");
-            if (m != null) {
-                Object val = m.invoke(d);
-                if (val instanceof Number) return ((Number) val).intValue();
-            }
-        } catch (ReflectiveOperationException | RuntimeException ignored) {
-        }
-        return ConnectedDisplayEnablerPolicy.TYPE_UNKNOWN;
-    }
-
-    private static int readIntFieldQuietly(Object target, String fieldName, int fallback) {
-        try {
-            Field f = target.getClass().getField(fieldName);
-            Object val = f.get(target);
-            if (val instanceof Number) return ((Number) val).intValue();
-        } catch (ReflectiveOperationException | RuntimeException ignored) {
-        }
-        return fallback;
-    }
-
-    private static String readStringFieldQuietly(Object target, String fieldName) {
-        try {
-            Field f = target.getClass().getField(fieldName);
-            Object val = f.get(target);
-            if (val instanceof String) return (String) val;
-        } catch (ReflectiveOperationException | RuntimeException ignored) {
-        }
-        return "";
-    }
-
-    private ExternalDisplayOverrideJournal.OverrideResetter createOverrideResetter() {
+    ExternalDisplayOverrideJournal.OverrideResetter createOverrideResetter() {
         return new ExternalDisplayOverrideJournal.OverrideResetter() {
             @Override
             public void resetScaling(int displayId) {

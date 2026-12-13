@@ -1,4 +1,4 @@
-package io.github.lengsukq.opaldesk.daemon.stream;
+package io.github.lengsukq.opaldesk.daemon.input;
 
 import android.hardware.input.InputManager;
 import android.system.ErrnoException;
@@ -10,7 +10,6 @@ import android.view.InputEvent;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 
-import io.github.lengsukq.opaldesk.daemon.input.MouseRoutingPolicy;
 
 import java.io.Closeable;
 import java.io.FileDescriptor;

@@ -42,7 +42,7 @@ final class RemoteMediaDevicesCoordinator {
     private final CompositorEngine compositor;
     private final AndroidDisplayDriver displayDriver;
     private final RemoteStreamServer server;
-    private final Map<Integer, OpalCastCompositorBridge.ActiveRemoteSession> sessions;
+    private final Map<Integer, ActiveRemoteSession> sessions;
     private final IntSupplier desktopSessionIdSupplier;
     private final ExecutorService worker;
     private final Runnable audioStateChanged;
@@ -69,7 +69,7 @@ final class RemoteMediaDevicesCoordinator {
             CompositorEngine compositor,
             AndroidDisplayDriver displayDriver,
             RemoteStreamServer server,
-            Map<Integer, OpalCastCompositorBridge.ActiveRemoteSession> sessions,
+            Map<Integer, ActiveRemoteSession> sessions,
             IntSupplier desktopSessionIdSupplier,
             ExecutorService worker, Runnable audioStateChanged) {
         this.services = services;
@@ -100,7 +100,7 @@ final class RemoteMediaDevicesCoordinator {
     }
 
     private boolean hasRemainingNonCompanionSessions() {
-        for (OpalCastCompositorBridge.ActiveRemoteSession session : sessions.values()) {
+        for (ActiveRemoteSession session : sessions.values()) {
             if (session != null && !session.closed && !session.companion) {
                 return true;
             }
@@ -130,7 +130,7 @@ final class RemoteMediaDevicesCoordinator {
     private void reconcileAudioOwnerInternal() {
         synchronized (audioOpLock) {
             List<AudioRoutingPolicy.AudioSessionCandidate> candidates = new ArrayList<>();
-            for (OpalCastCompositorBridge.ActiveRemoteSession session : sessions.values()) {
+            for (ActiveRemoteSession session : sessions.values()) {
                 if (session != null && !session.closed && !session.companion) {
                     candidates.add(new AudioRoutingPolicy.AudioSessionCandidate(
                             session.sessionId, session.standalone, session.audioRequested));
@@ -181,7 +181,8 @@ final class RemoteMediaDevicesCoordinator {
         final AudioStreamCapturer[] holder = new AudioStreamCapturer[1];
         AudioStreamCapturer cap = new AudioStreamCapturer(services.context, new AudioStreamCapturer.AudioListener() {
             @Override
-            public void onAudioConfig(OpalCastProtocol.AudioConfig cfg, long tsUs) {
+            public void onAudioConfig(int sampleRate, int channels, byte[] asc, long tsUs) {
+                var cfg = new OpalCastProtocol.AudioConfig(OpalCastProtocol.AUDIO_CODEC_AAC_LC, sampleRate, channels, asc);
                 int targetSid;
                 synchronized (audioLock) {
                     if (audioCapturer != holder[0]) return;
@@ -243,7 +244,7 @@ final class RemoteMediaDevicesCoordinator {
 
     private boolean isSessionInMirrorMode(int sessionId) {
         if (sessionId <= 0) return false;
-        OpalCastCompositorBridge.ActiveRemoteSession s = sessions.get(sessionId);
+        ActiveRemoteSession s = sessions.get(sessionId);
         return s != null && !s.closed && s.isMirror();
     }
 
@@ -304,7 +305,7 @@ final class RemoteMediaDevicesCoordinator {
                 targets.put(t.appKey(), t);
             }
         }
-        for (OpalCastCompositorBridge.ActiveRemoteSession s : sessions.values()) {
+        for (ActiveRemoteSession s : sessions.values()) {
             if (s != null && !s.closed && s.standalone && !s.appPackage.isEmpty()) {
                 String key = UserProfileAppPolicy.formatAppKey(s.appPackage, s.appUserId);
                 if (!targets.containsKey(key)) {
@@ -354,7 +355,7 @@ final class RemoteMediaDevicesCoordinator {
             stopRemoteMic(true);
         } else if (triggerMicStart) {
             int deskSid = desktopSessionIdSupplier.getAsInt();
-            OpalCastCompositorBridge.ActiveRemoteSession s = (deskSid > 0) ? sessions.get(deskSid) : null;
+            ActiveRemoteSession s = (deskSid > 0) ? sessions.get(deskSid) : null;
             if (s != null && !s.closed && micOwnerSessionId != deskSid) {
                 server.sendMicState(deskSid, new OpalCastProtocol.MicStateMsg(
                         true,
@@ -368,7 +369,7 @@ final class RemoteMediaDevicesCoordinator {
             stopRemoteCamera(true, false, true);
         } else if (triggerCameraStart && config.isRootEnhanced()) {
             int deskSid = desktopSessionIdSupplier.getAsInt();
-            OpalCastCompositorBridge.ActiveRemoteSession s = (deskSid > 0) ? sessions.get(deskSid) : null;
+            ActiveRemoteSession s = (deskSid > 0) ? sessions.get(deskSid) : null;
             if (s != null && !s.closed && cameraOwnerSessionId != deskSid) {
                 server.sendCameraState(deskSid, new OpalCastProtocol.CameraStateMsg(
                         true,

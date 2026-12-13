@@ -27,7 +27,7 @@ final class OpalCastWifiUpgradeCoordinator {
     private final TrustStoreManager trustStore;
     private final RemoteStreamServer server;
     private final HotspotController hotspotController;
-    private final Map<Integer, OpalCastCompositorBridge.ActiveRemoteSession> sessions;
+    private final Map<Integer, ActiveRemoteSession> sessions;
     private final IntSupplier desktopSessionIdSupplier;
     private final IntSupplier activeDesktopDisplayIdSupplier;
     private final Supplier<String> standalonePackagesCsvSupplier;
@@ -50,7 +50,7 @@ final class OpalCastWifiUpgradeCoordinator {
             TrustStoreManager trustStore,
             RemoteStreamServer server,
             HotspotController hotspotController,
-            Map<Integer, OpalCastCompositorBridge.ActiveRemoteSession> sessions,
+            Map<Integer, ActiveRemoteSession> sessions,
             IntSupplier desktopSessionIdSupplier,
             IntSupplier activeDesktopDisplayIdSupplier,
             Supplier<String> standalonePackagesCsvSupplier,
@@ -172,13 +172,13 @@ final class OpalCastWifiUpgradeCoordinator {
         }
     }
 
-    OpalCastCompositorBridge.RemoteStatusSnapshot getStatusSnapshot() {
+    RemoteStatusSnapshot getStatusSnapshot() {
         server.reconcileUsbTetherBindIfNeeded();
         int desktopSessionId = desktopSessionIdSupplier.getAsInt();
-        OpalCastCompositorBridge.ActiveRemoteSession main =
+        ActiveRemoteSession main =
                 (desktopSessionId > 0) ? sessions.get(desktopSessionId) : null;
         if (main == null) {
-            for (OpalCastCompositorBridge.ActiveRemoteSession candidate : sessions.values()) {
+            for (ActiveRemoteSession candidate : sessions.values()) {
                 if (candidate != null && !candidate.closed && !candidate.companion) {
                     main = candidate;
                     break;
@@ -196,7 +196,7 @@ final class OpalCastWifiUpgradeCoordinator {
         NetworkInterfaceClassifier.Endpoint usbEp =
                 NetworkInterfaceClassifier.selectUsbTetherEndpoint(nicSnapshots);
         String standaloneCsv = standalonePackagesCsvSupplier.get();
-        return new OpalCastCompositorBridge.RemoteStatusSnapshot(
+        return new RemoteStatusSnapshot(
                 active,
                 active ? server.getActiveSinkType() : DisplaySink.SINK_NONE,
                 active ? server.getActivePeerName() : "",

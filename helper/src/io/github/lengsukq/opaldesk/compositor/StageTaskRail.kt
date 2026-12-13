@@ -232,11 +232,12 @@ internal fun StageTaskRail(ui: WorkspaceUiState, scene: CompositorScene, connect
                             contentAlignment = Alignment.Center) {
                             val win = members.firstOrNull()
                             val deferred = group.deferred.firstOrNull()
-                            val appIcon by produceState<androidx.compose.ui.graphics.ImageBitmap?>(win?.let { AppCatalogRepository.getCachedIcon(it.pkg, it.userId) } ?: deferred?.let { AppCatalogRepository.getCachedIcon(it.pkg, it.userId) }, win?.appKey ?: deferred?.let(StageSlotPolicy::key)) {
-                                value = win?.let { AppCatalogRepository.loadAppIconAsync(ctx, it.pkg, it.userId, it.profileType) }
-                                    ?: deferred?.let { AppCatalogRepository.loadAppIconAsync(ctx, it.pkg, it.userId) }
+                            val appIcon = when {
+                                win != null -> rememberCatalogAppIcon(win.pkg, win.userId, win.profileType)
+                                deferred != null -> rememberCatalogAppIcon(deferred.pkg, deferred.userId)
+                                else -> null
                             }
-                            if (appIcon != null) DesktopStyledAppIcon(appIcon!!, null, Modifier.size(21.dp))
+                            if (appIcon != null) DesktopStyledAppIcon(appIcon, null, Modifier.size(21.dp))
                             else OpalGlyphIcon(ChromeGlyph.STAGE_MANAGER, size = 15.dp, tint = OpalPalette.TextPrimary)
                         }
                         OpalText(

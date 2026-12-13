@@ -1,6 +1,6 @@
 package io.github.lengsukq.opaldesk.daemon.security;
 
-import io.github.lengsukq.opaldesk.daemon.stream.SimpleJson;
+import io.github.lengsukq.opaldesk.daemon.util.SimpleJson;
 
 import java.security.SecureRandom;
 import java.util.ArrayDeque;

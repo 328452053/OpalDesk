@@ -1,7 +1,9 @@
 package io.github.lengsukq.opaldesk.daemon.ipc;
 
+import io.github.lengsukq.opaldesk.daemon.compositor.WindowContract;
+
 /**
- * Single source of truth for the OpalDesk v2 Universal Compositor Binder IPC wire protocol,
+ * Single source of truth for the OpalDesk v4 Universal Compositor Binder IPC wire protocol,
  * LocalSocket control channel, Helper ContentProvider contracts, window profiles, and actions.
  *
  * <p>100% OEM-agnostic: zero freeform/multi-window mode hacks. Every window session runs
@@ -156,6 +158,8 @@ public final class BridgeProtocol {
     public static final int TX_HOST_SHARE_FILE = 114;
     public static final int TX_HOST_SHARE_LINK = 115;
     public static final int TX_HOST_LINK_PERMISSION = 116;
+    public static final int TX_GET_WINDOW_LAYER_FPS = 119;
+    public static final int TX_GET_DEVICE_HARDWARE = 120;
     // Transaction 60 retired: old independent-window parcel layout.
     public static final int TX_OPEN_INDEPENDENT_WINDOW = 69;
     public static final int TX_HOLD_RESOURCE_RECLAIM = 61;
@@ -248,36 +252,36 @@ public final class BridgeProtocol {
     public static final int REMOVE_CONTENT_MODE_DESTROY = 2;
 
     // ---- Window Lifecycle States ----
-    public static final String STATE_LIVE = "LIVE";
-    public static final String STATE_HIBERNATED = "HIBERNATED";
-    public static final String STATE_MINIMIZED = "MINIMIZED";
+    public static final String STATE_LIVE = WindowContract.STATE_LIVE;
+    public static final String STATE_HIBERNATED = WindowContract.STATE_HIBERNATED;
+    public static final String STATE_MINIMIZED = WindowContract.STATE_MINIMIZED;
 
     // ---- Window Presentations / Snap States ----
-    public static final String PRES_FLOATING = "FLOATING";
+    public static final String PRES_FLOATING = WindowContract.PRES_FLOATING;
     // Transient frame commands; never persisted as normal window presentation.
-    public static final String PRES_STAGE_AREA = "STAGE_AREA";
-    public static final String PRES_STAGE_RESTORE = "STAGE_RESTORE";
-    public static final String PRES_MAXIMIZED = "MAXIMIZED";
-    public static final String PRES_FULLSCREEN = "FULLSCREEN";
-    public static final String PRES_SNAP_LEFT = "SNAP_LEFT";
-    public static final String PRES_SNAP_RIGHT = "SNAP_RIGHT";
-    public static final String PRES_SNAP_TL = "SNAP_TL";
-    public static final String PRES_SNAP_TR = "SNAP_TR";
-    public static final String PRES_SNAP_BL = "SNAP_BL";
-    public static final String PRES_SNAP_BR = "SNAP_BR";
+    public static final String PRES_STAGE_AREA = WindowContract.PRES_STAGE_AREA;
+    public static final String PRES_STAGE_RESTORE = WindowContract.PRES_STAGE_RESTORE;
+    public static final String PRES_MAXIMIZED = WindowContract.PRES_MAXIMIZED;
+    public static final String PRES_FULLSCREEN = WindowContract.PRES_FULLSCREEN;
+    public static final String PRES_SNAP_LEFT = WindowContract.PRES_SNAP_LEFT;
+    public static final String PRES_SNAP_RIGHT = WindowContract.PRES_SNAP_RIGHT;
+    public static final String PRES_SNAP_TL = WindowContract.PRES_SNAP_TL;
+    public static final String PRES_SNAP_TR = WindowContract.PRES_SNAP_TR;
+    public static final String PRES_SNAP_BL = WindowContract.PRES_SNAP_BL;
+    public static final String PRES_SNAP_BR = WindowContract.PRES_SNAP_BR;
 
     // ---- Window Actions (TX_WINDOW_ACTION) ----
-    public static final int WIN_ACTION_FOCUS = 1;
-    public static final int WIN_ACTION_MINIMIZE = 2;
-    public static final int WIN_ACTION_TOGGLE_MAXIMIZE = 3;
-    public static final int WIN_ACTION_CLOSE = 4;
-    public static final int WIN_ACTION_SEND_BACK = 5;
-    public static final int WIN_ACTION_WAKE = 6;
+    public static final int WIN_ACTION_FOCUS = WindowContract.WIN_ACTION_FOCUS;
+    public static final int WIN_ACTION_MINIMIZE = WindowContract.WIN_ACTION_MINIMIZE;
+    public static final int WIN_ACTION_TOGGLE_MAXIMIZE = WindowContract.WIN_ACTION_TOGGLE_MAXIMIZE;
+    public static final int WIN_ACTION_CLOSE = WindowContract.WIN_ACTION_CLOSE;
+    public static final int WIN_ACTION_SEND_BACK = WindowContract.WIN_ACTION_SEND_BACK;
+    public static final int WIN_ACTION_WAKE = WindowContract.WIN_ACTION_WAKE;
     // Actions 7, 8, 9 and 13 are retired; do not reuse them.
-    public static final int WIN_ACTION_RELOAD_APP = 10;
-    public static final int WIN_ACTION_TOGGLE_FULLSCREEN = 11;
-    public static final int WIN_ACTION_TOGGLE_ORIENTATION = 12;
-    public static final int WIN_ACTION_STAGE_PARK = 13;
+    public static final int WIN_ACTION_RELOAD_APP = WindowContract.WIN_ACTION_RELOAD_APP;
+    public static final int WIN_ACTION_TOGGLE_FULLSCREEN = WindowContract.WIN_ACTION_TOGGLE_FULLSCREEN;
+    public static final int WIN_ACTION_TOGGLE_ORIENTATION = WindowContract.WIN_ACTION_TOGGLE_ORIENTATION;
+    public static final int WIN_ACTION_STAGE_PARK = WindowContract.WIN_ACTION_STAGE_PARK;
 
     // ---- Input Backends & Status ----
     public static final int INPUT_BACKEND_AUTO = 0;

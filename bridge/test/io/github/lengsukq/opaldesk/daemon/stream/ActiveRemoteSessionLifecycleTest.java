@@ -4,8 +4,8 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class ActiveRemoteSessionLifecycleTest {
-    private OpalCastCompositorBridge.ActiveRemoteSession session() {
-        return new OpalCastCompositorBridge.ActiveRemoteSession(1, 1, false, false, "", "", 0, "");
+    private ActiveRemoteSession session() {
+        return new ActiveRemoteSession(1, 1, false, false, "", "", 0, "");
     }
 
     @Test public void transitionWaitsForInFlightInput() throws Exception {
@@ -32,7 +32,7 @@ public class ActiveRemoteSessionLifecycleTest {
     }
 
     @Test public void geometryIsStableAndInvalidatedByTransition() {
-        OpalCastCompositorBridge.ActiveRemoteSession s = session();
+        ActiveRemoteSession s = session();
         s.displayId = 10;
         s.vdUniqueId = "display-10";
         s.width = 1920;
@@ -60,7 +60,7 @@ public class ActiveRemoteSessionLifecycleTest {
     }
 
     @Test public void mirrorSnapshotSeparatesStreamAndLogicalDimensions() {
-        OpalCastCompositorBridge.ActiveRemoteSession s = session();
+        ActiveRemoteSession s = session();
         s.displayMode = OpalCastProtocol.DISPLAY_MODE_MIRROR;
         s.width = 1080;
         s.height = 1920;
@@ -75,7 +75,7 @@ public class ActiveRemoteSessionLifecycleTest {
     }
 
     @Test public void transportClosedBeforeCleanupStillReleasesExactlyOnce() {
-        OpalCastCompositorBridge.ActiveRemoteSession s = session();
+        ActiveRemoteSession s = session();
         s.closed = true;
         assertTrue(s.claimResourceCleanup());
         assertTrue(s.closed);
@@ -83,18 +83,18 @@ public class ActiveRemoteSessionLifecycleTest {
     }
 
     @Test public void cleanupCanAlsoCloseAnUncommittedSession() {
-        OpalCastCompositorBridge.ActiveRemoteSession s = session();
+        ActiveRemoteSession s = session();
         assertTrue(s.claimResourceCleanup());
         assertTrue(s.closed);
         assertFalse(s.claimResourceCleanup());
     }
 
     @Test public void heldKeyKeepsOriginalTargetAcrossFocusChangeAndRepeat() {
-        OpalCastCompositorBridge.ActiveRemoteSession s = session();
-        OpalCastCompositorBridge.HeldKeyTarget first =
-                new OpalCastCompositorBridge.HeldKeyTarget(29, 1, 10, "first", 800, 600, 101);
+        ActiveRemoteSession s = session();
+        HeldKeyTarget first =
+                new HeldKeyTarget(29, 1, 10, "first", 800, 600, 101);
         s.rememberHeldKeyTarget(first);
-        s.rememberHeldKeyTarget(new OpalCastCompositorBridge.HeldKeyTarget(29, 2, 11, "second", 800, 600, 102));
+        s.rememberHeldKeyTarget(new HeldKeyTarget(29, 2, 11, "second", 800, 600, 102));
         assertSame(first, s.getHeldKeyTarget(29));
         s.forgetHeldKeyTarget(29);
         assertNull(s.getHeldKeyTarget(29));

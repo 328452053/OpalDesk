@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.BridgeService
 import io.github.lengsukq.opaldesk.R
-import io.github.lengsukq.opaldesk.compositor.AppCatalogRepository
+import io.github.lengsukq.opaldesk.compositor.rememberCatalogAppIcon
 import io.github.lengsukq.opaldesk.external.ExternalDisplayPolicy
 import io.github.lengsukq.opaldesk.external.ExternalDisplayTransport
 import io.github.lengsukq.opaldesk.external.WirelessDisplayHelper
@@ -325,7 +325,7 @@ internal fun ConsolePerAppDpiCard(
                             pm.getApplicationLabel(info).toString().takeIf { it.isNotBlank() }
                         }.getOrNull() ?: pkg
                     }
-                    val icon = remember(pkg) { AppCatalogRepository.getAppIcon(ctx, pkg) }
+                    val icon = rememberCatalogAppIcon(pkg)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

@@ -2,7 +2,6 @@ package io.github.lengsukq.opaldesk.daemon.input;
 
 import io.github.lengsukq.opaldesk.daemon.DaemonConfig;
 import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
-import io.github.lengsukq.opaldesk.daemon.stream.UhidProtocol;
 
 import java.lang.reflect.InvocationTargetException;
 

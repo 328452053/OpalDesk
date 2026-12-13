@@ -2,10 +2,7 @@ package io.github.lengsukq.opaldesk
 
 import android.content.ComponentCallbacks2
 import android.content.Context
-import android.content.Intent
 import android.graphics.Bitmap
-import android.net.LocalSocket
-import android.net.LocalSocketAddress
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -33,7 +30,6 @@ import io.github.lengsukq.opaldesk.protocol.TrustedPeerEntry
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.nio.charset.StandardCharsets
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executors
 
@@ -84,7 +80,7 @@ object BridgeClient {
     val statusFlow: StateFlow<DaemonStatus> = _statusFlow.asStateFlow()
 
     @Volatile private var embeddedDaemonSha256: String? = null
-    private fun expectedDaemonSha256(): String {
+    internal fun expectedDaemonSha256(): String {
         embeddedDaemonSha256?.let { return it }
         val ctx = appContext ?: return ""
         return synchronized(this) {
@@ -138,7 +134,7 @@ object BridgeClient {
     }
 
     private const val MAX_SNAPSHOT_CACHE_KB = 16 * 1024 // 16 MiB cap by actual Bitmap byte allocation
-    private val binderReadyListeners = CopyOnWriteArraySet<Runnable>()
+    internal val binderReadyListeners = CopyOnWriteArraySet<Runnable>()
     internal val snapshotCache = object : LruCache<String, Bitmap>(MAX_SNAPSHOT_CACHE_KB) {
         override fun sizeOf(key: String, value: Bitmap): Int = (value.allocationByteCount / 1024).coerceAtLeast(1)
     }
@@ -316,158 +312,33 @@ object BridgeClient {
         }
     }
 
-    fun requestBinder(ctx: Context?) {
-        if (isBinderAliveFast()) return
-        val appCtx = ctx?.applicationContext
-        ioExec.execute {
-            if (getService() != null) return@execute
-            try {
-                LocalSocket().use { sock ->
-                    sock.connect(
-                        LocalSocketAddress(
-                            BridgeProtocol.CTL_SOCKET_NAME,
-                            LocalSocketAddress.Namespace.ABSTRACT,
-                        ),
-                    )
-                    sock.soTimeout = 800
-                    sock.outputStream.write("NEED_BINDER\n".toByteArray(StandardCharsets.UTF_8))
-                    sock.outputStream.flush()
-                }
-            } catch (_: Throwable) {
-            }
-            if (appCtx != null) {
-                try {
-                    appCtx.sendBroadcast(Intent(BridgeProtocol.ACTION_NEED_BINDER))
-                } catch (_: Throwable) {
-                }
-            }
-        }
-    }
+    fun requestBinder(ctx: Context?) = requestBinderImpl(ctx)
 
-    /**
-     * Synchronously attempts to bind to an already-running daemon over [BridgeProtocol.CTL_SOCKET_NAME]
-     * within [timeoutMs] and returns the refreshed [DaemonStatus] (also hydrating scene and remote flows).
-     */
-    fun connectAndRefreshStatusSync(ctx: Context?, timeoutMs: Long = 900L): DaemonStatus {
-        bindAppContext(ctx)
-        if (getService() != null) {
-            val st = refreshStatus()
-            if (st.connected) {
-                refreshSceneSnapshot()
-                refreshRemoteStatus()
-                return st
-            }
-        }
-        val latch = java.util.concurrent.CountDownLatch(1)
-        val listener = Runnable { latch.countDown() }
-        binderReadyListeners.add(listener)
-        try {
-            if (getService() == null) {
-                var daemonListening = false
-                try {
-                    LocalSocket().use { sock ->
-                        sock.connect(
-                            LocalSocketAddress(
-                                BridgeProtocol.CTL_SOCKET_NAME,
-                                LocalSocketAddress.Namespace.ABSTRACT,
-                            ),
-                        )
-                        sock.soTimeout = timeoutMs.toInt().coerceIn(250, 1500)
-                        sock.outputStream.write("NEED_BINDER\n".toByteArray(StandardCharsets.UTF_8))
-                        sock.outputStream.flush()
-                        sock.inputStream.read()
-                        daemonListening = true
-                    }
-                } catch (_: Throwable) {
-                }
-                val appCtx = ctx?.applicationContext ?: appContext
-                if (appCtx != null) {
-                    try {
-                        appCtx.sendBroadcast(Intent(BridgeProtocol.ACTION_NEED_BINDER))
-                    } catch (_: Throwable) {
-                    }
-                }
-                if (getService() == null) {
-                    val waitMs = if (daemonListening) timeoutMs.coerceAtLeast(300L) else minOf(timeoutMs, 260L)
-                    try {
-                        latch.await(waitMs, java.util.concurrent.TimeUnit.MILLISECONDS)
-                    } catch (_: InterruptedException) {
-                        Thread.currentThread().interrupt()
-                    }
-                }
-            }
-        } finally {
-            binderReadyListeners.remove(listener)
-        }
-        val st = refreshStatus()
-        if (st.connected) {
-            refreshSceneSnapshot()
-            refreshRemoteStatus()
-        }
-        return st
+    fun connectAndRefreshStatusSync(ctx: Context?, timeoutMs: Long = 900L): DaemonStatus =
+        connectAndRefreshStatusSyncImpl(ctx, timeoutMs)
+
+    fun refreshStatus(): DaemonStatus = refreshStatusImpl()
+
+    fun shutdownDaemonSync(closeWindows: Boolean = true, removeTasks: Boolean = false, waitForExitMs: Long = 0L) =
+        shutdownDaemonSyncImpl(closeWindows, removeTasks, waitForExitMs)
+
+    internal fun resetAfterShutdown() {
+        binder = null
+        DesktopSessionCoordinator.onDaemonIdentityChanged()
+        _statusFlow.value = DaemonStatus(connected = false)
+        io.github.lengsukq.opaldesk.ui.WorkstationKeyDispatcher.clearKeyOwners()
+        _sceneFlow.value = CompositorScene()
+        _remoteStatusFlow.value = RemoteStreamStatus()
+        _pendingPairingFlow.value = null
+        _trustedPeersFlow.value = emptyList()
+        _imeStateFlow.value = DexImeRuntimeState()
+        activeDexSessionTags.clear()
+        io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.reset()
+        io.github.lengsukq.opaldesk.service.BaseOpalTileService.requestAllTilesUpdate(appContext)
     }
 
     fun getStatus(): DaemonStatus = refreshStatus()
 
-    fun refreshStatus(): DaemonStatus {
-        val svc = getService()
-        if (svc == null) {
-            val disconnected = DaemonStatus(connected = false)
-            _statusFlow.value = disconnected
-            return disconnected
-        }
-        return transact(svc, BridgeProtocol.Tx.GET_DAEMON_STATUS, oneway = false, writeArgs = {}) { reply ->
-            val protocol = reply.readInt()
-            if (protocol != BridgeProtocol.PROTOCOL_VERSION) return@transact DaemonStatus(
-                connected = true, protocolVersion = protocol,
-                versionState = io.github.lengsukq.opaldesk.protocol.DaemonVersionState.RESTART_REQUIRED)
-            DaemonStatus(
-                connected = true,
-                protocolVersion = protocol,
-                daemonUid = reply.readInt(),
-                injectStatus = reply.readInt(),
-                inputBackendMode = reply.readInt(),
-                activeVdCount = reply.readInt(),
-                maxVdCount = reply.readInt(),
-                windowCount = reply.readInt(),
-                rootEnhanced = reply.readInt() != 0,
-                canvasWidth = reply.readInt(),
-                canvasHeight = reply.readInt(),
-                canvasDpi = reply.readInt(),
-                targetFps = reply.readInt(),
-                windowDpiScalePct = reply.readInt(),
-                mouseTargetMode = reply.readInt(),
-                boundMouseCount = reply.readInt(),
-                connectedMouseCount = reply.readInt(),
-                mouseRoutedDisplayId = reply.readInt(),
-                hostScreenOff = reply.readInt() != 0,
-                globalCustomDpi = reply.readInt(),
-                remoteMicEnabled = reply.readInt() != 0,
-                remoteCameraEnabled = reply.readInt() != 0,
-                audioRouteMode = reply.readInt(),
-                windowSupersampleMode = reply.readInt(),
-                forcePhoneSpeaker = reply.readInt() != 0,
-                daemonJarSha256 = reply.readString(),
-                defaultWindowPreset = reply.readInt().coerceIn(0, 2),
-                followAppOrientation = reply.readInt() != 0,
-                mouseTouchCompatibility = reply.readInt() != 0,
-                nativeMotionPassthrough = reply.readInt() != 0,
-                nativeKeyPassthrough = reply.readInt() != 0,
-            )
-        }?.let { st ->
-            st.copy(versionState = io.github.lengsukq.opaldesk.protocol.DaemonVersionPolicy.evaluate(
-                st.connected, st.protocolVersion, expectedDaemonSha256(), st.daemonJarSha256))
-        }?.also { st ->
-            if (binder !== svc) return _statusFlow.value
-            if (st.restartRequired && !_statusFlow.value.restartRequired) {
-                OpalLogStore.w("IPC", "Running daemon differs from bundled engine; reactivation required")
-            }
-            _statusFlow.value = st
-            if (st.connected && !st.restartRequired && !st.rootEnhanced && io.github.lengsukq.opaldesk.prefs.AppPrefs.remoteCameraEnabledFlow.value) {
-                io.github.lengsukq.opaldesk.prefs.AppPrefs.setRemoteCameraEnabled(appContext, false)
-            }
-        } ?: DaemonStatus(connected = false).also { _statusFlow.value = it }
-    }
 
     @Volatile
     internal var lastAutoResAppliedRemoteDisplayId: Int = -1
@@ -700,6 +571,16 @@ object BridgeClient {
     // ---- Window Operations & Logs Facade (BridgeClientWindowOps.kt) ----
     fun refreshSceneSnapshot(): CompositorScene = refreshSceneSnapshotImpl()
     fun fetchSecondaryUserAppsJson(): String = fetchSecondaryUserAppsJsonImpl()
+    internal fun fetchWindowLayerFps(windowId: Int): Float? =
+        getService()?.let { svc ->
+            transact(svc, BridgeProtocol.Tx.GET_WINDOW_LAYER_FPS, false,
+                writeArgs = { it.writeInt(windowId) }, readReply = { it.readFloat() })
+        }?.takeIf { it.isFinite() && it >= 1f }
+    internal fun fetchDeviceHardwareJson(): String? =
+        getService()?.let { svc ->
+            transact(svc, BridgeProtocol.Tx.GET_DEVICE_HARDWARE, false,
+                writeArgs = {}, readReply = { it.readString() })
+        }
 
     fun openWindow(
         pkg: String,
@@ -816,110 +697,6 @@ object BridgeClient {
     fun fetchDaemonLogs(maxLines: Int = 300): String = fetchDaemonLogsImpl(maxLines)
     fun fetchDaemonLogsAsync(maxLines: Int = 300, onDone: ((String) -> Unit)? = null) =
         fetchDaemonLogsAsyncImpl(maxLines, onDone)
-
-    fun shutdownDaemonSync(
-        closeWindows: Boolean = true,
-        removeTasks: Boolean = false,
-        waitForExitMs: Long = 0L,
-    ) {
-        localDesktopMousePinned = false
-        pendingExternalMouseTarget = null
-        val svc = getService()
-        var sentShutdownViaBinder = false
-        if (svc != null) {
-            transact(
-                svc,
-                BridgeProtocol.Tx.SET_MOUSE_TARGET,
-                oneway = false,
-                writeArgs = { d ->
-                    d.writeInt(BridgeProtocol.MouseTarget.RELEASE_EXTERNAL)
-                    d.writeInt(-1)
-                },
-            ) { it.readInt() }
-            if (closeWindows) {
-                transact(
-                    svc,
-                    BridgeProtocol.Tx.CLOSE_ALL_WINDOWS,
-                    oneway = false,
-                    writeArgs = { d -> d.writeDesktopGrant(DesktopSessionCoordinator.commandGrant()); d.writeInt(if (removeTasks) 1 else 0) },
-                ) { it.readInt() }
-            }
-            sentShutdownViaBinder = (
-                transact(svc, BridgeProtocol.Tx.SHUTDOWN, oneway = false, writeArgs = {}) { it.readInt() } != null
-                )
-        }
-        if (!sentShutdownViaBinder) {
-            // Fallback to abstract control socket so daemon shutdown & mouse/focus cleanup never
-            // get skipped if the Activity exited before Binder finished connecting!
-            sendControlSocketShutdown(timeoutMs = 1500)
-        }
-        if (waitForExitMs > 0L) {
-            waitForDaemonControlSocketExit(waitForExitMs)
-        }
-        binder = null
-        DesktopSessionCoordinator.onDaemonIdentityChanged()
-        _statusFlow.value = DaemonStatus(connected = false)
-        io.github.lengsukq.opaldesk.ui.WorkstationKeyDispatcher.clearKeyOwners()
-        _sceneFlow.value = CompositorScene()
-        _remoteStatusFlow.value = RemoteStreamStatus()
-        _pendingPairingFlow.value = null
-        _trustedPeersFlow.value = emptyList()
-        _imeStateFlow.value = DexImeRuntimeState()
-        activeDexSessionTags.clear()
-        io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.reset()
-        io.github.lengsukq.opaldesk.service.BaseOpalTileService.requestAllTilesUpdate(appContext)
-    }
-
-    private fun sendControlSocketShutdown(timeoutMs: Int): Boolean {
-        return try {
-            LocalSocket().use { sock ->
-                sock.connect(
-                    LocalSocketAddress(
-                        BridgeProtocol.CTL_SOCKET_NAME,
-                        LocalSocketAddress.Namespace.ABSTRACT,
-                    ),
-                )
-                sock.soTimeout = timeoutMs
-                sock.outputStream.write("SHUTDOWN\n".toByteArray(StandardCharsets.UTF_8))
-                sock.outputStream.flush()
-                sock.inputStream.read()
-            }
-            true
-        } catch (_: Throwable) {
-            false
-        }
-    }
-
-    private fun waitForDaemonControlSocketExit(timeoutMs: Long) {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        var fallbackSent = false
-        while (System.currentTimeMillis() < deadline) {
-            val stillListening = try {
-                LocalSocket().use { sock ->
-                    sock.connect(
-                        LocalSocketAddress(
-                            BridgeProtocol.CTL_SOCKET_NAME,
-                            LocalSocketAddress.Namespace.ABSTRACT,
-                        ),
-                    )
-                }
-                true
-            } catch (_: Throwable) {
-                false
-            }
-            if (!stillListening) return
-            if (!fallbackSent && System.currentTimeMillis() + (timeoutMs / 2) >= deadline) {
-                fallbackSent = true
-                sendControlSocketShutdown(timeoutMs = 800)
-            }
-            try {
-                Thread.sleep(80L)
-            } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
-                return
-            }
-        }
-    }
 
     internal fun prepareUninstallSync(keepConfig: Boolean): Boolean {
         val svc = getService() ?: return false

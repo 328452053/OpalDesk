@@ -29,4 +29,17 @@ public class SessionMediaQueueTest {
         scheduled.get(0).run();
         assertEquals(1, scheduled.size());
     }
+
+    @Test public void rejectedDrainAndFailedCommandDoNotPoisonLaterWork() {
+        var queue = new SessionMediaQueue();
+        queue.submit(task -> { throw new java.util.concurrent.RejectedExecutionException(); },
+                () -> fail("rejected command was replayed"));
+        List<Runnable> scheduled = new ArrayList<>();
+        queue.submit(scheduled::add, () -> { throw new IllegalStateException("failed resize"); });
+        List<Integer> executed = new ArrayList<>();
+        queue.submit(scheduled::add, () -> executed.add(2));
+        new SessionMediaQueue().submit(Runnable::run, () -> executed.add(1));
+        scheduled.get(0).run();
+        assertEquals(List.of(1, 2), executed);
+    }
 }

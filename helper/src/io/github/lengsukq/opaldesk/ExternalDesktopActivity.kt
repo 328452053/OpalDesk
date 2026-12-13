@@ -59,7 +59,6 @@ import io.github.lengsukq.opaldesk.ui.OpalImeFocusTracker
 import io.github.lengsukq.opaldesk.ui.OpalTheme
 import io.github.lengsukq.opaldesk.ui.WorkstationKeyDispatcher
 import io.github.lengsukq.opaldesk.ui.rememberNativeImeHostController
-import kotlin.math.roundToInt
 
 /**
  * Universal External Monitor Workstation Host (USB-C DisplayPort Alt-Mode / HDMI / Mac Remote Display).
@@ -82,7 +81,7 @@ class ExternalDesktopActivity : ComponentActivity() {
     }
 
     companion object {
-        private const val TAG = "OpalExtDesktop"
+        internal const val TAG = "OpalExtDesktop"
         const val EXTRA_TARGET_DISPLAY_ID = "targetDisplayId"
         const val EXTRA_PREFER_PRESENTATION = "preferPresentation"
         const val EXTRA_IS_WIRELESS_DISPLAY = "isWirelessDisplay"
@@ -91,7 +90,7 @@ class ExternalDesktopActivity : ComponentActivity() {
         internal const val EXTRA_RESUME_LOCAL_FALLBACK = "resumeLocalFallback"
         internal const val EXTRA_PHYSICAL_RESERVATION = "physicalReservation"
         internal const val EXTRA_PHYSICAL_LAUNCH_TOKEN = "physicalLaunchToken"
-        private const val PRESENTATION_RETRY_DELAY_MS = 260L
+        internal const val PRESENTATION_RETRY_DELAY_MS = 260L
 
         val isPresentationActive: Boolean
             get() = ExternalTrackpadBridge.sessionFlow.value.isPresentation
@@ -100,17 +99,17 @@ class ExternalDesktopActivity : ComponentActivity() {
             get() = ExternalTrackpadBridge.sessionFlow.value.displayId
     }
 
-    private val handler = Handler(Looper.getMainLooper())
+    internal val handler = Handler(Looper.getMainLooper())
     private val wallpaperPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         OpalLogStore.i(TAG, "External wallpaper picker result selected=${uri != null} targetDisplay=$targetDisplayId presentation=$runningInPresentationMode")
         if (uri == null) return@registerForActivityResult
         WallpaperPickerHandler.handle(this, uri)
     }
-    private var displayManager: DisplayManager? = null
-    private var presentation: ExternalMonitorPresentation? = null
+    internal var displayManager: DisplayManager? = null
+    internal var presentation: ExternalMonitorPresentation? = null
     private var desktopSessionAdmitted = false
     private var ownsPhysicalSession = false
-    private var afterDesktopRelease: (() -> Unit)? = null
+    internal var afterDesktopRelease: (() -> Unit)? = null
     private var physicalLaunchToken = 0L
     private var physicalLaunchDisplay = -1
     private var physicalReady = false
@@ -130,21 +129,21 @@ class ExternalDesktopActivity : ComponentActivity() {
     private var directComposeView: ComposeView? = null
     private var directPointerDispatcher: ExternalPointerDispatcher? = null
     private var directTrackpadSink: DirectExternalTrackpadSink? = null
-    private var targetDisplayId: Int = -1
-    private var presentationSummary by mutableStateOf("")
+    internal var targetDisplayId: Int = -1
+    internal var presentationSummary by mutableStateOf("")
     private var directDisplaySummary by mutableStateOf("")
-    private var runningInPresentationMode by mutableStateOf(false)
-    private var activeIsWirelessDisplay by mutableStateOf(false)
+    internal var runningInPresentationMode by mutableStateOf(false)
+    internal var activeIsWirelessDisplay by mutableStateOf(false)
     private var directImeVisible by mutableStateOf(false)
     private var directLocalOverlayNeedsFocus by mutableStateOf(false)
     private var directComposingText by mutableStateOf("")
     private var directImeController: NativeImeHostController? = null
-    private var pendingRecoveryRunnable: Runnable? = null
-    private var fallbackNoticeShown = false
-    private var lastAutoNormalizedDisplayId: Int = -1
-    private var activePresentationLabel: String = ""
+    internal var pendingRecoveryRunnable: Runnable? = null
+    internal var fallbackNoticeShown = false
+    internal var lastAutoNormalizedDisplayId: Int = -1
+    internal var activePresentationLabel: String = ""
 
-    private fun launchExternalWallpaperPicker() {
+    internal fun launchExternalWallpaperPicker() {
         OpalLogStore.i(TAG, "External wallpaper picker launch targetDisplay=$targetDisplayId presentation=$runningInPresentationMode focused=${hasWindowFocus()}")
         try {
             wallpaperPicker.launch(arrayOf("image/*", "video/*"))
@@ -153,9 +152,9 @@ class ExternalDesktopActivity : ComponentActivity() {
             Toast.makeText(this, R.string.toast_wallpaper_read_failed, Toast.LENGTH_SHORT).show()
         }
     }
-    private val presentationTrackpadState = PresentationTrackpadHostState()
+    internal val presentationTrackpadState = PresentationTrackpadHostState()
 
-    private val presentationTrackpadCloser: () -> Unit = {
+    internal val presentationTrackpadCloser: () -> Unit = {
         runOnUiThread {
             presentationTrackpadState.setManualVisibility(false)
             ExternalTrackpadBridge.setPhoneTrackpadVisible(false, presentationTrackpadCloser)
@@ -338,235 +337,7 @@ class ExternalDesktopActivity : ComponentActivity() {
         )
     }
 
-    private fun handleDisplay0Launch(
-        inspectedExternal: WirelessDisplayHelper.InspectedDisplay?,
-        requestedWireless: Boolean,
-        shellLaunched: Boolean,
-    ) {
-        cancelPendingRecovery()
-        val targetExternal = inspectedExternal?.display
-        val isPublicPres = targetExternal != null &&
-            targetExternal.isValid &&
-            ExternalDisplayPolicy.isPublicPresentationDisplay(targetExternal.flags)
-        val isWireless = requestedWireless ||
-            inspectedExternal?.transport == ExternalDisplayTransport.WIRELESS_TV
-        activeIsWirelessDisplay = isWireless
-
-        if (targetExternal != null) {
-            val mode = targetExternal.mode
-            val modeDesc = if (mode != null) {
-                "${mode.physicalWidth}x${mode.physicalHeight}@${mode.refreshRate.roundToInt()}Hz"
-            } else {
-                "unknown"
-            }
-            OpalLogStore.i(
-                TAG,
-                "Display0 host evaluating external displayId=${targetExternal.displayId} " +
-                    "name=${inspectedExternal.displayName} flags=0x${Integer.toHexString(targetExternal.flags)} " +
-                    "type=${inspectedExternal.displayType} state=${targetExternal.state} " +
-                    "valid=${targetExternal.isValid} publicPres=$isPublicPres mode=$modeDesc " +
-                    "shellLaunched=$shellLaunched",
-            )
-        }
-
-        val action = ExternalDisplayPolicy.resolveDisplay0ExternalAction(
-            hasTargetDisplay = targetExternal != null,
-            isPublicPresentation = isPublicPres,
-            shellLaunchAlreadyTried = shellLaunched,
-            daemonConnected = BridgeClient.statusFlow.value.connected,
-        )
-        when (action) {
-            ExternalDisplayPolicy.Display0ExternalAction.USE_PRESENTATION -> {
-                attemptPresentationWithRecovery(
-                    targetId = targetExternal!!.displayId,
-                    displayLabel = inspectedExternal.displayName,
-                    isWireless = isWireless,
-                    shellLaunched = shellLaunched,
-                    retryAttempt = 0,
-                )
-            }
-            ExternalDisplayPolicy.Display0ExternalAction.RELAUNCH_DIRECT_VIA_SHELL -> {
-                escalateToShellDirectLaunch(
-                    targetId = targetExternal!!.displayId,
-                    isWireless = isWireless,
-                    reason = "target lacks FLAG_PRESENTATION (flags=0x${Integer.toHexString(targetExternal.flags)})",
-                )
-            }
-            ExternalDisplayPolicy.Display0ExternalAction.FALLBACK_LOCAL_ONLY -> {
-                enterDisplay0LocalFallback(
-                    notifyExternalUnavailable = targetExternal != null,
-                )
-            }
-        }
-    }
-
-    private fun attemptPresentationWithRecovery(
-        targetId: Int,
-        displayLabel: String,
-        isWireless: Boolean,
-        shellLaunched: Boolean,
-        retryAttempt: Int,
-    ) {
-        if (isFinishing || isDestroyed) return
-        val freshDisplay = displayManager?.getDisplay(targetId)
-        val freshPublicPres = freshDisplay != null &&
-            freshDisplay.isValid &&
-            ExternalDisplayPolicy.isPublicPresentationDisplay(freshDisplay.flags)
-
-        if (freshDisplay != null && freshPublicPres) {
-            val (primaryW, primaryH) = WirelessDisplayHelper.queryPrimaryDisplaySizePx(displayManager)
-            if (isWireless || !AppPrefs.isWiredStabilityCompatibilityEnabled(this)) {
-                lastAutoNormalizedDisplayId = maybeAutoNormalizeExternalDisplay(
-                    this, freshDisplay, primaryW, primaryH, lastAutoNormalizedDisplayId,
-                )
-            }
-            val pres = ExternalMonitorPresentation(
-                hostActivity = this,
-                targetDisplay = freshDisplay,
-                displayLabelOverride = displayLabel,
-                primaryWidthPx = primaryW,
-                primaryHeightPx = primaryH,
-                onPickCustomWallpaper = { launchExternalWallpaperPicker() },
-                onOpenConsole = { openConsoleOnPrimaryDisplay(this) },
-                onExitDesktop = { exitExternalDesktopByUser(this@ExternalDesktopActivity, targetDisplayId) },
-                isWireless = isWireless,
-            )
-            try {
-                pres.show()
-                presentation = pres
-                targetDisplayId = freshDisplay.displayId
-                activePresentationLabel = displayLabel
-                runningInPresentationMode = true
-                presentationSummary = pres.monitorSummary
-                BridgeClient.setDexImeSessionActive("external_desktop", true)
-                ExternalTrackpadBridge.publishSession(
-                    owner = this,
-                    session = ExternalDesktopSession(
-                        mode = ExternalDesktopMode.PRESENTATION,
-                        displayId = freshDisplay.displayId,
-                        displayName = displayLabel,
-                        widthPx = pres.displayWidthPx,
-                        heightPx = pres.displayHeightPx,
-                        refreshRateHz = pres.refreshRateHz,
-                        isRemoteCastDisplay = false,
-                        isWirelessDisplay = isWireless,
-                    ),
-                )
-                val showTrackpad = presentationTrackpadState.syncForEntryOrResume(
-                    AppPrefs.isAutoShowPhoneTrackpadEnabled(this),
-                )
-                ExternalTrackpadBridge.setPhoneTrackpadVisible(showTrackpad, presentationTrackpadCloser)
-                syncExternalMouseRouting(this, freshDisplay.displayId)
-                OpalLogStore.i(
-                    TAG,
-                    "Started PRESENTATION mode: targetDisplayId=${freshDisplay.displayId} " +
-                        "${pres.displayWidthPx}x${pres.displayHeightPx}@${pres.refreshRateHz}Hz " +
-                        "wireless=$isWireless retry=$retryAttempt",
-                )
-                bindPresentationTrackpadContent(
-                    activity = this,
-                    pres = pres,
-                    trackpadState = presentationTrackpadState,
-                    getPresentationSummary = { presentationSummary },
-                    getTargetDisplayId = { targetDisplayId },
-                    getActiveIsWirelessDisplay = { activeIsWirelessDisplay },
-                    onOpenTrackpad = {
-                        presentationTrackpadState.setManualVisibility(true)
-                        ExternalTrackpadBridge.setPhoneTrackpadVisible(true, presentationTrackpadCloser)
-                    },
-                    onDismissPresentation = ::dismissPresentation,
-                )
-                return
-            } catch (t: Throwable) {
-                runCatching { pres.dismiss() }
-                OpalLogStore.w(
-                    TAG,
-                    "Presentation.show failed (displayId=$targetId flags=0x${Integer.toHexString(freshDisplay.flags)} " +
-                        "state=${freshDisplay.state} retry=$retryAttempt): ${t.javaClass.simpleName}: ${t.message}",
-                )
-            }
-        } else {
-            OpalLogStore.w(
-                TAG,
-                "Presentation skipped: displayId=$targetId freshNull=${freshDisplay == null} " +
-                    "valid=${freshDisplay?.isValid} flags=0x${Integer.toHexString(freshDisplay?.flags ?: 0)}",
-            )
-        }
-
-        runningInPresentationMode = false
-        ExternalTrackpadBridge.clearSessionIfOwner(this)
-
-        val recovery = ExternalDisplayPolicy.resolvePresentationFailureAction(
-            retryAttempt = retryAttempt,
-            isPublicPresentation = freshPublicPres,
-            shellLaunchAlreadyTried = shellLaunched,
-            daemonConnected = BridgeClient.statusFlow.value.connected,
-        )
-        when (recovery) {
-            ExternalDisplayPolicy.PresentationFailureAction.RETRY_PRESENTATION -> {
-                val r = Runnable {
-                    pendingRecoveryRunnable = null
-                    attemptPresentationWithRecovery(
-                        targetId = targetId,
-                        displayLabel = displayLabel,
-                        isWireless = isWireless,
-                        shellLaunched = shellLaunched,
-                        retryAttempt = retryAttempt + 1,
-                    )
-                }
-                pendingRecoveryRunnable = r
-                handler.postDelayed(r, PRESENTATION_RETRY_DELAY_MS)
-            }
-            ExternalDisplayPolicy.PresentationFailureAction.ESCALATE_DIRECT_VIA_SHELL -> {
-                escalateToShellDirectLaunch(
-                    targetId = targetId,
-                    isWireless = isWireless,
-                    reason = "Presentation.show rejected on displayId=$targetId",
-                )
-            }
-            ExternalDisplayPolicy.PresentationFailureAction.FALLBACK_LOCAL_ONLY -> {
-                enterDisplay0LocalFallback(notifyExternalUnavailable = true)
-            }
-        }
-    }
-
-    private fun escalateToShellDirectLaunch(
-        targetId: Int,
-        isWireless: Boolean,
-        reason: String,
-    ) {
-        val appCtx = applicationContext
-        runningInPresentationMode = false
-        targetDisplayId = Display.DEFAULT_DISPLAY
-        ExternalTrackpadBridge.clearSessionIfOwner(this)
-        afterDesktopRelease = { scheduleShellDirectLaunchFallback(appCtx, targetId, isWireless, reason) }
-        finishAndRemoveTask()
-    }
-
-    private fun enterDisplay0LocalFallback(notifyExternalUnavailable: Boolean) {
-        DesktopSessionCoordinator.reclassifyLocalFallback(this)
-        runningInPresentationMode = false
-        targetDisplayId = Display.DEFAULT_DISPLAY
-        ExternalTrackpadBridge.clearSessionIfOwner(this)
-        BridgeClient.setDexImeSessionActive("external_desktop", true)
-        if (notifyExternalUnavailable && !fallbackNoticeShown) {
-            fallbackNoticeShown = true
-            Toast.makeText(
-                this,
-                "外接屏暂不支持独立副屏投射（可能处于系统镜像模式），当前在主屏渲染",
-                Toast.LENGTH_LONG,
-            ).show()
-        }
-        bindDirectExtendedWorkspaceUi(Display.DEFAULT_DISPLAY)
-        applyImmersiveFullscreen(window)
-    }
-
-    private fun cancelPendingRecovery() {
-        pendingRecoveryRunnable?.let { handler.removeCallbacks(it) }
-        pendingRecoveryRunnable = null
-    }
-
-    private fun bindDirectExtendedWorkspaceUi(currentDisplayId: Int) {
+    internal fun bindDirectExtendedWorkspaceUi(currentDisplayId: Int) {
         val activeDisp = display
         applyPreferredPeakDisplayMode(window, activeDisp)
         val curMode = activeDisp?.mode
@@ -959,7 +730,7 @@ class ExternalDesktopActivity : ComponentActivity() {
         )
     }
 
-    private fun dismissPresentation() {
+    internal fun dismissPresentation() {
         val ownsDaemon = DesktopSessionCoordinator.ownsCurrentDaemon(this)
         if (ownsDaemon) {
             BridgeClient.releaseExternalMouseRoutingAsync()

@@ -46,7 +46,10 @@ final class RemoteSessionRegistry {
 
     long acquireProjectionLease() {
         synchronized (sessionLock) {
-            if (projectionLease != 0 || !allSessions.isEmpty()
+            // allSessions also contains read-only PING/LIST_APPS subscribers. Only
+            // real sessions (including replaced ones still cleaning up) own resources.
+            if (projectionLease != 0 || desktopSession != null
+                    || !standaloneSessions.isEmpty() || !companionSessions.isEmpty()
                     || !cleanupPending.isEmpty() || !setupPending.isEmpty()
                     || projectionGeneration == Long.MAX_VALUE) return 0;
             return projectionLease = ++projectionGeneration;
@@ -64,7 +67,9 @@ final class RemoteSessionRegistry {
     boolean beginOpalCastSetup(int sessionId) {
         synchronized (sessionLock) {
             ClientSession s = allSessions.get(sessionId);
-            return projectionLease == 0 && s != null && !s.isClosed() && setupPending.add(sessionId);
+            return projectionLease == 0 && s != null && !s.isClosed()
+                    && !OpalCastProtocol.SESSION_ROLE_APP_CATALOG.equalsIgnoreCase(s.sessionRole)
+                    && setupPending.add(sessionId);
         }
     }
 
@@ -217,6 +222,7 @@ final class RemoteSessionRegistry {
     }
 
     boolean hasCapacityForSession(OpalCastProtocol.HelloMsg hello, String clientId) {
+        if (hello.isAppCatalog()) return true;
         synchronized (sessionLock) {
             if (projectionLease != 0) return false;
         }
@@ -251,10 +257,13 @@ final class RemoteSessionRegistry {
         boolean capacityExceeded = false;
 
         synchronized (sessionLock) {
-            if (projectionLease != 0) return new RegistrationOutcome(true, null, true);
+            // Catalog subscribers never run desktop setup or global teardown.
             if (isCatalog) {
                 allSessions.put(current.sessionId, current);
-            } else if (isCompanion) {
+                return new RegistrationOutcome(false, null);
+            }
+            if (projectionLease != 0) return new RegistrationOutcome(true, null, true);
+            if (isCompanion) {
                 if (clientId != null && !clientId.isEmpty()) {
                     for (ClientSession existing : companionSessions.values()) {
                         if (existing != null && clientId.equals(existing.clientId)) {

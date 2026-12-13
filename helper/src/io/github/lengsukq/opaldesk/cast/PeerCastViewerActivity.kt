@@ -1,10 +1,8 @@
 package io.github.lengsukq.opaldesk.cast
 
-import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
@@ -15,7 +13,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
@@ -61,10 +58,10 @@ class PeerCastViewerActivity : ComponentActivity() {
         const val EXTRA_INITIAL_DISPLAY_MODE = "initial_display_mode"
     }
 
-    private var client: OpalCastPeerClient? = null
+    internal var client: OpalCastPeerClient? = null
     private var wifiLowLatencyLock: WifiLowLatencyLock? = null
-    private var micCapturer: PeerMicCapturer? = null
-    private var cameraCapturer: PeerCameraCapturer? = null
+    internal var micCapturer: PeerMicCapturer? = null
+    internal var cameraCapturer: PeerCameraCapturer? = null
     private var activeSurface: android.view.Surface? = null
     private var targetHost: String = ""
     private var usbAdbFingerprint = ""
@@ -79,7 +76,7 @@ class PeerCastViewerActivity : ComponentActivity() {
 
     private var peerName by mutableStateOf("")
     private var statusText by mutableStateOf("")
-    private var connected by mutableStateOf(false)
+    internal var connected by mutableStateOf(false)
     private var videoW by mutableIntStateOf(1920)
     private var videoH by mutableIntStateOf(1080)
     private var videoFps by mutableIntStateOf(60)
@@ -91,9 +88,9 @@ class PeerCastViewerActivity : ComponentActivity() {
     private var lowFpsMode by mutableStateOf(false)
     private var toolbarInteractTick by mutableIntStateOf(0)
     private var toolbarDragging by mutableStateOf(false)
-    private var micEnabled by mutableStateOf(false)
-    private var cameraEnabled by mutableStateOf(false)
-    private var cameraFacing by mutableStateOf("front")
+    internal var micEnabled by mutableStateOf(false)
+    internal var cameraEnabled by mutableStateOf(false)
+    internal var cameraFacing by mutableStateOf("front")
     private var imeVisible by mutableStateOf(false)
     private var composingText by mutableStateOf("")
     private var remoteImeReqSeq by mutableLongStateOf(0L)
@@ -107,7 +104,7 @@ class PeerCastViewerActivity : ComponentActivity() {
     private var showAppPicker by mutableStateOf(false)
     private var remoteApps by mutableStateOf<List<OpalCastPeerClient.RemoteAppEntry>>(emptyList())
 
-    private val micPermissionLauncher = registerForActivityResult(
+    internal val micPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         if (granted) {
@@ -117,7 +114,7 @@ class PeerCastViewerActivity : ComponentActivity() {
         }
     }
 
-    private val cameraPermissionLauncher = registerForActivityResult(
+    internal val cameraPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         if (granted) {
@@ -638,126 +635,6 @@ class PeerCastViewerActivity : ComponentActivity() {
             Toast.makeText(this, "无法启动主屏镜像悬浮窗，请检查悬浮窗权限", Toast.LENGTH_SHORT).show()
             startPeerSession()
         }
-    }
-
-    private fun startRemoteMicFromHost() {
-        if (!connected || micCapturer != null) return
-        val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
-            PackageManager.PERMISSION_GRANTED
-        if (granted) {
-            enableRemoteMic()
-        } else {
-            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-        }
-    }
-
-    private fun toggleRemoteMic() {
-        if (!connected) {
-            Toast.makeText(this, "请等待投屏连接完成后再开启麦克风", Toast.LENGTH_SHORT).show()
-            return
-        }
-        if (micEnabled) {
-            disableRemoteMic()
-            return
-        }
-        startRemoteMicFromHost()
-    }
-
-    private fun enableRemoteMic() {
-        val peer = client ?: return
-        stopLocalMicCaptureOnly()
-        val cap = PeerMicCapturer(
-            sampleRate = PeerMicCapturer.DEFAULT_SAMPLE_RATE,
-            onPcmFrame = { pcm -> client?.sendMicFrame(pcm) },
-            onError = { err ->
-                runOnUiThread {
-                    disableRemoteMic()
-                    Toast.makeText(this, err, Toast.LENGTH_SHORT).show()
-                }
-            },
-        )
-        if (!cap.start()) {
-            return
-        }
-        micCapturer = cap
-        micEnabled = true
-        peer.sendMicConfig(true, PeerMicCapturer.DEFAULT_SAMPLE_RATE, PeerMicCapturer.DEFAULT_CHANNELS)
-    }
-
-    private fun disableRemoteMic() {
-        stopLocalMicCaptureOnly()
-        micEnabled = false
-        client?.sendMicConfig(false, PeerMicCapturer.DEFAULT_SAMPLE_RATE, PeerMicCapturer.DEFAULT_CHANNELS)
-    }
-
-    private fun stopLocalMicCaptureOnly() {
-        micCapturer?.stop()
-        micCapturer = null
-    }
-
-    private fun startRemoteCameraFromHost() {
-        if (!connected || cameraCapturer != null) return
-        val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
-            PackageManager.PERMISSION_GRANTED
-        if (granted) {
-            enableRemoteCamera()
-        } else {
-            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-        }
-    }
-
-    private fun toggleRemoteCamera() {
-        if (!connected) {
-            Toast.makeText(this, "请等待投屏连接完成后再开启摄像头映射", Toast.LENGTH_SHORT).show()
-            return
-        }
-        if (cameraEnabled) {
-            disableRemoteCamera()
-            return
-        }
-        startRemoteCameraFromHost()
-    }
-
-    private fun enableRemoteCamera() {
-        val peer = client ?: return
-        stopLocalCameraCaptureOnly()
-        val desiredFacing = cameraFacing
-        val cap = PeerCameraCapturer(
-            context = this,
-            initialFacing = desiredFacing,
-            onJpegFrame = { jpeg -> client?.sendCameraFrame(jpeg) },
-            onError = { err ->
-                runOnUiThread {
-                    disableRemoteCamera()
-                    Toast.makeText(this, err, Toast.LENGTH_SHORT).show()
-                }
-            },
-        )
-        if (!cap.start()) {
-            return
-        }
-        cameraCapturer = cap
-        cameraEnabled = true
-        peer.sendCameraConfig(true, facing = desiredFacing)
-    }
-
-    private fun flipRemoteCamera() {
-        if (!connected || !cameraEnabled) return
-        val next = if (cameraFacing == "back") "front" else "back"
-        cameraFacing = next
-        cameraCapturer?.switchFacing(next)
-        client?.sendCameraConfig(true, facing = next)
-    }
-
-    private fun disableRemoteCamera() {
-        stopLocalCameraCaptureOnly()
-        cameraEnabled = false
-        client?.sendCameraConfig(false)
-    }
-
-    private fun stopLocalCameraCaptureOnly() {
-        cameraCapturer?.stop()
-        cameraCapturer = null
     }
 
     override fun onPause() {
