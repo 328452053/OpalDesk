@@ -195,7 +195,8 @@ class MainActivity : ComponentActivity() {
         val fromDesktop = launchIntent?.getBooleanExtra(EXTRA_FROM_DESKTOP, false) == true
         val bypassAutoEnter = launchIntent?.getBooleanExtra(EXTRA_BYPASS_AUTO_ENTER_DEX, false) == true
         val openActivation = launchIntent?.getBooleanExtra(EXTRA_OPEN_ACTIVATION, false) == true
-        val focusTab = launchIntent?.getIntExtra(EXTRA_FOCUS_TAB, -1) ?: -1
+        val focusTab = if (launchIntent?.action == android.hardware.usb.UsbManager.ACTION_USB_ACCESSORY_ATTACHED) 4
+            else launchIntent?.getIntExtra(EXTRA_FOCUS_TAB, -1) ?: -1
         val focusSection = launchIntent?.getStringExtra(EXTRA_FOCUS_SECTION_KEY)?.trim().orEmpty()
         val hasFocusTarget = focusTab in 0..4 || focusSection.isNotEmpty()
         if (fromDesktop || bypassAutoEnter || openActivation || hasFocusTarget) {

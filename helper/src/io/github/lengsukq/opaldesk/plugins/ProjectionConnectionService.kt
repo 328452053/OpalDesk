@@ -111,6 +111,7 @@ class ProjectionConnectionService : Service() {
             scope.launch {
                 try {
                     val plugin = withContext(Dispatchers.IO) {
+                        if (usb) OpalLogStore.i("Projection", "request ${vehicleUsb(applicationContext)}")
                         val loader = verifiedPluginLoader(id,version,BridgeClient.connectorBytes(id,version),
                             ProjectionConnector::class.java.classLoader!!)
                         val entry = Class.forName(checkNotNull(id.connector),false,loader)
@@ -139,15 +140,20 @@ class ProjectionConnectionService : Service() {
 
         private fun accessory(plugin:ProjectionConnector) {
             val manager = getSystemService(UsbManager::class.java)
-            val selected = manager.accessoryList?.singleOrNull { plugin.accepts(it) }
-                ?: return finish(State.FAILED,"usb_not_found")
+            val accessories = manager.accessoryList.orEmpty()
+            val matches = accessories.filter { plugin.accepts(it) }
+            OpalLogStore.i("Projection", "usb accessories=${accessories.size} matches=${matches.size}")
+            val selected = matches.singleOrNull() ?: return finish(State.FAILED,
+                if (accessories.isEmpty()) "usb_not_found" else "usb_mismatch")
             val action = packageName + ".projection.USB." + java.util.UUID.randomUUID()
             val opened = AtomicBoolean()
             fun open() {
                 if (closed.get() || !opened.compareAndSet(false,true)) return
                 try {
-                    check(manager.hasPermission(selected))
-                    plugin.connectUsb(selected,checkNotNull(manager.openAccessory(selected)))
+                    if (!manager.hasPermission(selected)) return finish(State.FAILED,"usb_permission")
+                    val descriptor = manager.openAccessory(selected) ?: return finish(State.FAILED,"usb_open")
+                    OpalLogStore.i("Projection", "usb accessory opened")
+                    plugin.connectUsb(selected,descriptor)
                 } catch (_:Exception) { finish(State.FAILED,"usb_permission") }
             }
             val listener = object:BroadcastReceiver() {

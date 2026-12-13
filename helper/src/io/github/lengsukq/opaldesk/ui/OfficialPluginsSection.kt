@@ -273,8 +273,16 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
             }
         }
 
-        if (connected && onPhone && busy == null && expanded == null && !projection.active) {
-            val vehicles = plugins.filter { it.key.connector != null && it.supported(state) && it.version(state) > 0 }
+        val vehicles = plugins.filter { it.key.connector != null && it.supported(state) && it.version(state) > 0 }
+        val canConnect = connected && onPhone && busy == null && !projection.active
+        val usbPrompt = if (connected && onPhone && vehicles.isNotEmpty()) {
+            VehicleUsbPrompt(vehicles.associate { it.key to it.version(state) }, canConnect, isZh) { id ->
+                val plugin = vehicles.first { it.key == id }
+                expanded = plugin.id
+                ProjectionConnectionService.start(ctx, id, plugin.version(state), true)
+            }
+        } else false
+        if (canConnect && expanded == null && !usbPrompt) {
             NearbyVehicles(vehicles.map { it.key }.toSet(), isZh) { peer ->
                 val plugin = vehicles.first { it.key == peer.plugin }
                 expanded = plugin.id
