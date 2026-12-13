@@ -21,7 +21,7 @@ internal fun ProjectionPanel(id:Id,version:Long,zh:Boolean) {
     var denial by remember { mutableStateOf(false) }
     var pin by remember(status.state) { mutableStateOf("") }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        denial = it.values.any { value -> !value }
+        denial = it.isEmpty() || it.values.any { value -> !value }
         if (!denial) Connection.start(context,id,version,wiredRequest)
     }
     fun text(cn:String,en:String) = if (zh) cn else en
@@ -29,6 +29,10 @@ internal fun ProjectionPanel(id:Id,version:Long,zh:Boolean) {
         if (denial) OpalText(text("请允许查找附近设备与连接本地网络。","Allow nearby devices and local network access."))
         if (status.id == id && status.state == State.FAILED) {
             val reason = when(status.detail) {
+                "bluetooth" -> text("请开启蓝牙并允许附近设备权限。","Enable Bluetooth and allow nearby devices.")
+                "ble_scan", "timeout_SCANNING" -> text("请打开车机互联配对页，确认蓝牙已开启后重新查找。","Open the receiver pairing page, enable Bluetooth and scan again.")
+                "not_carlink" -> text("未找到 Carlink 服务，请确认车机已进入 ICCOA 配对模式。","No Carlink service. Enable ICCOA pairing on the receiver.")
+                "ble_connect", "ble_link", "timeout_JOINING" -> text("连接中断或超时，请检查车机配对模式和系统网络请求。","Link failed or timed out. Check pairing mode and network prompts.")
                 "usb_not_found" -> text("未识别到车机，请在车机开启 USB 互联并重新插线。","Start USB projection on the head unit and reconnect the cable.")
                 "p2p_setup" -> text("无法加入 Wi-Fi Direct 群组，请检查 Wi-Fi 和车机热点模式。","Could not join the Wi-Fi Direct group.")
                 "network_lost" -> text("车机网络连接失败或已中断。","The receiver network is unavailable.")
@@ -47,22 +51,11 @@ internal fun ProjectionPanel(id:Id,version:Long,zh:Boolean) {
             }
             OpalText(reason,color=OpalPalette.AccentDanger)
         }
+        if (airplay) OpalText(text("无线连接前请在系统蓝牙中配对，并在下方保存车机厂商提供的证书指纹和签名算法。","Pair in Bluetooth settings and save the receiver certificate fingerprint and algorithm below before connecting wirelessly."))
         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             OpalButton(label=if (airplay) text("已配对车机","Bonded devices") else text("查找车机","Scan"),compact=true,onClick={
                 wiredRequest = false
-                val names = buildList {
-                    if (Build.VERSION.SDK_INT >= 31) {
-                        add("android.permission.BLUETOOTH_SCAN")
-                        add("android.permission.BLUETOOTH_CONNECT")
-                    }
-                    if (Build.VERSION.SDK_INT >= 33) add("android.permission.NEARBY_WIFI_DEVICES")
-                    else {
-                        add("android.permission.ACCESS_COARSE_LOCATION")
-                        add("android.permission.ACCESS_FINE_LOCATION")
-                    }
-                    if (Build.VERSION.SDK_INT >= 37) add("android.permission.ACCESS_LOCAL_NETWORK")
-                }
-                permission.launch(names.toTypedArray())
+                permission.launch(projectionPermissions())
             })
             OpalButton(label=if (airplay) text("USB 网络","USB network") else text("USB 连接","USB"),
                 compact=true,filled=false,onClick={
