@@ -368,10 +368,15 @@ public final class RemoteStreamSink implements EncodedDisplaySink {
 
     @Override
     public void updateBitrateKbps(int bitrateKbps) {
+        tryUpdateBitrateKbps(bitrateKbps);
+    }
+
+    /** The current bitrate is the last value accepted by the active MediaCodec. */
+    public boolean tryUpdateBitrateKbps(int bitrateKbps) {
         int clamped = DisplayGeometryUtil.clampBitrateKbps(
                 bitrateKbps, MIN_BITRATE_KBPS, Math.max(MIN_BITRATE_KBPS, maxBitrateKbps));
         this.targetBitrateKbps = clamped;
-        applyBitrateToCodec(clamped);
+        return applyBitrateToCodec(clamped);
     }
 
     /**
@@ -406,7 +411,6 @@ public final class RemoteStreamSink implements EncodedDisplaySink {
             lastRecoveryMs = now;
             int reduced = Math.max(MIN_BITRATE_KBPS, (currentBitrateKbps * 3) / 4);
             if (reduced < currentBitrateKbps) {
-                this.currentBitrateKbps = reduced;
                 nextBitrate = reduced;
             }
         }
@@ -428,6 +432,7 @@ public final class RemoteStreamSink implements EncodedDisplaySink {
                         params.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0);
                     }
                     s.codec.setParameters(params);
+                    if (nextBitrate > 0 && this.session == s && s.running) this.currentBitrateKbps = nextBitrate;
                 } catch (Throwable t) {
                     System.err.println("OPALDESK_ENCODER_CONGESTION_PARAM_ERR: " + t.getMessage());
                 }
@@ -453,16 +458,19 @@ public final class RemoteStreamSink implements EncodedDisplaySink {
         applyBitrateToCodec(next);
     }
 
-    private void applyBitrateToCodec(int kbps) {
+    private boolean applyBitrateToCodec(int kbps) {
         EncoderSession s = this.session;
-        this.currentBitrateKbps = kbps;
-        if (s == null || !s.running) return;
+        if (s == null || !s.running) return false;
         try {
             Bundle params = new Bundle();
             params.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, kbps * 1000);
             s.codec.setParameters(params);
+            if (this.session != s || !s.running) return false;
+            this.currentBitrateKbps = kbps;
+            return true;
         } catch (Throwable t) {
             System.err.println("OPALDESK_ENCODER_BITRATE_ERR kbps=" + kbps + ": " + t.getMessage());
+            return false;
         }
     }
 
@@ -497,7 +505,7 @@ public final class RemoteStreamSink implements EncodedDisplaySink {
                     : OpalCastProtocol.VIDEO_CODEC_H264;
             java.util.List<RemoteVideoEncoderConfig.SelectedEncoder> selections = av1
                     ? RemoteVideoEncoderConfig.selectAv1Encoders()
-                    : java.util.Collections.singletonList(RemoteVideoEncoderConfig.selectPreferredEncoder(mime));
+                    : java.util.Collections.singletonList(RemoteVideoEncoderConfig.selectPreferredEncoder(mime, reqW, reqH, fps, bitrateKbps));
             for (RemoteVideoEncoderConfig.SelectedEncoder selected : selections) {
             int effectiveBitrateKbps = (selected.maxBitrateKbps > 0)
                     ? Math.min(bitrateKbps, Math.max(MIN_BITRATE_KBPS, selected.maxBitrateKbps))

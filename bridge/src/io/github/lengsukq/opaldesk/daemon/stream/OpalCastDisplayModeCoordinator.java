@@ -188,7 +188,7 @@ final class OpalCastDisplayModeCoordinator {
                         }
                         if (aborted || !sessionHandler.bindVirtualDisplayMetadata(s, mirrorVd)) {
                             sessionHandler.releaseVirtualDisplayResources(
-                                    mirrorVd, mirrorVd.getDisplay().getDisplayId(), s.standalone, s.appPackage, false);
+                                    mirrorVd, OpalCastStandaloneSessionHandler.displayIdOrInvalid(mirrorVd), s.standalone, s.appPackage, false);
                         } else {
                             source.apply(s);
                             vdSwapped[0] = true;
@@ -290,7 +290,7 @@ final class OpalCastDisplayModeCoordinator {
                         }
                         if (aborted || !sessionHandler.bindVirtualDisplayMetadata(s, dexVd)) {
                             sessionHandler.releaseVirtualDisplayResources(
-                                    dexVd, dexVd.getDisplay().getDisplayId(), s.standalone, s.appPackage, true);
+                                    dexVd, OpalCastStandaloneSessionHandler.displayIdOrInvalid(dexVd), s.standalone, s.appPackage, true);
                         } else {
                             int remoteImePolicy = ImeDisplayPolicyResolver.resolveRemoteOuterDisplayImePolicy(
                                     config.getDexImeDisplayMode(), config.isMuteHostImeOnCast(),
@@ -477,7 +477,20 @@ final class OpalCastDisplayModeCoordinator {
             final OpalCastStandaloneSessionHandler.MirrorSource mirrorSource = s.isMirror()
                     ? sessionHandler.readPrimaryMirrorSource(services.getPrimaryDisplayState()) : null;
 
-            if (s.standalone) {
+            final boolean bitrateOnly = !forceEncoder && sink.isActive() && cfg.bitrateKbps > 0
+                    && cfg.width == 0 && cfg.height == 0 && cfg.dpi == 0
+                    && cfg.fpsX100 == 0 && cfg.displayMode == OpalCastProtocol.DISPLAY_MODE_UNCHANGED
+                    && cfg.rotation == 0xFF;
+            if (bitrateOnly) {
+                nextW = sink.getWidth();
+                nextH = sink.getHeight();
+                nextDpi = sink.getDpi();
+                nextFps = sink.getFps();
+                nextMode = sink.getDisplayMode();
+                nextRot = sink.getRotation();
+                nextBitrate = OpalCastCompositorBridge.resolveSessionBitrateKbps(
+                        cfg.bitrateKbps, nextW, nextH, nextFps, s.codecPref, s.sinkType);
+            } else if (s.standalone) {
                 int reqW = cfg.width > 0 ? cfg.width : s.width;
                 int reqH = cfg.height > 0 ? cfg.height : s.height;
                 int[] spec = sessionHandler.resolveStandaloneStreamSpec(s.appPackage, reqW, reqH, cfg.dpi);
@@ -530,15 +543,19 @@ final class OpalCastDisplayModeCoordinator {
             }
             if (action == DisplayGeometryUtil.ReconfigureAction.NO_OP) return;
             if (action == DisplayGeometryUtil.ReconfigureAction.BITRATE_ONLY) {
-                sink.updateBitrateKbps(nextBitrate);
-                synchronized (s.lock) {
-                    if (s.closed) return;
-                    s.bitrateKbps = nextBitrate;
+                if (sink.tryUpdateBitrateKbps(nextBitrate)) {
+                    synchronized (s.lock) {
+                        if (s.closed) return;
+                        s.bitrateKbps = nextBitrate;
+                    }
+                    server.updateSessionTargetBitrateKbps(s.sessionId, nextBitrate);
+                    pushDeviceState.accept(s);
+                    notifyRemoteStateChanged.run();
+                    return;
                 }
-                server.updateSessionTargetBitrateKbps(s.sessionId, nextBitrate);
-                pushDeviceState.accept(s);
-                notifyRemoteStateChanged.run();
-                return;
+                // Hardware rejected the in-place update. Use the normal same-display
+                // encoder swap path instead of silently advertising the new bitrate.
+                System.err.println("OPALDESK_REMOTE_BITRATE_RECONFIG sid=" + s.sessionId + " kbps=" + nextBitrate);
             }
             if (action == DisplayGeometryUtil.ReconfigureAction.DPI_ONLY) {
                 s.beginGeometryTransition();
@@ -555,7 +572,7 @@ final class OpalCastDisplayModeCoordinator {
                     }
                     sink.updateDpiOnly(nextDpi);
                     if (nextBitrate != s.bitrateKbps) {
-                        sink.updateBitrateKbps(nextBitrate);
+                        if (!sink.tryUpdateBitrateKbps(nextBitrate)) throw new IllegalStateException("bitrate update rejected");
                         synchronized (s.lock) {
                             if (s.closed) return;
                             s.bitrateKbps = nextBitrate;

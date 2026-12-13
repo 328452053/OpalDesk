@@ -86,6 +86,7 @@ public class WebSocketHttpHandlerTest {
                 new ByteArrayInputStream(healthReq.getBytes(StandardCharsets.US_ASCII)), out1, TEST_META));
         String r1 = out1.toString(StandardCharsets.UTF_8.name());
         assertTrue(r1.startsWith("HTTP/1.1 200 OK\r\n"));
+        assertTrue(r1.contains("Connection: close\r\n"));
         assertTrue(r1.contains("\"role\":\"cast\""));
         assertTrue(r1.contains("\"deviceName\":\"Xiaomi 14 Pro\""));
 

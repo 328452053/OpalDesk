@@ -116,6 +116,12 @@ final class OpalCastStandaloneSessionHandler {
 
     void releaseVirtualDisplayResources(
             VirtualDisplay vd, int oldDisplayId, boolean standalone, String appPackage, boolean removeTasks) {
+        if (oldDisplayId > 0) {
+            // Invalidate the old desktop route before removing its Activity or VirtualDisplay.
+            inputRouter.invalidateRemoteInputForDisplay(oldDisplayId);
+            try { inputRouter.releaseDisplayResources(oldDisplayId); }
+            catch (RuntimeException e) { System.err.println("OPALDESK_REMOTE_INPUT_RELEASE_WARN: " + e); }
+        }
         if (vd == null) return;
         try {
         if (removeTasks && oldDisplayId > 0) {
@@ -136,9 +142,8 @@ final class OpalCastStandaloneSessionHandler {
         }
         } finally {
             try { vd.setSurface(null); } catch (RuntimeException ignored) {}
-            try { vd.release(); } catch (RuntimeException ignored) {}
-            if (oldDisplayId > 0) {
-                inputRouter.releaseDisplayResources(oldDisplayId);
+            try { vd.release(); } catch (RuntimeException e) {
+                System.err.println("OPALDESK_REMOTE_VD_RELEASE_WARN id=" + oldDisplayId + ": " + e);
             }
         }
     }
@@ -159,6 +164,7 @@ final class OpalCastStandaloneSessionHandler {
 
     boolean bindVirtualDisplayMetadata(OpalCastCompositorBridge.ActiveRemoteSession s, VirtualDisplay vd) {
         Display disp = vd.getDisplay();
+        if (disp == null || !disp.isValid()) return false;
         int dispId = disp.getDisplayId();
         String uid = VirtualDisplayFactory.getUniqueId(disp);
         if (uid == null || uid.isEmpty()) {
@@ -173,6 +179,12 @@ final class OpalCastStandaloneSessionHandler {
             s.vdUniqueId = uid != null ? uid : "";
             return true;
         }
+    }
+
+    static int displayIdOrInvalid(VirtualDisplay vd) {
+        if (vd == null) return -1;
+        Display display = vd.getDisplay();
+        return display != null ? display.getDisplayId() : -1;
     }
 
     static final class MirrorSource {
@@ -305,8 +317,9 @@ final class OpalCastStandaloneSessionHandler {
             return;
         }
         if (!bindVirtualDisplayMetadata(s, vd)) {
-            releaseVirtualDisplayResources(vd, vd.getDisplay().getDisplayId(), s.standalone, s.appPackage, !s.isMirror());
+            releaseVirtualDisplayResources(vd, displayIdOrInvalid(vd), s.standalone, s.appPackage, !s.isMirror());
             closeSessionResources(s);
+            server.disconnectSession(sessionId, "virtual_display_attachment_failed");
             return;
         }
         s.fileReceiver = new FileTransferReceiver((transferId, status, pathOrError) ->
@@ -545,6 +558,10 @@ final class OpalCastStandaloneSessionHandler {
                     s.width, s.height, s.dpi, Display.DEFAULT_DISPLAY, codecSurf);
             if (vd == null || vd.getDisplay() == null) {
                 System.err.println("OPALDESK_REMOTE_MIRROR_START_FALLBACK_DEX sid=" + sessionId);
+                if (vd != null) {
+                    try { vd.release(); } catch (RuntimeException ignored) {}
+                    vd = null;
+                }
                 s.displayMode = OpalCastProtocol.DISPLAY_MODE_DEX;
                 s.width = s.dexWidth;
                 s.height = s.dexHeight;
@@ -607,13 +624,21 @@ final class OpalCastStandaloneSessionHandler {
     void closeSessionResources(OpalCastCompositorBridge.ActiveRemoteSession s) {
         if (s == null) return;
         s.mediaQueue.close();
+        if (!s.claimResourceCleanup()) return;
+        // Disconnect marks the session closed immediately, then waits only here on
+        // the cleanup thread for an in-flight encoder/Surface transition to finish.
+        synchronized (s.mediaTransitionLock) {
+            closeClaimedSessionResources(s);
+        }
+    }
+
+    private void closeClaimedSessionResources(OpalCastCompositorBridge.ActiveRemoteSession s) {
         FileTransferReceiver fr;
         VirtualDisplay oldVd;
         int oldDisplayId;
         RemoteStreamSink oldSink;
         boolean wasMirror;
         synchronized (s.lock) {
-            if (!s.claimResourceCleanup()) return;
             fr = s.fileReceiver;
             s.fileReceiver = null;
             oldVd = s.vd;
