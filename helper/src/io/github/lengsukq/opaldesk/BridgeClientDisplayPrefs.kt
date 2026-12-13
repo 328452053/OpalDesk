@@ -99,7 +99,10 @@ internal fun BridgeClient.setHostScreenPowerAsyncImpl(screenOn: Boolean, onDone:
     val requestedBinder = currentBinderFast()
     val originGrant = DesktopSessionCoordinator.commandGrant()
     desktopControlExec.execute {
-        val svc = requestedBinder?.takeIf { currentBinderFast() === it && DesktopSessionCoordinator.isControlOriginCurrent(originGrant) }
+        // Wake is a Display 0 recovery operation, not owned by a renderer lease.
+        // Keep daemon identity checks; only blackout requests require the originating session.
+        val svc = requestedBinder?.takeIf { currentBinderFast() === it &&
+            (screenOn || DesktopSessionCoordinator.isControlOriginCurrent(originGrant)) }
         val start = android.os.SystemClock.elapsedRealtime()
         OpalLogStore.i("ScreenPower", "request on=$screenOn daemon=${svc != null} previouslyOff=${_statusFlow.value.hostScreenOff} cast=${_remoteStatusFlow.value.connected}")
         val ok = if (svc != null) {
