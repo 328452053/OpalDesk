@@ -67,27 +67,6 @@ export async function probeVideoCodecs(VideoDecoderClass = globalThis.VideoDecod
     } catch {
       return false;
     }
-    if (this.codecId === VIDEO_CODEC_AV1) {
-      const start = this.av1Pending.get(frame.timestamp);
-      if (start !== undefined) {
-        // Low-latency stream: hidden/reference-only OBUs need not produce an output.
-        for (const ts of this.av1Pending.keys()) {
-          if (ts <= frame.timestamp) this.av1Pending.delete(ts);
-        }
-        const latency = performance.now() - start;
-        this.av1DecodeMs = this.av1DecodeMs ? this.av1DecodeMs * 0.9 + latency * 0.1 : latency;
-        if (this.av1DecodeMs > Math.max(100, 4000 / this.fps)) {
-          if (this.av1SlowSince === null) this.av1SlowSince = performance.now();
-          if (performance.now() - this.av1SlowSince >= 3000) {
-            frame.close();
-            this.handleAllTiersExhausted('Sustained AV1 decode latency');
-            return;
-          }
-        } else if (this.decoder?.decodeQueueSize < MAX_DECODE_QUEUE) {
-          this.av1SlowSince = null;
-        }
-      }
-    }
   };
   const h264Hw = (await check('avc1.64002a', 'prefer-hardware')) || (await check('avc1.42e01f', 'prefer-hardware'));
   const h264 = h264Hw || (await check('avc1.64002a', 'no-preference')) || (await check('avc1.42e01f', 'no-preference'));
@@ -206,7 +185,9 @@ export class OpalVideoDecoder {
       this.hevcFallbackTriggered = false;
       this.transientRetriesInTier = 0;
       this.awaitingKeyFrame = true;
-      this.onResize(this.width, this.height, this.fps);
+      if (!this.hasRenderedFrame || !this.canvas || (this.canvas.width === this.width && this.canvas.height === this.height)) {
+        this.onResize(this.width, this.height, this.fps);
+      }
       if (!this.cfgInfo) {
         this.requestIdrThrottled(true);
         return true; // sequence header may arrive in-band on the first keyframe
@@ -239,7 +220,9 @@ export class OpalVideoDecoder {
       this.canvas.width = this.width;
       this.canvas.height = this.height;
     }
-    this.onResize(this.width, this.height, this.fps);
+    if (!this.hasRenderedFrame || !this.canvas || (this.canvas.width === this.width && this.canvas.height === this.height)) {
+      this.onResize(this.width, this.height, this.fps);
+    }
 
     return this.configureAtCurrentTier('video_config', false);
   }
@@ -418,11 +401,6 @@ export class OpalVideoDecoder {
     }
 
     if (this.decoder.decodeQueueSize >= MAX_DECODE_QUEUE) {
-      if (this.av1SlowSince === null) this.av1SlowSince = now;
-      if (now - this.av1SlowSince >= 3000) {
-        this.handleAllTiersExhausted('Sustained AV1 decoder queue pressure');
-        return;
-      }
       this.droppedFrames++;
       this.awaitingKeyFrame = true;
       this.requestIdrThrottled(false);
@@ -479,7 +457,12 @@ export class OpalVideoDecoder {
     }
     if ((!this.decoder || this.decoder.state === 'closed') && !this.configureAtCurrentTier('av1_recreate', true)) return;
     if (this.awaitingKeyFrame && !isKey) { this.requestIdrThrottled(false); return; }
-    if (!isKey && this.decoder.decodeQueueSize >= MAX_DECODE_QUEUE) {
+    if (this.decoder.decodeQueueSize >= MAX_DECODE_QUEUE) {
+      if (this.av1SlowSince === null) this.av1SlowSince = now;
+      if (now - this.av1SlowSince >= 3000) {
+        this.handleAllTiersExhausted('Sustained AV1 decoder queue pressure');
+        return;
+      }
       this.droppedFrames++;
       this.awaitingKeyFrame = true;
       this.requestIdrThrottled(false);
@@ -502,6 +485,28 @@ export class OpalVideoDecoder {
     if (gen !== this.decoderGen) {
       frame.close();
       return;
+    }
+    if (this.codecId === VIDEO_CODEC_AV1) {
+      const start = this.av1Pending.get(frame.timestamp);
+      if (start !== undefined) {
+        // Hidden/reference-only OBUs need not produce an output.
+        for (const ts of this.av1Pending.keys()) {
+          if (ts <= frame.timestamp) this.av1Pending.delete(ts);
+        }
+        const now = performance.now();
+        const latency = now - start;
+        this.av1DecodeMs = this.av1DecodeMs ? this.av1DecodeMs * 0.9 + latency * 0.1 : latency;
+        if (this.av1DecodeMs > Math.max(100, 4000 / this.fps)) {
+          if (this.av1SlowSince === null) this.av1SlowSince = now;
+          if (now - this.av1SlowSince >= 3000) {
+            frame.close();
+            this.handleAllTiersExhausted('Sustained AV1 decode latency');
+            return;
+          }
+        } else if (this.decoder?.decodeQueueSize < MAX_DECODE_QUEUE) {
+          this.av1SlowSince = null;
+        }
+      }
     }
     this.framesDecodedInTier++;
     if (!this.firstFrameLoggedInTier) {
@@ -532,17 +537,18 @@ export class OpalVideoDecoder {
     try {
       const fw = frame.displayWidth || frame.codedWidth;
       const fh = frame.displayHeight || frame.codedHeight;
+      let resized = false;
       if (this.canvas && fw > 0 && fh > 0 && (this.canvas.width !== fw || this.canvas.height !== fh)) {
         this.canvas.width = fw;
         this.canvas.height = fh;
-        this.width = fw;
-        this.height = fh;
-        this.onResize(fw, fh, this.currentFps);
+        resized = true;
       }
       if (this.ctx && this.canvas) {
         this.ctx.drawImage(frame, 0, 0, this.canvas.width, this.canvas.height);
         this.hasRenderedFrame = true;
       }
+      // Publish the new geometry only after drawing the first frame into the resized canvas.
+      if (resized) this.onResize(fw, fh, this.currentFps || this.fps);
     } finally {
       frame.close();
     }

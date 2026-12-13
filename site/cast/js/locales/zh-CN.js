@@ -594,7 +594,7 @@ export default Object.freeze({
   'stage.recordTitle': '开始 / 停止录屏',
   'stage.touchBtn': '触控',
   'stage.mouseBtn': '鼠标',
-  'stage.inputModeTitle': '切换左键拖拽模式：触控滑动（推荐） / 鼠标指针',
+  'stage.inputModeTitle': '鼠标指针 / 触控兼容模式',
   'stage.qualityBtn': '画质',
   'stage.qualityTitle': '分辨率与刷新率',
   'stage.keyboardTitle': '弹出 / 收起软键盘',

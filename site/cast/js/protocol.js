@@ -324,8 +324,8 @@ export function encodeResizeConfig({
   displayMode = DISPLAY_MODE_UNCHANGED,
   rotation = 0xff,
 }) {
-  const alignedW = Math.max(320, Math.min(3840, Math.round(width) & ~7));
-  const alignedH = Math.max(320, Math.min(2560, Math.round(height) & ~7));
+  const alignedW = width === 0 ? 0 : Math.max(320, Math.min(3840, Math.round(width) & ~7));
+  const alignedH = height === 0 ? 0 : Math.max(320, Math.min(2560, Math.round(height) & ~7));
   const wireDpi = dpi <= 0 ? 0 : Math.max(120, Math.min(560, Math.round(dpi)));
   const rawBitrateKbps = Math.round(Number(bitrateKbps) || 0);
   const wireBitrateKbps = rawBitrateKbps <= 0 ? 0 : Math.max(2000, Math.min(100000, rawBitrateKbps));
@@ -334,7 +334,7 @@ export function encodeResizeConfig({
   v.setUint16(0, alignedW, false);
   v.setUint16(2, alignedH, false);
   v.setUint16(4, wireDpi, false);
-  v.setUint16(6, Math.round(Math.max(MIN_WIRE_FPS, Math.min(MAX_WIRE_FPS, fps)) * 100), false);
+  v.setUint16(6, fps === 0 ? 0 : Math.round(Math.max(MIN_WIRE_FPS, Math.min(MAX_WIRE_FPS, fps)) * 100), false);
   v.setInt32(8, wireBitrateKbps, false);
   v.setUint8(12, displayMode & 0xff);
   v.setUint8(13, rotation & 0xff);

@@ -594,7 +594,7 @@ export default Object.freeze({
   'stage.recordTitle': 'Start / Stop screen recording',
   'stage.touchBtn': 'Touch',
   'stage.mouseBtn': 'Mouse',
-  'stage.inputModeTitle': 'Left-drag mode: Touch Swipe (recommended) / Mouse Pointer',
+  'stage.inputModeTitle': 'Mouse Pointer / Touch Swipe compatibility',
   'stage.qualityBtn': 'Quality',
   'stage.qualityTitle': 'Resolution & Refresh Rate',
   'stage.keyboardTitle': 'Toggle soft keyboard',

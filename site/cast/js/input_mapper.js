@@ -178,7 +178,7 @@ export class OpalInputController {
     this.lastCompositionEndAt = 0;
     this.lastCompositionCommitText = '';
     this.lastCapsLockState = false;
-    this.primaryLeftAsTouch = true; // Default: left-click & drag emits Android TOUCH for smooth scroll/swipe
+    this.primaryLeftAsTouch = false; // Physical mice preserve button events; touch emulation is opt-in.
     this.primaryTouchPointerId = null;
     this.lastTouchPt = null;
     this.pressedMouseButtons = 0;
@@ -235,7 +235,9 @@ export class OpalInputController {
   }
 
   setPrimaryLeftAsTouch(useTouch) {
+    if (this.primaryLeftAsTouch === Boolean(useTouch)) return;
     this.flushPendingMove();
+    this.releaseMouseButtons();
     if (this.primaryTouchPointerId !== null && this.lastTouchPt) {
       this.onTouch(TOUCH_CANCEL, 0, [{ pointerId: 0, x: this.lastTouchPt.x, y: this.lastTouchPt.y, pressure: 0 }]);
       this.primaryTouchPointerId = null;
@@ -386,6 +388,7 @@ export class OpalInputController {
         this.onTouch(TOUCH_DOWN, 0, [{ pointerId: 0, x: pt.x, y: pt.y, pressure: 1.0 }]);
       } else {
         const actionButton = domButtonToAndroidMask(e.button);
+        if (!actionButton || (this.pressedMouseButtons & actionButton)) return;
         this.lastMousePt = pt;
         this.pressedMouseButtons |= actionButton;
         this.onMouse(
@@ -456,6 +459,7 @@ export class OpalInputController {
       const pt = this.mapClientPoint(e.clientX, e.clientY) || this.lastMousePt;
       if (!pt) return;
       const actionButton = domButtonToAndroidMask(e.button);
+      if (!actionButton || !(this.pressedMouseButtons & actionButton)) return;
       this.lastMousePt = pt;
       this.pressedMouseButtons &= ~actionButton;
       this.onMouse(

@@ -489,8 +489,14 @@ export function handleAutoCodecFallback(app, nextCodec, detail = '') {
   }, 250);
 }
 
-export function applyLiveResizeConfig(app, { bitrateOverrideKbps = null, silent = false } = {}) {
+export function applyLiveResizeConfig(app, { bitrateOverrideKbps = null, silent = false, bitrateOnly = false } = {}) {
   if (!app.authenticated) return;
+  // Zero geometry/fps fields mean unchanged on the daemon. Never recalculate
+  // canvas dimensions during ABR or a user bitrate-only change.
+  if (typeof bitrateOverrideKbps === 'number' && bitrateOverrideKbps > 0) {
+    app.sendOpalFrame(TYPE_RESIZE_CONFIG, 0, encodeResizeConfig({ width: 0, height: 0, dpi: 0, fps: 0, bitrateKbps: bitrateOverrideKbps }));
+    return;
+  }
   const isStandalone = app.sessionRole === SESSION_ROLE_STANDALONE_APP;
   const isFullscreenFill = !isStandalone && app.isStageFullscreen();
   let w;
@@ -544,7 +550,9 @@ export function applyLiveResizeConfig(app, { bitrateOverrideKbps = null, silent 
       liveDpi: dpi,
     });
   }
-  app.sendOpalFrame(TYPE_RESIZE_CONFIG, 0, encodeResizeConfig({ width: w, height: h, dpi, fps, bitrateKbps }));
+  app.sendOpalFrame(TYPE_RESIZE_CONFIG, 0, encodeResizeConfig(bitrateOnly && bitrateKbps > 0
+    ? { width: 0, height: 0, dpi: 0, fps: 0, bitrateKbps }
+    : { width: w, height: h, dpi, fps, bitrateKbps }));
 }
 
 export async function sendDroppedFiles(app, files) {

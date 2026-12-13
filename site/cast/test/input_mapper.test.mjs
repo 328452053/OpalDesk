@@ -587,6 +587,7 @@ test('CJK composition removes consumed KEY_UP while composing and never swallows
 test('releaseAllInputs clears held keys/mouse/touches on blur, visibilitychange, pointercancel & #imeBridge blur', () => {
   const h = createInputTestHarness();
   try {
+    h.ctrl.setPrimaryLeftAsTouch(true);
     // Hold modifier + letter + right mouse button + primary touch, and simulate stuck composition
     h.fireWin('keydown', { code: 'ControlLeft', key: 'Control', ctrlKey: true });
     h.fireWin('keydown', { code: 'KeyW', key: 'w', ctrlKey: true });
@@ -679,6 +680,25 @@ test('FIFO echo suppression, Ctrl+V modifier release, AltGraph routing, defaultP
   } finally {
     h.cleanup();
   }
+});
+
+test('physical left clicks default to native button edges; switching mode releases held buttons', () => {
+  const h = createInputTestHarness();
+  try {
+    const event = { pointerType: 'mouse', pointerId: 1, clientX: 200, clientY: 200, button: 0 };
+    assert.equal(h.ctrl.primaryLeftAsTouch, false);
+    h.fireCanvas('pointerdown', { ...event, buttons: 1 });
+    h.fireCanvas('pointerup', { ...event, buttons: 0 });
+    assert.deepEqual(h.mice.map(m => [m.action, m.actionButton]), [[MOUSE_BUTTON_DOWN, 1], [MOUSE_BUTTON_UP, 1]]);
+    assert.equal(h.touches.length, 0);
+    h.fireCanvas('pointerdown', { ...event, buttons: 1 });
+    h.ctrl.setPrimaryLeftAsTouch(true);
+    h.fireCanvas('pointerup', { ...event, buttons: 0 });
+    assert.deepEqual(h.mice.map(m => m.action), [MOUSE_BUTTON_DOWN, MOUSE_BUTTON_UP, MOUSE_BUTTON_DOWN, MOUSE_BUTTON_UP]);
+    h.fireCanvas('pointerdown', { ...event, buttons: 1 });
+    h.fireCanvas('pointerup', { ...event, buttons: 0 });
+    assert.deepEqual(h.touches.map(t => t.action), [TOUCH_DOWN, TOUCH_UP]);
+  } finally { h.cleanup(); }
 });
 
 test('Simultaneous multi-touch down and up follow Android MotionEvent action sequencing', () => {

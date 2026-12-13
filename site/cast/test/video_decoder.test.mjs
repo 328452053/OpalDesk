@@ -59,6 +59,7 @@ function makeFakeDecoderClass({ failWhen, onConstruct } = {}) {
         return;
       }
       this._output({
+        timestamp: chunk.timestamp,
         displayWidth: this._activeConfig.codedWidth,
         displayHeight: this._activeConfig.codedHeight,
         close() {},
@@ -125,6 +126,27 @@ test('OpalVideoDecoder rebuilds and cascades from hw-avcc-ll to auto-annexb-ll o
   assert.equal(decodedLogs.some((l) => l.msg.includes('First frame decoded')), true);
 });
 
+test('H264 and HEVC queue pressure drops frames without exceptions or AV1 fallback', () => {
+  for (const [codec, csd, idr] of [[VIDEO_CODEC_H264, H264_CSD, H264_IDR], [VIDEO_CODEC_HEVC, HEVC_CSD, HEVC_IDR]]) {
+    const { FakeVideoDecoder, created } = makeFakeDecoderClass();
+    const fallbacks = [];
+    const dec = new OpalVideoDecoder(null, { VideoDecoderClass: FakeVideoDecoder,
+      EncodedVideoChunkClass: FakeEncodedVideoChunk, onCodecFallback: (...args) => fallbacks.push(args) });
+    dec.configure({ codec, width: 1920, height: 1080, fpsX100: 6000, csdAnnexB: csd });
+    created[0].decodeQueueSize = 4;
+    assert.doesNotThrow(() => dec.decodeFrame(idr, FLAG_VIDEO_KEYFRAME, 1000n));
+    assert.equal(dec.droppedFrames, 1);
+    assert.equal(dec.awaitingKeyFrame, true);
+    assert.equal(dec.av1SlowSince, null);
+    assert.equal(fallbacks.length, 0);
+    created[0].decodeQueueSize = 0;
+    dec.decodeFrame(idr, FLAG_VIDEO_KEYFRAME, 2000n);
+    assert.equal(created[0].decodedChunks.length, 1);
+    assert.equal(dec.awaitingKeyFrame, false);
+    dec.reset();
+  }
+});
+
 test('AV1 parses a real Main8 OBU stream and initializes from inline sequence header', () => {
   const sample = Uint8Array.of(0x12, 0x00, 0x0a, 0x0b, 0x02, 0x00, 0x00, 0x05, 0x19, 0xbf, 0xff, 0x12, 0xbe, 0x40, 0x10, 0x32, 0x11, 0x10, 0x00, 0x8b, 0x00, 0x81, 0x45, 0x08, 0x20, 0x40, 0x00, 0x00, 0x03, 0x24, 0xff, 0xcc, 0x87, 0x4f);
   assert.equal(parseAv1Config(sample).codecString, 'av01.0.00M.08');
@@ -133,6 +155,7 @@ test('AV1 parses a real Main8 OBU stream and initializes from inline sequence he
   decoder.configure({ codec: VIDEO_CODEC_AV1, width: 128, height: 128, fpsX100: 6000, csdAnnexB: new Uint8Array() });
   decoder.decodeFrame(sample, FLAG_VIDEO_KEYFRAME, 1n);
   assert.deepEqual(created[0].decodedChunks[0].data, sample);
+  assert.equal(decoder.av1Pending.size, 0);
   decoder.reset();
 });
 
@@ -236,7 +259,7 @@ test('OpalVideoDecoder continues decoding and rendering across fullscreen/resize
   const dec = new OpalVideoDecoder(fakeCanvas, {
     VideoDecoderClass: FakeVideoDecoder,
     EncodedVideoChunkClass: FakeEncodedVideoChunk,
-    onResize: (w, h) => resizeEvents.push({ w, h }),
+    onResize: (w, h) => resizeEvents.push({ w, h, drawnCount: drawn.length }),
     onLog: (lvl, msg) => decodedLogs.push({ lvl, msg }),
   });
 
@@ -270,6 +293,7 @@ test('OpalVideoDecoder continues decoding and rendering across fullscreen/resize
   // Existing canvas dimensions stay intact until the first frame of the new size arrives (no black flash)
   assert.equal(fakeCanvas.width, 2480);
   assert.equal(fakeCanvas.height, 1640);
+  assert.equal(resizeEvents.length, 1);
 
   dec.decodeFrame(HEVC_IDR, FLAG_VIDEO_KEYFRAME, 2000n);
   assert.equal(created.length, 1);
@@ -277,6 +301,7 @@ test('OpalVideoDecoder continues decoding and rendering across fullscreen/resize
   assert.deepEqual(drawn[1], { w: 3120, h: 2080, frameW: 3120, frameH: 2080 });
   assert.equal(fakeCanvas.width, 3120);
   assert.equal(fakeCanvas.height, 2080);
+  assert.deepEqual(resizeEvents[1], { w: 3120, h: 2080, drawnCount: 2 });
 
   // 3. Exit fullscreen back to standard window -> frames still decode and render
   dec.configure({

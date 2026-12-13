@@ -386,7 +386,10 @@ class OpalCastWebApp {
     this.fileBrowser?.renderBreadcrumbs();
     this.fileBrowser?.syncDirectOpenThresholdUi();
     if ($('fmViewToggleBtn')) $('fmViewToggleBtn').textContent = this.fileBrowser?.viewMode === 'grid' ? t('fm.viewList') : t('fm.viewGrid');
-    if ($('tbInputModeBtn')) $('tbInputModeBtn').textContent = this.input.primaryLeftAsTouch ? t('stage.touchBtn') : t('stage.mouseBtn');
+    if ($('tbInputModeBtn')) {
+      $('tbInputModeBtn').textContent = this.input.primaryLeftAsTouch ? t('stage.touchBtn') : t('stage.mouseBtn');
+      $('tbInputModeBtn').classList.toggle('active', this.input.primaryLeftAsTouch);
+    }
     if ($('tbDisconnectBtn')) {
       const isStandaloneDesktop = this.sessionRole === SESSION_ROLE_STANDALONE_APP && this.desktop.enabled;
       $('tbDisconnectBtn').textContent = isStandaloneDesktop ? t('stage.closeWindowBtn') : t('stage.disconnectBtn');
@@ -584,12 +587,12 @@ class OpalCastWebApp {
     });
     $('liveBitrateSelect')?.addEventListener('change', () => {
       this.syncBitrateInputsUi('live');
-      if (this.authenticated) this.applyLiveResizeConfig();
+      if (this.authenticated) this.applyLiveResizeConfig({ bitrateOnly: true });
     });
     $('liveCustomBitrateInput')?.addEventListener('change', () => {
       this.resolveSelectedBitrateConfig('liveBitrateSelect', 'liveCustomBitrateInput', { notifyOnClamp: true });
       this.syncBitrateInputsUi('both');
-      if (this.authenticated) this.applyLiveResizeConfig();
+      if (this.authenticated) this.applyLiveResizeConfig({ bitrateOnly: true });
     });
     $('castAudioCheck')?.addEventListener('change', (e) => this.persistCastPrefs({ audioEnabled: Boolean(e.target.checked) }));
     $('connectCastBtn').addEventListener('click', () => this.startCastConnection());

@@ -1,7 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { handleAutoCodecFallback, openCastWebSocket, startCastConnection, teardownCastSocket } from '../js/cast_session_transport.js';
-import { TYPE_HELLO, SESSION_ROLE_DESKTOP } from '../js/protocol.js';
+import { applyLiveResizeConfig, handleAutoCodecFallback, openCastWebSocket, startCastConnection, teardownCastSocket } from '../js/cast_session_transport.js';
+import { TYPE_HELLO, TYPE_RESIZE_CONFIG, SESSION_ROLE_DESKTOP } from '../js/protocol.js';
+
+test('adaptive bitrate updates do not read canvas geometry or request a resize', () => {
+  const frames = [];
+  applyLiveResizeConfig({ authenticated: true, sendOpalFrame: (...args) => frames.push(args) }, { bitrateOverrideKbps: 24000, silent: true });
+  assert.equal(frames.length, 1);
+  assert.equal(frames[0][0], TYPE_RESIZE_CONFIG);
+  const v = new DataView(frames[0][2].buffer);
+  assert.deepEqual([v.getUint16(0), v.getUint16(2), v.getUint16(4), v.getUint16(6), v.getInt32(8)], [0, 0, 0, 0, 24000]);
+});
 
 test('real socket open sends HELLO on all desktop and browser transport paths, preserves codec override, and handles errors', async () => {
   const originals = { document: globalThis.document, window: globalThis.window, WebSocket: globalThis.WebSocket, fetch: globalThis.fetch, VideoDecoder: globalThis.VideoDecoder };
