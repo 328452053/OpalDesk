@@ -3,11 +3,11 @@
   "plugins": [
     {
       "id": "moonlight",
-      "version": "1.0.2",
-      "versionCode": 1000002,
+      "version": "1.0.3",
+      "versionCode": 1000003,
       "hostApi": 3,
       "abi": "arm64-v8a",
-      "payloadSha256": "dd7a1503b9e1c5b9f08c104f966b70bac525ae3f5db1370281f607affabf4838",
+      "payloadSha256": "98b70b46122e2650ecce3e3fa2db1b5f924a217b9ce8a568291c09247e8b271a",
       "path": "moonlight/opaldesk-moonlight.oplugin",
       "manifest": "moonlight/opaldesk-moonlight.oplugin.manifest"
     },
