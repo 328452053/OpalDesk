@@ -74,7 +74,7 @@ internal object WindowMotionPolicy {
         1f - shrinkPercent.coerceIn(0, 6) / 100f * progress.coerceIn(0f, 1f)
 }
 
-private data class GeometryTarget(val frame: WindowRect, val fullscreen: Boolean, val immediate: Boolean)
+private data class GeometryTarget(val frame: WindowRect, val fullscreen: Boolean, val immediate: Boolean, val minEdge: Int)
 
 private fun geometrySpec(from: GeometryTarget, to: GeometryTarget, appearance: DesktopChromeAppearance): androidx.compose.animation.core.FiniteAnimationSpec<Float> =
     if (to.immediate) snap() else tween(
@@ -90,14 +90,15 @@ internal fun Modifier.windowGeometryMotion(
     frame: WindowRect, fullscreen: Boolean, immediate: Boolean, enter: Boolean,
     appKey: String, restoring: Boolean,
     closeWindowId: Int, closeToken: Long?, softenFloatingClose: Boolean,
+    minimumEdge: Int = 220,
 ): Modifier = composed {
     val appearance = LocalDesktopChromeAppearance.current
     val followFrame = immediate || appearance.speed == 0
-    val transition = updateTransition(GeometryTarget(frame, fullscreen, followFrame), label = "windowGeometry")
+    val transition = updateTransition(GeometryTarget(frame, fullscreen, followFrame, minimumEdge), label = "windowGeometry")
     val left = transition.animateFloat(transitionSpec = { geometrySpec(initialState, targetState, appearance) }, label = "windowLeft") { it.frame.left.toFloat() }
     val top = transition.animateFloat(transitionSpec = { geometrySpec(initialState, targetState, appearance) }, label = "windowTop") { it.frame.top.toFloat() }
-    val width = transition.animateFloat(transitionSpec = { geometrySpec(initialState, targetState, appearance) }, label = "windowWidth") { it.frame.width.coerceAtLeast(220).toFloat() }
-    val height = transition.animateFloat(transitionSpec = { geometrySpec(initialState, targetState, appearance) }, label = "windowHeight") { it.frame.height.coerceAtLeast(220).toFloat() }
+    val width = transition.animateFloat(transitionSpec = { geometrySpec(initialState, targetState, appearance) }, label = "windowWidth") { it.frame.width.coerceAtLeast(it.minEdge).toFloat() }
+    val height = transition.animateFloat(transitionSpec = { geometrySpec(initialState, targetState, appearance) }, label = "windowHeight") { it.frame.height.coerceAtLeast(it.minEdge).toFloat() }
     val host = LocalView.current
     val anchor = remember { if (enter && !fullscreen) DockMotionAnchors.get(host, appKey) else null }
     val entrance = remember { Animatable(if (enter && !fullscreen && !followFrame) 0f else 1f) }
@@ -124,8 +125,8 @@ internal fun Modifier.windowGeometryMotion(
         val p = if (followFrame) 1f else entrance.value
         val initialScale = anchor?.let { WindowMotionPolicy.thumbnailScale(frame, it.width, it.height) } ?: .94f
         val openScale = initialScale + (1f - initialScale) * p
-        val nominalWidth = frame.width.coerceAtLeast(220).toFloat()
-        val nominalHeight = frame.height.coerceAtLeast(220).toFloat()
+        val nominalWidth = frame.width.coerceAtLeast(minimumEdge).toFloat()
+        val nominalHeight = frame.height.coerceAtLeast(minimumEdge).toFloat()
         val w = if (followFrame) nominalWidth else width.value
         val h = if (followFrame) nominalHeight else height.value
         // Keep the existing draw layer and Surface lifetime; only the visual bounds ease inward.

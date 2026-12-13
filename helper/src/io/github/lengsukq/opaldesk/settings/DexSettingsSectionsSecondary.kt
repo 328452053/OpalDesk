@@ -429,6 +429,14 @@ internal fun DexWindowsSettingsSection(
             modifier = Modifier.settingSearchHighlight(SettingId.WINDOW_MEMORY), fontSize = 11.sp, color = OpalPalette.TextSecondary,
         )
         OpalSwitchRow(
+            modifier = Modifier.settingSearchHighlight(SettingId.MULTITASK),
+            title = SettingId.MULTITASK.title(isZh),
+            subtitle = stringResource(R.string.multitask_hint),
+            checked = uiState.multitaskRequested,
+            enabled = status.connected && !uiState.stage.busy,
+            onCheckedChange = { if (status.connected && !uiState.stage.busy) uiState.multitaskRequested = it },
+        )
+        OpalSwitchRow(
             modifier = Modifier.settingSearchHighlight(SettingId.STAGE),
             title = SettingId.STAGE.title(isZh),
             subtitle = if (isZh) "在桌面侧边切换任务组；也可在控制中心快速开启" else "Switch groups from desktop thumbnails; also available in Control Center",

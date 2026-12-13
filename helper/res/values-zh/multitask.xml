@@ -1,0 +1,16 @@
+<resources>
+    <string name="multitask_name">多任务工作区</string>
+    <string name="multitask_enter">切换至多任务工作区</string>
+    <string name="multitask_intro">主窗口与应用预览</string>
+    <string name="multitask_hint">点按预览切换应用，拖动主窗口标题栏与预览互换，拖动预览调整顺序。</string>
+    <string name="multitask_open">打开应用</string>
+    <string name="multitask_minimize">最小化窗口</string>
+    <string name="multitask_activate">切换至 %1$s</string>
+    <string name="multitask_earlier">向前移动</string>
+    <string name="multitask_later">向后移动</string>
+    <string name="multitask_page">第 %1$d 页，共 %2$d 页。点按翻页</string>
+    <string name="multitask_restore_pending">窗口布局恢复中</string>
+    <string name="multitask_drag">拖到另一窗口</string>
+    <string name="multitask_swap">松手交换</string>
+    <string name="multitask_move">松手排序</string>
+</resources>

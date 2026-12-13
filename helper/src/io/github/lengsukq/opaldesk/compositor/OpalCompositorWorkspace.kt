@@ -81,8 +81,8 @@ internal fun OpalCompositorWorkspace(
     val spotlightTogglePulse by WorkstationKeyDispatcher.spotlightTogglePulseFlow.collectAsState()
 
     val ui = remember { WorkspaceUiState(WorkstationKeyDispatcher.spotlightTogglePulseFlow.value) }
-    DisposableEffect(ui, ui.stageRequested) {
-        if (ui.stageRequested) WorkspaceStageInputRouter.attach(ui)
+    DisposableEffect(ui, ui.workMode) {
+        if (ui.workMode != WorkspaceMode.DESKTOP) WorkspaceStageInputRouter.attach(ui)
         onDispose { WorkspaceStageInputRouter.detach(ui) }
     }
     DisposableEffect(ui, renderGrant) {
@@ -162,7 +162,7 @@ internal fun OpalCompositorWorkspace(
                     }
                     ExternalNavigationAction.HOME -> {
                         if (!modalPortal.hasOpenModal && !ui.isWidgetEditMode) {
-                            if (ui.stageRequested) ui.openExposeOverview()
+                            if (ui.stageRequested || ui.multitaskRequested) ui.openExposeOverview()
                             else {
                                 if (ui.showDexSettings) ui.minimizeDexSettings(ui.dexSettingsInitialCategory)
                                 ui.dismissAllPopovers()
@@ -375,7 +375,7 @@ private fun BoxWithConstraintsScope.WorkspaceCanvasContent(
     val normalDockVisible by AppPrefs.dockVisibleFlow.collectAsState()
     val normalTopBarVisible by AppPrefs.topBarVisibleFlow.collectAsState()
     val stagePrefs by remember(ctx) { io.github.lengsukq.opaldesk.prefs.StageModePrefs.observe(ctx) }.collectAsState(initial = io.github.lengsukq.opaldesk.prefs.StageModePrefs.current(ctx))
-    val dockVisible = stagePrefs.dockVisible(ui.stageRequested, normalDockVisible)
+    val dockVisible = !ui.multitaskRequested && stagePrefs.dockVisible(ui.stageRequested, normalDockVisible)
     val topBarVisible = stagePrefs.topVisible(ui.stageRequested, normalTopBarVisible)
     val dockScale by AppPrefs.dockScaleFlow.collectAsState()
     val storedDockCustom by remember(ctx) { DockCustomizationStore.observe(ctx) }.collectAsState()
@@ -527,7 +527,7 @@ private fun BoxWithConstraintsScope.WorkspaceCanvasContent(
         ui = ui,
         density = densityVal,
         enabled = dockVisible && fullscreenWin == null,
-        desktopEnabled = fullscreenWin == null && !ui.stageRequested,
+        desktopEnabled = fullscreenWin == null && ui.workMode == WorkspaceMode.DESKTOP,
         canvasW = canvasW,
         canvasH = canvasH,
         dockPosition = effectiveDockPos,

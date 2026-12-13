@@ -133,7 +133,7 @@ internal fun DexAppearanceSettingsSection(
                     ProfileConfigStore.saveWorkingToSlot(
                         ctx = ctx,
                         targetSlotId = profileState.activeSlotId,
-                        scene = scene,
+                        scene = uiState.multitask.desktopScene(scene),
                         saveCurrentLayout = true,
                         stageSnapshot = io.github.lengsukq.opaldesk.compositor.captureStageSlot(uiState, scene, ctx),
                     )

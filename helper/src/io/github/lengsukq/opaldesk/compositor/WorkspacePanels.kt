@@ -321,12 +321,13 @@ internal fun BoxScope.WorkspaceUtilityModalsHost(
                 if (!ui.savingOnExit) {
                     ui.savingOnExit = true
                     val stageSnapshot = captureStageSlot(ui, scene, ctx)
+                    val desktopScene = ui.multitask.desktopScene(scene)
                     scope.launch(Dispatchers.IO) {
                         BridgeClient.pullDaemonWindowBoundsSync()
                         val saved = io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.saveWorkingToSlot(
                             ctx = ctx,
                             targetSlotId = slotId,
-                            scene = scene,
+                            scene = desktopScene,
                             saveCurrentLayout = saveLayout,
                             bindTargetKey = currentTargetKey,
                             stageSnapshot = stageSnapshot,

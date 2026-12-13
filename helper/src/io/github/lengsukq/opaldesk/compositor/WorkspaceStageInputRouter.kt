@@ -22,8 +22,8 @@ internal object WorkspaceStageInputRouter {
     private fun dispatch(block: (WorkspaceUiState) -> Unit): Boolean {
         val owner = active ?: return false
         if (Looper.myLooper() == Looper.getMainLooper()) {
-            if (owner.stageRequested) block(owner)
-        } else main.postAtTime({ if (active === owner && owner.stageRequested) block(owner) }, owner, SystemClock.uptimeMillis())
+            if (owner.workMode != WorkspaceMode.DESKTOP) block(owner)
+        } else main.postAtTime({ if (active === owner && owner.workMode != WorkspaceMode.DESKTOP) block(owner) }, owner, SystemClock.uptimeMillis())
         return true
     }
 
@@ -40,11 +40,15 @@ internal object WorkspaceStageInputRouter {
                 })
             }
         InputBindingAction.MINIMIZE_WINDOW -> dispatch { ui ->
-            if (!ui.stage.busy && windowId != null && windowId in ui.stage.groups?.active?.windows.orEmpty())
+            if (ui.multitaskRequested && windowId != null) {
+                BridgeClient.sendWindowActionAsync(windowId, BridgeProtocol.WinAction.MINIMIZE)
+            } else if (!ui.stage.busy && windowId != null && windowId in ui.stage.groups?.active?.windows.orEmpty())
                 ui.stage.moveRequest = windowId to StageTaskGroups.NEW_GROUP_TARGET
         }
         InputBindingAction.SWITCH_WINDOW -> dispatch { ui ->
-            val windows = WorkspaceWindowActions.scopedWindows(BridgeClient.sceneFlow.value, ui).filterNot { it.isMinimized }
+            val candidates = WorkspaceWindowActions.scopedWindows(BridgeClient.sceneFlow.value, ui).filterNot { it.isMinimized }
+            // The foreground slot changes on every focus. Cycle stable ids rather than bouncing between two cards.
+            val windows = if (ui.multitaskRequested) candidates.sortedBy { it.windowId } else candidates
             if (windows.size > 1 && !ui.stage.busy) {
                 val next = windows[(windows.indexOfFirst { it.focused } + 1) % windows.size]
                 WorkspaceWindowActions.focus(ui, next)

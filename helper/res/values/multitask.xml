@@ -1,0 +1,16 @@
+<resources>
+    <string name="multitask_name">Multitasking Workspace</string>
+    <string name="multitask_enter">Switch to Multitasking Workspace</string>
+    <string name="multitask_intro">Main app and live previews</string>
+    <string name="multitask_hint">Select a preview to switch apps. Drag the main title bar onto a preview to swap, or drag previews to reorder.</string>
+    <string name="multitask_open">Open apps</string>
+    <string name="multitask_minimize">Minimize window</string>
+    <string name="multitask_activate">Switch to %1$s</string>
+    <string name="multitask_earlier">Move earlier</string>
+    <string name="multitask_later">Move later</string>
+    <string name="multitask_page">Page %1$d of %2$d. Select for next page</string>
+    <string name="multitask_restore_pending">Restoring the window layout</string>
+    <string name="multitask_drag">Drag to a window</string>
+    <string name="multitask_swap">Release to swap</string>
+    <string name="multitask_move">Release to reorder</string>
+</resources>

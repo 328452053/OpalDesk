@@ -71,6 +71,8 @@ internal fun ControlCenterQuickTab(
     stageEnabled: Boolean,
     stageAvailable: Boolean,
     onToggleStage: () -> Unit,
+    multitaskEnabled: Boolean,
+    onToggleMultitask: () -> Unit,
     onOpenOverview: () -> Unit,
     selectedTabKey: Int,
     focusedWindowId: Int,
@@ -150,6 +152,17 @@ internal fun ControlCenterQuickTab(
                 accent = OpalPalette.AccentBlue,
                 icon = { tint -> OpalGlyphIcon(ChromeGlyph.STAGE_MANAGER, tint = tint, size = 14.dp) },
                 onClick = { if (stageAvailable) onToggleStage() },
+                enabled = stageAvailable,
+            ),
+        )
+        add(
+            QuickBentoSpec(
+                title = stringResource(R.string.multitask_name),
+                subtitle = stringResource(if (multitaskEnabled) R.string.workspace_switch_to_desktop else R.string.multitask_intro),
+                active = multitaskEnabled,
+                accent = OpalPalette.AccentEmerald,
+                icon = { tint -> OpalGlyphIcon(ChromeGlyph.TILE_RIGHT, tint = tint, size = 14.dp) },
+                onClick = { if (stageAvailable) onToggleMultitask() },
                 enabled = stageAvailable,
             ),
         )
@@ -337,9 +350,6 @@ internal fun ControlCenterQuickTab(
                     modifier = Modifier.weight(1f),
                 )
             }
-            if (row.size == 1) {
-                Spacer(Modifier.weight(1f))
-            }
         }
     }
 
@@ -442,7 +452,7 @@ internal fun ControlCenterQuickTab(
     }
 
     // External keyboard routing remains accessible when the contextual quick slot
-    // is occupied by the phone trackpad; the main grid always has eight tiles.
+    // is occupied by the phone trackpad.
     if (isExternalMonitor && showPhoneTrackpadSection) {
         OpalSwitchRow(
             title = stringResource(R.string.taskbar_cc_ext_ime),

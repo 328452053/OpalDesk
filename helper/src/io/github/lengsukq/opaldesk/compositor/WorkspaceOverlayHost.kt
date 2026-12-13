@@ -152,7 +152,7 @@ internal fun BoxScope.WorkspaceOverlayHost(
     val dockPinnedPkgs by AppPrefs.dockPinnedFlow.collectAsState()
     val normalDockVisible by AppPrefs.dockVisibleFlow.collectAsState()
     val stagePrefs by remember(ctx) { io.github.lengsukq.opaldesk.prefs.StageModePrefs.observe(ctx) }.collectAsState(initial = io.github.lengsukq.opaldesk.prefs.StageModePrefs.current(ctx))
-    val dockVisible = stagePrefs.dockVisible(ui.stageRequested, normalDockVisible)
+    val dockVisible = !ui.multitaskRequested && stagePrefs.dockVisible(ui.stageRequested, normalDockVisible)
     val dockScale by AppPrefs.dockScaleFlow.collectAsState()
     val storedDockCustom by remember(ctx) { io.github.lengsukq.opaldesk.prefs.DockCustomizationStore.observe(ctx) }.collectAsState()
     val dockCustom = storedDockCustom.copy(orbMode = stagePrefs.dockOrbMode(ui.stageRequested, storedDockCustom.orbMode))
@@ -483,7 +483,13 @@ internal fun BoxScope.WorkspaceOverlayHost(
 
     // Dedicated Full-Featured DeX Settings App Overlay
     if (ui.showDexSettings) {
+        val settingsFocusManager = LocalFocusManager.current
+        DisposableEffect(ui, settingsFocusManager) {
+            onDispose { ui.onDexSettingsGroupFocus(settingsFocusManager, false) }
+        }
         Box(modifier = Modifier.fillMaxSize()
+            .onFocusChanged { ui.onDexSettingsGroupFocus(settingsFocusManager, it.hasFocus) }
+            .focusGroup()
             .padding(
                 top = (effectiveTopBarDp + dockEdgeInsets.top + 8f).dp,
                 bottom = (dockEdgeInsets.bottom + 8f).dp,

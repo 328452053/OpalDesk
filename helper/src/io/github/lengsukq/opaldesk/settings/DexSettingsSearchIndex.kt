@@ -79,6 +79,7 @@ internal enum class SettingId(
     ORIENTATION(DexSettingsCategory.WINDOWS, "跟随应用方向请求", "Follow App Orientation"),
     WINDOW_MEMORY(DexSettingsCategory.WINDOWS, "窗口记忆", "Remember App Window"),
     STAGE(DexSettingsCategory.WINDOWS, "台前调度", "Stage Manager"),
+    MULTITASK(DexSettingsCategory.WINDOWS, "多任务工作区", "Multitasking Workspace", "主窗口 预览 拖动 多任务模式 preview"),
     SWAP_HEADER(DexSettingsCategory.WINDOWS, "互换窗口左右按钮", "Swap Window Header Buttons"),
     KEEP_LAYOUT(DexSettingsCategory.WINDOWS, "退出时记住窗口布局", "Keep Layout on Exit"),
     WINDOW_QUOTA(DexSettingsCategory.WINDOWS, "并发活跃窗口配额 (VirtualDisplay)", "Active Window Pool Quota"),

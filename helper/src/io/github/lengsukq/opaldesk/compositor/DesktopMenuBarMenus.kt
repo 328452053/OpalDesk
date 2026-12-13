@@ -54,6 +54,8 @@ fun WorkstationBrandMenuPopover(
     stageEnabled: Boolean = false,
     stageAvailable: Boolean = true,
     onToggleStage: () -> Unit = {},
+    multitaskEnabled: Boolean = false,
+    onToggleMultitask: () -> Unit = {},
     onOpenFileShelf: () -> Unit = {},
     onImportStageTemplate: () -> Unit = {},
     onExportStageTemplate: () -> Unit = {},
@@ -84,12 +86,19 @@ fun WorkstationBrandMenuPopover(
             accent = OpalPalette.AccentBlue,
             onClick = onToggleStage,
         )
-        if (!stageEnabled) BrandMenuItem(
+        BrandMenuItem(
+            title = stringResource(if (multitaskEnabled) R.string.workspace_switch_to_desktop else R.string.multitask_enter),
+            glyph = if (multitaskEnabled) ChromeGlyph.HOME_DESKTOP else ChromeGlyph.TILE_RIGHT,
+            enabled = stageAvailable,
+            accent = OpalPalette.AccentEmerald,
+            onClick = onToggleMultitask,
+        )
+        if (!stageEnabled && !multitaskEnabled) BrandMenuItem(
             title = stringResource(R.string.topbar_menu_widget_store),
             glyph = ChromeGlyph.APPS_GRID,
             onClick = onOpenWidgetStore,
         )
-        if (!stageEnabled) BrandMenuItem(
+        if (!stageEnabled && !multitaskEnabled) BrandMenuItem(
             title = stringResource(
                 if (isWidgetEditMode) R.string.topbar_menu_exit_edit_desktop else R.string.topbar_menu_edit_desktop,
             ),
@@ -97,7 +106,7 @@ fun WorkstationBrandMenuPopover(
             accent = if (isWidgetEditMode) OpalPalette.AccentEmerald else OpalPalette.TextPrimary,
             onClick = onToggleWidgetEditMode,
         )
-        BrandMenuItem(
+        if (!multitaskEnabled) BrandMenuItem(
             title = stringResource(R.string.topbar_menu_window_tiling),
             glyph = ChromeGlyph.TILE_LEFT,
             enabled = hasWindows,

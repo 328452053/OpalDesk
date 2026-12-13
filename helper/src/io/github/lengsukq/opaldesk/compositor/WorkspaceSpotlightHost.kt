@@ -62,7 +62,7 @@ internal fun WorkspaceSpotlightHost(
     val normalDockVisible by AppPrefs.dockVisibleFlow.collectAsState()
     val normalTopBarVisible by AppPrefs.topBarVisibleFlow.collectAsState()
     val stagePrefs by remember(ctx) { io.github.lengsukq.opaldesk.prefs.StageModePrefs.observe(ctx) }.collectAsState(initial = io.github.lengsukq.opaldesk.prefs.StageModePrefs.current(ctx))
-    val dockVisible = stagePrefs.dockVisible(ui.stageRequested, normalDockVisible)
+    val dockVisible = !ui.multitaskRequested && stagePrefs.dockVisible(ui.stageRequested, normalDockVisible)
     val topBarVisible = stagePrefs.topVisible(ui.stageRequested, normalTopBarVisible)
     val globalShortcutsEnabled by AppPrefs.globalShortcutsEnabledFlow.collectAsState()
     val disabledShortcutIds by AppPrefs.disabledShortcutIdsFlow.collectAsState()

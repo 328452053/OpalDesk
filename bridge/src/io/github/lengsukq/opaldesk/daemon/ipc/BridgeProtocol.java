@@ -263,6 +263,8 @@ public final class BridgeProtocol {
     // Transient frame commands; never persisted as normal window presentation.
     public static final String PRES_STAGE_AREA = WindowContract.PRES_STAGE_AREA;
     public static final String PRES_STAGE_RESTORE = WindowContract.PRES_STAGE_RESTORE;
+    public static final String PRES_MULTITASK_AREA = WindowContract.PRES_MULTITASK_AREA;
+    public static final String PRES_MULTITASK_RESTORE = WindowContract.PRES_MULTITASK_RESTORE;
     public static final String PRES_MAXIMIZED = WindowContract.PRES_MAXIMIZED;
     public static final String PRES_FULLSCREEN = WindowContract.PRES_FULLSCREEN;
     public static final String PRES_SNAP_LEFT = WindowContract.PRES_SNAP_LEFT;

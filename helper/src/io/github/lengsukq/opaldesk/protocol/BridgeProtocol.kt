@@ -253,6 +253,8 @@ object BridgeProtocol {
         const val FLOATING = "FLOATING"
         const val STAGE_AREA = "STAGE_AREA"
         const val STAGE_RESTORE = "STAGE_RESTORE"
+        const val MULTITASK_AREA = "MULTITASK_AREA"
+        const val MULTITASK_RESTORE = "MULTITASK_RESTORE"
         const val MAXIMIZED = "MAXIMIZED"
         const val FULLSCREEN = "FULLSCREEN"
         const val SNAP_LEFT = "SNAP_LEFT"

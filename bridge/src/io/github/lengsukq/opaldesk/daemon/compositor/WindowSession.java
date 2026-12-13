@@ -42,6 +42,8 @@ public final class WindowSession {
     public IntRect preStageFrame;
     public IntRect preStageRestoreFrame;
     public String preStagePresentation;
+    /** Owner discriminator for the shared transient geometry, not a second window session. */
+    public boolean multitaskFrame;
     /** Transient app-requested orientation never replaces the user's saved geometry. */
     public IntRect preAutoOrientationFrame;
     public boolean manualOrientationOverride;
@@ -160,6 +162,7 @@ public final class WindowSession {
                 .put("title", title)
                 .put("state", state)
                 .put("stageParked", stageParked)
+                .put("multitaskFrame", multitaskFrame)
                 .put("presentation", presentation)
                 .put("left", frame.left)
                 .put("top", frame.top)

@@ -390,8 +390,22 @@ public final class CompositorEngine {
         synchronized (lock) {
             WindowSession ws = sessionsById.get(windowId);
             if (ws == null) return false;
+            // Same transient geometry implementation, disjoint owners. A late restore from one
+            // workspace cannot steal the other one's saved frame, even if ids are reused.
+            boolean fit = WindowContract.PRES_MULTITASK_AREA.equals(presentation);
+            boolean release = WindowContract.PRES_MULTITASK_RESTORE.equals(presentation);
+            if (release && !ws.multitaskFrame) return true;
+            if (fit && (!ws.focused || ws.isMinimized() || ws.isHibernated()
+                    || WindowContract.PRES_FULLSCREEN.equals(ws.presentation)
+                    || (ws.preStageFrame != null && !ws.multitaskFrame))) return false;
             boolean stage = WindowContract.PRES_STAGE_AREA.equals(presentation)
                     || WindowContract.PRES_STAGE_RESTORE.equals(presentation);
+            if (stage && ws.multitaskFrame) return false;
+            if (fit || release) {
+                presentation = fit ? WindowContract.PRES_STAGE_AREA : WindowContract.PRES_STAGE_RESTORE;
+                ws.multitaskFrame = fit;
+                stage = true;
+            }
             if (stage) {
                 layoutManager.applyAppOrientationLocked(ws, AppOrientationPolicy.FREE, System.currentTimeMillis(), pending);
             } else {

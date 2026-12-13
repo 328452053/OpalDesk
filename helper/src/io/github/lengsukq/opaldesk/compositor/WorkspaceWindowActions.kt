@@ -36,6 +36,7 @@ internal object WorkspaceWindowActions {
 
     /** Returns true when stage owns the action, even if temporarily busy. Never fall through to desktop IPC. */
     fun requestSnap(ui: WorkspaceUiState, windowId: Int, presentation: String): Boolean {
+        if (ui.multitaskRequested || ui.multitask.ownsFrame) return true
         if (!ui.stageRequested) return false
         if (!ui.stage.busy && ui.stage.groups?.groups?.any { windowId in it.windows } == true) {
             ui.stage.snapRequest = StageSnapRequest(windowId, presentation)
@@ -44,6 +45,7 @@ internal object WorkspaceWindowActions {
     }
 
     fun requestTiling(ui: WorkspaceUiState, layout: WindowTilingLayout): Boolean {
+        if (ui.multitaskRequested || ui.multitask.ownsFrame) return true
         if (!ui.stageRequested) return false
         if (!ui.stage.busy && ui.stage.groups != null) ui.stage.tilingRequest = layout
         return true

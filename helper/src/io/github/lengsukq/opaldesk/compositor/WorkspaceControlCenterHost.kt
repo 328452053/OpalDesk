@@ -129,6 +129,15 @@ internal fun WorkspaceControlCenterHost(
         initialTab = ui.controlCenterInitialTab,
         stageEnabled = ui.stageRequested,
         stageAvailable = status.connected && !ui.stage.busy,
+        multitaskEnabled = ui.multitaskRequested,
+        onToggleMultitask = {
+            if (status.connected && !ui.stage.busy) {
+                ui.multitaskRequested = !ui.multitaskRequested
+                scene.visibleWindows.firstOrNull { it.isFullscreen }?.let {
+                    BridgeClient.sendWindowActionAsync(it.windowId, BridgeProtocol.WinAction.TOGGLE_FULLSCREEN)
+                }
+            }
+        },
         onToggleStage = {
             if (status.connected && !ui.stage.busy) {
                 ui.stageRequested = !ui.stageRequested
@@ -278,11 +287,11 @@ internal fun WorkspaceControlCenterHost(
         },
         onOpenWidgetStore = {
             ui.showControlCenter = false
-            if (!ui.stageRequested) ui.showWidgetStore = true
+            if (ui.workMode == WorkspaceMode.DESKTOP) ui.showWidgetStore = true
         },
         onToggleWidgetEditMode = {
             ui.showControlCenter = false
-            if (!ui.stageRequested) ui.isWidgetEditMode = !ui.isWidgetEditMode
+            if (ui.workMode == WorkspaceMode.DESKTOP) ui.isWidgetEditMode = !ui.isWidgetEditMode
         },
         onOpenFeatureGuide = {
             ui.dismissAllPopovers()
@@ -327,6 +336,10 @@ internal fun BoxScope.WorkspaceTopBarPopoversHost(
         WorkstationBrandMenuPopover(
             stageEnabled = ui.stageRequested,
             stageAvailable = status.connected && !ui.stage.busy,
+            multitaskEnabled = ui.multitaskRequested,
+            onToggleMultitask = {
+                if (status.connected && !ui.stage.busy) ui.multitaskRequested = !ui.multitaskRequested
+            },
             onToggleStage = {
                 if (status.connected && !ui.stage.busy) ui.stageRequested = !ui.stageRequested
             },
@@ -337,11 +350,11 @@ internal fun BoxScope.WorkspaceTopBarPopoversHost(
             },
             onOpenWidgetStore = {
                 ui.dismissAllPopovers()
-                if (!ui.stageRequested) ui.showWidgetStore = true
+                if (ui.workMode == WorkspaceMode.DESKTOP) ui.showWidgetStore = true
             },
             onToggleWidgetEditMode = {
                 ui.dismissAllPopovers()
-                if (!ui.stageRequested) ui.isWidgetEditMode = !ui.isWidgetEditMode
+                if (ui.workMode == WorkspaceMode.DESKTOP) ui.isWidgetEditMode = !ui.isWidgetEditMode
             },
             onOpenWindowTiling = { ui.toggleTilingPopover(PopoverAnchorSource.TOP_BAR) },
             onOpenExpose = {
