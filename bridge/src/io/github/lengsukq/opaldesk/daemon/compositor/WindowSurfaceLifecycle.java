@@ -245,7 +245,9 @@ final class WindowSurfaceLifecycle {
         if (reattachingHelper && reusedExistingLease && !forceExplicitLaunch && prevTaskId > 0
                 && self.runtimeBridge.taskIdentityMatches(prevTaskId, pkgToLaunch, userIdToLaunch)
                 && self.runtimeBridge.inspectTaskDisplayId(prevTaskId) == assignedDisplayId) {
-            if (restoreFocus) self.runtimeBridge.focusDisplay(assignedDisplayId);
+            // A retained task can still exist while its input window is not visible.
+            // Recover the surface without promoting an empty display to global focus.
+            if (restoreFocus && existingTopTid == prevTaskId) self.runtimeBridge.focusDisplay(assignedDisplayId);
             launchedTid = prevTaskId;
             System.out.println("OPALDESK_HELPER_REATTACH wid=" + windowId + " task=" + prevTaskId);
         } else if (independentTask) {
@@ -263,7 +265,8 @@ final class WindowSurfaceLifecycle {
         } else if (forceExplicitLaunch && !clsToLaunch.isEmpty()) {
             launchedTid = self.runtimeBridge.launchExplicitActivityOnDisplay(pkgToLaunch, clsToLaunch, userIdToLaunch, assignedDisplayId);
         } else if (existingTopTid > 0) {
-            self.runtimeBridge.focusDisplay(assignedDisplayId);
+            // Surface recreation alone is not an explicit request to change focus.
+            if (restoreFocus) self.runtimeBridge.focusDisplay(assignedDisplayId);
             launchedTid = existingTopTid;
         } else {
             launchedTid = self.runtimeBridge.launchOrMoveFullscreenApp(pkgToLaunch, clsToLaunch, userIdToLaunch, assignedDisplayId, prevTaskId);

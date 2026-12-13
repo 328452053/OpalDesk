@@ -84,6 +84,25 @@ public class CompositorEngineTest {
         assertNull(engine.getDirectRemoteWindow(withBlocker));
     }
 
+    @Test public void reattachingUnfocusedVisibleWindowDoesNotStealFocus() {
+        DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "reattach-unfocused.conf"));
+        cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1200, 240);
+        FakeRuntime runtime = new FakeRuntime();
+        CompositorEngine engine = new CompositorEngine(cfg, new VirtualDisplayPool(new RecordingDriver(), 4, false), runtime, null);
+        int a = engine.openOrFocusWindow("com.example.a", "", 0, 0, 0, 0);
+        int da = engine.attachWindowSurface(a, new Object(), 800, 600, 240, 60);
+        int b = engine.openOrFocusWindow("com.example.b", "", 0, 0, 0, 0);
+        engine.attachWindowSurface(b, new Object(), 800, 600, 240, 60);
+        assertFalse(engine.getWindowSnapshot(a).focused);
+        assertTrue(engine.getWindowSnapshot(b).focused);
+        int focuses = runtime.focusDisplayCount;
+        int launches = runtime.launchCount;
+        assertEquals(da, engine.attachWindowSurface(a, new Object(), 800, 600, 240, 60));
+        assertEquals(focuses, runtime.focusDisplayCount);
+        assertEquals(launches, runtime.launchCount);
+        assertTrue(engine.getWindowSnapshot(b).focused);
+    }
+
     @Test public void migratedHostTaskIsDetachedWithoutRemovingOrForceStoppingIt() {
         DaemonConfig cfg = new DaemonConfig(new File(tmpDir.getRoot(), "migrate-host.conf"));
         cfg.updateRuntimeConfig(BridgeProtocol.INPUT_BACKEND_AUTO, 4, 1920, 1080, 220);
@@ -119,12 +138,14 @@ public class CompositorEngineTest {
         runtime.taskDisplayOverride.put(task, display);
         runtime.visibleTaskByDisplay.remove(display);
         int launches = runtime.launchCount, resizes = driver.resizeCount;
+        int focuses = runtime.focusDisplayCount;
         engine.detachAfterHelperDeath();
         engine.reconcileWithSystemTasks(System.currentTimeMillis() + 10_000);
         assertEquals(display, engine.getWindowSnapshot(wid).displayId);
         assertEquals(display, engine.attachWindowSurface(wid, new Object(), 800, 600, 240, 60));
         assertEquals(task, engine.getWindowSnapshot(wid).taskId);
         assertEquals(launches, runtime.launchCount);
+        assertEquals("A retained but invisible task must not steal global focus", focuses, runtime.focusDisplayCount);
         assertEquals(resizes, driver.resizeCount);
         assertEquals(0, driver.releaseDisplayCount);
         assertTrue(runtime.aliveTasks.contains(task));
