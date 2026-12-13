@@ -13,9 +13,9 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
-/** Restricted video-only integration of upstream AirPlay SETUP/RECORD shapes and VideoSender.
+/** Integration of upstream AirPlay SETUP/RECORD shapes and VideoSender.
  * Caller supplies the authenticated RTSP channel, timing service and selected-network socket factory.
- * Host must separately grant a parked projection lease; no input or encoder ownership here.
+ * The host owns the desktop and encoder. Verified reports are forwarded to the input adapter.
  */
 class AirPlayVideoSession(
     private val rtsp: AirPlayRtspSession,
@@ -23,9 +23,13 @@ class AirPlayVideoSession(
     private val source: ExternalVideoSource,
     private val screenAllowed: () -> Boolean,
     private val onEnded: () -> Unit = {},
+    private val onReport: (ByteArray,ByteArray) -> Unit = { _,_ -> },
 ) : AutoCloseable {
     data class Display(val uuid: String, val width: Int, val height: Int, val fps: Int)
     private val closed = AtomicBoolean()
+    private val events = AtomicReference<AirPlayEvents?>()
+    @Volatile private var hid:VerifiedHid? = null
+    internal fun knownDescriptor(bytes:ByteArray) = hid?.known(bytes) == true
     private val sender = AtomicReference<VideoSender?>()
     private val audio = AtomicReference<ExternalPcmSender?>()
     private var audioAttempted=false
@@ -54,12 +58,32 @@ class AirPlayVideoSession(
             require(listOf(deviceId,wifiMac).all { it.matches(Regex("[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}")) && it !in setOf("00:00:00:00:00:00","02:00:00:00:00:00") })
             require(name.isNotBlank() && name.length <= 80 && timingPort in 1..65535)
             // Same request shape as upstream buildSessionSetupBody, without unsupported capabilities or false device identity.
-            request("SETUP", "/setup", linkedMapOf("deviceID" to deviceId,"macAddress" to wifiMac,
+            val setup = request("SETUP", "/setup", linkedMapOf("deviceID" to deviceId,"macAddress" to wifiMac,
                 "name" to name,"model" to "OpalDesk","osName" to "Android","timingPort" to timingPort.toLong(),
                 "sessionUUID" to UUID.randomUUID().toString(),"sessionCorrelationUUID" to UUID.randomUUID().toString(),
                 "statsCollectionEnabled" to false,"updateSessionRequest" to false,"keepAliveLowPower" to false,
                 "features" to listOf("videoPlayback","sessionManagement")))
             val info = request("GET", "/info", emptyMap())
+            val verified = VerifiedHid(info)
+            hid = verified
+            val eventPort = setup["eventPort"]
+            if (eventPort != null && eventPort != 0L) {
+                val socket = dataSocketFactory()
+                try {
+                    socket.connect(java.net.InetSocketAddress(rtsp.peerAddress(),port(eventPort)),5000)
+                    socket.tcpNoDelay = true
+                    socket.keepAlive = true
+                    val keys = rtsp.claimEventKeys()
+                    val lane = try {
+                        AirPlayEvents(socket,keys[0],keys[1],{ command ->
+                            if (active && !closed.get() && screenAllowed()) verified.dispatch(command,onReport)
+                        },::close)
+                    } finally { keys.forEach { it.fill(0) } }
+                    events.set(lane)
+                    if (closed.get()) { lane.close(); throw IOException("Session ended") }
+                    lane.start()
+                } catch (e:Exception) { socket.close(); throw e }
+            }
             audioFormats=(info["audioFormats"] as? List<*>)?.take(64) ?: emptyList<Any>()
             val display = (info["displays"] as? List<*>)?.firstOrNull() as? Map<*, *> ?: throw IOException("missing receiver display")
             val uuid = when(val value=display["uuid"] ?: display["UUID"] ?: display["displayUUID"]){
@@ -145,6 +169,12 @@ class AirPlayVideoSession(
         if(!closed.compareAndSet(false,true))return
         // Socket close first prevents control reads from blocking cancellation.
         active=false
-        try { rtsp.close();audio.getAndSet(null)?.close();sender.getAndSet(null)?.stop() } finally { onEnded() }
+        hid = null
+        try {
+            runCatching { events.getAndSet(null)?.close() }
+            runCatching { rtsp.close() }
+            runCatching { audio.getAndSet(null)?.close() }
+            sender.getAndSet(null)?.stop()
+        } finally { onEnded() }
     }
 }

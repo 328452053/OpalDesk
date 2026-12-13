@@ -1,10 +1,33 @@
-# CarPlay sender — mCarPlay reuse (not an installable plugin)
+# OpalDesk CarPlay 手机发送端
 
-**Current source layout and verification: [MIGRATION.md](MIGRATION.md).** This supersedes the original Phase 0 plan below. The previous standalone probes were removed. Full upstream session/media sources are imported but pending integration; do not enable the plugin yet.
+本地签名 API 3 实验包。请使用同一批次的调试 APK、`carplay.oplugin` 和已激活的引擎。旧 API 2 包保留设置检查功能，连接需要重新导入 API 3 包。未完成原厂车机实测，无认证或通用兼容性承诺。请在驻车时配对和操作。
 
-Goal: Android to an original wireless CarPlay head unit; no separate receiver APK. This directory is isolated research, not registered with the official plugin runtime, and is excluded from shipping artifacts. Do not advertise vehicle compatibility until measured.
+每批调试 APK 按临时公钥隔离引擎的插件包、版本记录和插件配置。换批次后请重新导入所需的同批插件。两个插件可以单独安装，也可以共存，同一时间只有一个可以占用独立桌面。
 
-## Reference audit (2026-12-12)
+## 无线连接
+
+1. 先在 Android 系统蓝牙设置中与车机配对。打开插件中心的 CarPlay 设置。
+2. 通过车机厂商或授权测试台取得配件证书的 SHA-256 指纹与签名算法，填入设置。支持 DER X.509 证书和设置列出的三种签名配置。无法取得可信指纹、配件未实现对应签名配置或需要专有认证时，当前版本无法建立无线连接。
+3. 点“已配对车机”，选择目标设备。插件使用安全 RFCOMM，验证配件证书和挑战签名，通过系统 Wi-Fi 请求加入车机提供的 WPA2 热点。仅接受该网络网关作为无线接收端。车机声明或 mDNS 解析的 AirPlay 端口优先，否则使用配置值。
+4. 首次连接时输入由车机或授权测试台提供的 4 至 16 位 AirPlay 配对码。插件不预置默认码。Pair Setup 和 Pair Verify 均通过后，保存加密的配对身份。重新连接时校验已保存身份。车机重置后可在设备列表中选择“忘记配对”。
+
+## 有线连接
+
+仅适用于系统已建立 USB 数据网络、车机已开放 AirPlay 服务且支持上述配对方式的设备。填写该接口同网段的车机 IPv4 或 IPv6 地址及 AirPlay 端口，点“USB 网络”。不使用 ICCOA AOA，也不切换 USB 角色、加载内核驱动或实现 iPhone USB 枚举。仅有普通 USB 互联口且系统未暴露数据网络的车机无法使用这条路径。
+
+## 媒体与验证
+
+手机端处理 iAP2、网络、控制邀请、配对和 AirPlay 会话。Daemon 使用独占桌面、H.264、限桌面应用的 PCM 和按显示器路由的触控。首版支持不超过 1920×1080 总像素、30 fps、双方协商的 48 kHz 双声道 PCM 和已识别的 HID 描述符。媒体使用有界本地套接字队列。已开始投屏后发生链路丢失时最多自动重试两次。手机面板和通知均可结束会话。
+
+在仓库根目录执行 `bash scripts/verify-official-plugin-build.sh --keep-lab --device` 可生成同批次测试包并检查 ART 加载。模拟接收端覆盖首次配对、签名拒绝、控制邀请、加密事件和 HID 绑定。设备测试使用合成帧，未验证车机发现、真实配件认证、USB 角色、硬件画质和音画同步。
+
+After Pair Verify, the AirPlay session connects to the receiver's negotiated event port on the selected network. It uses independent event keys and record counters, handles fragmented RTSP requests, acknowledges CSeq and dispatches HID reports against the verified receiver's /info descriptors. Unknown devices and unsupported descriptors cannot inject touch. Tests cover record authentication, fragmentation and HID binding.
+
+See [source provenance](MIGRATION.md) and [third-party notices](THIRD-PARTY-NOTICES.md).
+
+## Historical planning notes
+
+### Reference audit (2026-12-12)
 
 | Reference | Pinned HEAD | Initial license / scope |
 | --- | --- | --- |

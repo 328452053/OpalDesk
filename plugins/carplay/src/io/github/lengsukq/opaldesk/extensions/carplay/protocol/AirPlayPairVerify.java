@@ -4,9 +4,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
+import com.mcarplay.app.airplay.AirPlayCrypto;
 import java.security.KeyFactory;
-import java.security.KeyPair;
-import java.security.KeyPairGenerator;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.Signature;
@@ -46,6 +45,10 @@ public final class AirPlayPairVerify {
         }
         public synchronized byte[] write() { check();return write.clone(); }
         public synchronized byte[] read() { check();return read.clone(); }
+        synchronized byte[] eventKey(boolean input) throws GeneralSecurityException {
+            check();
+            return derive(sharedSecret, "Events-Salt", input ? "Events-Write-Encryption-Key" : "Events-Read-Encryption-Key");
+        }
         synchronized byte[] streamKey(long connectionId) throws GeneralSecurityException {
             check();if(connectionId<=0)throw new GeneralSecurityException("invalid stream connection ID");
             return derive(sharedSecret,"DataStream-Salt"+connectionId,"DataStream-Output-Encryption-Key");
@@ -56,29 +59,44 @@ public final class AirPlayPairVerify {
 
     public static Keys verify(Identity local, TrustedPeer peer, Transport transport) throws IOException, GeneralSecurityException {
         java.util.Objects.requireNonNull(local); java.util.Objects.requireNonNull(peer); java.util.Objects.requireNonNull(transport);
-        KeyPair ephemeral=KeyPairGenerator.getInstance("X25519").generateKeyPair();
-        byte[] localEphemeral=raw(ephemeral.getPublic(), X25519_PREFIX);
+        var ephemeral=AirPlayCrypto.INSTANCE.x25519Generate();
+        byte[] localEphemeral=ephemeral.getPublicKey();
         byte[] shared=null, encryption=null;
         try {
             Map<Integer,byte[]> m2=response(transport.exchange(tlv(Map.of(STATE,new byte[]{1},PUBLIC_KEY,localEphemeral))),2);
             byte[] remoteEphemeral=required(m2,PUBLIC_KEY,32,32);
-            shared=shared(ephemeral.getPrivate(),remoteEphemeral);
+            try { shared=AirPlayCrypto.INSTANCE.x25519Shared(ephemeral.getPrivateKey(),remoteEphemeral); }
+            catch(IllegalStateException e){ throw new GeneralSecurityException("invalid key agreement",e); }
             encryption=derive(shared,"Pair-Verify-Encrypt-Salt","Pair-Verify-Encrypt-Info");
             Map<Integer,byte[]> inner=decode(aead(false,encryption,nonce("PV-Msg02"),required(m2,ENCRYPTED,16,MAX_TLV),new byte[0]));
             byte[] receiverId=required(inner,IDENTIFIER,1,255), proof=required(inner,SIGNATURE,64,64);
             if(!java.security.MessageDigest.isEqual(peer.id,receiverId)) throw new GeneralSecurityException("peer identity mismatch");
-            Signature verifier=Signature.getInstance("Ed25519");
-            verifier.initVerify(key(peer.publicKey,ED25519_PREFIX,"Ed25519"));
-            verifier.update(concat(remoteEphemeral,receiverId,localEphemeral));
-            if(!verifier.verify(proof)) throw new GeneralSecurityException("peer signature rejected");
-            Signature signer=Signature.getInstance("Ed25519"); signer.initSign(local.signingKey);
-            signer.update(concat(localEphemeral,local.id,remoteEphemeral));
-            byte[] box=aead(true,encryption,nonce("PV-Msg03"),tlv(Map.of(IDENTIFIER,local.id,SIGNATURE,signer.sign())),new byte[0]);
+            if(!valid(peer.publicKey,concat(remoteEphemeral,receiverId,localEphemeral),proof))
+                throw new GeneralSecurityException("peer signature rejected");
+            byte[] proof3=sign(local.signingKey,concat(localEphemeral,local.id,remoteEphemeral));
+            byte[] box=aead(true,encryption,nonce("PV-Msg03"),tlv(Map.of(IDENTIFIER,local.id,SIGNATURE,proof3)),new byte[0]);
             response(transport.exchange(tlv(Map.of(STATE,new byte[]{3},ENCRYPTED,box))),4);
             return new Keys(derive(shared,"Control-Salt","Control-Write-Encryption-Key"),derive(shared,"Control-Salt","Control-Read-Encryption-Key"),shared);
         } finally {
+            Arrays.fill(ephemeral.getPrivateKey(),(byte)0);
             if(shared!=null) Arrays.fill(shared,(byte)0); if(encryption!=null) Arrays.fill(encryption,(byte)0);
         }
+    }
+    /** Lightweight API for Android builds without an Ed25519 JCA provider. */
+    static final class Seed implements PrivateKey {
+        private final byte[] key;
+        Seed(byte[] key){ if(key.length!=32) throw new IllegalArgumentException(); this.key=key; }
+        public String getAlgorithm(){ return "Ed25519"; }
+        public String getFormat(){ return null; }
+        public byte[] getEncoded(){ return null; }
+    }
+    static boolean valid(byte[] key, byte[] message, byte[] signature) {
+        return key.length==32 && signature.length==64 && AirPlayCrypto.INSTANCE.ed25519Verify(key,message,signature);
+    }
+    static byte[] sign(PrivateKey key,byte[] message) throws GeneralSecurityException {
+        if (key instanceof Seed) return AirPlayCrypto.INSTANCE.ed25519Sign(((Seed)key).key,message);
+        Signature signer=Signature.getInstance("Ed25519");
+        signer.initSign(key); signer.update(message); return signer.sign();
     }
     private static void requireId(byte[] id) { if(id==null||id.length<1||id.length>255) throw new IllegalArgumentException("identity required"); }
     static byte[] raw(PublicKey key, byte[] prefix) throws GeneralSecurityException {

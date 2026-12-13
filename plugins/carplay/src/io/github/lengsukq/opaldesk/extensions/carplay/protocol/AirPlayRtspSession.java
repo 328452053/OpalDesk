@@ -20,6 +20,12 @@ public final class AirPlayRtspSession implements AutoCloseable {
     private int nextSequence = 1;
     private boolean attempted;
     private boolean setupAttempted;
+    private boolean eventsClaimed;
+    synchronized byte[][] claimEventKeys() throws IOException, GeneralSecurityException {
+        if (closed.get() || sessionKeys == null || eventsClaimed) throw new IOException("Verified event lane required");
+        eventsClaimed = true;
+        return new byte[][]{sessionKeys.eventKey(true), sessionKeys.eventKey(false)};
+    }
     private AirPlayPairVerify.Keys sessionKeys;
     private final Set<Long> streamIds = new HashSet<>();
 

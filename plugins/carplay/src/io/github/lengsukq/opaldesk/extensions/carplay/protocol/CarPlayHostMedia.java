@@ -13,13 +13,13 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /** Plugin-local adapter for an ALREADY RESERVED exclusive desktop. Not an admission API.
- * Currently lab-only: the existing resource prepares a full DeX renderer. The host must
- * supply its own authenticated parked-projection policy and a non-inline lifecycle executor.
+ * The host grants the desktop lease after peer authentication and owns the audio UID scope.
  */
 public final class CarPlayHostMedia implements CarPlayMediaEndpoint, ProjectionResources.VideoListener {
     private final ProjectionResources desktop;
     private final BooleanSupplier authorized;
     private final List<Integer> audioUids;
+    private final boolean useHostGrant;
     private final Executor lifecycle;
     private final AtomicBoolean revoked=new AtomicBoolean(),cleanupStarted=new AtomicBoolean();
     private final CarPlayTouchState touchState=new CarPlayTouchState();
@@ -31,6 +31,11 @@ public final class CarPlayHostMedia implements CarPlayMediaEndpoint, ProjectionR
     private long downTime;
     public CarPlayHostMedia(ProjectionResources desktop,BooleanSupplier authorized,
             Collection<Integer> audioUids,Executor lifecycle){
+        this(desktop,authorized,audioUids,lifecycle,false);
+    }
+    CarPlayHostMedia(ProjectionResources desktop,BooleanSupplier authorized,Collection<Integer> audioUids,
+                     Executor lifecycle,boolean useHostGrant){
+        this.useHostGrant=useHostGrant;
         this.desktop=Objects.requireNonNull(desktop);
         this.authorized=Objects.requireNonNull(authorized);this.lifecycle=Objects.requireNonNull(lifecycle);
         this.audioUids=List.copyOf(audioUids);
@@ -56,8 +61,8 @@ public final class CarPlayHostMedia implements CarPlayMediaEndpoint, ProjectionR
         var p=profile;
         if(p==null||revoked.get())return;
         if(config==null||config.codec!=ProjectionResources.VideoProfile.H264||config.width!=p.width()||config.height!=p.height()
-                ||config.csdAnnexB.length>65536){fail();return;}
-        csd=config.csdAnnexB.clone();
+                ||(config.csdAnnexB!=null && config.csdAnnexB.length>65536)){fail();return;}
+        csd=config.csdAnnexB==null?null:config.csdAnnexB.clone();
     }
     @Override public void onVideoFrame(byte[] data,int length,boolean keyFrame,boolean configInline,long timestampUs,Consumer<byte[]> release){
         try{forward(data,length,keyFrame,configInline,timestampUs);}finally{if(release!=null&&data!=null)release.accept(data);}
@@ -72,18 +77,20 @@ public final class CarPlayHostMedia implements CarPlayMediaEndpoint, ProjectionR
     }
     @Override public void onEncoderError(String reason){fail();}
     @Override public synchronized boolean startPcm(){
-        if(!active||!permitted()||audioUids.isEmpty()||audio!=null)return false;
+        if(!active||!permitted()||(!useHostGrant && audioUids.isEmpty())||audio!=null)return false;
         var capture=desktop.createPcmCapture(new ProjectionResources.PcmListener(){
             public void onPcm(byte[] pcm,int length){
                 if(!active||revoked.get())return;
                 if(!permitted()){fail();return;}
                 try{sink.pcm(pcm,length);}catch(RuntimeException|LinkageError e){fail();}
             }
-            public void onAudioStateChanged(boolean state){if(!state&&active&&!revoked.get())fail();}
+            public void onAudioStateChanged(boolean state){if(!state&&!useHostGrant&&active&&!revoked.get())fail();}
         });
         audio=capture;
         // Raw PCM mode refuses the all-device fallback when split policy creation fails.
-        if(!capture.start(true,audioUids)||!capture.isSplitPolicyActive()||!permitted()){capture.stop();audio=null;return false;}
+        boolean started = useHostGrant ? capture instanceof ProjectionResources.RoutedPcmCapture &&
+                ((ProjectionResources.RoutedPcmCapture)capture).startGranted() : capture.start(true,audioUids);
+        if(!started||!capture.isSplitPolicyActive()||!permitted()){capture.stop();audio=null;return false;}
         return true;
     }
     @Override public synchronized boolean touch(List<Contact> contacts){

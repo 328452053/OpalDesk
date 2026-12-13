@@ -6,7 +6,7 @@ import java.security.PrivateKey;
 import java.util.concurrent.Executor;
 import java.util.function.BooleanSupplier;
 
-/** Candidate SDK; not yet registered in the official package verifier. */
+/** Internal API of the signed CarPlay lab package. */
 public interface CarPlayExtension extends io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionExtension {
     int apiVersion();
     /** Adopt the user-selected bonded RFCOMM link and run the real upstream iAP2 bring-up.
@@ -20,6 +20,11 @@ public interface CarPlayExtension extends io.github.lengsukq.opaldesk.daemon.plu
         boolean isAlive();
         @Override void close();
     }
+    /** Called only after accessory authorization. Code is consumed and cleared on return.
+     * Caller retains the network lease and decides whether to persist the verified peer. */
+    io.github.lengsukq.opaldesk.extensions.carplay.protocol.AirPlayPairVerify.TrustedPeer pair(
+        ProjectionNetwork network, InetAddress peer, int controlPort, byte[] localId, PrivateKey localKey,
+        byte[] localPublicKey, char[] code, BooleanSupplier authorized) throws Exception;
     Session open(io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionResources resources, java.util.Collection<Integer> audioUids, ProjectionNetwork network, InetAddress peer, int controlPort,
         byte[] localId, PrivateKey localKey, byte[] trustedPeerId, byte[] trustedPeerKey,
         BooleanSupplier authorized, Executor lifecycle) throws Exception;

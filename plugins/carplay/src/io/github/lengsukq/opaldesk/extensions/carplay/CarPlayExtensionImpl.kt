@@ -6,6 +6,11 @@ import io.github.lengsukq.opaldesk.extensions.carplay.protocol.CarPlayHostMedia
 import io.github.lengsukq.opaldesk.extensions.carplay.protocol.AirPlayPairVerify
 import io.github.lengsukq.opaldesk.extensions.carplay.protocol.AirPlayRtspSession
 import io.github.lengsukq.opaldesk.extensions.carplay.protocol.CarPlayHostBinding
+import android.os.ParcelFileDescriptor
+import io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionProvider
+import io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionSession
+import io.github.lengsukq.opaldesk.extensions.carplay.protocol.CarPlayDesktop
+import io.github.lengsukq.opaldesk.daemon.plugin.sdk.PluginSettings.*
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionNetwork
@@ -18,14 +23,59 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.function.BooleanSupplier
 
 /** Fixed experimental DEX entry. A host-issued media capability and pinned peer are mandatory. */
-class CarPlayExtensionImpl : CarPlayExtension {
-    override fun apiVersion()=2
+class CarPlayExtensionImpl : CarPlayExtension, ProjectionProvider {
+    override fun apiVersion()=3
+    override fun create(resources:ProjectionProvider.Resources, profile:ProjectionResources.VideoProfile,
+        media:ParcelFileDescriptor, control:ParcelFileDescriptor, settings:Map<String,String>,
+        drained:java.util.function.Consumer<ProjectionSession>):ProjectionProvider.Session =
+        CarPlayDesktop(resources,profile,media,control,settings,drained)
     override fun beginBluetooth(socket:android.bluetooth.BluetoothSocket,selected:android.bluetooth.BluetoothDevice,initiator:Boolean,
         certificatePin:ByteArray,signatureAlgorithm:String,bluetoothMac:String,deviceName:String,
         onWifi:java.util.function.Consumer<com.mcarplay.app.iap2.Iap2SenderSession.WifiConfiguration>,
         onEndpoint:java.util.function.Consumer<com.mcarplay.app.iap2.Iap2SenderSession.CarPlayEndpoint>)=
         io.github.lengsukq.opaldesk.extensions.carplay.protocol.CarPlayBluetoothLink.begin(socket,selected,initiator,certificatePin,signatureAlgorithm,bluetoothMac,deviceName,onWifi,onEndpoint)
-    override fun settings()=PluginSettings(listOf(PluginSettings.Option("status",PluginSettings.Kind.INFO,"实验功能","Experimental","尚未验证原厂车机","Head unit validation pending")))
+    override fun settings() = PluginSettings(listOf(
+        Option("accessory_pin",Kind.INPUT,"配件证书 SHA-256","Accessory certificate SHA-256",
+            "无线连接需从可信渠道获取车机证书指纹","Wireless requires a provisioned fingerprint",
+            "",emptyList(),0,95,0),
+        Option("algorithm",Kind.SELECT,"配件签名算法","Accessory signature","按车机证书选择","Match the provisioned profile",
+            "SHA256withECDSA",listOf("SHA256withECDSA","SHA384withECDSA","SHA256withRSA").map { Choice(it,it,it) },0,0,0),
+        Option("wired_peer",Kind.INPUT,"USB 网络车机地址","Wired receiver address",
+            "系统已建立 USB 网络时填写车机 IP","Requires an active USB network","",emptyList(),0,64,0),
+        Option("airplay_port",Kind.INPUT,"AirPlay 端口","AirPlay port","优先使用车机声明的端口","Used if no port is announced","5000",emptyList(),0,5,0),
+        Option("bitrate",Kind.SLIDER,"视频码率 (Mbps)","Video bitrate (Mbps)","","","6",emptyList(),2,12,1),
+        Option("audio",Kind.SWITCH,"桌面应用声音","Desktop audio","","","true",emptyList(),0,0,0),
+        Option("touch",Kind.SWITCH,"车机反向控制","Head unit input","","","true",emptyList(),0,0,0)
+    ))
+    override fun pair(network: ProjectionNetwork, peer: InetAddress, controlPort: Int,
+                      localId: ByteArray, localKey: PrivateKey, localPublicKey: ByteArray,
+                      code: CharArray, authorized: BooleanSupplier): AirPlayPairVerify.TrustedPeer {
+        fun checkAuthorization() = check(authorized.asBoolean && network.isAvailable)
+        try {
+            checkAuthorization()
+            requireEndpoint(network, peer, controlPort)
+            val identity = AirPlayPairVerify.Identity(localId, localKey)
+            network.openTcp().use { socket ->
+                socket.connect(InetSocketAddress(peer, controlPort), 5000)
+                AirPlayRtspSession(socket, 5000).use { channel ->
+                    checkAuthorization()
+                    val candidate = channel.setup(identity, localPublicKey, code)
+                    checkAuthorization()
+                    channel.verify(identity, candidate)
+                    checkAuthorization()
+                    return candidate
+                }
+            }
+        } finally {
+            code.fill(0.toChar())
+        }
+    }
+
+    private fun requireEndpoint(network: ProjectionNetwork, peer: InetAddress, port: Int) {
+        require(port in 1024..65535 && !peer.isAnyLocalAddress && !peer.isMulticastAddress &&
+            peer != network.localAddress())
+    }
+
     override fun open(resources:ProjectionResources,audioUids:Collection<Int>,network:ProjectionNetwork,peer:InetAddress,controlPort:Int,
         localId:ByteArray,localKey:PrivateKey,trustedPeerId:ByteArray,trustedPeerKey:ByteArray,
         authorized:BooleanSupplier,lifecycle:Executor):CarPlayExtension.Session {
@@ -37,7 +87,7 @@ class CarPlayExtensionImpl : CarPlayExtension {
         val watch=Executors.newSingleThreadScheduledExecutor { r -> Thread(r,"carplay-link-watch").apply{isDaemon=true} }
         try {
             check(permitted()){ "host authorization and selected network required" }
-            require(controlPort in 1..65535 && !peer.isAnyLocalAddress && !peer.isMulticastAddress && peer!=network.localAddress())
+            requireEndpoint(network, peer, controlPort)
             val control=network.openTcp()
             control.connect(InetSocketAddress(peer,controlPort),5000)
             rtsp=AirPlayRtspSession(control,5000)

@@ -15,7 +15,7 @@ import static io.github.lengsukq.opaldesk.extensions.carplay.protocol.AirPlayPai
 import static io.github.lengsukq.opaldesk.extensions.carplay.protocol.AirPlaySrpClient.*;
 
 public final class AirPlayPairSetupTest {
-    private static final byte[] LOCAL=ascii("lab-phone"),REMOTE=ascii("lab-car");
+    private static final byte[] LOCAL=ascii("test-controller"),REMOTE=ascii("test-accessory");
     private static final char[] CODE={'2','7','1','8'};
     private static final class Receiver implements Transport {
         final KeyPair identity; final byte[] salt=new byte[16];
@@ -51,6 +51,80 @@ public final class AirPlayPairSetupTest {
             }catch(GeneralSecurityException e){throw new IOException(e);}
         }
     }
+    @Test public void labEntryPairsAndVerifiesOnOneSocketBeforeReturningKeys() throws Exception {
+        exerciseSocketPairing(false);
+    }
+
+    @Test public void phoneConnectorUsesAndroidCompatibleSeedAndVerifiesBeforePersisting() throws Exception {
+        exerciseSocketPairing(true);
+    }
+
+    private void exerciseSocketPairing(boolean phonePath) throws Exception {
+        var entry = new io.github.lengsukq.opaldesk.extensions.carplay.CarPlayExtensionImpl();
+        var phone = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        var setup = new Receiver();
+        var verify = new AirPlayPairVerifyTest.Peer(phone, setup.identity);
+        var address = java.net.InetAddress.getLoopbackAddress();
+        var network = new io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionNetwork() {
+            public java.net.InetAddress localAddress() { return java.net.InetAddress.getLoopbackAddress(); }
+            public boolean isAvailable() { return true; }
+            public java.net.Socket openTcp() {
+                return new java.net.Socket() {
+                    @Override public void connect(java.net.SocketAddress target, int timeout) throws IOException {
+                        super.connect(new java.net.InetSocketAddress(address,
+                                ((java.net.InetSocketAddress)target).getPort()), timeout);
+                    }
+                };
+            }
+            public java.net.DatagramSocket openUdp() { throw new AssertionError(); }
+            public void close() { throw new AssertionError(); }
+        };
+        var peer = java.net.InetAddress.getByName("192.0.2.10");
+        var executor = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try (var server = new java.net.ServerSocket(0, 1, address)) {
+            server.setSoTimeout(5000);
+            var receiver = executor.submit(() -> {
+                try (var socket = server.accept()) {
+                    socket.setSoTimeout(5000);
+                    var parser = new RtspMessageReader();
+                    for (int n = 1; n <= 5; n++) {
+                        var message = parser.read(socket.getInputStream());
+                        assertEquals(n <= 3 ? "POST /pair-setup RTSP/1.0" : "POST /pair-verify RTSP/1.0",
+                                message.firstLine());
+                        byte[] body = (n <= 3 ? (Transport)setup : verify).exchange(message.body());
+                        socket.getOutputStream().write(concat(ascii("RTSP/1.0 200 OK\r\nCSeq: " + n +
+                                "\r\nContent-Length: " + body.length + "\r\n\r\n"), body));
+                    }
+                }
+                return true;
+            });
+            var code = CODE.clone();
+            TrustedPeer trusted;
+            if (phonePath) {
+                var encoded = phone.getPrivate().getEncoded();
+                var seed = java.util.Arrays.copyOfRange(encoded,encoded.length-32,encoded.length);
+                var identity = new AirPlayCredentials(seed,null);
+                try(var socket = new java.net.Socket(address,server.getLocalPort());
+                    var channel = new AirPlayRtspSession(socket,5000)) {
+                    var saved = identity.verify(channel,new String(LOCAL,java.nio.charset.StandardCharsets.US_ASCII),code,() -> true);
+                    trusted = AirPlayCredentials.Companion.load(saved).getPeer();
+                    assertArrayEquals(new byte[32],seed);
+                }
+            } else {
+                trusted = entry.pair(network, peer, server.getLocalPort(), LOCAL, phone.getPrivate(),
+                        edRaw(phone.getPublic()), code, () -> true);
+            }
+            assertArrayEquals(new char[CODE.length], code);
+            assertArrayEquals(REMOTE, trusted.id());
+            assertArrayEquals(edRaw(setup.identity.getPublic()), trusted.publicKey());
+            assertTrue(receiver.get(5, java.util.concurrent.TimeUnit.SECONDS));
+            var denied = CODE.clone();
+            assertThrows(IllegalStateException.class, () -> entry.pair(network, peer, server.getLocalPort(),
+                    LOCAL, phone.getPrivate(), edRaw(phone.getPublic()), denied, () -> false));
+            assertArrayEquals(new char[CODE.length], denied);
+        } finally { executor.shutdownNow(); }
+    }
+
     @Test public void firstPairingReturnsOnlyMutuallyVerifiedIdentity()throws Exception{
         KeyPair local=KeyPairGenerator.getInstance("Ed25519").generateKeyPair();Receiver remote=new Receiver();
         var trusted=AirPlayPairSetup.setup(new Identity(LOCAL,local.getPrivate()),edRaw(local.getPublic()),CODE,remote);

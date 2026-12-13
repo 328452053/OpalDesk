@@ -25,7 +25,7 @@ class CarPlayHostBinding(
     fun awaitDrained(millis:Long):Boolean=try { drained.await(millis,TimeUnit.MILLISECONDS) } catch(e:InterruptedException){Thread.currentThread().interrupt();false}
     private val media=AirPlayVideoSession(rtsp,dataSocketFactory,object:ExternalVideoSource{
         override fun requestKeyFrame():Boolean = !closed.get() && host.requestIdr()
-    }, { !closed.get() && authorized() }, { close() })
+    }, { !closed.get() && authorized() }, { close() }, { report, descriptor -> touch(report,descriptor) })
     private val sink=object:CarPlayMediaEndpoint.Sink {
         override fun video(annexB:ByteArray,length:Int,keyFrame:Boolean,timestampUs:Long,csdAnnexB:ByteArray?):Boolean {
             if(closed.get()||!authorized()||length !in 1..minOf(annexB.size,4*1024*1024))return false
@@ -61,7 +61,7 @@ class CarPlayHostBinding(
     }
     /** Only a known descriptor/UUID from the authenticated peer may call this adapter. */
     fun touch(report:ByteArray,descriptor:ByteArray):Boolean {
-        if(closed.get()||!authorized()){host.cancelTouch();return false}
+        if(!isPlaying() || !media.knownDescriptor(descriptor)){host.cancelTouch();return false}
         val contacts=CarPlayHidContacts.decode(report,descriptor) ?: run{host.cancelTouch();return false}
         return host.touch(contacts)
     }

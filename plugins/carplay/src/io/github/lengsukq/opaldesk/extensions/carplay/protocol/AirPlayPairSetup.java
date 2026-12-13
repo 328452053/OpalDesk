@@ -2,7 +2,6 @@ package io.github.lengsukq.opaldesk.extensions.carplay.protocol;
 
 import java.io.IOException;
 import java.security.GeneralSecurityException;
-import java.security.Signature;
 import java.util.Arrays;
 import java.util.Map;
 import static io.github.lengsukq.opaldesk.extensions.carplay.protocol.AirPlayPairVerify.*;
@@ -27,18 +26,16 @@ public final class AirPlayPairSetup {
             }
             encryption=derive(session,"Pair-Setup-Encrypt-Salt","Pair-Setup-Encrypt-Info");
             signKey=derive(session,"Pair-Setup-Controller-Sign-Salt","Pair-Setup-Controller-Sign-Info");
-            Signature signer=Signature.getInstance("Ed25519");signer.initSign(local.signingKey());
-            byte[] transcript=concat(signKey,local.id(),localPublicKey);signer.update(transcript);byte[] signature=signer.sign();
+            byte[] transcript=concat(signKey,local.id(),localPublicKey);
+            byte[] signature=sign(local.signingKey(),transcript);
             // Ensure the supplied public key actually belongs to the local private key.
-            Signature localVerifier=Signature.getInstance("Ed25519");localVerifier.initVerify(edPublic(localPublicKey));localVerifier.update(transcript);
-            if(!localVerifier.verify(signature))throw new GeneralSecurityException("local identity mismatch");
+            if(!valid(localPublicKey,transcript,signature))throw new GeneralSecurityException("local identity mismatch");
             byte[] m5=aead(true,encryption,nonce("PS-Msg05"),tlv(Map.of(IDENTIFIER,local.id(),PUBLIC_KEY,localPublicKey,SIGNATURE,signature)),new byte[0]);
             var m6=reply(transport.exchange(tlv(Map.of(STATE,new byte[]{5},ENCRYPTED,m5))),6);
             var peer=decode(aead(false,encryption,nonce("PS-Msg06"),required(m6,ENCRYPTED,16,8192),new byte[0]));
             byte[] id=required(peer,IDENTIFIER,1,255),publicKey=required(peer,PUBLIC_KEY,32,32);
             accessoryKey=derive(session,"Pair-Setup-Accessory-Sign-Salt","Pair-Setup-Accessory-Sign-Info");
-            Signature verifier=Signature.getInstance("Ed25519");verifier.initVerify(edPublic(publicKey));verifier.update(concat(accessoryKey,id,publicKey));
-            if(!verifier.verify(required(peer,SIGNATURE,64,64)))throw new GeneralSecurityException("accessory signature rejected");
+            if(!valid(publicKey,concat(accessoryKey,id,publicKey),required(peer,SIGNATURE,64,64)))throw new GeneralSecurityException("accessory signature rejected");
             return new TrustedPeer(id,publicKey);
         } finally {
             Arrays.fill(code,'\0');for(byte[] value:new byte[][]{session,encryption,signKey,accessoryKey})if(value!=null)Arrays.fill(value,(byte)0);

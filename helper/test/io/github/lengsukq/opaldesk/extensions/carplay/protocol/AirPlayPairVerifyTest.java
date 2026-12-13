@@ -19,7 +19,8 @@ public final class AirPlayPairVerifyTest {
     static final class Peer implements Transport {
         final KeyPair signing,localSigning; byte[] secret,localEphemeral,remoteEphemeral; int round;
         boolean rejectFinal,wrongSignature,wrongId; byte[] firstResponse;
-        Peer(KeyPair localSigning)throws Exception{this.localSigning=localSigning;signing=KeyPairGenerator.getInstance("Ed25519").generateKeyPair();}
+        Peer(KeyPair localSigning)throws Exception{this(localSigning,KeyPairGenerator.getInstance("Ed25519").generateKeyPair());}
+        Peer(KeyPair localSigning,KeyPair signing){this.localSigning=localSigning;this.signing=signing;}
         TrustedPeer trust()throws Exception{return new TrustedPeer(PEER,edRaw(signing.getPublic()));}
         @Override public byte[] exchange(byte[] req)throws IOException {
             try {
