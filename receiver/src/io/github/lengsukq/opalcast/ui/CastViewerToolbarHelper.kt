@@ -160,7 +160,10 @@ internal object CastViewerToolbarHelper {
             return tv
         }
 
-        val zh = activity.resources.configuration.locales[0].language == "zh"
+        val configuration = activity.resources.configuration
+        @Suppress("DEPRECATION")
+        val locale = if (android.os.Build.VERSION.SDK_INT >= 24) configuration.locales[0] else configuration.locale
+        val zh = locale.language == "zh"
         val extraControls = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(10), dp(10), dp(10), dp(10))

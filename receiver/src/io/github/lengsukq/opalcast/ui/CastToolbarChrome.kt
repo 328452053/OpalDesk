@@ -111,7 +111,7 @@ internal class CastControlChip(
         actionLabel = label
         actionGlyph = glyph
         contentDescription = label
-        tooltipText = label
+        if (android.os.Build.VERSION.SDK_INT >= 26) tooltipText = label
         text = if (iconOnly) "" else label
         val icon = CastToolbarIcon(glyph, OpalCastTheme.dp(context, 20), iconColors)
         if (iconOnly) {
