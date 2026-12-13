@@ -53,9 +53,23 @@ internal class CarlinkGattSetup(
         return true
     }
 
+    // Carlink peers may publish a CCCD but never acknowledge writes to it.
+    // Only queue a remote write for receivers explicitly configured to need one.
+    fun <T : Any> notificationsEnabled(
+        remote: Boolean, descriptor: T?, writeRemote: (T) -> Unit, ready: () -> Unit
+    ) {
+        if (stage != Stage.SUBSCRIBE) return
+        if (remote && descriptor != null) writeRemote(descriptor)
+        else if (subscribed()) ready()
+    }
+
     fun subscribed(): Boolean {
         if (stage != Stage.SUBSCRIBE) return false
         stage = Stage.READY
         return true
     }
 }
+
+internal const val REMOTE_CCCD = "remote_cccd"
+
+internal fun remoteSubscription(settings: Map<String, String>) = settings[REMOTE_CCCD] == "true"

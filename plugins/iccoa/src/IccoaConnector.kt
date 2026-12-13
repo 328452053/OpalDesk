@@ -27,6 +27,7 @@ class IccoaConnector : ProjectionConnector {
     private lateinit var host:ProjectionConnector.Host
     private lateinit var profile:IccoaClientProfile
     private lateinit var pairs:ProjectionPairStore
+    private var writeCccd = false
     private var selected = ""
     @Volatile private var remembered:WirelessPair? = null
     private val workers = ScheduledThreadPoolExecutor(5)
@@ -52,6 +53,7 @@ class IccoaConnector : ProjectionConnector {
     override fun initialize(context:Context, host:ProjectionConnector.Host, settings:Map<String,String>) {
         this.context = context
         this.host = host
+        writeCccd = remoteSubscription(settings)
         profile = IccoaClientProfile.load(context)
         pairs = ProjectionPairStore(context,"iccoa")
     }
@@ -161,11 +163,11 @@ class IccoaConnector : ProjectionConnector {
             val svc = checkNotNull(g.getService(service))
             checkNotNull(svc.getCharacteristic(client))
             val reply = checkNotNull(svc.getCharacteristic(server))
-            check(g.setCharacteristicNotification(reply, true))
+            if (!g.setCharacteristicNotification(reply, true)) return@guarded fail("ble_notify_local")
             val descriptor = reply.getDescriptor(UUID.fromString("00002902-0000-1000-8000-00805f9b34fb"))
-            // Some receivers send unsolicited notifications and expose no CCCD.
-            if (descriptor == null) { if (setup.subscribed()) readyToPair() }
-            else subscribe(g, reply, descriptor)
+            setup.notificationsEnabled(writeCccd, descriptor, { cccd ->
+                guarded("ble_subscribe") { subscribe(g, reply, cccd) }
+            }, ::readyToPair)
         }
         @Suppress("DEPRECATION")
         private fun subscribe(g: BluetoothGatt, reply: BluetoothGattCharacteristic, cccd: BluetoothGattDescriptor) {

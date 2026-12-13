@@ -82,4 +82,44 @@ class CarlinkGattSetupTest {
         }
         assertEquals(listOf("ble_services_timeout","ble_subscribe_timeout"), errors)
     }
+
+    @Test fun defaultCarlinkRouteDoesNotWaitForDescriptorEvenWhenPresent() {
+        link.connecting()
+        link.connected { false }
+        assertTrue(link.servicesReady())
+        var ready = 0
+        link.notificationsEnabled(remoteSubscription(emptyMap()), "CCCD", { fail("unexpected CCCD write") }) { ready++ }
+        timers.last().second()
+        assertFalse(link.subscribed())
+        assertEquals(1, ready)
+        assertTrue(errors.isEmpty())
+        assertFalse(remoteSubscription(mapOf(REMOTE_CCCD to "false")))
+    }
+
+    @Test fun optionalRemoteSubscriptionWaitsForConfirmation() {
+        link.connecting()
+        link.connected { false }
+        assertTrue(link.servicesReady())
+        var writes = 0
+        val remote = remoteSubscription(mapOf(REMOTE_CCCD to "true"))
+        link.notificationsEnabled(remote, "CCCD", { writes++ }) {
+            fail("pairing before confirmation")
+        }
+        assertEquals(1, writes)
+        assertTrue(link.subscribed())
+        assertFalse(link.subscribed())
+        timers.last().second()
+        assertTrue(errors.isEmpty())
+    }
+
+    @Test fun absentDescriptorStillUsesLocalNotifications() {
+        link.connecting()
+        link.connected { false }
+        assertTrue(link.servicesReady())
+        var ready = false
+        link.notificationsEnabled<String>(true, null, { fail() }) { ready = true }
+        assertTrue(ready)
+        timers.last().second()
+        assertTrue(errors.isEmpty())
+    }
 }
