@@ -39,24 +39,48 @@ final class LanDiscovery implements MoonlightDiscovery {
                 for(var a:link.getLinkAddresses())if(address.equals(a.getAddress()))selected=n;
                 if(selected!=null)break;
             }
-            if(selected==null||Build.VERSION.SDK_INT<33)return;
+            if(selected==null||Build.VERSION.SDK_INT<33){
+                System.err.println("OPALDESK_GAMESTREAM_NSD_UNAVAILABLE reason=no_matching_network_or_api");
+                return;
+            }
             manager=context.getSystemService(NsdManager.class);
-            if(manager==null)return;
+            if(manager==null){
+                System.err.println("OPALDESK_GAMESTREAM_NSD_UNAVAILABLE reason=no_manager");
+                return;
+            }
             NsdServiceInfo info=new NsdServiceInfo();
             info.setServiceName("OpalDesk-"+Build.MODEL);
             info.setServiceType("_nvstream._tcp.");
             info.setPort(MoonlightControlPlane.HTTP_PORT);
             info.setNetwork(selected);
             listener=new NsdManager.RegistrationListener(){
-                public void onServiceRegistered(NsdServiceInfo service){registered=!closed;}
+                public void onServiceRegistered(NsdServiceInfo service){
+                    synchronized(LanDiscovery.this){
+                        if(listener!=this||closed)return;
+                        registered=true;
+                        System.out.println("OPALDESK_GAMESTREAM_NSD_REGISTERED");
+                    }
+                }
                 public void onRegistrationFailed(NsdServiceInfo service,int error){
+                    synchronized(LanDiscovery.this){
+                        if(listener!=this)return;
+                        registered=false;listener=null;
+                        System.err.println("OPALDESK_GAMESTREAM_NSD_REGISTRATION_FAILED code="+error);
+                    }
+                }
+                public void onServiceUnregistered(NsdServiceInfo service){
                     synchronized(LanDiscovery.this){
                         if(listener!=this)return;
                         registered=false;listener=null;
                     }
                 }
-                public void onServiceUnregistered(NsdServiceInfo service){registered=false;}
-                public void onUnregistrationFailed(NsdServiceInfo service,int error){registered=false;}
+                public void onUnregistrationFailed(NsdServiceInfo service,int error){
+                    synchronized(LanDiscovery.this){
+                        if(listener!=this)return;
+                        registered=false;
+                        System.err.println("OPALDESK_GAMESTREAM_NSD_UNREGISTRATION_FAILED code="+error);
+                    }
+                }
             };
             manager.registerService(info,NsdManager.PROTOCOL_DNS_SD,listener);
         }catch(RuntimeException failure){
