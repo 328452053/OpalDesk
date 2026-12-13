@@ -195,16 +195,19 @@ private class TouchTarget(private val host: ProjectionResources, settings: Map<S
     fun apply(t: CarTouch) {
         val count = if (t.x2 >= 0) 2 else 1
         val prior = last
+        if (t.index !in 0 until count) { cancel(); return }
         when (t.action) {
-            0 -> { cancel(); first=0; downTime=SystemClock.uptimeMillis(); require(count == 1) }
-            5 -> { require(prior != null && prior.x2 < 0 && count == 2); if (t.index == 0) first = 1-first }
-            6 -> require(prior != null && prior.x2 >= 0 && count == 2)
-            1 -> require(prior != null && prior.x2 < 0 && count == 1)
+            0 -> { cancel(); if (count != 1) return; first=0; downTime=SystemClock.uptimeMillis() }
+            5 -> {
+                if (prior == null || prior.x2 >= 0 || count != 2) { cancel(); return }
+                if (t.index == 0) first = 1-first
+            }
+            6 -> if (prior == null || prior.x2 < 0 || count != 2) { cancel(); return }
+            1 -> if (prior == null || prior.x2 >= 0 || count != 1) { cancel(); return }
             2 -> if (prior == null || (prior.x2 >= 0) != (count == 2)) return
             3 -> if (prior == null) return
             else -> return
         }
-        require(t.index in 0 until count)
         val props = Array(count) { i -> MotionEvent.PointerProperties().apply {
             id = if (i == 0) first else 1-first
             toolType = MotionEvent.TOOL_TYPE_FINGER
@@ -212,11 +215,16 @@ private class TouchTarget(private val host: ProjectionResources, settings: Map<S
         val points = Array(count) { i -> MotionEvent.PointerCoords().apply {
             x = ((if(i==0) t.x else t.x2)+dx).coerceIn(0,host.width()-1).toFloat()
             y = ((if(i==0) t.y else t.y2)+dy).coerceIn(0,host.height()-1).toFloat()
-            pressure=1f; size=1f
+            pressure = t.pressureFor(i); size = 0.1f
         } }
         val event = MotionEvent.obtain(downTime,SystemClock.uptimeMillis(),t.action or (t.index shl 8),
             count,props,points,0,0,1f,1f,0,0,InputDevice.SOURCE_TOUCHSCREEN,0)
-        try { host.injectMotion(event) } finally { event.recycle() }
+        val accepted = try { host.injectMotion(event) } finally { event.recycle() }
+        if (!accepted) {
+            if (t.action != 3) cancel()
+            last = null
+            return
+        }
         last = when (t.action) {
             1,3 -> null
             6 -> {
