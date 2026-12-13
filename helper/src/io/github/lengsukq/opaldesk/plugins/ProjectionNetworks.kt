@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.net.*
 import android.net.wifi.p2p.*
-import android.os.Build
 import android.os.Handler
 import io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionConnector.NetworkLease
 import io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionTransport
@@ -99,8 +98,7 @@ internal class WiredConnection(private val manager:ConnectivityManager, address:
         if (selected != null && selected != network) return
         val iface = properties.interfaceName ?: return
         val caps = manager.getNetworkCapabilities(network) ?: return
-        val usb = (Build.VERSION.SDK_INT >= 31 && caps.hasTransport(NetworkCapabilities.TRANSPORT_USB)) ||
-            (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) && iface.matches(Regex("(usb|ncm|rndis|cdc)[0-9]+")))
+        val usb = caps.usbLink(iface)
         val source = properties.linkAddresses.firstOrNull { it.address != peer &&
             IpPrefix(it.address,it.prefixLength).contains(peer) }?.address
         if (!usb || source == null) {

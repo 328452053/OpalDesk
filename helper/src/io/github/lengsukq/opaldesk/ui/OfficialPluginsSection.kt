@@ -273,6 +273,31 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
             }
         }
 
+        val vehicles = plugins.filter { it.key.connector != null && it.supported(state) && it.version(state) > 0 }
+        val canConnect = connected && onPhone && busy == null && !projection.active
+        val usbPrompt = if (connected && onPhone && vehicles.isNotEmpty()) {
+            VehicleUsbPrompt(vehicles.associate { it.key to it.version(state) }, canConnect, isZh) { id ->
+                val plugin = vehicles.first { it.key == id }
+                expanded = plugin.id
+                ProjectionConnectionService.start(ctx, id, plugin.version(state), true)
+            }
+        } else false
+        if (canConnect && expanded == null && !usbPrompt) {
+            NearbyVehicles(vehicles.map { it.key }.toSet(), isZh) { peer ->
+                val plugin = vehicles.first { it.key == peer.plugin }
+                expanded = plugin.id
+                ProjectionConnectionService.start(ctx, peer.plugin, plugin.version(state), false, peer.address)
+            }
+        }
+        val sessionPlugin = plugins.find { it.key == projection.id && (projection.active || it.id == expanded) }
+        if (connected && onPhone && sessionPlugin != null && sessionPlugin.version(state) > 0) {
+            MacGlassSectionCard {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OpalText(sessionPlugin.title(isZh))
+                    ProjectionPanel(sessionPlugin.key, sessionPlugin.version(state), isZh)
+                }
+            }
+        }
         plugins.forEach { plugin ->
             key(plugin.id) {
                 val inUse = projection.owns(plugin.key)
@@ -349,7 +374,7 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
                                 onClick = { expanded = if (expanded == plugin.id) null else plugin.id },
                             )
                             if (expanded == plugin.id) {
-                                if (plugin.key.connector != null && onPhone && (busy != plugin.id || inUse)) {
+                                if (plugin != sessionPlugin && plugin.key.connector != null && onPhone && (busy != plugin.id || inUse)) {
                                     ProjectionPanel(plugin.key, version, isZh)
                                 }
                                 RegisteredPluginSettings(plugin.id, version, bundled, connected, isZh)

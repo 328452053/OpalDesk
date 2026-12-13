@@ -36,6 +36,7 @@ class CarPlayConnector : ProjectionConnector {
     private val selected = AtomicBoolean()
     private val owned = CopyOnWriteArrayList<AutoCloseable>()
     private val code = CompletableFuture<CharArray>()
+    @Volatile private var discovery: CarPlayDiscovery? = null
     private val devices = ConcurrentHashMap<String,BluetoothDevice>()
     private val invitationPort = CompletableFuture<Int>()
     @Volatile private var record = ""
@@ -84,11 +85,18 @@ class CarPlayConnector : ProjectionConnector {
         val adapter = context.getSystemService(BluetoothManager::class.java).adapter
         check(adapter.isEnabled)
         state(State.SCANNING,timeout=90)
-        for (device in adapter.bondedDevices.take(128)) {
+        val zh = context.resources.configuration.locales[0].language == "zh"
+        fun report(device: BluetoothDevice, bonded: Boolean) {
+            if (selected.get() || closed.get() || (devices.size >= 128 && !devices.containsKey(device.address))) return
+            val suffix = if (bonded) "" else if (zh) " · 请先在系统蓝牙配对" else " · Pair in Bluetooth settings"
             devices[device.address] = device
-            host.device(device.address,(device.name ?: "CarPlay").take(48) + " · " + device.address.takeLast(5))
+            host.device(device.address, (device.name ?: "CarPlay").take(48) + " · " + device.address.takeLast(5) + suffix)
         }
-        if (devices.isEmpty()) fail("bond_required")
+        val inquiry = own(CarPlayDiscovery(context, adapter, ::report))
+        discovery = inquiry
+        val searching = runCatching { inquiry.start() }.getOrDefault(false)
+        adapter.bondedDevices.take(128).forEach { report(it, true) }
+        if (!searching && devices.isEmpty()) fail("bond_required")
     }
     override fun remembered(id:String) = pairs.has(id)
     override fun forget(id:String) { if (!selected.get()) pairs.forget(id) }
@@ -98,7 +106,9 @@ class CarPlayConnector : ProjectionConnector {
             joinWired(id.removePrefix("usb/"))
             return@task
         }
+        discovery?.close()
         val device = checkNotNull(devices[id])
+        if (device.bondState != BluetoothDevice.BOND_BONDED) { fail("bond_required"); return@task }
         val fingerprint = runCatching { AirPlayCredentials.fingerprint(settings["accessory_pin"].orEmpty()) }
             .getOrElse { fail("certificate_required"); return@task }
         record = id
