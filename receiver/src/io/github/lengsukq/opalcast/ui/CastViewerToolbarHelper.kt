@@ -23,19 +23,19 @@ internal data class CastViewerChromeViews(
     val collapsedHandle: TextView,
     val expandedToolbar: LinearLayout,
     val panel: ScrollView,
-    val performanceBtn: TextView,
+    val performanceBtn: CastControlChip,
     val updateImeLabel: (String) -> Unit,
     val resetSecondaryControls: () -> Unit,
     val statusLabel: TextView,
-    val modeBtn: TextView,
-    val compactMode: TextView,
+    val modeBtn: CastControlChip,
+    val compactMode: CastControlChip,
     val floatMirrorBtn: TextView,
-    val bitrateBtn: TextView,
+    val bitrateBtn: CastControlChip,
     val bitratePickerBar: HorizontalScrollView,
-    val blackoutBtn: TextView,
-    val imeBtn: TextView,
-    val micBtn: TextView,
-    val camBtn: TextView,
+    val blackoutBtn: CastControlChip,
+    val imeBtn: CastControlChip,
+    val micBtn: CastControlChip,
+    val camBtn: CastControlChip,
     val flipCamBtn: TextView,
     val fullscreenExitChip: TextView,
     val composingPill: TextView,
@@ -81,28 +81,25 @@ internal object CastViewerToolbarHelper {
         val pal = OpalCastTheme.resolve(activity)
         val dp = { v: Int -> OpalCastTheme.dp(activity, v) }
 
-        val collapsedHandle = TextView(activity).apply {
-            minHeight = dp(48)
-            text = activity.getString(R.string.viewer_toolbar_handle)
-            setTextColor(0xE6E0FBF5.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            gravity = Gravity.CENTER
-            background = OpalCastTheme.roundedDrawable(activity, 0xCC171E29.toInt(), 99, 0x9952637C.toInt(), 1f)
-            setPadding(dp(14), dp(5), dp(14), dp(5))
+        val collapsedHandle = CastControlChip(activity, pal, true).apply {
+            setAction(activity.getString(R.string.viewer_toolbar_handle), CastToolbarGlyph.EXPAND)
+            minWidth = dp(56)
+            background = OpalCastTheme.floatingBarSurface(activity, pal, 99)
+            elevation = dp(5).toFloat()
             visibility = View.GONE
             isFocusable = true
+            setOnFocusChangeListener { _, focused ->
+                background = if (focused) OpalCastTheme.roundedDrawable(activity, pal.bgCard, 99, pal.accent, 2f)
+                    else OpalCastTheme.floatingBarSurface(activity, pal, 99)
+            }
             setOnClickListener { callbacks.onExpandToolbar() }
         }
 
-        val dragGrip = TextView(activity).apply {
-            text = "⠿"
-            setTextColor(0xFFE6FFFA.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
-            gravity = Gravity.CENTER
-            contentDescription = activity.getString(R.string.viewer_drag_toolbar)
-            minHeight = dp(48)
-            setPadding(dp(3), dp(4), dp(3), dp(4))
+        val dragGrip = CastControlChip(activity, pal, true).apply {
+            setAction(activity.getString(R.string.viewer_drag_toolbar), CastToolbarGlyph.GRIP)
+            minWidth = dp(28)
+            isFocusable = false
+            setPadding(dp(3), 0, dp(3), 0)
         }
         rootFrame.addView(
             collapsedHandle,
@@ -116,13 +113,14 @@ internal object CastViewerToolbarHelper {
         val barInner = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(4), dp(4), dp(4))
+            setPadding(dp(4), dp(3), dp(4), dp(3))
+            background = OpalCastTheme.floatingBarSurface(activity, pal, 99)
         }
         barInner.addView(dragGrip)
 
         val statusLabel = TextView(activity).apply {
             text = initialPeerName
-            setTextColor(0xFFF0FDF9.toInt())
+            setTextColor(pal.inkPrimary)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             maxLines = 2
@@ -133,23 +131,19 @@ internal object CastViewerToolbarHelper {
 
         fun addToolChip(
             label: String,
-            tintBg: Int = 0x1FFFFFFF,
-            tintText: Int = 0xFFE8EDF5.toInt(),
+            glyph: CastToolbarGlyph,
+            danger: Boolean = false,
+            activeTint: Int = pal.accent,
             parent: LinearLayout = barInner,
             onClick: () -> Unit,
-        ): TextView {
-            val tv = TextView(activity).apply {
-                text = label
-                setTextColor(tintText)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+        ): CastControlChip {
+            val iconOnly = parent === barInner
+            val tv = CastControlChip(activity, pal, iconOnly, danger, activeTint).apply {
+                setAction(label, glyph)
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                gravity = Gravity.CENTER
-                background = OpalCastTheme.roundedDrawable(activity, tintBg, 10, 0x2EFFFFFF, 0.8f)
-                setPadding(dp(10), dp(6), dp(10), dp(6))
-                minHeight = dp(48)
-                isFocusable = true
+                minWidth = dp(48)
+                maxLines = 2
                 setOnFocusChangeListener { _, focused ->
-                    background = OpalCastTheme.roundedDrawable(activity, tintBg, 10, if (focused) 0xFF91ACED.toInt() else 0x2EFFFFFF, if (focused) 2f else 0.8f)
                     if (focused) callbacks.onScheduleAutoCollapse(60_000L)
                 }
                 setOnClickListener {
@@ -159,42 +153,44 @@ internal object CastViewerToolbarHelper {
             }
             parent.addView(
                 tv,
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    marginStart = dp(3)
+                LinearLayout.LayoutParams(if (iconOnly) dp(48) else ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    marginStart = dp(2)
                 },
             )
             return tv
         }
 
-        val zh = activity.resources.configuration.locale.language == "zh"
+        val zh = activity.resources.configuration.locales[0].language == "zh"
         val extraControls = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(8), 0, dp(8), dp(8))
+            setPadding(dp(10), dp(10), dp(10), dp(10))
         }
         val panel = ScrollView(activity).apply {
             visibility = View.GONE
+            background = OpalCastTheme.floatingBarSurface(activity, pal, 22)
+            isFillViewport = true
             addView(extraControls)
+        }
+        val barScroll = HorizontalScrollView(activity).apply {
+            isHorizontalScrollBarEnabled = false
+            isFillViewport = false
+            isFocusable = false
+            addView(barInner)
         }
         val expandedToolbar = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             isClickable = true
-            background = OpalCastTheme.roundedDrawable(activity, 0xF2171E29.toInt(), 16, 0x9952637C.toInt(), 1f)
-            addView(barInner)
-            addView(panel, LinearLayout.LayoutParams(dp(344), ViewGroup.LayoutParams.WRAP_CONTENT))
+            elevation = dp(6).toFloat()
+            addView(barScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(panel, LinearLayout.LayoutParams(dp(344), ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
         }
         rootFrame.addView(expandedToolbar, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL,
         ).apply { topMargin = dp(14); leftMargin = dp(8); rightMargin = dp(8); bottomMargin = dp(8) })
 
         lateinit var bitratePickerBar: HorizontalScrollView
-        lateinit var moreChip: TextView
-        var compact = false
-        fun label(button: TextView, full: String, icon: String) {
-            button.contentDescription = full
-            if (android.os.Build.VERSION.SDK_INT >= 26) button.tooltipText = full
-            button.text = if (compact) icon else full
-        }
+        lateinit var moreChip: CastControlChip
         val shield = View(activity).apply {
             visibility = View.GONE
             isClickable = true
@@ -208,19 +204,18 @@ internal object CastViewerToolbarHelper {
             panel.visibility = View.GONE
             moreChip.isSelected = false
             shield.visibility = View.GONE
-            label(moreChip, activity.getString(R.string.workspace_more_controls), "•••")
+            moreChip.setAction(activity.getString(R.string.workspace_more_controls), CastToolbarGlyph.MORE)
             bitratePickerBar.visibility = View.GONE
             if (hadFocus) moreChip.requestFocus()
             callbacks.onScheduleAutoCollapse(5_000L)
         }
 
         shield.setOnClickListener { resetSecondaryControls() }
-        val collapse = addToolChip(activity.getString(R.string.viewer_chip_collapse), onClick = callbacks.onCollapseToolbar)
-        val back = addToolChip(if (zh) "远端返回" else "Remote back", onClick = callbacks.onBack)
-        val home = addToolChip(activity.getString(R.string.common_home), onClick = callbacks.onHome)
-        val imeBtn = addToolChip(activity.getString(R.string.viewer_chip_keyboard), onClick = callbacks.onToggleIme)
-        val modeBtn = addToolChip(activity.getString(R.string.viewer_chip_to_mirror), onClick = callbacks.onToggleDisplayMode)
-        moreChip = addToolChip(activity.getString(R.string.workspace_more_controls)) {
+        val back = addToolChip(if (zh) "远端返回" else "Remote back", CastToolbarGlyph.BACK, onClick = callbacks.onBack)
+        val home = addToolChip(activity.getString(R.string.common_home), CastToolbarGlyph.HOME, onClick = callbacks.onHome)
+        val imeBtn = addToolChip(activity.getString(R.string.viewer_chip_keyboard), CastToolbarGlyph.KEYBOARD, onClick = callbacks.onToggleIme)
+        val modeBtn = addToolChip(activity.getString(R.string.viewer_chip_to_mirror), CastToolbarGlyph.MIRROR, onClick = callbacks.onToggleDisplayMode)
+        moreChip = addToolChip(activity.getString(R.string.workspace_more_controls), CastToolbarGlyph.MORE) {
             if (panel.visibility == View.VISIBLE) {
                 resetSecondaryControls()
             } else {
@@ -229,18 +224,19 @@ internal object CastViewerToolbarHelper {
                 panel.scrollTo(0, 0)
                 moreChip.isSelected = true
                 shield.visibility = View.VISIBLE
-                label(moreChip, activity.getString(R.string.workspace_fewer_controls), "•••")
+                moreChip.setAction(activity.getString(R.string.workspace_fewer_controls), CastToolbarGlyph.MORE)
             }
         }
-        val end = addToolChip(if (zh) "结束投屏" else "End cast",
-            tintBg = 0x38EF4444, tintText = 0xFFFCA5A5.toInt(), onClick = callbacks.onDisconnect)
+        addToolChip(if (zh) "结束投屏" else "End cast", CastToolbarGlyph.DISCONNECT,
+            danger = true, onClick = callbacks.onDisconnect)
+        addToolChip(activity.getString(R.string.viewer_chip_collapse), CastToolbarGlyph.COLLAPSE, onClick = callbacks.onCollapseToolbar)
 
         extraControls.addView(statusLabel)
         fun heading(label: String) {
             extraControls.addView(TextView(activity).apply {
                 text = label
                 textSize = 12f
-                setTextColor(0xFF9FC6D9.toInt())
+                setTextColor(pal.inkSecondary)
                 setPadding(dp(4), dp(10), 0, dp(4))
             })
         }
@@ -250,62 +246,50 @@ internal object CastViewerToolbarHelper {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             ).apply { topMargin = dp(4) })
         }
-        fun tool(row: LinearLayout, id: Int, action: () -> Unit): TextView =
-            addToolChip(activity.getString(id), parent = row, onClick = action).apply {
+        fun tool(row: LinearLayout, id: Int, glyph: CastToolbarGlyph, activeTint: Int = pal.accent, action: () -> Unit): CastControlChip =
+            addToolChip(activity.getString(id), glyph, activeTint = activeTint, parent = row, onClick = action).apply {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) }
             }
 
         val compactActions = pair()
-        tool(compactActions, R.string.common_home, callbacks.onHome)
-        val compactMode = tool(compactActions, R.string.viewer_chip_to_mirror, callbacks.onToggleDisplayMode)
+        tool(compactActions, R.string.common_home, CastToolbarGlyph.HOME, action = callbacks.onHome)
+        val compactMode = tool(compactActions, R.string.viewer_chip_to_mirror, CastToolbarGlyph.MIRROR, action = callbacks.onToggleDisplayMode)
 
         heading(if (zh) "显示与画质" else "Display & quality")
         val display = pair()
-        val bitrateBtn = tool(display, R.string.workspace_bitrate_auto) {
+        val bitrateBtn = tool(display, R.string.workspace_bitrate_auto, CastToolbarGlyph.BITRATE) {
             bitratePickerBar.visibility = if (bitratePickerBar.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         }
-        val performanceBtn = tool(display, R.string.workspace_performance, callbacks.onTogglePerformance)
+        val performanceBtn = tool(display, R.string.workspace_performance, CastToolbarGlyph.PERFORMANCE, action = callbacks.onTogglePerformance)
         extraControls.addView(TextView(activity).apply {
             text = if (zh) "码率立即生效，并保存为下次投屏的默认值。" else "Bitrate changes apply now and to future casts."
             textSize = 12f
-            setTextColor(0xFFB8C2D1.toInt())
+            setTextColor(pal.inkSecondary)
             setPadding(dp(6), dp(6), dp(6), dp(4))
         })
         val refresh = pair()
-        tool(refresh, R.string.common_refresh, callbacks.onRefreshKeyFrame)
-        val fullscreenExitChip = tool(refresh, R.string.viewer_exit_fullscreen, callbacks.onExitFullscreen).apply { visibility = View.GONE }
+        tool(refresh, R.string.common_refresh, CastToolbarGlyph.REFRESH, action = callbacks.onRefreshKeyFrame)
+        val fullscreenExitChip = tool(refresh, R.string.viewer_exit_fullscreen, CastToolbarGlyph.EXIT_FULLSCREEN, action = callbacks.onExitFullscreen).apply { visibility = View.GONE }
         heading(if (zh) "音视频" else "Audio & video")
         val av = pair()
-        val micBtn = tool(av, R.string.viewer_chip_mic, callbacks.onToggleMic)
-        val camBtn = tool(av, R.string.viewer_chip_camera, callbacks.onToggleCamera)
-        val flipCamBtn = tool(pair(), R.string.viewer_chip_flip_camera, callbacks.onFlipCamera).apply { visibility = View.GONE }
+        val micBtn = tool(av, R.string.viewer_chip_mic, CastToolbarGlyph.MIC, pal.emerald, callbacks.onToggleMic)
+        val camBtn = tool(av, R.string.viewer_chip_camera, CastToolbarGlyph.CAMERA, pal.emerald, callbacks.onToggleCamera)
+        val flipCamBtn = tool(pair(), R.string.viewer_chip_flip_camera, CastToolbarGlyph.FLIP_CAMERA, action = callbacks.onFlipCamera).apply { visibility = View.GONE }
         heading(if (zh) "应用与窗口" else "Apps & windows")
         val apps = pair()
-        tool(apps, R.string.viewer_chip_app_window, callbacks.onOpenAppPicker)
-        val floatMirrorBtn = tool(apps, R.string.viewer_chip_float_window, callbacks.onPopOutMirror)
+        tool(apps, R.string.viewer_chip_app_window, CastToolbarGlyph.APPS, action = callbacks.onOpenAppPicker)
+        val floatMirrorBtn = tool(apps, R.string.viewer_chip_float_window, CastToolbarGlyph.FLOAT, action = callbacks.onPopOutMirror)
         heading(if (zh) "设备控制" else "Device controls")
-        val blackoutBtn = tool(pair(), R.string.viewer_chip_screen_off, callbacks.onToggleBlackout)
+        val blackoutBtn = tool(pair(), R.string.viewer_chip_screen_off, CastToolbarGlyph.POWER, pal.amber, callbacks.onToggleBlackout)
 
         // Keep the full action name available to accessibility even on icon-only phone layouts.
-        val icons = mapOf(collapse to "⌃", back to "↩", imeBtn to "⌨", moreChip to "•••", end to "■")
-        icons.keys.forEach { it.contentDescription = it.text }
         fun adapt(width: Int) {
             if (width <= 0) return
             val config = activity.resources.configuration
-            compact = compactCastToolbar(width / activity.resources.displayMetrics.density, config.fontScale)
+            val compact = compactCastToolbar(width / activity.resources.displayMetrics.density, config.fontScale)
             home.visibility = if (compact) View.GONE else View.VISIBLE
             modeBtn.visibility = home.visibility
             compactActions.visibility = if (compact) View.VISIBLE else View.GONE
-            val chipWidth = ((width - dp(72)) / 5).coerceIn(dp(32), dp(60))
-            icons.keys.forEach { button ->
-                button.layoutParams = (button.layoutParams as LinearLayout.LayoutParams).apply {
-                    this.width = if (compact) chipWidth else ViewGroup.LayoutParams.WRAP_CONTENT
-                }
-                val pad = dp(if (compact) 2 else 8)
-                button.setPadding(pad, dp(6), pad, dp(6))
-                button.textSize = if (compact) 16f else 11.5f
-                label(button, button.contentDescription.toString(), icons.getValue(button))
-            }
             panel.layoutParams = panel.layoutParams.apply { this.width = minOf(dp(344), (width - dp(24)).coerceAtLeast(1)) }
         }
         rootFrame.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
@@ -316,18 +300,18 @@ internal object CastViewerToolbarHelper {
         val bitrateRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = OpalCastTheme.roundedDrawable(activity, 0xE60B1D26.toInt(), 16, 0x552DD4BF, 1f)
+            background = OpalCastTheme.floatingBarSurface(activity, pal, 16)
             setPadding(dp(8), dp(5), dp(8), dp(5))
         }
         ReceiverPrefs.BITRATE_PRESETS_KBPS.forEachIndexed { idx, kbps ->
             val tv = TextView(activity).apply {
                 tag = kbps
                 text = if (kbps == 0) activity.getString(R.string.workspace_auto) else "${kbps / 1000} Mbps"
-                setTextColor(0xFFE6FFFA.toInt())
+                setTextColor(pal.inkPrimary)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 gravity = Gravity.CENTER
-                background = OpalCastTheme.roundedDrawable(activity, 0x1FFFFFFF, 10, 0x2EFFFFFF, 0.8f)
+                background = OpalCastTheme.roundedDrawable(activity, pal.chipBg, 10, pal.border, 0.8f)
                 setPadding(dp(10), dp(5), dp(10), dp(5))
                 isFocusable = true
                 minHeight = dp(48)
@@ -511,7 +495,7 @@ internal object CastViewerToolbarHelper {
             compactMode = compactMode,
             panel = panel,
             performanceBtn = performanceBtn,
-            updateImeLabel = { label(imeBtn, it, "⌨") },
+            updateImeLabel = { imeBtn.setAction(it, CastToolbarGlyph.KEYBOARD) },
             floatMirrorBtn = floatMirrorBtn,
             bitrateBtn = bitrateBtn,
             bitratePickerBar = bitratePickerBar,
@@ -539,47 +523,31 @@ internal object CastViewerToolbarHelper {
         cameraEnabled: Boolean,
         bitrateKbps: Int = 0,
     ) {
+        val pal = OpalCastTheme.resolve(activity)
         val isMirror = (displayMode == OpalCastClient.DISPLAY_MODE_MIRROR)
-        chrome.modeBtn.text = activity.getString(if (isMirror) R.string.viewer_chip_to_desktop else R.string.viewer_chip_to_mirror)
-        chrome.compactMode.text = chrome.modeBtn.text
+        val modeLabel = activity.getString(if (isMirror) R.string.viewer_chip_to_desktop else R.string.viewer_chip_to_mirror)
+        val modeGlyph = if (isMirror) CastToolbarGlyph.DESKTOP else CastToolbarGlyph.MIRROR
+        chrome.modeBtn.setAction(modeLabel, modeGlyph)
+        chrome.compactMode.setAction(modeLabel, modeGlyph)
+        chrome.modeBtn.isSelected = isMirror
+        chrome.compactMode.isSelected = isMirror
         chrome.floatMirrorBtn.visibility = if (isMirror) View.VISIBLE else View.GONE
-        chrome.bitrateBtn.text = if (bitrateKbps <= 0) activity.getString(R.string.workspace_bitrate_auto) else activity.getString(R.string.workspace_bitrate_value, bitrateKbps / 1000)
+        chrome.bitrateBtn.setAction(if (bitrateKbps <= 0) activity.getString(R.string.workspace_bitrate_auto) else activity.getString(R.string.workspace_bitrate_value, bitrateKbps / 1000), CastToolbarGlyph.BITRATE)
+        chrome.bitrateBtn.isSelected = bitrateKbps > 0
         val presets = chrome.bitratePickerBar.getChildAt(0) as LinearLayout
         for (index in 0 until presets.childCount) {
             val chip = presets.getChildAt(index) as TextView
             chip.isSelected = chip.tag == bitrateKbps
-            chip.setTextColor(if (chip.isSelected) 0xFF5EEAD4.toInt() else 0xFFE6FFFA.toInt())
+            chip.setTextColor(if (chip.isSelected) pal.accent else pal.inkPrimary)
         }
-        chrome.bitrateBtn.background = OpalCastTheme.roundedDrawable(
-            activity,
-            if (bitrateKbps > 0) 0x4514B8A6 else 0x1FFFFFFF,
-            10,
-            if (bitrateKbps > 0) 0x882DD4BF.toInt() else 0x2EFFFFFF,
-            0.8f,
-        )
-        chrome.blackoutBtn.text = activity.getString(if (remoteBlackout) R.string.viewer_chip_screen_on else R.string.viewer_chip_screen_off)
-        chrome.blackoutBtn.background = OpalCastTheme.roundedDrawable(
-            activity,
-            if (remoteBlackout) 0x45F59E0B else 0x1FFFFFFF,
-            10,
-            if (remoteBlackout) 0x88F59E0B.toInt() else 0x2EFFFFFF,
-            0.8f,
-        )
+        chrome.blackoutBtn.setAction(activity.getString(if (remoteBlackout) R.string.viewer_chip_screen_on else R.string.viewer_chip_screen_off), CastToolbarGlyph.POWER)
         chrome.updateImeLabel(activity.getString(if (imeVis) R.string.viewer_chip_hide_keyboard else R.string.viewer_chip_keyboard))
         chrome.imeBtn.isSelected = imeVis
-        chrome.imeBtn.setTextColor(if (imeVis) 0xFF5EEAD4.toInt() else 0xFFE8EDF5.toInt())
         chrome.micBtn.isSelected = micEnabled
         chrome.camBtn.isSelected = cameraEnabled
         chrome.blackoutBtn.isSelected = remoteBlackout
-        chrome.micBtn.text = activity.getString(if (micEnabled) R.string.viewer_chip_mute_mic else R.string.viewer_chip_mic)
-        chrome.micBtn.background = OpalCastTheme.roundedDrawable(
-            activity,
-            if (micEnabled) 0x4514B8A6 else 0x1FFFFFFF,
-            10,
-            if (micEnabled) 0x882DD4BF.toInt() else 0x2EFFFFFF,
-            0.8f,
-        )
-        chrome.camBtn.text = activity.getString(if (cameraEnabled) R.string.viewer_chip_stop_camera else R.string.viewer_chip_camera)
+        chrome.micBtn.setAction(activity.getString(if (micEnabled) R.string.viewer_chip_mute_mic else R.string.viewer_chip_mic), CastToolbarGlyph.MIC)
+        chrome.camBtn.setAction(activity.getString(if (cameraEnabled) R.string.viewer_chip_stop_camera else R.string.viewer_chip_camera), CastToolbarGlyph.CAMERA)
         chrome.flipCamBtn.visibility = if (cameraEnabled) View.VISIBLE else View.GONE
     }
 }

@@ -663,8 +663,8 @@ class CastViewerActivity : Activity() {
 
     private fun refreshToolbarStates(imeVis: Boolean) {
         chrome.performanceBtn.isSelected = performanceEnabled
-        chrome.performanceBtn.text = getString(R.string.workspace_performance) + " · " +
-            getString(if (performanceEnabled) R.string.common_on else R.string.common_off)
+        chrome.performanceBtn.setAction(getString(R.string.workspace_performance) + " · " +
+            getString(if (performanceEnabled) R.string.common_on else R.string.common_off), CastToolbarGlyph.PERFORMANCE)
         CastViewerToolbarHelper.refreshToolbarStates(
             activity = this,
             chrome = chrome,
