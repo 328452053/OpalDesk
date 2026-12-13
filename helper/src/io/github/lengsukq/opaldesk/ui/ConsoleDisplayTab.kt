@@ -69,8 +69,9 @@ fun ConsoleDisplaySettingsTab(
     val imeState by BridgeClient.imeStateFlow.collectAsState()
     val profileState by ProfileConfigStore.stateFlow.collectAsState()
     val workingProfile = profileState.workingConfig
-    val currentFps = if (status.connected) status.targetFps else workingProfile.targetFps
-    val currentDpi = if (status.connected) status.windowDpiScalePct else workingProfile.windowDpiScalePct
+    val currentFps = workingProfile.targetFps
+    val currentDpi = workingProfile.windowDpiScalePct
+    val currentSupersample = workingProfile.displayPreferences.windowSupersampleMode ?: status.windowSupersampleMode
     val activeSlot = profileState.activeSavedSlot
     val slotAutoCustomResEnabled = !activeSlot.isLocalOnlySlot && activeSlot.autoCustomResolutionEnabled
     val slotNative1To1Enabled = !activeSlot.isLocalOnlySlot && activeSlot.externalNative1To1
@@ -223,7 +224,7 @@ fun ConsoleDisplaySettingsTab(
             Spacer(Modifier.height(12.dp))
             OpalText(text = stringResource(R.string.display_supersample_title), fontSize = 12.sp, color = OpalPalette.TextSecondary)
             Spacer(Modifier.height(3.dp))
-            val supersampleHint = when (status.windowSupersampleMode) {
+            val supersampleHint = when (currentSupersample) {
                 BridgeProtocol.WindowSupersample.BALANCED ->
                     stringResource(R.string.display_supersample_balanced_hint)
                 BridgeProtocol.WindowSupersample.NATIVE_1X ->
@@ -238,7 +239,7 @@ fun ConsoleDisplaySettingsTab(
                 BridgeProtocol.WindowSupersample.BALANCED,
                 BridgeProtocol.WindowSupersample.NATIVE_1X,
             )
-            val supersampleIdx = supersampleModes.indexOf(status.windowSupersampleMode).let { if (it >= 0) it else 0 }
+            val supersampleIdx = supersampleModes.indexOf(currentSupersample).let { if (it >= 0) it else 0 }
             OpalSegmentedRow(
                 options = listOf(
                     stringResource(R.string.display_supersample_compat),
