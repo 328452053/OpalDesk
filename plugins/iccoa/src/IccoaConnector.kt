@@ -88,7 +88,8 @@ class IccoaConnector : ProjectionConnector {
             if (phase != State.SCANNING || devices.size >= 128) return@guarded
             val device = result.device
             val name = result.scanRecord?.deviceName ?: device.name
-            val hint = result.scanRecord?.serviceUuids.orEmpty().any {
+            val hint = (result.scanRecord?.serviceUuids.orEmpty() +
+                result.scanRecord?.serviceData.orEmpty().keys).any {
                 it.uuid == service || it.uuid.toString().startsWith("0000fcfb")
             }
             if (name.isNullOrBlank() && !hint) return@guarded
@@ -99,7 +100,8 @@ class IccoaConnector : ProjectionConnector {
     override fun scan() = guarded("bluetooth") {
         state(State.SCANNING,timeout=60)
         val adapter = context.getSystemService(BluetoothManager::class.java).adapter
-        scanner = checkNotNull(adapter.bluetoothLeScanner).also { it.startScan(scanCallback) }
+        val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
+        scanner = checkNotNull(adapter.bluetoothLeScanner).also { it.startScan(null,settings,scanCallback) }
     }
     override fun select(id:String) = guarded("ble_connect") {
         require(phase == State.SCANNING)
@@ -177,10 +179,14 @@ class IccoaConnector : ProjectionConnector {
         val channel = IccoaClientProfile.channel(context)
         val bytes = if (pin == null) profile.clientInfoQuick(Build.MODEL,channel)
             else profile.clientInfo(pin,Build.MODEL,channel)
-        if (Build.VERSION.SDK_INT >= 33) check(device.writeCharacteristic(c,bytes,
-            BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) == BluetoothStatusCodes.SUCCESS)
+        val mode = when {
+            c.properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0 -> BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+            c.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0 -> BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+            else -> return fail("ble_write")
+        }
+        if (Build.VERSION.SDK_INT >= 33) check(device.writeCharacteristic(c,bytes,mode) == BluetoothStatusCodes.SUCCESS)
         else {
-            c.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+            c.writeType = mode
             c.value = bytes
             check(device.writeCharacteristic(c))
         }
