@@ -8,6 +8,8 @@ import android.hardware.usb.UsbAccessory
 import io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionTransport
 import io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionPairStore
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionConnector
 import io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionConnector.State
@@ -68,7 +70,7 @@ class IccoaConnector : ProjectionConnector {
         phase = value
         host.state(value,detail)
         if (timeout > 0) workers.schedule({
-            if (step.get() == generation && phase == value) fail("timeout_" + value.name)
+            if (step.get() == generation && phase == value) fail(if (detail == "GATT") "ble_offer_timeout" else "timeout_" + value.name)
         },timeout,TimeUnit.SECONDS)
     }
     private fun guarded(stage:String, work:()->Unit) {
@@ -85,7 +87,7 @@ class IccoaConnector : ProjectionConnector {
     private val scanCallback = object: ScanCallback() {
         override fun onScanFailed(code:Int) = fail("ble_scan")
         override fun onScanResult(callbackType:Int, result:ScanResult) = guarded("ble_scan") {
-            if (phase != State.SCANNING || devices.size >= 128) return@guarded
+            if (phase != State.SCANNING || !result.isConnectable || devices.size >= 128) return@guarded
             val device = result.device
             val name = result.scanRecord?.deviceName ?: device.name
             val hint = (result.scanRecord?.serviceUuids.orEmpty() +
@@ -106,23 +108,55 @@ class IccoaConnector : ProjectionConnector {
     override fun select(id:String) = guarded("ble_connect") {
         require(phase == State.SCANNING)
         scanner?.stopScan(scanCallback)
-        state(State.JOINING,"GATT",20)
+        state(State.JOINING,"GATT")
         selected = id
-        val device = requireNotNull(devices[id])
-        val connection = checkNotNull(device.connectGatt(context,false,callback,BluetoothDevice.TRANSPORT_LE))
-        gatt = connection
-        own(AutoCloseable { connection.close() })
+        openGatt()
     }
+
+    private val bleHandler = Handler(Looper.getMainLooper())
+    private val setup = CarlinkGattSetup(
+        schedule = { delay, action ->
+            bleHandler.postDelayed({ guarded("ble_link", action) }, delay)
+        },
+        reconnect = {
+            state(State.JOINING, "GATT · 2/2")
+            openGatt()
+        },
+        discover = {
+            guarded("ble_services") { check(checkNotNull(gatt).discoverServices()) }
+        },
+        fail = ::fail
+    )
+
+    private fun openGatt() {
+        val device = requireNotNull(devices[selected])
+        val old = gatt
+        gatt = null
+        if (old != null) {
+            runCatching { old.disconnect() }
+            old.close()
+        }
+        setup.connecting()
+        val connection = checkNotNull(device.connectGatt(context, false, callback,
+            BluetoothDevice.TRANSPORT_LE, BluetoothDevice.PHY_LE_1M_MASK, bleHandler))
+        gatt = connection
+        own(AutoCloseable { if (gatt === connection) connection.close() })
+    }
+
     private val callback = object:BluetoothGattCallback() {
         override fun onConnectionStateChange(g:BluetoothGatt,status:Int,newState:Int) = guarded("ble_link") {
-            if (received.get()) return@guarded
-            check(status == 0 && newState != BluetoothProfile.STATE_DISCONNECTED)
-            if (newState == BluetoothProfile.STATE_CONNECTED && !g.requestMtu(512)) check(g.discoverServices())
+            if (g !== gatt || received.get()) return@guarded
+            if (status != 0 || newState == BluetoothProfile.STATE_DISCONNECTED) {
+                setup.linkFailed("ble_link_" + status)
+            } else if (newState == BluetoothProfile.STATE_CONNECTED) {
+                setup.connected { g.requestMtu(512) }
+            }
         }
         override fun onMtuChanged(g:BluetoothGatt, mtu:Int, status:Int) = guarded("ble_mtu") {
-            check(g.discoverServices())
+            if (g === gatt) setup.mtuComplete()
         }
         override fun onServicesDiscovered(g:BluetoothGatt,status:Int) = guarded("not_carlink") {
+            if (g !== gatt || !setup.servicesReady()) return@guarded
             check(status == 0)
             val svc = checkNotNull(g.getService(service))
             checkNotNull(svc.getCharacteristic(client))
@@ -130,7 +164,7 @@ class IccoaConnector : ProjectionConnector {
             check(g.setCharacteristicNotification(reply, true))
             val descriptor = reply.getDescriptor(UUID.fromString("00002902-0000-1000-8000-00805f9b34fb"))
             // Some receivers send unsolicited notifications and expose no CCCD.
-            if (descriptor == null) readyToPair()
+            if (descriptor == null) { if (setup.subscribed()) readyToPair() }
             else subscribe(g, reply, descriptor)
         }
         @Suppress("DEPRECATION")
@@ -145,18 +179,21 @@ class IccoaConnector : ProjectionConnector {
         }
         override fun onDescriptorWrite(g: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) =
             guarded("ble_subscribe") {
-                check(status == BluetoothGatt.GATT_SUCCESS && descriptor.characteristic.uuid == server)
-                readyToPair()
+                if (g !== gatt || descriptor.characteristic.uuid != server) return@guarded
+                if (setup.subscribed()) {
+                    check(status == BluetoothGatt.GATT_SUCCESS)
+                    readyToPair()
+                }
             }
         override fun onCharacteristicWrite(g:BluetoothGatt,c:BluetoothGattCharacteristic,status:Int) {
-            if (status != 0 && !received.get()) fail("ble_write")
+            if (g === gatt && status != 0 && !received.get()) fail("ble_write")
         }
         @Deprecated("API 30–32")
         override fun onCharacteristicChanged(g:BluetoothGatt,c:BluetoothGattCharacteristic) {
-            if (c.uuid == server) receive(c.value)
+            if (g === gatt && c.uuid == server) receive(c.value)
         }
         override fun onCharacteristicChanged(g:BluetoothGatt,c:BluetoothGattCharacteristic,value:ByteArray) {
-            if (c.uuid == server) receive(value)
+            if (g === gatt && c.uuid == server) receive(value)
         }
     }
     override fun remembered(id:String) = pairs.has(id)
@@ -288,6 +325,7 @@ class IccoaConnector : ProjectionConnector {
         if (!closed.compareAndSet(false,true)) return
         pin = null
         phase = result
+        bleHandler.removeCallbacksAndMessages(null)
         workers.shutdownNow()
         runCatching { scanner?.stopScan(scanCallback) }
         if (::host.isInitialized) host.state(result,detail)

@@ -33,11 +33,11 @@
     },
     {
       "id": "iccoa",
-      "version": "0.2.1",
-      "versionCode": 2001,
+      "version": "0.2.2",
+      "versionCode": 2002,
       "hostApi": 3,
       "abi": "any",
-      "payloadSha256": "9d2ccfe441310531cfcc317426aa9c9e14c0f33f8aee576ebdaaf4b8d4ff1f19",
+      "payloadSha256": "d221baf0502a259db3afde30cd2319777fa7f30733ec4d022f2135aad214707d",
       "path": "iccoa/opaldesk-iccoa.oplugin",
       "manifest": "iccoa/opaldesk-iccoa.oplugin.manifest"
     }
