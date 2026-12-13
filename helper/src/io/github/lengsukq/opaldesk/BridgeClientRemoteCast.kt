@@ -99,7 +99,8 @@ internal fun BridgeClient.closeUsbReverse(secret: String) {
 }
 
 internal fun BridgeClient.notifyHostBlackoutDismissedAsyncImpl(token: String) {
-    ioExec.execute {
+    // Serialize the mode change with the next host-screen-power command.
+    desktopControlExec.execute {
         val svc = getService() ?: return@execute
         transact(svc, BridgeProtocol.Tx.HOST_BLACKOUT_DISMISSED, oneway = false, writeArgs = { d ->
             d.writeString(token)

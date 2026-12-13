@@ -174,10 +174,14 @@ final class AndroidDisplayPowerHelper {
     boolean setPrimaryPhysicalDisplayPower(boolean screenOn) {
         synchronized (screenTransitionLock) {
             if (pseudoScreenOff) return !screenOn || setPseudoScreenOff(false);
-            if (!screenOn && !hostScreenOff &&
-                    (preferPseudoBlackout.getAsBoolean() || !wakeMonitor.hasReadableWakeDevice())) {
+            boolean preferredPseudo = !screenOn && !hostScreenOff && preferPseudoBlackout.getAsBoolean();
+            boolean wakeReadable = screenOn || hostScreenOff || preferredPseudo || wakeMonitor.hasReadableWakeDevice();
+            if (!screenOn && !hostScreenOff && (preferredPseudo || !wakeReadable)) {
+                System.out.println("OPALDESK_BLACKOUT_POLICY preferredPseudo=" + preferredPseudo
+                        + " wakePreflight=" + (preferredPseudo ? "skipped" : Boolean.toString(wakeReadable)));
                 if (pendingMirrorCaptures > 0 || !allowPseudoBlackout.getAsBoolean()) {
-                    System.out.println("OPALDESK_PSEUDO_BLACKOUT_UNAVAILABLE mode=mirror_or_no_extended_session");
+                    System.out.println("OPALDESK_PSEUDO_BLACKOUT_UNAVAILABLE reason="
+                            + (pendingMirrorCaptures > 0 ? "mirror_capture" : "session_not_eligible"));
                     return false;
                 }
                 return setPseudoScreenOff(true);
@@ -221,7 +225,10 @@ final class AndroidDisplayPowerHelper {
         boolean ok = off
                 ? blackOverlay.show()
                 : blackOverlay.hide();
-        if (!ok) return false;
+        if (!ok) {
+            System.err.println("OPALDESK_PSEUDO_BLACKOUT_TRANSITION_FAILED off=" + off);
+            return false;
+        }
         pseudoScreenOff = off;
         if (off) startWakeMonitor(); else wakeMonitor.stop();
         Consumer<Boolean> listener = hostScreenPowerChangeListener;
