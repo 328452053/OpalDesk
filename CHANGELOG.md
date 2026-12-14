@@ -8,6 +8,16 @@ All notable changes to **OpalDesk** will be documented in this file.
 
 ## [Unreleased]
 
+## [1.0.41] - 2026-12-15
+
+- **Workspace:** introduce an independent multitasking desktop, slot-aware entry, mode-specific workspace snapshots, guarded restoration and preview management across the three desktop modes.
+- **Window stability:** retain parked task groups, preserve app toolbars during handoff, reconcile display and task ownership, and isolate desktop chrome scaling from application density.
+- **Activation and power:** serialize activation, verify dropped shell credentials and improve physical/simulated blackout safety.
+- **Notifications:** distinguish permission from listener connectivity, add bounded reconnect attempts, recovery actions and lifecycle diagnostics.
+- **Clients and maintenance:** align Android OpalCast UI and diagnostics, guard legacy toolbar APIs, improve client catalog subscriptions, cancel blocked update downloads and strengthen architecture checks.
+
+See [v1.0.41 release notes](scripts/v1.0.41-notes.md). Update both ends and reactivate the daemon. Hardware-specific notification, display and blackout behavior requires real-device verification.
+
 ## [1.0.40] - 2026-12-13
 
 - **Display profiles:** save desktop scale, supersampling, blackout preferences, audio bitrate and trackpad sensitivity per slot; restore them on slot selection and device matching, with migration of legacy settings.
