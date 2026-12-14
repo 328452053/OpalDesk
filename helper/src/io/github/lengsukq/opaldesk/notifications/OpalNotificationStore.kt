@@ -198,6 +198,9 @@ object OpalNotificationStore {
     private val _accessGrantedFlow = MutableStateFlow(false)
     val accessGrantedFlow: StateFlow<Boolean> = _accessGrantedFlow.asStateFlow()
 
+    private val _connectionStateFlow = MutableStateFlow(NotificationConnectionState.NOT_GRANTED)
+    val connectionStateFlow: StateFlow<NotificationConnectionState> = _connectionStateFlow.asStateFlow()
+
     private val _doNotDisturbFlow = MutableStateFlow(false)
     val doNotDisturbFlow: StateFlow<Boolean> = _doNotDisturbFlow.asStateFlow()
 
@@ -205,45 +208,93 @@ object OpalNotificationStore {
     private var activeService: OpalNotificationListenerService? = null
 
     private val rebindHandler by lazy { Handler(Looper.getMainLooper()) }
-    private var rebindPending = false
+    private var recoveryTask: Runnable? = null
+    private var recoveryAttempts = 0
     private var lastRebindAttemptMs: Long? = null
 
-    /**
-     * A grant survives an APK update, but some OEMs fail to reconnect the service.
-     * Request the platform rebind without toggling the grant or enabling a revoked
-     * listener. Coalesce requests from startup, resume and disconnect.
-     */
+    private fun publishConnectionState() {
+        _connectionStateFlow.value = NotificationRebindPolicy.state(
+            _accessGrantedFlow.value, activeService != null, recoveryTask != null,
+        )
+    }
+
+    private fun cancelRecovery() {
+        recoveryTask?.let { rebindHandler.removeCallbacks(it) }
+        recoveryTask = null
+    }
+
+    // All recovery state is protected by the store monitor. A queued callback must still own
+    // the recovery slot before it can run, including after a grant change or a late callback.
+    private fun scheduleRecovery(delayMs: Long, action: () -> Unit) {
+        val task = object : Runnable {
+            override fun run() {
+                synchronized(this@OpalNotificationStore) {
+                    if (recoveryTask !== this) return
+                    recoveryTask = null
+                    action()
+                    publishConnectionState()
+                }
+            }
+        }
+        recoveryTask = task
+        if (!rebindHandler.postDelayed(task, delayMs)) recoveryTask = null
+        publishConnectionState()
+    }
+
+    /** Request rebind without changing the user's grant. Wait for a real connection callback. */
     @Synchronized
     private fun requestRebindIfNeeded(ctx: Context) {
         val app = ctx.applicationContext
-        if (rebindPending || !NotificationRebindPolicy.shouldRequest(
-                granted = isAccessGranted(app), connected = _listenerConnectedFlow.value,
-                lastAttemptMs = lastRebindAttemptMs, nowMs = SystemClock.elapsedRealtime())) return
-        rebindPending = true
-        rebindHandler.postDelayed({
-            synchronized(this) {
-                rebindPending = false
-                if (!NotificationRebindPolicy.shouldRequest(
-                        granted = isAccessGranted(app), connected = _listenerConnectedFlow.value,
-                        lastAttemptMs = lastRebindAttemptMs, nowMs = SystemClock.elapsedRealtime())) return@synchronized
+        if (recoveryTask != null || activeService != null || !_accessGrantedFlow.value) return
+        val delayMs = NotificationRebindPolicy.nextDelayMs(
+            recoveryAttempts, lastRebindAttemptMs, SystemClock.elapsedRealtime(),
+        ) ?: return
+        scheduleRecovery(delayMs) {
+            _accessGrantedFlow.value = isAccessGranted(app)
+            if (_accessGrantedFlow.value && activeService == null) {
+                recoveryAttempts++
                 lastRebindAttemptMs = SystemClock.elapsedRealtime()
                 val component = ComponentName(app, OpalNotificationListenerService::class.java)
                 runCatching { NotificationListenerService.requestRebind(component) }
-                    .onSuccess { OpalLogStore.i("Notifications", "listener_rebind_requested") }
-                    .onFailure { OpalLogStore.w("Notifications", "listener_rebind_failed type=${it.javaClass.simpleName}") }
+                    .onSuccess { OpalLogStore.i("Notifications", "listener_rebind_requested attempt=$recoveryAttempts") }
+                    .onFailure { OpalLogStore.w("Notifications", "listener_rebind_failed attempt=$recoveryAttempts type=${it.javaClass.simpleName}") }
+                scheduleRecovery(NotificationRebindPolicy.CONNECTION_TIMEOUT_MS) {
+                    _accessGrantedFlow.value = isAccessGranted(app)
+                    if (activeService == null && _accessGrantedFlow.value) {
+                        OpalLogStore.w("Notifications", "listener_connect_timeout attempt=$recoveryAttempts")
+                        requestRebindIfNeeded(app)
+                    }
+                }
             }
-        }, 1_500L)
+        }
     }
 
-    fun bindService(service: OpalNotificationListenerService?) {
+    @Synchronized
+    fun bindService(service: OpalNotificationListenerService) {
         activeService = service
-        _listenerConnectedFlow.value = service != null
-        if (service != null) {
-            _accessGrantedFlow.value = true
-        }
-        if (service == null) {
-            _bannerFlow.value = null
-        }
+        _listenerConnectedFlow.value = true
+        _accessGrantedFlow.value = true
+        cancelRecovery()
+        recoveryAttempts = 0
+        publishConnectionState()
+        OpalLogStore.i("Notifications", "listener_connected")
+    }
+
+    @Synchronized
+    fun unbindService(service: OpalNotificationListenerService, reason: String): Boolean {
+        if (activeService !== service) return false
+        activeService = null
+        _listenerConnectedFlow.value = false
+        _bannerFlow.value = null
+        OpalLogStore.i("Notifications", "listener_disconnected reason=$reason")
+        refreshAccessState(service.applicationContext)
+        return true
+    }
+
+    @Synchronized
+    fun retryConnection(ctx: Context) {
+        if (recoveryTask == null && activeService == null) recoveryAttempts = 0
+        refreshAccessState(ctx)
     }
 
     fun updateAll(items: List<DesktopNotificationItem>) {
@@ -374,10 +425,18 @@ object OpalNotificationStore {
         }
     }
 
+    @Synchronized
     fun refreshAccessState(ctx: Context): Boolean {
         val granted = isAccessGranted(ctx)
+        if (granted != _accessGrantedFlow.value) recoveryAttempts = 0
         _accessGrantedFlow.value = granted
-        if (granted && !_listenerConnectedFlow.value) requestRebindIfNeeded(ctx)
+        if (!granted) {
+            cancelRecovery()
+            recoveryAttempts = 0
+            if (_notificationsFlow.value.isNotEmpty()) updateAll(emptyList())
+            _bannerFlow.value = null
+        } else if (activeService == null) requestRebindIfNeeded(ctx)
+        publishConnectionState()
         return granted
     }
 

@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -34,21 +35,22 @@ class OpalNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onListenerDisconnected() {
-        OpalMediaSessionMonitor.stop()
         replyTargets.clear()
         actionTargets.clear()
-        OpalCallControlBridge.clearCallNotifications(applicationContext)
-        OpalNotificationStore.bindService(null)
+        if (OpalNotificationStore.unbindService(this, "callback")) {
+            OpalMediaSessionMonitor.stop()
+            OpalCallControlBridge.clearCallNotifications(applicationContext)
+        }
         super.onListenerDisconnected()
-        OpalNotificationStore.refreshAccessState(applicationContext)
     }
 
     override fun onDestroy() {
-        OpalMediaSessionMonitor.stop()
         replyTargets.clear()
         actionTargets.clear()
-        OpalCallControlBridge.clearCallNotifications(applicationContext)
-        OpalNotificationStore.bindService(null)
+        if (OpalNotificationStore.unbindService(this, "destroy")) {
+            OpalMediaSessionMonitor.stop()
+            OpalCallControlBridge.clearCallNotifications(applicationContext)
+        }
         super.onDestroy()
     }
 
@@ -81,7 +83,9 @@ class OpalNotificationListenerService : NotificationListenerService() {
     }
 
     fun syncActiveNotifications() {
-        val active = runCatching { activeNotifications }.getOrNull() ?: return
+        val active = runCatching { activeNotifications }
+            .onFailure { OpalLogStore.w("Notifications", "snapshot_failed type=${it.javaClass.simpleName}") }
+            .getOrNull() ?: return
         val seenKeys = HashSet<String>(active.size)
         var sawCallNotification = false
         val items = active.mapNotNull { sbn ->
@@ -100,6 +104,7 @@ class OpalNotificationListenerService : NotificationListenerService() {
         replyTargets.keys.retainAll(seenKeys)
         actionTargets.keys.retainAll(seenKeys)
         OpalNotificationStore.updateAll(items)
+        OpalLogStore.i("Notifications", "snapshot_synced active=${active.size} accepted=${items.size} filtered=${active.size - items.size}")
     }
 
     fun cancelNotificationSafely(key: String) {
