@@ -620,11 +620,13 @@ internal fun CastHomeActivity.buildContent() {
         showText = false
         isChecked = usbOn
         contentDescription = getString(R.string.home_usb_toggle_title)
-        thumbTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
-        trackTintList = android.content.res.ColorStateList(
-            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-            intArrayOf(pal.accent, pal.borderStrong),
-        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            thumbTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+            trackTintList = android.content.res.ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(pal.accent, pal.borderStrong),
+            )
+        }
         minHeight = dp(48)
         setOnCheckedChangeListener { _, checked ->
             ReceiverPrefs.setUsbTetherEnabled(this@buildContent, checked)
