@@ -22,6 +22,8 @@ data class SavedTaskLayoutPreset(
     val name: String,
     val createdAtMs: Long,
     val windows: List<SavedLayoutWindow>,
+    val sourceSlot: Int? = null,
+    val snapshot: WorkspaceSnapshot = WorkspaceSnapshot(WorkspaceLaunchMode.DESKTOP, windows, savedAtMs = createdAtMs),
 )
 
 internal object TaskLayoutPresetCodec {
@@ -91,7 +93,8 @@ internal object TaskLayoutPresetCodec {
     }
 
     fun fromJson(raw: String?): List<SavedTaskLayoutPreset> {
-        if (raw.isNullOrBlank()) return emptyList()
+        if (raw.isNullOrBlank() || raw.length > WorkspaceMemoryCodec.MAX_BYTES || !StageTemplateJson(raw).valid())
+            return emptyList()
         return try {
             val root = MiniJson.parseObject(raw) ?: return emptyList()
             val arr = root.arr("presets") ?: return emptyList()
@@ -99,9 +102,11 @@ internal object TaskLayoutPresetCodec {
             for (item in arr) {
                 val po = item as? Map<*, *> ?: continue
                 val id = po.str("id", "").trim()
-                if (id.isEmpty()) continue
-                val windows = ProfileConfigCodec.parseSavedLayoutJsonArray(po.arr("windows"))
-                if (windows.isEmpty()) continue
+                if (id.length !in 1..128 || out.any { it.id == id }) continue
+                val rawWindows = po.arr("windows") ?: continue
+                if (rawWindows.size !in 1..StageWorkspaceCodec.MAX_WINDOWS) continue
+                val windows = ProfileConfigCodec.parseSavedLayoutJsonArray(rawWindows)
+                if (windows.size != rawWindows.size) continue
                 val name = po.str("name", "").trim().take(MAX_NAME_LEN)
                     .ifEmpty { buildDefaultPresetName(windows) { pkg, _ -> pkg.substringAfterLast('.') } }
                 out.add(
