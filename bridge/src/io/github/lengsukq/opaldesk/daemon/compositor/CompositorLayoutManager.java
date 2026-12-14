@@ -65,7 +65,8 @@ final class CompositorLayoutManager {
     int responsiveWorkspaceDpiLocked() {
         int w = config.getCanvasWidth();
         int h = config.getCanvasHeight();
-        int dpi = config.getCanvasDpi();
+        int dpi = config.getCanvasAppBaseDpi();
+        if (config.usesNativeLocalAppDensity()) return dpi;
         IntRect max = WindowSnapGeometry.computeSnapFrame(
                 WindowContract.PRES_MAXIMIZED, w, h, dpi,
                 config.getDockReservedBottomDp(), config.getTopBarReservedDp(),
