@@ -38,6 +38,16 @@ public final class AndroidDisplayDriver
                 String name, int width, int height, int dpi, int flags, float refreshRate, Surface surface);
     }
 
+    public void reconcileTaskInsetLocations() {
+        taskLocalStatusInset.reconcileTaskLocations();
+        taskApi.logWatchedHostTasks();
+    }
+
+    @Override
+    public void watchHostTaskAfterClose(String pkg, int userId) {
+        taskApi.watchHostTaskAfterClose(pkg, userId);
+    }
+
     @Override
     public boolean detachVirtualDisplaySurface(Object handle) {
         if (!(handle instanceof VirtualDisplay)) return false;
@@ -135,6 +145,7 @@ public final class AndroidDisplayDriver
     }
 
     public void shutdown() {
+        taskApi.shutdownDisplayDiagnostics();
         taskLocalStatusInset.detachAll();
         ownedDisplayWidths.clear();
         trustedByDisplayId.clear();
@@ -380,6 +391,7 @@ public final class AndroidDisplayDriver
                 ? existingTaskId
                 : (candidate != null ? candidate.taskId : -1);
         int candidateDisplayId = (candidate != null) ? candidate.displayId : -1;
+        taskApi.logTaskBeforeLaunch(candidateTid, pkg, safeUserId);
         String preCleanReason = (candidate != null) ? candidate.cleanLaunchReason : null;
         boolean cleanedBeforeLaunch = false;
         if (TaskLaunchPolicy.shouldCleanLaunchBeforeReparent(
@@ -549,6 +561,7 @@ public final class AndroidDisplayDriver
                 && Boolean.TRUE.equals(trustedByDisplayId.get(displayId))) {
             taskLocalStatusInset.reconcile(displayId, taskId, width);
         }
+        taskApi.scheduleDisplayConfigSample(displayId, "after_launch");
     }
 
     /**
@@ -646,6 +659,31 @@ public final class AndroidDisplayDriver
     @Override
     public void removeTask(int taskId) {
         taskApi.removeTask(taskId);
+    }
+
+    @Override
+    public boolean removeTaskOnOwnedDisplay(int taskId, int expectedDisplayId) {
+        if (expectedDisplayId <= 0 || inspectTaskDisplayId(taskId) != expectedDisplayId) {
+            System.out.println("OPALDESK_TASK_CLOSE_SKIP_UNOWNED tid=" + taskId + " expected=" + expectedDisplayId);
+            return false;
+        }
+        return taskApi.removeTask(taskId);
+    }
+
+    @Override
+    public boolean hasHostTask(String pkg, int userId) {
+        return taskApi.findExactTaskOnDisplay(0, pkg, userId) > 0;
+    }
+
+    @Override
+    public void prepareDisplayRelease(int displayId) {
+        taskApi.logDisplayTaskConfigurations(displayId, "before_release");
+        taskLocalStatusInset.detach(displayId);
+    }
+
+    @Override
+    public void onTaskReturnedToHost(int taskId, String pkg, int userId) {
+        taskApi.logHostTaskConfiguration(taskId, pkg, userId);
     }
 
     @Override
