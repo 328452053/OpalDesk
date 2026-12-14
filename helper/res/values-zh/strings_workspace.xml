@@ -258,6 +258,11 @@
     <string name="notif_enable_desc">授予 OpalDesk「通知使用权」后，微信、短信等手机应用通知将实时同步到 DeX 桌面，点击可直接打开窗口。</string>
     <string name="notif_enable_btn">去开启通知使用权</string>
     <string name="notif_empty_title">暂无未读通知</string>
+    <string name="notif_connecting">正在连接通知服务…</string>
+    <string name="notif_disconnected">通知服务未连接</string>
+    <string name="notif_disconnected_desc">已授予通知使用权，但系统监听服务尚未连接。可重试连接或检查通知使用权设置。</string>
+    <string name="notif_retry">重新连接</string>
+    <string name="notif_access_settings">通知使用权设置</string>
     <string name="notif_empty_sub">手机收到新消息时会自动显示在这里</string>
     <string name="workspace_trackpad_closed">已关闭手机触控板</string>
     <string name="workspace_trackpad_opened">已在手机屏幕显示触控板</string>

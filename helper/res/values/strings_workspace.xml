@@ -258,6 +258,11 @@
     <string name="notif_enable_desc">Grant OpalDesk Notification Access to mirror phone notifications to DeX and open apps on tap.</string>
     <string name="notif_enable_btn">Grant Notification Access</string>
     <string name="notif_empty_title">No Unread Notifications</string>
+    <string name="notif_connecting">Connecting notification service…</string>
+    <string name="notif_disconnected">Notification service disconnected</string>
+    <string name="notif_disconnected_desc">Notification access is granted, but the system listener has not connected. Retry or check notification access settings.</string>
+    <string name="notif_retry">Reconnect</string>
+    <string name="notif_access_settings">Notification access settings</string>
     <string name="notif_empty_sub">New phone messages will appear here automatically</string>
     <string name="workspace_trackpad_closed">Phone trackpad closed</string>
     <string name="workspace_trackpad_opened">Phone trackpad opened</string>
