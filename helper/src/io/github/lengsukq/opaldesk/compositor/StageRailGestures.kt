@@ -12,10 +12,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.unit.dp
 import io.github.lengsukq.opaldesk.prefs.StageRailPosition
 import io.github.lengsukq.opaldesk.ui.ShortcutPressDecision
 import io.github.lengsukq.opaldesk.ui.ShortcutPressPolicy
+
+/** Reject the transparent corners of a turned image, but keep the whole tile tappable.
+ * Invert the actual Compose transform at DOWN only. Clipping still belongs to the scroll viewport. */
+internal fun LayoutCoordinates.stagePreviewAt(point: Offset): Rect? {
+    if (!isAttached) return null
+    val local = localPositionOf(findRootCoordinates(), point)
+    if (!(local.x >= 0f && local.x < size.width && local.y >= 0f && local.y < size.height)) return null
+    return boundsInRoot()
+}
 
 /** Only the visible preview at DOWN owns a drag. Never promote a swipe crossing into it later. */
 internal class StageTilePress(
@@ -24,8 +36,14 @@ internal class StageTilePress(
     private val canDrag = preview?.contains(down) == true
     private val slop = if (mouse) minOf(touchSlop, mouseSlop) else touchSlop
 
-    fun classify(point: Offset, pressed: Boolean, consumed: Boolean, multiple: Boolean) =
-        ShortcutPressPolicy.classify(pressed, consumed, (point - down).getDistance(), slop, canDrag, multiple)
+    fun classify(point: Offset, pressed: Boolean, consumed: Boolean, multiple: Boolean): ShortcutPressDecision {
+        val distance = (point - down).getDistance()
+        val result = ShortcutPressPolicy.classify(pressed, consumed, distance, slop, canDrag, multiple)
+        // Foundation claims an axis-aligned swipe on the exact slop boundary. Do not lose
+        // the preview's first drag event to its scroll parent when a MOVE lands on that pixel.
+        return if (result == ShortcutPressDecision.WAIT && canDrag && distance >= slop && distance > 0f)
+            ShortcutPressDecision.DRAG else result
+    }
 }
 
 internal sealed interface StageRailDrop {
@@ -61,7 +79,7 @@ internal fun stageRailDrop(
 @Composable
 internal fun Modifier.stageTileGesture(
     id: Int, enabled: Boolean, edge: StageRailPosition, activeId: Int, canvas: Rect, scroll: ScrollState,
-    origin: () -> Offset, preview: () -> Rect?, onTap: () -> Unit, onMenu: (Offset) -> Unit,
+    origin: () -> Offset, previewAt: (Offset) -> Rect?, onTap: () -> Unit, onMenu: (Offset) -> Unit,
     onDrag: (Offset?) -> Unit, onDrop: (Offset) -> Unit,
 ): Modifier {
     if (!enabled) return this
@@ -90,7 +108,7 @@ internal fun Modifier.stageTileGesture(
                 return@awaitEachGesture
             }
             if (buttons.isTertiaryPressed || buttons.isBackPressed || buttons.isForwardPressed) return@awaitEachGesture
-            val press = StageTilePress(start, preview(), viewConfiguration.touchSlop, down.type == PointerType.Mouse, 4.dp.toPx())
+            val press = StageTilePress(start, previewAt(start), viewConfiguration.touchSlop, down.type == PointerType.Mouse, 4.dp.toPx())
             val initialScroll = scroll.value
             var point = start
             val decision = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {

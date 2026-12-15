@@ -67,11 +67,17 @@ internal data class StageRailPlan(
                 large -> 132f
                 else -> StageWorkspaceLayout.railWidthDp(width, scale, small, left, right).coerceAtLeast(84f)
             }.coerceAtMost((w - 12f).coerceAtLeast(48f))
-            val railHeight = when {
+            val baseHeight = when {
                 small -> StageWorkspaceLayout.TOP_RAIL_HEIGHT_DP - 12f
                 large -> 108f
                 else -> 96f
-            }.coerceAtMost((h - 12f).coerceAtLeast(48f))
+            }
+            // Side rails can spend vertical room on tall captures without widening the rail
+            // or reducing the work area. Keep short screens dense and reserve room for tools.
+            val railHeight = (if (horizontal) baseHeight else {
+                val fourSlots = (h - 112f) / 4f
+                maxOf(baseHeight, minOf(railWidth * 1.7f, fourSlots))
+            }).coerceAtMost((h - 12f).coerceAtLeast(48f))
             val reservation = if (horizontal) railHeight + 4f else railWidth
             fun area(reserved: Float) = StageWorkspaceLayout.workArea(width, height, scale, reserved,
                 edge == StageRailPosition.RIGHT, left, right, top, bottom, horizontal, edge == StageRailPosition.BOTTOM)

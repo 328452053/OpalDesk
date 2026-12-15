@@ -26,10 +26,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
@@ -63,7 +65,7 @@ internal fun Modifier.stageRailGlass(lowMemory: Boolean): Modifier {
 @Composable
 internal fun StagePreviewTile(
     rail: StageRailPlan, group: StageTaskGroup, label: String, members: List<CompositorWindow>, previews: Map<Int, Bitmap>,
-    highlighted: Boolean, dragging: Boolean, modifier: Modifier, previewModifier: Modifier,
+    highlighted: Boolean, dragging: Boolean, lowMemory: Boolean, modifier: Modifier, previewModifier: Modifier,
 ) {
     val motion = LocalDesktopChromeAppearance.current
     val interactions = remember { MutableInteractionSource() }
@@ -99,18 +101,18 @@ internal fun StagePreviewTile(
         }
     }
     val layout = remember(rail, ratios) { StageRailTileLayout.resolve(rail, ratios) }
+    val effects = !lowMemory && motion.speed > 0 && motion.glass > 0
+    val compactBadge = layout.widthDp < 66f
+    val showBadge = !compactBadge || LocalDensity.current.fontScale <= 1.1f
+    val tilt = if (effects && shots.firstOrNull() != null) layout.tiltDegrees(rail) else 0f
     val tint = when {
         highlighted -> accent.copy(alpha = .22f)
         over || focused -> ink.copy(alpha = .09f)
         else -> Color.Transparent
     }
     Column(modifier.size(layout.widthDp.dp, layout.heightDp.dp).hoverable(interactions)
-        .focusable(interactionSource = interactions).graphicsLayer {
-        alpha = opacity
-        scaleX = 1f + .025f * lift
-        scaleY = scaleX
-        translationY = -1.dp.toPx() * lift
-    }.background(tint, shape).then(if (highlighted) Modifier.border(1.dp, accent, shape) else Modifier),
+        .focusable(interactionSource = interactions).graphicsLayer { alpha = opacity }
+        .background(tint, shape).then(if (highlighted) Modifier.border(1.dp, accent, shape) else Modifier),
         horizontalAlignment = Alignment.CenterHorizontally) {
         // No fixed-width gray frame behind a portrait image. Only the visible art starts a drag.
         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
@@ -121,7 +123,11 @@ internal fun StagePreviewTile(
                     else OpalGlyphIcon(ChromeGlyph.STAGE_MANAGER, size = 23.dp)
                 }
             } else {
-                Row(previewModifier.size(layout.previewWidthDp.dp, layout.previewHeightDp.dp),
+                // Only the cached art turns. Captions, hit targets, scroll and live surfaces stay level.
+                val art = Modifier.size(layout.previewWidthDp.dp, layout.previewHeightDp.dp)
+                    .stagePreviewDepth(rail.horizontal, tilt) { lift }
+                    .then(previewModifier)
+                Row(art,
                     horizontalArrangement = Arrangement.spacedBy(StageRailTileLayout.GAP_DP.dp)) {
                     StageThumbnail(primary, shots.first(), Modifier.weight(layout.primaryWeight).fillMaxHeight())
                     if (shown.size > 1) {
@@ -139,8 +145,8 @@ internal fun StagePreviewTile(
         Row(Modifier.fillMaxWidth().height(layout.captionDp.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally)) {
-            if (icon != null && shots.firstOrNull() != null && (label.length <= 2 || layout.widthDp >= 66f)) {
-                DesktopStyledAppIcon(icon, null, Modifier.size(14.dp), preserveProfileBadge = primary?.isSecondaryProfile == true)
+            if (showBadge && icon != null && shots.firstOrNull() != null) {
+                StageGroupBadge(icon, primary?.isSecondaryProfile == true, compact = compactBadge)
             }
             OpalText(label, Modifier.weight(1f, fill = false), color = if (highlighted) accent else ink,
                 fontWeight = FontWeight.Medium, fontSize = 11.sp, maxLines = 1, lineHeight = 14.sp)
@@ -148,10 +154,40 @@ internal fun StagePreviewTile(
     }
 }
 
+/** Keep the near edge inside the measured slot as the card unfolds on hover, focus or drop. */
+private fun Modifier.stagePreviewDepth(horizontal: Boolean, degrees: Float, lift: () -> Float): Modifier {
+    if (degrees == 0f) return this
+    return graphicsLayer {
+        val rest = (1f - lift()).coerceIn(0f, 1f)
+        val angle = degrees * rest
+        val axis = if (horizontal) size.height else size.width
+        // Tie the camera to the projected axis, not screen dpi. At the maximum yaw
+        // this leaves the near edge just inside the slot with the 6% resting inset.
+        cameraDistance = (axis / 22f).coerceAtLeast(2f)
+        if (horizontal) rotationX = angle else rotationY = angle
+        scaleX = 1f - .06f * rest
+        scaleY = scaleX
+    }
+}
+
+@Composable
+private fun StageGroupBadge(icon: ImageBitmap, secondary: Boolean, compact: Boolean) {
+    val shape = RoundedCornerShape(32)
+    val diameter = if (compact) 16.dp else 20.dp
+    Box(Modifier.size(diameter).background(OpalPalette.GlassSurface, shape)
+        .border(.5.dp, OpalPalette.BorderHairline, shape), contentAlignment = Alignment.Center) {
+        DesktopStyledAppIcon(icon, null, Modifier.size(diameter - 2.dp), preserveProfileBadge = secondary)
+    }
+}
+
 @Composable
 private fun StageThumbnail(win: CompositorWindow, bitmap: Bitmap?, modifier: Modifier) {
     if (bitmap != null && !bitmap.isRecycled) {
-        Image(bitmap.asImageBitmap(), null, modifier, contentScale = ContentScale.Fit)
+        val card = RoundedCornerShape(12)
+        val colors = LocalOpalColors.current
+        val rim = remember(colors) { Brush.linearGradient(listOf(colors.glassRimTop, colors.glassRimBottom)) }
+        Image(bitmap.asImageBitmap(), null, modifier.clip(card).border(.65.dp, rim, card),
+            contentScale = ContentScale.Fit)
     } else {
         val app = rememberCatalogAppIcon(win.pkg, win.userId, win.profileType)
         Box(modifier, contentAlignment = Alignment.Center) {
@@ -177,11 +213,14 @@ internal fun StageRailAction(
         active -> 1.045f
         else -> 1f
     }, (if (pressed) DesktopMotionStyle.PRESS else DesktopMotionStyle.RELEASE).spec(motion), label = "stageRailAction")
-    val tint = OpalPalette.AccentBlue
-    val cyan = OpalPalette.AccentCyan
-    val film = remember(tint, cyan, active) {
-        Brush.linearGradient(listOf(cyan.copy(alpha = if (active) .32f else .16f),
-            tint.copy(alpha = if (active) .29f else .12f)))
+    // New group is the primary action. The adjacent overflow is always available but quieter.
+    val colors = LocalOpalColors.current
+    val tint = if (manage && !active) colors.textSecondary else colors.accentBlue
+    val shape = RoundedCornerShape(38)
+    val film = remember(colors, active, manage) {
+        val tintAmount = when { active -> .27f; manage -> .05f; else -> .15f }
+        Brush.linearGradient(listOf(colors.glassSpecularTop,
+            colors.accentCyan.copy(alpha = tintAmount * .65f), tint.copy(alpha = tintAmount)))
     }
     Box(modifier.pointerHoverIcon(PointerIcon.Hand)
         .semantics { contentDescription = description }
@@ -191,7 +230,8 @@ internal fun StageRailAction(
             scaleY = scale
             alpha = if (enabled) 1f else .48f
         }, contentAlignment = Alignment.Center) {
-        Box(Modifier.fillMaxSize(.84f).background(film, RoundedCornerShape(35)), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize(.82f).background(film, shape)
+            .border(.75.dp, OpalPalette.LiquidGlassRim, shape), contentAlignment = Alignment.Center) {
             Canvas(Modifier.fillMaxSize(.59f)) {
                 val unit = size.minDimension / 24f
                 if (manage) {

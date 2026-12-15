@@ -36,6 +36,45 @@ class StageRailTileLayoutTest {
             stack.stackWeight * stack.stackHeights.sum(), .001f)
     }
 
+    @Test fun tallScreensSpendVerticalRoomOnPortraitAppsWithoutWideningTheRail() {
+        val edge = StageRailPosition.LEFT
+        val long = plan(411, 914, edge)
+        val short = plan(411, 390, edge)
+        val portrait = StageRailTileLayout.resolve(long, listOf(.5f))
+        val compact = StageRailTileLayout.resolve(short, listOf(.5f))
+        val wide = StageRailTileLayout.resolve(long, listOf(1.8f))
+        val deferred = StageRailTileLayout.resolve(long, emptyList())
+        assertEquals(long.depthDp, short.depthDp, .001f)
+        assertEquals(long.workArea?.left, short.workArea?.left)
+        assertTrue(portrait.previewHeightDp > compact.previewHeightDp * 2)
+        assertTrue(wide.heightDp < portrait.heightDp)
+        assertEquals(.5f, portrait.previewWidthDp / portrait.previewHeightDp, .001f)
+        assertEquals(36f + deferred.captionDp, deferred.heightDp, .001f)
+        for (tile in listOf(portrait, compact, wide, deferred)) {
+            assertEquals(26f, tile.captionDp, .001f)
+            assertTrue(tile.heightDp >= 48f)
+        }
+    }
+
+    @Test fun singlePreviewsFaceInwardButSmallCapturesAndGroupMosaicsRemainFlat() {
+        fun angle(edge: StageRailPosition, ratios: List<Float>): Float {
+            val rail = plan(1280, 800, edge)
+            return StageRailTileLayout.resolve(rail, ratios).tiltDegrees(rail)
+        }
+        val square = listOf(1f)
+        val left = angle(StageRailPosition.LEFT, square)
+        val top = angle(StageRailPosition.TOP, square)
+        assertTrue(left > 0f && top < 0f && -top < left)
+        assertEquals(-left, angle(StageRailPosition.RIGHT, square), .001f)
+        assertEquals(-top, angle(StageRailPosition.BOTTOM, square), .001f)
+        for (edge in StageRailPosition.entries) {
+            assertEquals(0f, angle(edge, listOf(1f, 1f)), .001f)
+            assertEquals(0f, angle(edge, listOf(1f, 1f, .4f)), .001f)
+        }
+        val phone = plan()
+        assertEquals(0f, StageRailTileLayout.resolve(phone, listOf(.45f)).tiltDegrees(phone), .001f)
+    }
+
     @Test fun tinyPaneTabletAndSideRailsKeepBoundedHitAreasAndStableFallbacks() {
         for ((w, h) in listOf(100 to 58, 411 to 914, 900 to 600, 1600 to 1080)) {
             for (edge in StageRailPosition.entries) {

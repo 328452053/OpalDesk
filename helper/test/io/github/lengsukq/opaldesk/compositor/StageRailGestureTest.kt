@@ -37,6 +37,17 @@ class StageRailGestureTest {
         assertEquals(DRAG, finger.classify(preview.center + Offset(-30f, 0f), true, false, false))
     }
 
+    @Test fun exactFoundationSlopBelongsToThePreviewButNeverStealsCaptionScrolling() {
+        for (delta in listOf(Offset(10f, 0f), Offset(0f, -10f))) {
+            val start = preview.center
+            assertEquals(DRAG, press(start).classify(start + delta, true, false, false))
+            assertEquals(WAIT, press(start).classify(start + delta * .99f, true, false, false))
+            assertEquals(WAIT, press(caption).classify(caption + delta, true, false, false))
+            assertEquals(CANCEL, press(start).classify(start + delta, true, true, false))
+            assertEquals(CANCEL, press(start).classify(start + delta, true, false, true))
+        }
+    }
+
     @Test fun unmeasuredHandleChildCancellationAndSecondPointerCannotDispatch() {
         val touch = press(preview.center)
         assertEquals(CANCEL, press(preview.center, handle = null).classify(caption, true, false, false))

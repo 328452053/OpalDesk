@@ -241,7 +241,7 @@ internal fun StageTaskRail(ui: WorkspaceUiState, scene: CompositorScene, connect
                         }
                         .pointerHoverIcon(PointerIcon.Hand)
                         .stageTileGesture(group.id, enabled, rail.edge, state.activeId, canvas, scroll,
-                            origin = { origin }, preview = { preview?.takeIf { it.isAttached }?.boundsInRoot() },
+                            origin = { origin }, previewAt = { point -> preview?.stagePreviewAt(point) },
                             onTap = ::activate, onMenu = ::showMenu,
                             onDrag = { position ->
                                 if (position == null) {
@@ -260,7 +260,7 @@ internal fun StageTaskRail(ui: WorkspaceUiState, scene: CompositorScene, connect
                             }, onDrop = ::drop)
                     StagePreviewTile(rail, group, name, members, livePreviews,
                         highlighted = hovered || ui.stage.menuGroupId == group.id || ui.stage.switchRequest?.groupId == group.id,
-                        dragging = draggingId == group.id, modifier = tile,
+                        dragging = draggingId == group.id, lowMemory = scene.memoryPressure >= 2, modifier = tile,
                         previewModifier = Modifier.onGloballyPositioned { preview = it })
                 }
             }

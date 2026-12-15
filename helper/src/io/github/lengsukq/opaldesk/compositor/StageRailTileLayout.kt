@@ -21,6 +21,19 @@ internal data class StageRailTileLayout(
     val previewWidthDp: Float, val previewHeightDp: Float,
     val primaryWeight: Float, val stackWeight: Float, val stackHeights: List<Float>,
 ) {
+    /** Only a solitary, legible screenshot turns towards the canvas. Never distort a group mosaic. */
+    fun tiltDegrees(rail: StageRailPlan): Float {
+        val shortEdge = minOf(previewWidthDp, previewHeightDp)
+        if (stackHeights.isNotEmpty() || shortEdge < 22f) return 0f
+        val amount = ((shortEdge - 18f) / 14f).coerceIn(0f, 1f)
+        return amount * when {
+            rail.bottom -> 15f
+            rail.horizontal -> -15f
+            rail.right -> -22f
+            else -> 22f
+        }
+    }
+
     companion object {
         const val GAP_DP = 2f
         private const val TOUCH_DP = 48f
@@ -30,7 +43,7 @@ internal data class StageRailTileLayout(
             val maxWidth = (rail.widthDp - 12f).coerceAtLeast(TOUCH_DP)
             val height = (rail.heightDp - 12f).coerceAtLeast(TOUCH_DP)
             val caption = minOf(CAPTION_DP, height / 2f)
-            val available = height - caption
+            val available = if (aspects.isEmpty() && !rail.horizontal) minOf(36f, height - caption) else height - caption
             // Extremely tall/narrow captures still fit inside the handle via ContentScale.Fit.
             val ratios = aspects.take(3).map { ratio ->
                 ratio.takeIf { it > 0f && it.isFinite() }?.coerceIn(.25f, 4f) ?: 1f
@@ -47,7 +60,9 @@ internal data class StageRailTileLayout(
             val previewWidth = (left + gap + right).coerceAtMost(maxWidth)
             // Keep the column rail aligned. A horizontal rail can mix narrow and wide groups.
             val width = if (rail.horizontal) round(previewWidth).coerceIn(TOUCH_DP, maxWidth) else maxWidth
-            return StageRailTileLayout(width, height, caption, minOf(width, previewWidth),
+            // Side rails should not reserve a tall phone slot for a wide app or a group mosaic.
+            val tileHeight = if (rail.horizontal) height else (previewHeight + caption).coerceIn(TOUCH_DP, height)
+            return StageRailTileLayout(width, tileHeight, caption, minOf(width, previewWidth),
                 previewHeight, left, right, stack)
         }
     }
