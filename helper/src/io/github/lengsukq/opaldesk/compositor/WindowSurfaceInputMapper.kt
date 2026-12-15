@@ -312,8 +312,15 @@ internal fun handleGenericMotionForWindow(
         ) {
             return false
         }
+        val btnCode = extractMouseButtonCode(ev.actionButton, ev.buttonState)
+        if (isMouseMotionEvent(ev) && hoverInputState.mappedMouseContact.consumeButtonEdge(
+                masked, ev.deviceId, ev.downTime, btnCode,
+            ) { rule ->
+                if (!win.focused) onFocusRequested()
+                executeWindowMouseBinding(rule, win, btnCode, ev.metaState)
+            }
+        ) return true
         if (masked == MotionEvent.ACTION_BUTTON_PRESS) {
-            val btnCode = extractMouseButtonCode(ev.actionButton, ev.buttonState)
             // Primary DOWN is already focused by the daemon before injection. A second
             // asynchronous focus operation here can reorder the Compose hit path.
             if (!win.focused && btnCode != MotionEvent.BUTTON_PRIMARY) onFocusRequested()
@@ -324,13 +331,7 @@ internal fun handleGenericMotionForWindow(
                     androidMetaState = ev.metaState,
                 )
                 if (matched != null) {
-                    LocalInputBindingExecutor.execute(
-                        actionId = matched.actionId,
-                        targetWindow = win,
-                        triggerType = InputBindingRule.TRIGGER_MOUSE,
-                        code = btnCode,
-                        metaMask = normalizeAndroidMetaState(ev.metaState),
-                    )
+                    executeWindowMouseBinding(matched, win, btnCode, ev.metaState)
                     return true
                 }
             }
@@ -367,6 +368,10 @@ internal fun handleGenericMotionForWindow(
     return false
 }
 
+private fun executeWindowMouseBinding(rule: InputBindingRule, win: CompositorWindow, button: Int, metaState: Int) {
+    LocalInputBindingExecutor.execute(rule.actionId, win, InputBindingRule.TRIGGER_MOUSE, button, normalizeAndroidMetaState(metaState))
+}
+
 internal fun flushStylusHoverExitIfActive(
     win: CompositorWindow,
     hoverInputState: WindowHoverInputState?,
@@ -393,6 +398,14 @@ internal fun flushStylusHoverExitIfActive(
         ys = floatArrayOf(snapshot.mappedY),
         pressures = floatArrayOf(0f),
     )
+}
+
+private fun WindowHoverInputState.consumeMappedMouseContact(event: MotionEvent): Boolean {
+    if (!isMouseMotionEvent(event) || io.github.lengsukq.opaldesk.external.AirMouseDispatchScope.secondary) return false
+    val bindingAtDown = if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+        findWindowMouseContactBinding(BridgeClient.inputBindingsFlow.value, event.buttonState, event.metaState)
+    } else null
+    return mappedMouseContact.consumeTouch(event.actionMasked, event.deviceId, event.downTime, bindingAtDown)
 }
 
 internal fun forwardMotionEventToWindow(
@@ -427,22 +440,7 @@ internal fun forwardMotionEventToWindow(
             return false
         }
     }
-    if (isMouseMotionEvent(ev) && !io.github.lengsukq.opaldesk.external.AirMouseDispatchScope.secondary) {
-        val nonPrimaryButtons = ev.buttonState and MotionEvent.BUTTON_PRIMARY.inv()
-        if (nonPrimaryButtons != 0 &&
-            (masked == MotionEvent.ACTION_DOWN || masked == MotionEvent.ACTION_POINTER_DOWN)
-        ) {
-            val matched = findMatchingMouseBinding(
-                rules = BridgeClient.inputBindingsFlow.value,
-                buttonCode = nonPrimaryButtons,
-                androidMetaState = ev.metaState,
-            )
-            if (matched != null) {
-                // Suppress raw app injection; ACTION_BUTTON_PRESS dispatches the bound action cleanly.
-                return true
-            }
-        }
-    }
+    if (hoverInputState?.consumeMappedMouseContact(ev) == true) return true
     if (masked == MotionEvent.ACTION_DOWN) {
         WindowSmoothScrollDispatcher.cancelWindow(win.windowId)
     }
