@@ -61,6 +61,21 @@ class WorkspaceReplayTest {
             .put("taskId", -1).put("taskVerified", false)))
     }
 
+    @Test fun authoritativeExitSceneIncludesMinimizedWindowsAfterIdleDisplayRelease() {
+        val released = window().put("state", "MINIMIZED").put("displayId", -1)
+            .put("displayUniqueId", "").put("taskVerified", false)
+        val another = JSONObject(released.toString()).put("windowId", 34).put("taskId", 501)
+            .put("geometryInstanceSlot", 3)
+        val root = scene().put("windows", JSONArray().put(released).put(another))
+        val parsed = requireNotNull(read(root))
+        assertEquals(0, parsed.activeVdCount)
+        assertTrue(parsed.visibleWindows.isEmpty())
+        assertEquals(listOf(500, 501), parsed.windows.map { it.taskId })
+        assertTrue(parsed.windows.all { it.isMinimized && it.displayId == -1 && !it.taskVerified })
+        released.put("taskVerified", true)
+        assertNull(read(root)) // Keep the existing strict check for a contradictory live task.
+    }
+
     @Test fun exactProfileAndInstanceAndUniqueConfirmedTaskAreRequired() {
         val initial = active()
         val win = initial.windows.single()

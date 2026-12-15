@@ -37,6 +37,7 @@ import androidx.compose.ui.zIndex
 import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.prefs.DockPosition
+import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
 import io.github.lengsukq.opaldesk.ui.DesktopMotionStyle
 import io.github.lengsukq.opaldesk.ui.LocalDesktopChromeAppearance
 import io.github.lengsukq.opaldesk.ui.OpalPalette
@@ -308,6 +309,11 @@ internal fun BoxScope.WorkspaceUtilityModalsHost(
     // Exit DeX modal: lets user pick which of the 5 slots to save current config & layout into
     if (ui.showExitSlotModal) {
         val exitOwner = remember { ui.memory.binding }
+        val renderer = LocalDesktopRenderGrant.current
+        val origin = remember {
+            val profile = ProfileConfigStore.stateFlow.value
+            WorkspaceExitOrigin(renderer, profile.activeSlotId, profile.loadRevision, currentTargetKey, ui.memory.mode)
+        }
         val endsCast = remote.hasActiveDesktopCast && exitOwner?.grant?.remoteDisplayId == remote.desktopDisplayId
         io.github.lengsukq.opaldesk.ui.ExitSaveSlotModal(
             title = stringResource(R.string.workspace_exit_dex_title),
@@ -334,9 +340,7 @@ internal fun BoxScope.WorkspaceUtilityModalsHost(
                 if (!ui.savingOnExit) {
                     ui.savingOnExit = true
                     scope.launch {
-                        val saved = exitOwner?.let {
-                            WorkspaceMemoryExit.save(ctx, slotId, saveLayout, currentTargetKey, it)
-                        }
+                        val saved = WorkspaceMemoryExit.saveFromDesktop(ctx, slotId, saveLayout, ui.memory, origin)
                         ui.savingOnExit = false
                         if (saved == null) {
                             Toast.makeText(ctx, R.string.wm_failed, Toast.LENGTH_SHORT).show()
