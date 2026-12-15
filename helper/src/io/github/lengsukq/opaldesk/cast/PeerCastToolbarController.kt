@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -57,6 +58,8 @@ import io.github.lengsukq.opaldesk.ui.OpalTopPillDivider
 import io.github.lengsukq.opaldesk.ui.OpalTopPillIconButton
 import io.github.lengsukq.opaldesk.ui.liquidGlassSurface
 import io.github.lengsukq.opaldesk.window.CastDockPreferences
+import io.github.lengsukq.opaldesk.window.CastToolbarVisibility
+import io.github.lengsukq.opaldesk.window.castFullscreenActions
 
 @SuppressLint("ClickableViewAccessibility")
 @Composable
@@ -67,8 +70,10 @@ internal fun PeerCastViewerContent(
     connected: Boolean,
     videoW: Int,
     videoH: Int,
-    toolbarExpanded: Boolean,
+    toolbarMode: CastToolbarVisibility,
     toolbarHit: PeerToolbarHit,
+    localImmersive: Boolean,
+    onExitLocalFullscreen: () -> Unit,
     isMirrorMode: Boolean,
     remoteBlackout: Boolean,
     remoteFullscreenTitle: String,
@@ -110,7 +115,7 @@ internal fun PeerCastViewerContent(
     val context = LocalContext.current
     val preferences = remember(context) { CastDockPreferences(context) }
     val focus = LocalFocusManager.current
-    DisposableEffect(toolbarExpanded) { onDispose { toolbarHit.clear() } }
+    DisposableEffect(toolbarMode) { onDispose { toolbarHit.clear() } }
     var expandedSize by remember { mutableStateOf(IntSize.Zero) }
     var collapsedSize by remember { mutableStateOf(IntSize.Zero) }
 
@@ -235,7 +240,7 @@ internal fun PeerCastViewerContent(
         }
 
         // Unified Top-Center Liquid Frosted Glass remote control pill
-        if (toolbarExpanded) {
+        if (toolbarMode == CastToolbarVisibility.EXPANDED) {
             Column(
                 modifier = Modifier
                     .align(AbsoluteAlignment.TopLeft)
@@ -375,7 +380,7 @@ internal fun PeerCastViewerContent(
                     }
                 }
             }
-        } else {
+        } else if (toolbarMode == CastToolbarVisibility.COLLAPSED) {
             Row(
                 modifier = Modifier
                     .align(AbsoluteAlignment.TopLeft)
@@ -420,6 +425,35 @@ internal fun PeerCastViewerContent(
                     }
                 }
             }
+        }
+
+        val fullscreen = castFullscreenActions(toolbarMode, connected, localImmersive,
+            !isMirrorMode && remoteFullscreenTitle.isNotEmpty())
+        if (fullscreen.local || fullscreen.remoteApp) {
+            Row(
+                Modifier.align(Alignment.TopCenter).safeDrawingPadding().padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (fullscreen.local) {
+                    OpalTopPillChip(label = stringResource(R.string.cast_exit_local_fullscreen), onClick = onExitLocalFullscreen)
+                }
+                if (fullscreen.remoteApp) {
+                    OpalTopPillChip(label = stringResource(R.string.taskbar_fs_exit_app), onClick = onExitRemoteFullscreen)
+                }
+            }
+        }
+
+        if (toolbarMode == CastToolbarVisibility.HIDDEN && connected && (micEnabled || cameraEnabled)) {
+            OpalText(
+                text = stringResource(R.string.cast_tools_media_active),
+                fontSize = 11.sp,
+                color = Color.White,
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .imePadding()
+                    .padding(bottom = 16.dp)
+                    .background(Color(0xDF17212F), RoundedCornerShape(16.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            )
         }
     }
 }

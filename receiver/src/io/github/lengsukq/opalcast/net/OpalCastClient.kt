@@ -136,6 +136,7 @@ class OpalCastClient(
         fun onDisplayModeChanged(displayMode: Int) {}
         fun onVideoSizeChanged(width: Int, height: Int, fps: Int)
         fun onError(message: String)
+        fun onRemoteDesktopEnded() {}
         fun onDisconnected(reason: String)
     }
 
@@ -238,6 +239,9 @@ class OpalCastClient(
     private val isMediaSession = sessionRole == SESSION_ROLE_DESKTOP || sessionRole == SESSION_ROLE_STANDALONE_APP
     internal val stopping = AtomicBoolean(false)
     internal val closed = AtomicBoolean(false)
+    private val desktopEnd = io.github.lengsukq.opaldesk.net.CastDesktopEnd(
+        sessionRole == SESSION_ROLE_DESKTOP, DISPLAY_MODE_DEX,
+    )
     private val authCompleted = AtomicBoolean(false)
     internal val outQueue = LinkedBlockingQueue<UplinkFrame>(256)
     internal val remoteFiles = if (sessionRole == SESSION_ROLE_COMPANION) RemoteFileSession { type, payload ->
@@ -570,6 +574,7 @@ class OpalCastClient(
 
     private fun ioLoop() {
         if (isMediaSession) runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY) }
+        var desktopEnded = false
         var disconnectReason = defaultDisconnectReason
         try {
             val effectiveCodec = when {
@@ -661,6 +666,11 @@ class OpalCastClient(
             while (running.get() && !closed.get()) {
                 val frame = wireCodec.readFrame(input) ?: break
                 lastRxActivityMs.set(SystemClock.uptimeMillis())
+                if (frame.type == OpalCastWireCodec.TYPE_DEVICE_STATE && desktopEnd.acceptState(frame.payload)) {
+                    desktopEnded = true
+                    closed.set(true)
+                    break
+                }
                 handleDownlinkFrame(frame, peerFp, ssl)
             }
             txThread.interrupt()
@@ -680,7 +690,10 @@ class OpalCastClient(
             runCatching { socket?.close() }
             mediaDecoder.releaseAll()
             if (isMediaSession) CastTargetGate.shared.release(this)
-            listener.onDisconnected(disconnectReason)
+            if (desktopEnded) {
+                runCatching { usbPipe?.close() }
+                listener.onRemoteDesktopEnded()
+            } else listener.onDisconnected(disconnectReason)
         }
     }
 
@@ -700,6 +713,7 @@ class OpalCastClient(
                 }
                 val obj = try { JSONObject(jsonText) } catch (_: Throwable) { JSONObject() }
                 if (ok) {
+                    desktopEnd.authorize()
                     remoteFiles?.connected()
                     val peerName = obj.optString("deviceName", host)
                     val token = obj.optString("authToken", "")

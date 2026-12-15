@@ -312,25 +312,26 @@ internal object DesktopSessionCoordinator {
         if (continuation != null) continuation() else BridgeService.requestExternalAutoScan()
     }
 
-    @Synchronized fun release(owner: Any, onReleased: (() -> Unit)? = null) {
+    @Synchronized fun release(owner: Any, onReleased: (() -> Unit)? = null, endCastByUser: Boolean = false) {
         val old = grant ?: return
         if (renderer !== owner || _phase.value == DesktopSessionPhase.STOPPING) return
         afterRelease = onReleased
+        val endCastDisplay = if (endCastByUser) old.remoteDisplayId else -1
         _phase.value = DesktopSessionPhase.STOPPING
         // Called after composition disposal. Wait for earlier surface, input and control transactions.
         drainWindowSurfaceOperations {
             BridgeClient.inputExec.execute {
                 BridgeClient.desktopControlExec.execute {
-                    confirmRelease(owner, old, 0)
+                    confirmRelease(owner, old, endCastDisplay, 0)
                 }
             }
         }
     }
 
-    private fun confirmRelease(owner: Any, old: DesktopRenderGrant, attempt: Int) {
+    private fun confirmRelease(owner: Any, old: DesktopRenderGrant, endCastDisplay: Int, attempt: Int) {
         val released = BridgeClient.transact(old.daemon, BridgeProtocol.Tx.RELEASE_DESKTOP_OWNERSHIP, false, { p ->
-            p.writeStrongBinder(old.owner)
-            p.writeLong(old.generation)
+            p.writeDesktopGrant(old)
+            if (endCastDisplay > 0) p.writeInt(endCastDisplay)
         }) { it.readInt() != 0 }
         BridgeClient.mainHandler.post {
             synchronized(this) {
@@ -339,7 +340,7 @@ internal object DesktopSessionCoordinator {
                     clearReleased(owner, old)
                 } else if (attempt < 4) {
                     BridgeClient.mainHandler.postDelayed({
-                        BridgeClient.desktopControlExec.execute { confirmRelease(owner, old, attempt + 1) }
+                        BridgeClient.desktopControlExec.execute { confirmRelease(owner, old, endCastDisplay, attempt + 1) }
                     }, 150L * (attempt + 1))
                 } else {
                     OpalLogStore.w("DesktopSession", "Release unconfirmed generation=${old.generation}; restart engine to recover")

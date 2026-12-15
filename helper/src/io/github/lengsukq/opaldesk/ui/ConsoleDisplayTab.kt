@@ -144,6 +144,9 @@ fun ConsoleDisplaySettingsTab(
         MacGlassSectionCard(contentPadding = PaddingValues(15.dp)) {
             CastEdgeDockSetting()
         }
+        MacGlassSectionCard(contentPadding = PaddingValues(15.dp)) {
+            CastToolbarVisibilitySetting()
+        }
 
         // 1. Expanded by default: Appearance Style (Light / Follow System / Dark)
         MacGlassSectionCard(

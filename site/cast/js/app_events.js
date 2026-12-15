@@ -176,6 +176,7 @@ export class CastAppEvents {
           if (this.isNativeFullscreen && !actualFs) {
             this.isNativeFullscreen = false;
             this.syncFullscreenUi();
+            if (this.receiverToolbarVisible === false && !this.exitingLocalFullscreenViaChip) this.revealReceiverToolbar?.();
             clearTimeout(this.resizeDebounceTimer);
             this.resizeDebounceTimer = setTimeout(() => this.applyLiveResizeConfig({ silent: true }), 260);
           }

@@ -1,0 +1,7 @@
+<resources>
+    <string name="cast_desktop_ended">The host ended the desktop. Casting disconnected.</string>
+    <string name="cast_tools_title">Show cast toolbar</string>
+    <string name="cast_tools_hint">Fullscreen exit buttons stay available. For more controls, go to Home, return to the cast from Recents, and tap the temporary handle.</string>
+    <string name="cast_tools_media_active">Microphone or camera is shared</string>
+    <string name="cast_exit_local_fullscreen">Exit local fullscreen</string>
+</resources>

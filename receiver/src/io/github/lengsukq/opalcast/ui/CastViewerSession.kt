@@ -73,6 +73,7 @@ internal fun CastViewerActivity.startPeerSession() {
                 updateSession {
                     this@startPeerSession.peerName = resolvedName
                     connected = true
+                    refreshCastControlsIndicators()
                     refreshPerformanceHud()
                     chrome.overlayTitle.text = resolvedName
                     chrome.overlaySubtitle.text = getString(R.string.viewer_connected_waiting_frame)
@@ -163,16 +164,18 @@ internal fun CastViewerActivity.startPeerSession() {
                         chrome.fullscreenExitChip.text = getString(R.string.viewer_exit_fullscreen)
                         chrome.fullscreenExitChip.contentDescription = getString(R.string.viewer_exit_fullscreen_fmt, windowTitle)
                         chrome.fullscreenExitChip.visibility = View.VISIBLE
-                        if (entered && connected) setToolbarExpanded(true)
+                        if (entered && connected) revealToolbarForRemoteFullscreen()
                     } else {
                         chrome.fullscreenExitChip.visibility = View.GONE
                     }
+                    refreshCastControlsIndicators()
                 }
             }
 
             override fun onDisplayModeChanged(displayMode: Int) {
                 updateSession {
                     this@startPeerSession.displayMode = displayMode
+                    refreshCastControlsIndicators()
                     updateStatusLabel()
                     refreshToolbarStates(imeVis = imeBridgeView.isImeVisible)
                 }
@@ -197,6 +200,16 @@ internal fun CastViewerActivity.startPeerSession() {
                     chrome.overlayRetryBtn.visibility = View.VISIBLE
                     chrome.overlayCard.visibility = View.VISIBLE
                 }
+            }
+
+            override fun onRemoteDesktopEnded() = updateSession {
+                connected = false
+                Toast.makeText(this@startPeerSession, R.string.cast_desktop_ended, Toast.LENGTH_SHORT).show()
+                if (usbAdbFingerprint.isNotEmpty()) {
+                    startActivity(android.content.Intent(this@startPeerSession, CastHomeActivity::class.java)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                }
+                finish()
             }
 
             override fun onDisconnected(reason: String) {

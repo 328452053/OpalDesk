@@ -46,6 +46,8 @@ public final class OpalCastSession: @unchecked Sendable {
         var connection: NWConnection?
         var connectionGeneration: UInt64 = 0
         var sessionState: OpalCastSessionState = .idle
+        var acceptsDesktopEnd = false
+        var inboundAuthenticated = false
         var eventHandler: (@Sendable (OpalCastSessionEvent) -> Void)?
         var inFlightBytes: Int = 0
         var nextWaiterId: UInt64 = 1
@@ -124,6 +126,7 @@ public final class OpalCastSession: @unchecked Sendable {
 
     public func connect(
         to endpoint: OpalCastEndpoint,
+        acceptsDesktopEnd: Bool,
         onEvent: @escaping @Sendable (OpalCastSessionEvent) -> Void
     ) {
         disconnectInternal(emitDisconnected: false)
@@ -131,6 +134,7 @@ public final class OpalCastSession: @unchecked Sendable {
         state.withLock {
             $0.endpoint = endpoint
             $0.eventHandler = onEvent
+            $0.acceptsDesktopEnd = acceptsDesktopEnd
             $0.isExplicitDisconnect = false
             $0.reconnectAttempt = 0
             $0.tlsVerificationError = nil
@@ -333,6 +337,7 @@ public final class OpalCastSession: @unchecked Sendable {
             state.withLock {
                 $0.reconnectAttempt = 0
                 $0.hasReceivedAuthResult = false
+                $0.inboundAuthenticated = false
                 $0.lastInboundActivityNs = DispatchTime.now().uptimeNanoseconds
             }
             transition(to: .connected)
@@ -371,7 +376,7 @@ public final class OpalCastSession: @unchecked Sendable {
             guard isStillCurrent else { return }
 
             if let data = content, !data.isEmpty {
-                self.processIncomingData(data, generation: generation)
+                if self.processIncomingData(data, generation: generation) { return }
             }
 
             if let error {
@@ -393,7 +398,7 @@ public final class OpalCastSession: @unchecked Sendable {
         }
     }
 
-    private func processIncomingData(_ data: Data, generation: UInt64) {
+    private func processIncomingData(_ data: Data, generation: UInt64) -> Bool {
         let nowNs = DispatchTime.now().uptimeNanoseconds
         state.withLock { $0.lastInboundActivityNs = nowNs }
 
@@ -412,7 +417,9 @@ public final class OpalCastSession: @unchecked Sendable {
         case .success(let frames):
             for frame in frames {
                 if frame.type == .authResult {
+                    let accepted = (try? AuthResultPayload.decode(from: frame.payload))?.ok == true
                     state.withLock {
+                        if $0.connectionGeneration == generation { $0.inboundAuthenticated = accepted }
                         $0.hasReceivedAuthResult = true
                         $0.lastInboundActivityNs = DispatchTime.now().uptimeNanoseconds
                     }
@@ -421,6 +428,14 @@ public final class OpalCastSession: @unchecked Sendable {
                 if frame.type == .pong {
                     handlePongFrame(frame)
                 }
+                if frame.type == .deviceState, Self.isFinalDesktopState(frame.payload) {
+                    guard state.withLock({
+                        $0.acceptsDesktopEnd && $0.inboundAuthenticated && $0.connectionGeneration == generation
+                    }) else { continue }
+                    teardownConnection(explicitDisconnect: true, emitDisconnected: true,
+                                       expectedGeneration: generation, terminalEvent: .frame(frame))
+                    return true
+                }
                 emit(.frame(frame))
             }
 
@@ -428,6 +443,7 @@ public final class OpalCastSession: @unchecked Sendable {
             OpalDeskLog.session.error("Protocol decode error: \(error.localizedDescription, privacy: .public)")
             abortWithFatalError(.protocolError(error.localizedDescription))
         }
+        return false
     }
 
     private func configureUdpMediaIfNegotiated(from authPayload: Data, generation: UInt64) {
@@ -684,7 +700,10 @@ public final class OpalCastSession: @unchecked Sendable {
         teardownConnection(explicitDisconnect: true, emitDisconnected: emitDisconnected)
     }
 
-    private func teardownConnection(explicitDisconnect: Bool, emitDisconnected: Bool) {
+    private func teardownConnection(
+        explicitDisconnect: Bool, emitDisconnected: Bool, expectedGeneration: UInt64? = nil,
+        terminalEvent: OpalCastSessionEvent? = nil
+    ) {
         struct TornDownResources {
             let connection: NWConnection?
             let heartbeat: Task<Void, Never>?
@@ -695,7 +714,8 @@ public final class OpalCastSession: @unchecked Sendable {
             let tornGeneration: UInt64
         }
 
-        let resources: TornDownResources = state.withLock { s in
+        let taken: TornDownResources? = state.withLock { s in
+            if let expectedGeneration, s.connectionGeneration != expectedGeneration { return nil }
             let conn = s.connection
             let hb = s.heartbeatTask
             let udp = s.udpReceiver
@@ -709,6 +729,7 @@ public final class OpalCastSession: @unchecked Sendable {
             s.inFlightBytes = 0
             s.pendingPings.removeAll()
             s.hasReceivedAuthResult = false
+            s.inboundAuthenticated = false
             if explicitDisconnect {
                 s.isExplicitDisconnect = true
                 s.reconnectTask = nil
@@ -725,6 +746,7 @@ public final class OpalCastSession: @unchecked Sendable {
                 tornGeneration: tornGen
             )
         }
+        guard let resources = taken else { return }
         let tornGen = resources.tornGeneration
         networkQueue.async { [weak self] in
             guard let self else { return }
@@ -741,7 +763,7 @@ public final class OpalCastSession: @unchecked Sendable {
         resources.reconnect?.cancel()
         resources.connection?.stateUpdateHandler = nil
         resources.connection?.cancel()
-        resources.handler?(.stateChanged(.disconnected))
+        resources.handler?(terminalEvent ?? .stateChanged(.disconnected))
     }
 
     private func transition(to newState: OpalCastSessionState) {

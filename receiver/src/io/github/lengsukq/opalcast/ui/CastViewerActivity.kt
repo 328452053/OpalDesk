@@ -88,7 +88,7 @@ class CastViewerActivity : Activity() {
     internal var micEnabled = false
     internal var cameraEnabled = false
     internal var cameraFacing = "front"
-    private var toolbarExpanded = true
+    private lateinit var toolbarControls: CastReceiverControlsController
     internal var lastInputModality = ReceiverPolicy.MODALITY_UNKNOWN
     internal var lastTouchDownUptimeMs = 0L
     internal var remoteApps: List<OpalCastClient.RemoteAppEntry> = emptyList()
@@ -138,7 +138,7 @@ class CastViewerActivity : Activity() {
         ::chrome.isInitialized && (chrome.expandedToolbar.hasFocus() || chrome.bitratePickerBar.hasFocus())
 
     private val autoCollapseRunnable = Runnable {
-        if (connected && toolbarExpanded && hasWindowFocus() && !toolbarOwnsFocus() &&
+        if (connected && ::toolbarControls.isInitialized && toolbarControls.expanded && hasWindowFocus() && !toolbarOwnsFocus() &&
             chrome.panel.visibility != View.VISIBLE && !chrome.expandedToolbar.isPressed) {
             setToolbarExpanded(false)
         }
@@ -201,7 +201,6 @@ class CastViewerActivity : Activity() {
 
         buildUi()
         registerBackHandlerApi33()
-        AndroidApiCompat.applyPeakRefreshAndImmersive(this)
         startPeerSession()
     }
 
@@ -229,10 +228,15 @@ class CastViewerActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        if (::toolbarControls.isInitialized) {
+            toolbarControls.onStart()
+            AndroidApiCompat.applyPeakRefreshAndImmersive(this, immersive = toolbarControls.useImmersiveMode)
+        }
         activeAppPicker?.resumeCatalog()
     }
 
     override fun onStop() {
+        if (::toolbarControls.isInitialized) toolbarControls.onStop(isChangingConfigurations)
         activeAppPicker?.pauseCatalog()
         super.onStop()
     }
@@ -249,9 +253,9 @@ class CastViewerActivity : Activity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         refreshPerformanceHud()
-        if (hasFocus) {
-            AndroidApiCompat.applyPeakRefreshAndImmersive(this)
-            if (::chrome.isInitialized && toolbarExpanded) scheduleAutoCollapse(5_000L)
+        if (hasFocus && ::toolbarControls.isInitialized) {
+            AndroidApiCompat.applyPeakRefreshAndImmersive(this, immersive = toolbarControls.useImmersiveMode)
+            if (::chrome.isInitialized && toolbarControls.expanded) scheduleAutoCollapse(5_000L)
         } else {
             mainHandler.removeCallbacks(autoCollapseRunnable)
             releaseHeldKeysAndResetIme()
@@ -392,11 +396,7 @@ class CastViewerActivity : Activity() {
                     refreshToolbarStates(imeBridgeView.isImeVisible)
                 },
                 onDisconnect = { finish() },
-                onExitFullscreen = {
-                    remoteFullscreenTitle = ""
-                    chrome.fullscreenExitChip.visibility = View.GONE
-                    client?.sendSystemAction(OpalCastClient.SYS_HOME, OpalCastClient.SYS_HOME_EXIT_FULLSCREEN_ONLY)
-                },
+                onExitFullscreen = ::exitRemoteAppFullscreen,
                 onRetryConnect = {
                     if (chrome.overlayRetryBtn.visibility == View.VISIBLE) startPeerSession()
                 },
@@ -417,6 +417,14 @@ class CastViewerActivity : Activity() {
         rootFrame.addView(performanceHud, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END
         ).apply { rightMargin = OpalCastTheme.dp(this@CastViewerActivity, 12); bottomMargin = OpalCastTheme.dp(this@CastViewerActivity, 12) })
+        toolbarControls = CastReceiverControlsController(rootFrame, surfaceView, chrome, mainHandler,
+            isConnected = { connected },
+            isSharingMedia = { micEnabled || cameraEnabled },
+            canExitRemoteAppFullscreen = { connected && displayMode == OpalCastClient.DISPLAY_MODE_DEX && remoteFullscreenTitle.isNotEmpty() },
+            onExitRemoteAppFullscreen = ::exitRemoteAppFullscreen,
+            onImmersiveModeChanged = { AndroidApiCompat.applyPeakRefreshAndImmersive(this, it) },
+            onExpansionChanged = { scheduleAutoCollapse(5_000L) },
+        )
         setContentView(rootFrame)
         refreshToolbarStates(imeVis = false)
     }
@@ -446,27 +454,28 @@ class CastViewerActivity : Activity() {
         chrome.statusLabel.text = getString(R.string.viewer_status_stream_fmt, peerName, prefix, videoW, videoH, videoFps)
     }
 
-    internal fun setToolbarExpanded(expanded: Boolean) {
-        toolbarExpanded = expanded
-        chrome.expandedToolbar.visibility = if (expanded) View.VISIBLE else View.GONE
-        if (!expanded) {
-            chrome.bitratePickerBar.visibility = View.GONE
-            chrome.resetSecondaryControls()
-            if (toolbarOwnsFocus()) surfaceView.requestFocus()
-        }
-        chrome.collapsedHandle.visibility = if (expanded) View.GONE else View.VISIBLE
-        mainHandler.removeCallbacks(autoCollapseRunnable)
-        if (expanded && connected) scheduleAutoCollapse(5_000L)
+    internal fun refreshCastControlsIndicators() = toolbarControls.refreshIndicators()
+
+    internal fun revealToolbarForRemoteFullscreen() = toolbarControls.revealForRemoteFullscreen()
+
+    private fun exitRemoteAppFullscreen() {
+        remoteFullscreenTitle = ""
+        chrome.fullscreenExitChip.visibility = View.GONE
+        toolbarControls.refreshIndicators()
+        client?.sendSystemAction(OpalCastClient.SYS_HOME, OpalCastClient.SYS_HOME_EXIT_FULLSCREEN_ONLY)
     }
+
+    private fun setToolbarExpanded(expanded: Boolean) = toolbarControls.setExpanded(expanded)
 
     internal fun scheduleAutoCollapse(delayMs: Long) {
         mainHandler.removeCallbacks(autoCollapseRunnable)
-        if (connected && toolbarExpanded) {
+        if (connected && ::toolbarControls.isInitialized && toolbarControls.expanded) {
             mainHandler.postDelayed(autoCollapseRunnable, delayMs)
         }
     }
 
     internal fun refreshToolbarStates(imeVis: Boolean) {
+        if (::toolbarControls.isInitialized) toolbarControls.refreshIndicators()
         chrome.performanceBtn.isSelected = performanceEnabled
         chrome.performanceBtn.setAction(getString(R.string.workspace_performance) + " · " +
             getString(if (performanceEnabled) R.string.common_on else R.string.common_off), CastToolbarGlyph.PERFORMANCE)
@@ -667,9 +676,9 @@ class CastViewerActivity : Activity() {
             }
             return super.dispatchKeyEvent(event)
         }
-        if (::chrome.isInitialized && (toolbarOwnsFocus() || chrome.collapsedHandle.hasFocus())) {
+        if (::chrome.isInitialized && (toolbarOwnsFocus() || chrome.collapsedHandle.hasFocus() || toolbarControls.exitControlFocused())) {
             if (event.keyCode == KeyEvent.KEYCODE_ESCAPE || event.keyCode == KeyEvent.KEYCODE_BUTTON_B) {
-                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && toolbarExpanded) setToolbarExpanded(false)
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && toolbarControls.expanded) setToolbarExpanded(false)
                 return true
             }
             if (event.keyCode in setOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_SPACE)) {
@@ -763,6 +772,7 @@ class CastViewerActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if (::toolbarControls.isInitialized) toolbarControls.dispose()
         activeAppPicker?.dismiss()
         activeAppPicker = null
         releaseHeldKeysAndResetIme()

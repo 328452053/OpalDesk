@@ -308,9 +308,10 @@ internal fun BoxScope.WorkspaceUtilityModalsHost(
     // Exit DeX modal: lets user pick which of the 5 slots to save current config & layout into
     if (ui.showExitSlotModal) {
         val exitOwner = remember { ui.memory.binding }
+        val endsCast = remote.hasActiveDesktopCast && exitOwner?.grant?.remoteDisplayId == remote.desktopDisplayId
         io.github.lengsukq.opaldesk.ui.ExitSaveSlotModal(
             title = stringResource(R.string.workspace_exit_dex_title),
-            subtitle = stringResource(R.string.workspace_exit_dex_sub),
+            subtitle = stringResource(if (endsCast) R.string.workspace_exit_cast_dex_sub else R.string.workspace_exit_dex_sub),
             confirmLabel = stringResource(R.string.exit_app_save_and_exit),
             openWindowCount = scene.windows.size + ui.stage.groups?.groups.orEmpty().sumOf { it.deferred.size },
             busy = ui.savingOnExit || ui.stage.busy || ui.memory.busy,

@@ -395,7 +395,8 @@ export class OpalCompanionController extends CompanionEvents {
       });
       this.desktop.listenEvent('opaldesk:tray-action', (payload) => {
         const action = String(payload?.action || '');
-        if (action === 'open_files') this.app.fileBrowser.open('files');
+        if (action === 'show_cast_toolbar') this.app.revealReceiverToolbar?.();
+        else if (action === 'open_files') this.app.fileBrowser.open('files');
         else if (action === 'open_storage') this.app.fileBrowser.open('storage');
         else if (action === 'open_dialer') this.openDialerModal();
         else if (action === 'connect_companion') void this.tryAutoConnectCompanion(true);

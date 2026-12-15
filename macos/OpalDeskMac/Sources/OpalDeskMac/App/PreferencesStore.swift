@@ -20,6 +20,7 @@ public final class PreferencesStore {
         static let showHUDStats = "opaldesk.pref.showHUDStats"
         static let inputBackend = "opaldesk.pref.inputBackend"
         static let usbTetherDiscoveryEnabled = "opaldesk.pref.usbTetherDiscoveryEnabled"
+        static let showCastToolbar = "opaldesk.pref.showCastToolbar"
         static let hideLocalCursor = "opaldesk.pref.hideLocalCursor"
         static let companionAutoConnectEnabled = "opaldesk.pref.companionAutoConnectEnabled"
         static let notificationsSyncEnabled = "opaldesk.pref.notificationsSyncEnabled"
@@ -95,6 +96,10 @@ public final class PreferencesStore {
     }
 
     /// Hides the macOS cursor over the cast canvas when the remote Android host renders its own pointer.
+    public var showCastToolbar: Bool {
+        didSet { defaults.set(showCastToolbar, forKey: Key.showCastToolbar) }
+    }
+
     public var hideLocalCursor: Bool {
         didSet { defaults.set(hideLocalCursor, forKey: Key.hideLocalCursor) }
     }
@@ -198,6 +203,7 @@ public final class PreferencesStore {
         self.inputBackend = OpalCastInputBackend(rawValue: backendRaw) ?? .auto
 
         self.usbTetherDiscoveryEnabled = defaults.object(forKey: Key.usbTetherDiscoveryEnabled) as? Bool ?? false
+        self.showCastToolbar = defaults.object(forKey: Key.showCastToolbar) as? Bool ?? true
         self.hideLocalCursor = defaults.object(forKey: Key.hideLocalCursor) as? Bool ?? false
         self.companionAutoConnectEnabled = defaults.object(forKey: Key.companionAutoConnectEnabled) as? Bool ?? true
         self.notificationsSyncEnabled = defaults.object(forKey: Key.notificationsSyncEnabled) as? Bool ?? true

@@ -198,6 +198,8 @@ public final class BridgeBinderService extends Binder {
             case BridgeProtocol.TX_RELEASE_DESKTOP_OWNERSHIP: {
                 IBinder owner = data.readStrongBinder();
                 long token = data.readLong();
+                // An optional display ID denotes a confirmed user exit, never a lifecycle teardown.
+                int endCastDisplay = data.dataAvail() >= Integer.BYTES ? data.readInt() : -1;
                 boolean ok = DesktopOwnership.INSTANCE.releaseConfirmed(owner, token, () -> {
                     inputRouter.clearRemoteInputHitMap(token);
                     AndroidDisplayDriver driver = displayDriver;
@@ -207,6 +209,10 @@ public final class BridgeBinderService extends Binder {
                         }
                     }
                     compositor.detachAllClientSurfaces();
+                    if (endCastDisplay > 0 && remoteBridge != null) {
+                        int sid = DesktopOwnership.INSTANCE.remoteDesktopSessionForExit(owner, token, endCastDisplay);
+                        if (sid > 0) remoteBridge.endDesktopCastByUser(sid, endCastDisplay);
+                    }
                 });
                 if (reply != null) reply.writeInt(ok ? 1 : 0);
                 return true;

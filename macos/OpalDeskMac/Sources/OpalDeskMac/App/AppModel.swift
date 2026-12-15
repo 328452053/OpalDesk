@@ -686,7 +686,7 @@ public final class AppModel {
                 self.handleSessionEvent(event)
             }
         )
-        session.connect(to: endpoint, onEvent: handler)
+        session.connect(to: endpoint, acceptsDesktopEnd: true, onEvent: handler)
     }
 
     // MARK: - Private Setup & Wireless Helpers

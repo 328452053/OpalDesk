@@ -12,6 +12,10 @@ internal class CastDockPreferences(context: Context) {
         get() = prefs.getBoolean("enabled", true)
         set(value) { prefs.edit().putBoolean("enabled", value).apply() }
 
+    var toolbarVisible: Boolean
+        get() = prefs.getBoolean("toolbar_visible", true)
+        set(value) { prefs.edit().putBoolean("toolbar_visible", value).apply() }
+
     fun read(scope: String, wide: Boolean): CastDockAnchor? {
         val key = key(scope, wide)
         if (!prefs.contains("$key.x")) return null

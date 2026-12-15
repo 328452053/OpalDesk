@@ -434,6 +434,10 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
         server.disconnectActiveClient("user_requested");
     }
 
+    public void endDesktopCastByUser(int sessionId, int displayId) {
+        CastSessionControl.endDesktopCastByUser(this, sessionId, displayId);
+    }
+
     public void disconnectDesktopSession(String reason) {
         CastSessionControl.disconnectDesktopSession(this, reason);
     }

@@ -98,7 +98,7 @@ internal fun dispatchPeerCastKeyEvent(
     return superDispatch(event)
 }
 
-internal fun applyPeerCastImmersiveFullscreen(window: Window, display: Display?) {
+internal fun applyPeerCastImmersiveFullscreen(window: Window, display: Display?, immersive: Boolean) {
     // Lock peak display refresh rate so OEM power governors (e.g. HyperOS MI-SF) never drop
     // the tablet panel down to 30Hz during static desktop frames.
     try {
@@ -114,9 +114,10 @@ internal fun applyPeerCastImmersiveFullscreen(window: Window, display: Display?)
         }
     } catch (_: Throwable) {
     }
-    WindowCompat.setDecorFitsSystemWindows(window, false)
+    if (!immersive) window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN)
+    WindowCompat.setDecorFitsSystemWindows(window, !immersive)
     WindowCompat.getInsetsController(window, window.decorView).apply {
-        hide(WindowInsetsCompat.Type.systemBars())
+        if (immersive) hide(WindowInsetsCompat.Type.systemBars()) else show(WindowInsetsCompat.Type.systemBars())
         systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
     }
 }

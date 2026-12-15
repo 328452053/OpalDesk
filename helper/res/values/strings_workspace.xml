@@ -294,6 +294,7 @@
     <string name="workspace_app_dpi_applied">Applied %1$d DPI to \"%2$s\" (save to slot on exit)</string>
     <string name="workspace_exit_dex_title">Exit DeX Desktop</string>
     <string name="workspace_exit_dex_sub">Save your adjusted DPI, window bounds &amp; layout to any slot (1–5), or exit directly.</string>
+    <string name="workspace_exit_cast_dex_sub">Save your adjusted DPI, window bounds &amp; layout to a slot (1–5), or exit without saving. The current cast will end.</string>
     <string name="workspace_expose_title">Mission Control</string>
     <string name="workspace_expose_sub">%1$d window(s) · Tap a card to focus or wake</string>
     <string name="workspace_expose_tools_open">Layout &amp; Tools</string>

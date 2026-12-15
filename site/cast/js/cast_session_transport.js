@@ -481,13 +481,14 @@ export function handleAutoCodecFallback(app, nextCodec, detail = '') {
   app.hevcFallbackInProgress = true;
   app.diagnostics?.log('W', 'Video', `Auto-downgrading session -> ${nextCodec} (${detail})`);
   const audioOverride = !app.audio.muted;
-  disconnectCast(app, '');
-  app.showToast(t(av1Failure ? 'cast.av1AutoFallbackToast' : 'cast.hevcAutoFallbackToast'));
+  const ws = app.ws;
+  app.showToast(t('cast.hevcAutoFallbackToast'));
   setTimeout(() => {
-    app.hevcFallbackInProgress = false;
-    if (!app.connected) {
-      app.startCastConnection({ audioOverride, codecOverride: nextCodec });
-    }
+    // Let the current socket receive a host exit during the grace period.
+    // If it ended or was replaced, this fallback is no longer wanted.
+    if (app.ws !== ws || !app.connected) return;
+    disconnectCast(app, '');
+    app.startCastConnection({ audioOverride, codecOverride: nextCodec });
   }, 250);
 }
 
@@ -606,11 +607,11 @@ export async function sendDroppedFiles(app, files) {
   }
 }
 
-export function disconnectCast(app, reasonMessage = '') {
+export function disconnectCast(app, reasonMessage = '', { notifyHost = true } = {}) {
   app.hevcFallbackInProgress = false;
   // Flush held input while the authenticated transport can still deliver releases.
   app.input.setEnabled(false);
-  if (app.ws && app.ws.readyState === WebSocket.OPEN && app.authenticated) {
+  if (notifyHost && app.ws && app.ws.readyState === WebSocket.OPEN && app.authenticated) {
     try {
       app.sendOpalFrame(TYPE_SYSTEM_ACTION, 0, encodeSystemAction(SYS_DISCONNECT));
     } catch {

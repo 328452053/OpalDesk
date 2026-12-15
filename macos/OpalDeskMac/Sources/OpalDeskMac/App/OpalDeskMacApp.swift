@@ -318,6 +318,14 @@ private struct OpalDeskCommands: Commands {
         let activeIsAudioMuted = activePopout?.isAudioMuted ?? model.isAudioMuted
 
         CommandMenu(OpalL10n.text("menu.cast_controls")) {
+            Toggle(OpalL10n.text("cast.edge.toolbar_visibility"), isOn: Binding(
+                get: { model.preferences.showCastToolbar },
+                set: { model.preferences.showCastToolbar = $0 }
+            ))
+            .keyboardShortcut("u", modifiers: [.command, .option, .shift])
+            Button(OpalL10n.text("display.exit_fullscreen")) { model.exitAndroidAppFullscreen() }
+                .disabled(!model.isAuthenticated || model.displayMode != .dex || model.deviceState.fullscreenWindowTitle.isEmpty)
+            Divider()
             Button(OpalL10n.text("menu.back")) {
                 if let popout = model.popoutManager.activeKeyController {
                     popout.sendAndroidBack()

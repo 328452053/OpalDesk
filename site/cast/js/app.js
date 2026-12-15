@@ -243,6 +243,7 @@ class OpalCastWebApp extends CastAppEvents {
       desktop: this.desktop,
       getLabel: () => (this.sessionRole === SESSION_ROLE_STANDALONE_APP && this.standaloneAppLabel ? this.standaloneAppLabel : 'OpalDesk'),
       onStateChange: ({ recording, elapsedLabel }) => {
+        if ($('castRecordingStatus')) $('castRecordingStatus').hidden = !recording;
         if ($('tbRecordBtn')) $('tbRecordBtn').classList.toggle('recording', recording);
         if ($('tbRecordLabel')) $('tbRecordLabel').textContent = recording ? t('cast.recordStopLabel', { elapsed: elapsedLabel }) : t('cast.recordLabel');
       },

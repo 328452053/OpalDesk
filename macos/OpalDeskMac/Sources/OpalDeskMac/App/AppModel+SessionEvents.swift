@@ -87,7 +87,17 @@ extension AppModel {
                 bannerError = sessionError.localizedDescription
             }
         case .frame(let frame):
-            handleControlFrame(frame)
+            if frame.type == .deviceState, OpalCastSession.isFinalDesktopState(frame.payload) {
+                let generation = activeSessionGeneration
+                Task { @MainActor in
+                    guard self.activeSessionGeneration == generation else { return }
+                    await self.teardownCurrentSession(sendRemoteDisconnect: false)
+                    guard self.activeSessionGeneration == (generation &+ 1) else { return }
+                    self.showToast(OpalL10n.text("cast.edge.desktop_ended"))
+                }
+            } else {
+                handleControlFrame(frame)
+            }
         }
     }
 
@@ -414,7 +424,9 @@ extension AppModel {
 
         if sendRemoteDisconnect && isAuthenticated {
             streamBridge.sendSystemAction(.disconnect, isAuthenticated: true)
+            let generation = activeSessionGeneration
             _ = await sleepCancellable(nanoseconds: Tuning.remoteDisconnectFlushNs)
+            guard generation == activeSessionGeneration else { return }
         }
 
         stopMainRecordingIfNeededOnDisconnect()
@@ -435,10 +447,6 @@ extension AppModel {
                 && !isForwardPortUsedByPicker(forward.localPort)
                 && !isForwardPortUsedByBackground(forward.localPort)
         }
-        for forward in unusedForwards {
-            await discovery.adbManager.removeForward(forward)
-        }
-
         popoutManager.updateCanReturnToDesktop(false)
         cachedDesktopApps = []
         activeSessionEndpoint = nil
@@ -452,5 +460,11 @@ extension AppModel {
         lastRequestedConfig = nil
         activeTransfers.removeAll { deviceUploadChannels[$0.transferId]?.isCompanion != true }
         notifyMainSessionAuthChanged(false)
+
+        let releasedGeneration = activeSessionGeneration
+        for forward in unusedForwards {
+            guard activeSessionGeneration == releasedGeneration else { return }
+            await discovery.adbManager.removeForward(forward)
+        }
     }
 }

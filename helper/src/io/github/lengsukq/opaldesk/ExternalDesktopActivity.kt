@@ -113,6 +113,7 @@ class ExternalDesktopActivity : ComponentActivity() {
     private val desktopExit = ExternalDesktopExit()
     private var ownsPhysicalSession = false
     internal var afterDesktopRelease: (() -> Unit)? = null
+    private var endCastOnExit = false
     private var physicalLaunchToken = 0L
     private var physicalLaunchDisplay = -1
     private var physicalReady = false
@@ -525,7 +526,10 @@ class ExternalDesktopActivity : ComponentActivity() {
                                 onOpenConsoleSection = { tab, section ->
                                     openConsoleSectionOnPrimaryDisplay(this@ExternalDesktopActivity, tab, section)
                                 },
-                                onExitDesktop = { exitExternalDesktopByUser(this@ExternalDesktopActivity, targetDisplayId) },
+                                onExitDesktop = {
+                                    endCastOnExit = true
+                                    exitExternalDesktopByUser(this@ExternalDesktopActivity, targetDisplayId)
+                                },
                             )
                             DirectComposingTextPill(
                                 text = directComposingText,
@@ -752,7 +756,7 @@ class ExternalDesktopActivity : ComponentActivity() {
         ExternalTrackpadBridge.clearSessionIfOwner(this)
         if (physicalLaunchDisplay > 0) logPrimaryDisplayConfiguration(this, "after_dismiss", physicalLaunchDisplay)
         super.onDestroy()
-        DesktopSessionCoordinator.release(this, afterDesktopRelease)
+        DesktopSessionCoordinator.release(this, afterDesktopRelease, endCastOnExit)
         afterDesktopRelease = null
         desktopSessionAdmitted = false
     }

@@ -1,6 +1,7 @@
 package io.github.lengsukq.opaldesk.daemon.stream;
 
 import android.os.ParcelFileDescriptor;
+import io.github.lengsukq.opaldesk.daemon.compositor.DesktopOwnership;
 import io.github.lengsukq.opaldesk.daemon.plugin.OfficialPluginRuntime;
 import io.github.lengsukq.opaldesk.daemon.plugin.OfficialPluginVerifier.Id;
 import io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionResources;
@@ -193,6 +194,25 @@ final class CastSessionControl {
                 g.width,g.height,g.fps*100,base.bitrateKbps,base.wifiEnabled,base.wifiPort,
                 base.certFingerprint,base.activeSessionPermanent,base.trustedCount,base.lanIp,
                 g.displayId,base.usbTetherIp,base.usbTetherInterface,base.tlsBindScope,base.standalonePackagesCsv);
+    }
+
+    static void endDesktopCastByUser(OpalCastCompositorBridge self, int sessionId, int displayId) {
+        ActiveRemoteSession target = self.sessions.get(sessionId);
+        if (target == null || !target.isDesktopOn(displayId)) return;
+        var display = target.vd;
+        if (display == null) return;
+
+        // Execute after any in-flight display transition. A replaced renderer/VirtualDisplay
+        // cannot end the new stream, even if Android has reused its display ID.
+        target.mediaQueue.submit(self.worker, () -> {
+            if (self.desktopSessionId != sessionId || target.vd != display || !target.isDesktopOn(displayId)
+                    || !DesktopOwnership.INSTANCE.isExpected(sessionId, 0, displayId)) return;
+            var state = CastCompanionEvents.deviceState(self, target, "", null);
+            if (self.server.endDesktopCastByUser(sessionId, state)) {
+                synchronized (target.inputStateLock) { target.closed = true; }
+                target.mediaQueue.close();
+            }
+        });
     }
 
     static void disconnectDesktopSession(OpalCastCompositorBridge self, String reason) {

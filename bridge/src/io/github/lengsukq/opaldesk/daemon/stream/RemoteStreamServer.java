@@ -12,6 +12,10 @@ import io.github.lengsukq.opaldesk.daemon.sink.DisplaySink;
 import java.io.Closeable;
 import java.io.File;
 import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 import javax.net.ssl.SSLSocket;
@@ -115,6 +119,12 @@ public final class RemoteStreamServer {
         }
     }
 
+    private static final long DESKTOP_EXIT_FLUSH_TIMEOUT_MS = 1200L;
+    private final ScheduledExecutorService sessionExitDeadlines = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread thread = new Thread(r, "OpalCastExitDeadline");
+        thread.setDaemon(true);
+        return thread;
+    });
     private final SessionListener listener;
     private final TrustStoreManager trustStore;
     private final PairingApprovalCoordinator pairingCoordinator = new PairingApprovalCoordinator();
@@ -220,7 +230,22 @@ public final class RemoteStreamServer {
     public void disconnectSession(int sessionId, String reason) { sessions.disconnectSession(sessionId, reason); }
     public void disconnectActiveClient(String reason) { sessions.disconnectAll(reason); }
 
+    boolean endDesktopCastByUser(int sessionId, OpalCastProtocol.DeviceState state) {
+        ClientSession target = sessions.getSession(sessionId);
+        if (target == null || state.displayMode != OpalCastProtocol.DISPLAY_MODE_DEX
+                || !target.queueDesktopUserExit(OpalCastSessionPayloads.encodeDesktopUserExit(state), nowTimestampUs())) {
+            return false;
+        }
+        try {
+            sessionExitDeadlines.schedule(target::expireDesktopUserExit, DESKTOP_EXIT_FLUSH_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+        } catch (RejectedExecutionException shutdown) {
+            target.expireDesktopUserExit();
+        }
+        return true;
+    }
+
     public void shutdown() {
+        sessionExitDeadlines.shutdownNow();
         tlsAcceptor.shutdown();
         pairingCoordinator.cancelAll();
         disconnectActiveClient("Daemon shutting down");
@@ -434,8 +459,10 @@ public final class RemoteStreamServer {
             while (!tlsAcceptor.isStopped() && !current.isClosed()) {
                 OpalCastProtocol.Frame frame = frameTransport.readFrame();
                 if (frame == null) break;
-                RemoteUplinkFrameDispatcher.dispatch(
-                        current, frame, listener, authHandler::handleWifiUpgradeRequest, RemoteStreamServer::nowTimestampUs);
+                if (current.acceptsUplink()) {
+                    RemoteUplinkFrameDispatcher.dispatch(
+                            current, frame, listener, authHandler::handleWifiUpgradeRequest, RemoteStreamServer::nowTimestampUs);
+                }
             }
         } catch (Throwable t) {
             if (!current.isClosed()) {

@@ -1,0 +1,7 @@
+<resources>
+    <string name="cast_desktop_ended">主机已结束桌面，投屏已断开</string>
+    <string name="cast_tools_title">显示投屏工具栏</string>
+    <string name="cast_tools_hint">隐藏工具栏后仍保留全屏退出按钮。需要其他控制时，回到系统桌面，再从最近任务返回投屏，点击临时把手。</string>
+    <string name="cast_tools_media_active">麦克风或摄像头正在共享</string>
+    <string name="cast_exit_local_fullscreen">退出本机全屏</string>
+</resources>

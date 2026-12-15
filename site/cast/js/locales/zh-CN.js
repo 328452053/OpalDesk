@@ -1,4 +1,7 @@
+import receiverControls from './receiver/zh-CN.js';
+
 export default Object.freeze({
+  ...receiverControls,
   'workspace.deviceLibrary': "设备",
   'workspace.chooseDevice': "选择一台设备，打开桌面或使用它的工具。",
   'workspace.manualDevice': "输入地址连接",

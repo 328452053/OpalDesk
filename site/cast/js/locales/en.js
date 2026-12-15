@@ -1,4 +1,7 @@
+import receiverControls from './receiver/en.js';
+
 export default Object.freeze({
+  ...receiverControls,
   'workspace.deviceLibrary': "Devices",
   'workspace.chooseDevice': "Choose a device to view its desktop and tools.",
   'workspace.manualDevice': "Connect by address",

@@ -67,3 +67,19 @@ internal fun CastEdgeDockSetting() {
         OpalText(text = stringResource(R.string.cast_edge_hint), fontSize = 11.sp, color = OpalPalette.TextSecondary)
     }
 }
+
+@Composable
+internal fun CastToolbarVisibilitySetting() {
+    val context = LocalContext.current
+    val preferences = remember(context) { CastDockPreferences(context) }
+    var visible by remember(preferences) { mutableStateOf(preferences.toolbarVisible) }
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        OpalText(text = stringResource(R.string.cast_tools_title), fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
+        OpalSegmentedRow(
+            options = listOf(stringResource(R.string.cast_edge_off), stringResource(R.string.cast_edge_on)),
+            selectedIndex = if (visible) 1 else 0,
+            onSelect = { visible = it == 1; preferences.toolbarVisible = visible },
+        )
+        OpalText(text = stringResource(R.string.cast_tools_hint), fontSize = 11.sp, color = OpalPalette.TextSecondary)
+    }
+}

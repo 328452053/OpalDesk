@@ -466,6 +466,17 @@ struct OpalSettingsContentView: View {
             }
 
             OpalSettingsRow(
+                title: OpalL10n.text("cast.edge.toolbar_visibility"),
+                subtitle: OpalL10n.text("cast.edge.toolbar_visibility_help"),
+                icon: "rectangle.topthird.inset.filled",
+                iconTint: OpalFluidPalette.brandViolet
+            ) {
+                Toggle("", isOn: $prefs.showCastToolbar)
+                    .labelsHidden()
+                    .accessibilityLabel(OpalL10n.text("cast.edge.toolbar_visibility"))
+                    .toggleStyle(.switch)
+            }
+            OpalSettingsRow(
                 title: OpalL10n.text("settings.section.gestures"),
                 subtitle: OpalL10n.text("settings.gestures.sub"),
                 icon: "hand.draw.fill",

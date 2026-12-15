@@ -120,6 +120,7 @@ final class ClientSession {
     private final java.util.function.LongSupplier monotonicClockMs;
 
     private final AtomicBoolean closed = new AtomicBoolean(false);
+    private volatile boolean desktopExitPending;
     private volatile boolean companionEventsSubscribed = false;
     private volatile OpalCastUdpMediaChannel udpMediaChannel;
     private boolean tcpVideoStickyUntilKeyFrame = false;
@@ -201,6 +202,10 @@ final class ClientSession {
         return closed.get();
     }
 
+    boolean acceptsUplink() {
+        return !closed.get() && !desktopExitPending;
+    }
+
     boolean usesTransport(Closeable candidate) {
         return transport == candidate;
     }
@@ -245,6 +250,27 @@ final class ClientSession {
         senderThread.start();
     }
 
+    boolean queueDesktopUserExit(byte[] payload, long timestampUs) {
+        synchronized (queueLock) {
+            if (!acceptsUplink() || !OpalCastProtocol.SESSION_ROLE_DESKTOP.equals(sessionRole)) return false;
+            desktopExitPending = true;
+            // The single writer finishes its current frame before the final reliable notification.
+            droppedVideoFrames += queuedVideoFrames;
+            discardQueuedFramesLocked();
+            priorityQueue.addLast(new QueuedFrame(OpalCastProtocol.TYPE_DEVICE_STATE, 0,
+                    timestampUs, payload, payload.length, null));
+            queueLock.notifyAll();
+            return true;
+        }
+    }
+
+    void expireDesktopUserExit() {
+        if (desktopExitPending && !closed.get()) {
+            System.err.println("OPALDESK_DESKTOP_EXIT_FLUSH_TIMEOUT sid=" + sessionId);
+            close(OpalCastSessionPayloads.END_REASON_DEX_USER_EXIT);
+        }
+    }
+
     void enqueue(int type, int flags, long timestampUs, byte[] payload) {
         int len = (payload != null) ? payload.length : 0;
         enqueue(type, flags, timestampUs, payload, len, null);
@@ -258,12 +284,12 @@ final class ClientSession {
      * @return {@code true} if queued, {@code false} if the session closed or timed out while waiting.
      */
     boolean enqueueBackpressured(int type, int flags, long timestampUs, byte[] payload, long timeoutMs) {
-        if (closed.get()) return false;
+        if (!acceptsUplink()) return false;
         int len = (payload != null) ? payload.length : 0;
         QueuedFrame qf = new QueuedFrame(type, flags, timestampUs, payload, len, null);
         long deadlineMs = monotonicClockMs.getAsLong() + Math.max(100L, timeoutMs);
         synchronized (queueLock) {
-            while (!closed.get() && (bulkQueue.size() >= BULK_QUEUE_HIGH_WATER
+            while (acceptsUplink() && (bulkQueue.size() >= BULK_QUEUE_HIGH_WATER
                     || totalQueuedLocked() >= MAX_TOTAL_QUEUED_FRAMES)) {
                 long remaining = deadlineMs - monotonicClockMs.getAsLong();
                 if (remaining <= 0L) {
@@ -276,7 +302,7 @@ final class ClientSession {
                     return false;
                 }
             }
-            if (!closed.get() && (!videoQueue.isEmpty() || !priorityQueue.isEmpty())) {
+            if (acceptsUplink() && (!videoQueue.isEmpty() || !priorityQueue.isEmpty())) {
                 long remaining = deadlineMs - monotonicClockMs.getAsLong();
                 if (remaining > 0L) {
                     try {
@@ -287,7 +313,7 @@ final class ClientSession {
                     }
                 }
             }
-            if (closed.get()) return false;
+            if (!acceptsUplink()) return false;
             bulkQueue.addLast(qf);
             queueLock.notifyAll();
             return true;
@@ -295,7 +321,7 @@ final class ClientSession {
     }
 
     void enqueue(int type, int flags, long timestampUs, byte[] payload, int payloadLength, Consumer<byte[]> onRelease) {
-        if (closed.get()) {
+        if (!acceptsUplink()) {
             if (onRelease != null && payload != null) QueuedFrame.release(onRelease, payload);
             return;
         }
@@ -309,7 +335,7 @@ final class ClientSession {
         long nowMs = monotonicClockMs.getAsLong();
 
         synchronized (queueLock) {
-            if (closed.get()) {
+            if (!acceptsUplink()) {
                 qf.releaseBufferOnce();
                 return;
             }
@@ -453,6 +479,7 @@ final class ClientSession {
                 QueuedFrame next;
                 boolean fromBulk = false;
                 boolean shouldFlush;
+                boolean isDesktopExit;
                 synchronized (queueLock) {
                     while (!closed.get() && priorityQueue.isEmpty() && videoQueue.isEmpty() && bulkQueue.isEmpty()) {
                         queueLock.wait(250L);
@@ -470,10 +497,11 @@ final class ClientSession {
                         fromBulk = (next != null);
                     }
                     if (next == null) continue;
+                    isDesktopExit = desktopExitPending;
                     if (next.isVideo) queuedVideoFrames = Math.max(0, queuedVideoFrames - 1);
                     if (next.isAudio) queuedAudioFrames = Math.max(0, queuedAudioFrames - 1);
                     queueLock.notifyAll();
-                    shouldFlush = (priorityQueue.isEmpty() && videoQueue.isEmpty() && bulkQueue.isEmpty())
+                    shouldFlush = isDesktopExit || (priorityQueue.isEmpty() && videoQueue.isEmpty() && bulkQueue.isEmpty())
                             || next.isVideo
                             || (next.isAudio && priorityQueue.isEmpty())
                             || fromBulk
@@ -517,6 +545,10 @@ final class ClientSession {
                 } finally {
                     next.releaseBufferOnce();
                 }
+                if (isDesktopExit) {
+                    close(OpalCastSessionPayloads.END_REASON_DEX_USER_EXIT);
+                    return;
+                }
                 if (fromBulk) {
                     Thread.yield();
                 }
@@ -542,20 +574,7 @@ final class ClientSession {
         synchronized (queueLock) {
             drops = droppedVideoFrames;
             pending = queuedVideoFrames;
-            for (QueuedFrame item : priorityQueue) {
-                item.releaseBufferOnce();
-            }
-            for (QueuedFrame item : videoQueue) {
-                item.releaseBufferOnce();
-            }
-            for (QueuedFrame item : bulkQueue) {
-                item.releaseBufferOnce();
-            }
-            priorityQueue.clear();
-            videoQueue.clear();
-            bulkQueue.clear();
-            queuedVideoFrames = 0;
-            queuedAudioFrames = 0;
+            discardQueuedFramesLocked();
             queueLock.notifyAll();
         }
         OpalCastUdpMediaChannel udp = this.udpMediaChannel;
@@ -564,6 +583,17 @@ final class ClientSession {
         closeTransportQuietly(transport);
         System.out.println("OPALDESK_REMOTE_QUEUE_END sid=" + sessionId
                 + " dropped=" + drops + " pending=" + pending);
+    }
+
+    private void discardQueuedFramesLocked() {
+        priorityQueue.forEach(QueuedFrame::releaseBufferOnce);
+        videoQueue.forEach(QueuedFrame::releaseBufferOnce);
+        bulkQueue.forEach(QueuedFrame::releaseBufferOnce);
+        priorityQueue.clear();
+        videoQueue.clear();
+        bulkQueue.clear();
+        queuedVideoFrames = 0;
+        queuedAudioFrames = 0;
     }
 
     static void closeTransportQuietly(Closeable c) {

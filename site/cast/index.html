@@ -237,6 +237,11 @@
             <span data-i18n="cast.audioSyncLabel">Stream phone system audio (48kHz stereo AAC-LC)</span>
           </label>
 
+          <label class="switch-row">
+            <input id="castToolbarVisibleCheck" type="checkbox" checked />
+            <span data-i18n="cast.toolbarVisibleLabel">Show cast toolbar</span>
+            <span data-i18n="cast.toolbarVisibleHint">To show it temporarily, return to this window or press Ctrl/⌘+Shift+Y.</span>
+          </label>
           <h3 id="workspaceDesktopSettingsHeading" class="workspace-setting-heading" data-i18n="workspace.desktopSettings" hidden>Desktop behavior</h3>
           <label id="hideToTrayRow" class="switch-row" hidden>
             <input id="hideToTrayCheck" type="checkbox" checked />
@@ -589,7 +594,16 @@
       <span></span>
     </button>
 
+    <div class="receiver-fullscreen-exits">
+      <button id="hiddenExitRemoteFsBtn" type="button" hidden data-i18n="stage.hiddenExitRemoteFs">Exit app fullscreen</button>
+      <button id="hiddenExitLocalFsBtn" type="button" hidden data-i18n="stage.hiddenExitLocalFs">Exit this screen’s fullscreen</button>
+    </div>
     <!-- Floating Top Liquid Glass Pill Bar -->
+    <div class="hidden-toolbar-capture-status" role="status">
+      <span id="castRecordingStatus" data-i18n="cast.localRecordingActive" hidden>Recording</span>
+      <span id="castMicStatus" data-i18n="cast.localMicActive" hidden>Mic on</span>
+      <span id="castCameraStatus" data-i18n="cast.localCameraActive" hidden>Camera on</span>
+    </div>
     <div id="stageToolbar" class="stage-toolbar">
       <div class="tb-left">
         <button id="tbDragGrip" type="button" class="tb-drag-grip" data-i18n-title="stage.dragToolbar" data-i18n-aria="stage.dragToolbar" title="Drag controls" aria-label="Drag controls">

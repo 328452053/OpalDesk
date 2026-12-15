@@ -94,6 +94,7 @@ class OpalCastPeerClient(
         fun onDisplayModeChanged(displayMode: Int) {}
         fun onVideoSizeChanged(width: Int, height: Int, fps: Int)
         fun onError(message: String)
+        fun onRemoteDesktopEnded() {}
         fun onDisconnected(reason: String)
     }
 
@@ -247,6 +248,9 @@ class OpalCastPeerClient(
     internal val running = AtomicBoolean(false)
     internal val stopping = AtomicBoolean(false)
     internal val closed = AtomicBoolean(false)
+    private val desktopEnd = io.github.lengsukq.opaldesk.net.CastDesktopEnd(
+        sessionRole == SESSION_ROLE_DESKTOP, DISPLAY_MODE_DEX,
+    )
     private val authCompleted = AtomicBoolean(false)
     internal val outQueue = LinkedBlockingQueue<OpalPeerUplinkFrame>(256)
     private val textSeq = AtomicLong(1L)
@@ -576,6 +580,7 @@ class OpalCastPeerClient(
 
     private fun ioLoop() {
         runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY) }
+        var desktopEnded = false
         var disconnectReason = "已断开连接"
         try {
             OpalLogStore.i(
@@ -662,6 +667,11 @@ class OpalCastPeerClient(
             while (running.get() && !closed.get()) {
                 val frame = frameCodec.readFrame(input) ?: break
                 lastRxActivityMs.set(SystemClock.uptimeMillis())
+                if (frame.type == TYPE_DEVICE_STATE && desktopEnd.acceptState(frame.payload)) {
+                    desktopEnded = true
+                    closed.set(true)
+                    break
+                }
                 handleDownlinkFrame(frame, peerFp, ssl)
             }
             txThread.interrupt()
@@ -680,7 +690,10 @@ class OpalCastPeerClient(
             runCatching { pendingUdpSocket?.close() }
             runCatching { socket?.close() }
             mediaDecoder.releaseAll()
-            listener.onDisconnected(disconnectReason)
+            if (desktopEnded) {
+                runCatching { usbPipe?.close() }
+                listener.onRemoteDesktopEnded()
+            } else listener.onDisconnected(disconnectReason)
         }
     }
 
@@ -710,6 +723,7 @@ class OpalCastPeerClient(
                     },
                     onRejected = { stop() },
                     onVerifiedAuth = { token, permanent ->
+                        desktopEnd.authorize()
                         if (ssl != null && usbAdbFingerprint.isEmpty()) Ipv6TlsPinStore.rememberAfterApproval(pinContext, host, ssl, peerFp, token, permanent)
                     },
                 )

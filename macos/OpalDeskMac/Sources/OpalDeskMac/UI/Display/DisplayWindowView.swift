@@ -35,7 +35,7 @@ public struct DisplayWindowView: View {
     }
 
     private var shouldShowToolbar: Bool {
-        toolbar.isVisible(forceVisible: !model.isAuthenticated || windowDock.isDraggingWindow)
+        model.preferences.showCastToolbar && toolbar.isVisible(forceVisible: !model.isAuthenticated || windowDock.isDraggingWindow)
             && !isModalOverlayPresented && !windowDock.isPreview
     }
 
@@ -150,7 +150,7 @@ public struct DisplayWindowView: View {
                 ),
                 callbacks: model.streamBridge.makeCanvasCallbacks(
                     isAuthenticated: { model.isAuthenticated },
-                    toolbar: toolbar,
+                    toolbar: model.preferences.showCastToolbar ? toolbar : nil,
                     onFilesDropped: { urls in
                         if !windowDock.isPreview { model.handleDroppedFiles(urls) }
                     },
@@ -197,7 +197,11 @@ public struct DisplayWindowView: View {
 
     @ViewBuilder
     private var canvasOverlays: some View {
-        topHoverControlBar
+        if model.preferences.showCastToolbar {
+            topHoverControlBar
+        } else if model.isAuthenticated && !isModalOverlayPresented {
+            hiddenToolbarFullscreenExits
+        }
 
         if model.isMainWindowRecording && !shouldShowToolbar {
             VStack {
@@ -236,6 +240,32 @@ public struct DisplayWindowView: View {
 
         notificationsOverlay
         if let edge = windowDock.candidateEdge { CastEdgeCandidateHint(edge: edge) }
+    }
+
+    private var hiddenToolbarFullscreenExits: some View {
+        HStack(spacing: OpalSpacing.xs) {
+            if model.displayMode == .dex && !model.deviceState.fullscreenWindowTitle.isEmpty {
+                floatingTextPillButton(
+                    title: OpalL10n.text("display.exit_fullscreen"),
+                    systemImage: "pip.exit",
+                    isActive: true,
+                    tint: .cyan,
+                    help: OpalL10n.format("display.exit_fullscreen_help_fmt", model.deviceState.fullscreenWindowTitle)
+                ) { model.exitAndroidAppFullscreen() }
+            }
+            if model.isWindowFullscreen {
+                floatingTextPillButton(
+                    title: OpalL10n.text("cast.edge.exit_local_fullscreen"),
+                    systemImage: "arrow.down.right.and.arrow.up.left",
+                    isActive: true,
+                    tint: .cyan,
+                    help: OpalL10n.text("display.window_exit_fullscreen_help")
+                ) { model.toggleMainWindowFullscreen() }
+            }
+        }
+        .padding(.top, model.isWindowFullscreen ? ToolbarLayout.fullscreenTopPadding : ToolbarLayout.windowedTopPadding)
+        .padding(.trailing, OpalSpacing.md)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
     }
 
     // MARK: - Liquid Glass Floating Top Control Bar
