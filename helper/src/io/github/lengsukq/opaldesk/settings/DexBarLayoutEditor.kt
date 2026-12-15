@@ -198,6 +198,12 @@ internal fun DexTopBarAppearanceSettings(isZh: Boolean) {
     val ctx = LocalContext.current
     val appearance by TopBarAppearanceStore.observe(ctx).collectAsState()
     DexSettingsGroupCard(SettingId.BAR_APPEARANCE.title(isZh), settingId = SettingId.BAR_APPEARANCE) {
+        BarIconStyleEditor(appearance, isZh) { change ->
+            if (!TopBarAppearanceStore.update(ctx, change)) {
+                Toast.makeText(ctx, if (isZh) "保存失败" else "Save failed", Toast.LENGTH_SHORT).show()
+            }
+        }
+        DexSettingsDivider()
         OpalText(if (isZh) "菜单标题（留空仅显示图标）" else "Menu title (empty for icon only)", fontSize = 12.sp)
         BasicTextField(value = appearance.title,
             onValueChange = { value -> TopBarAppearanceStore.update(ctx) { it.copy(title = value) } },
@@ -205,10 +211,6 @@ internal fun DexTopBarAppearanceSettings(isZh: Boolean) {
             modifier = Modifier.fillMaxWidth().background(OpalPalette.ChipFill, RoundedCornerShape(6.dp)).padding(8.dp),
             textStyle = TextStyle(color = OpalPalette.TextPrimary, fontSize = 13.sp),
             cursorBrush = SolidColor(OpalPalette.AccentBlue))
-        OpalText(if (isZh) "电量显示" else "Battery display", fontSize = 12.sp)
-        OpalSegmentedRow(if (isZh) listOf("文字","图标","内部","外部") else listOf("Text","Icon","Inside","Outside"),
-            appearance.battery.ordinal, onSelect = { i -> TopBarAppearanceStore.update(ctx) { it.copy(battery = BatteryDisplay.entries[i]) } })
-        TopBarBattery(86, false, appearance.battery)
         OpalText(if (isZh) "时间格式" else "Time format", fontSize = 12.sp)
         OpalSegmentedRow(if (isZh) listOf("默认","系统","24 小时","12 小时") else listOf("Default","System","24-hour","12-hour"),
             appearance.clock.ordinal, onSelect = { i -> TopBarAppearanceStore.update(ctx) { it.copy(clock = ClockDisplay.entries[i]) } })

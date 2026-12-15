@@ -49,13 +49,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.R
+import io.github.lengsukq.opaldesk.bar.BarActionIcon
+import io.github.lengsukq.opaldesk.bar.BarComponentId
+import io.github.lengsukq.opaldesk.bar.BarKind
+import io.github.lengsukq.opaldesk.bar.rememberDockIcons
 import io.github.lengsukq.opaldesk.external.ExternalTrackpadBridge
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import io.github.lengsukq.opaldesk.protocol.CompositorGeometry
 import io.github.lengsukq.opaldesk.protocol.CompositorWindow
 import io.github.lengsukq.opaldesk.ui.ChromeGlyph
-import io.github.lengsukq.opaldesk.ui.OpalGlyphIcon
 import io.github.lengsukq.opaldesk.ui.OpalPalette
 import io.github.lengsukq.opaldesk.ui.LocalDesktopChromeAppearance
 import io.github.lengsukq.opaldesk.ui.OpalSpotlightController
@@ -63,20 +66,6 @@ import io.github.lengsukq.opaldesk.ui.OpalTopPillChip
 import io.github.lengsukq.opaldesk.ui.OpalTopPillDivider
 import io.github.lengsukq.opaldesk.ui.OpalTopPillIconButton
 import io.github.lengsukq.opaldesk.ui.liquidGlassSurface
-import io.github.lengsukq.opaldesk.ui.onTapOrContextAction
-import io.github.lengsukq.opaldesk.widgets.DesktopGridShortcutItem
-import io.github.lengsukq.opaldesk.widgets.DesktopWidgetCallbacks
-import io.github.lengsukq.opaldesk.widgets.DesktopWidgetHostLayer
-import io.github.lengsukq.opaldesk.widgets.DesktopWidgetStore
-import io.github.lengsukq.opaldesk.widgets.buildDesktopGridShortcuts
-import io.github.lengsukq.opaldesk.widgets.WidgetAppShortcut
-import io.github.lengsukq.opaldesk.widgets.WidgetMediaSnapshot
-import io.github.lengsukq.opaldesk.widgets.WidgetNotificationItem
-import io.github.lengsukq.opaldesk.widgets.WidgetWorkstationSnapshot
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 /**
  * null lets an ordinary DeX window use its saved crop; zero explicitly keeps the full app.
@@ -653,6 +642,7 @@ private fun HiddenDockQuickPill(
     stageAvailable: Boolean = true,
     onToggleStage: () -> Unit = {},
 ) {
+    val icons = rememberDockIcons()
     Row(
         modifier = modifier
             .liquidGlassSurface(
@@ -668,6 +658,9 @@ private fun HiddenDockQuickPill(
         OpalTopPillChip(
             label = stringResource(R.string.taskbar_hidden_dock_apps),
             glyph = ChromeGlyph.SEARCH,
+            renderGlyph = { icon, tint, size ->
+                BarActionIcon(icon, icons.style(BarKind.DOCK, BarComponentId.SEARCH), tint, size)
+            },
             tint = OpalPalette.AccentBlue,
             active = true,
             activeColor = OpalPalette.AccentBlue,
@@ -676,12 +669,18 @@ private fun HiddenDockQuickPill(
         OpalTopPillDivider()
         OpalTopPillIconButton(
             glyph = ChromeGlyph.CONTROL_CENTER,
+            renderGlyph = { icon, tint, size ->
+                BarActionIcon(icon, icons.style(BarKind.DOCK, BarComponentId.CONTROL), tint, size)
+            },
             contentDescription = stringResource(R.string.taskbar_cc_title),
             onClick = onOpenControlCenter,
         )
         OpalTopPillDivider()
         OpalTopPillIconButton(
             glyph = ChromeGlyph.SETTINGS,
+            renderGlyph = { icon, tint, size ->
+                BarActionIcon(icon, icons.style(BarKind.DOCK, BarComponentId.SETTINGS), tint, size)
+            },
             contentDescription = stringResource(R.string.taskbar_cc_dex_settings),
             onClick = onOpenSettings,
         )

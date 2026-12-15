@@ -259,8 +259,8 @@ internal fun DexDockSettingsSection(isZh: Boolean) {
     DexDockLivePreviewCard(config = config, topBarVisible = topBarVisible, isZh = isZh)
 
     // 1.2 Single visibility entry in the layout editor.
-    DexBarLayoutEditor(isZh)
     DexTopBarAppearanceSettings(isZh)
+    DexBarLayoutEditor(isZh)
 
     // 1.5 Dock Enable & 4-Edge Position
     DexSettingsGroupCard(

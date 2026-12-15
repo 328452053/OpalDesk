@@ -649,6 +649,7 @@ fun OpalTopPillIconButton(
     tint: Color = OpalPalette.TextPrimary,
     active: Boolean = false,
     activeColor: Color = OpalPalette.AccentBlue,
+    renderGlyph: @Composable (ChromeGlyph, Color, Dp) -> Unit = { g, t, s -> OpalGlyphIcon(g, t, s) },
     onClick: () -> Unit,
 ) {
     val effectiveTint = if (active) activeColor else tint
@@ -672,7 +673,7 @@ fun OpalTopPillIconButton(
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        OpalGlyphIcon(glyph = glyph, tint = effectiveTint, size = 13.5.dp)
+        renderGlyph(glyph, effectiveTint, 13.5.dp)
     }
 }
 
@@ -689,6 +690,7 @@ fun OpalTopPillChip(
     activeColor: Color = OpalPalette.AccentBlue,
     filled: Boolean = false,
     danger: Boolean = false,
+    renderGlyph: @Composable (ChromeGlyph, Color, Dp) -> Unit = { g, t, s -> OpalGlyphIcon(g, t, s) },
     onClick: () -> Unit,
 ) {
     val accent = if (danger) OpalPalette.AccentDanger else activeColor
@@ -721,7 +723,7 @@ fun OpalTopPillChip(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (glyph != null) {
-            OpalGlyphIcon(glyph = glyph, tint = contentTint, size = 12.dp)
+            renderGlyph(glyph, contentTint, 12.dp)
         }
         OpalText(
             text = label,

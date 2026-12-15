@@ -30,6 +30,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.lengsukq.opaldesk.bar.BarComponentId
+import io.github.lengsukq.opaldesk.bar.BarIconPreferences
+import io.github.lengsukq.opaldesk.bar.DockActionIcon
+import io.github.lengsukq.opaldesk.bar.BarKind
+import io.github.lengsukq.opaldesk.bar.TopBarAppearance
+import io.github.lengsukq.opaldesk.bar.TopBarBattery
 import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
@@ -48,7 +54,8 @@ internal data class MultitaskToolbar(
         const val GLYPH_DP = 20
         const val ICON_DP = 26
         const val PAGE_DP = 56
-        const val STATUS_DP = 104
+        // Leave room for a clock with seconds next to an external battery percentage and bolt.
+        const val STATUS_DP = 140
         const val LAYOUT_DP = 108
         private const val BOTH_EDGES_DP = 8
 
@@ -128,12 +135,30 @@ private fun WindowCommands(full: Boolean, size: Dp, command: (Int) -> Unit) {
     }
 }
 
+/** These three controls replace the Dock, not the per-window back/minimize/close actions. */
+@Composable
+internal fun MultitaskDockButton(
+    id: String, icons: BarIconPreferences, label: String,
+    size: Dp = MultitaskToolbar.TILE_DP.dp, showDesktopLabel: Boolean = false, onClick: () -> Unit,
+) {
+    Row(Modifier.height(size).clip(OpalShapes.control).pointerHoverIcon(PointerIcon.Hand)
+        .semantics { contentDescription = label }.desktopMotionClick(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+            DockActionIcon(id, icons, OpalPalette.TextPrimary, MultitaskToolbar.GLYPH_DP.dp)
+        }
+        if (showDesktopLabel)
+            OpalText("DeX", Modifier.widthIn(max = 32.dp), fontSize = 12.sp, maxLines = 1, fontWeight = FontWeight.Medium)
+    }
+}
+
 @Composable
 internal fun MultitaskToolbarContent(
     ui: WorkspaceUiState, scene: CompositorScene, layout: MultitaskLayout, tray: SystemTrayInfo,
     pinned: List<String>, appLabels: Map<String, String>, width: Dp, height: Dp,
-    modifier: Modifier, picker: () -> Unit,
+    modifier: Modifier, appearance: TopBarAppearance, picker: () -> Unit,
 ) {
+    val icons = appearance.icons
     val bar = MultitaskToolbar.resolve(width.value, height.value, layout.primary != null, layout.pages > 1)
     val control = (if (bar.twoRows) MultitaskToolbar.CONTROL_DP else MultitaskToolbar.TILE_DP).dp
     fun command(action: Int) {
@@ -143,26 +168,27 @@ internal fun MultitaskToolbarContent(
         BridgeClient.sendWindowActionAsync(target.windowId, action)
     }
     val desktop: @Composable () -> Unit = {
-        val label = stringResource(R.string.workspace_switch_to_desktop)
-        Row(Modifier.height(control).clip(OpalShapes.control).pointerHoverIcon(PointerIcon.Hand)
-            .semantics { contentDescription = label }.desktopMotionClick { ui.multitaskRequested = false },
-            verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(control), contentAlignment = Alignment.Center) {
-                OpalGlyphIcon(ChromeGlyph.HOME_DESKTOP, OpalPalette.TextPrimary, MultitaskToolbar.GLYPH_DP.dp)
-            }
-            if (bar.twoRows && width >= 360.dp)
-                OpalText("DeX", Modifier.widthIn(max = 32.dp), fontSize = 12.sp, maxLines = 1, fontWeight = FontWeight.Medium)
-        }
+        MultitaskDockButton(BarComponentId.DESKTOP, icons, stringResource(R.string.workspace_switch_to_desktop),
+            control, showDesktopLabel = bar.twoRows && width >= 360.dp) { ui.multitaskRequested = false }
     }
     val commands: @Composable () -> Unit = {
         if (bar.showStatus) {
-            val battery = if (tray.batteryPct >= 0) "  ${tray.batteryPct}%" else ""
-            OpalText(tray.clockText + battery, Modifier.widthIn(max = MultitaskToolbar.STATUS_DP.dp)
-                .padding(horizontal = 5.dp), color = OpalPalette.TextSecondary, fontSize = 12.sp, maxLines = 1)
+            Row(
+                Modifier.widthIn(max = MultitaskToolbar.STATUS_DP.dp).padding(horizontal = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OpalText(tray.clockText, Modifier.weight(1f, fill = false), color = OpalPalette.TextSecondary,
+                    fontSize = 12.sp, maxLines = 1)
+                if (tray.batteryPct in 0..100) {
+                    TopBarBattery(tray.batteryPct, tray.charging, appearance.battery,
+                        icons.style(BarKind.TOP, "battery"), OpalPalette.TextSecondary)
+                }
+            }
         }
         if (bar.presetOnTop || !bar.twoRows) MultitaskLayoutButton(layout, control, bar.showLayoutName, picker)
         if (bar.fullControls || bar.extraControls) WindowCommands(bar.fullControls, control, ::command)
-        MultitaskButton(ChromeGlyph.CONTROL_CENTER, stringResource(R.string.taskbar_cc_title), control) {
+        MultitaskDockButton(BarComponentId.CONTROL, icons, stringResource(R.string.taskbar_cc_title), control) {
             ui.dismissAllPopovers()
             ui.controlCenterAnchor = PopoverAnchorSource.TOP_BAR
             ui.controlCenterInitialTab = 0
@@ -183,7 +209,7 @@ internal fun MultitaskToolbarContent(
             Modifier.desktopHorizontalScroll(rememberScrollState(), mapWheelToRow = true) else Modifier)
             .padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (!bar.twoRows) desktop()
-            MultitaskButton(ChromeGlyph.APPS_GRID, stringResource(R.string.taskbar_hidden_dock_apps)) {
+            MultitaskDockButton(BarComponentId.APPS, icons, stringResource(R.string.taskbar_hidden_dock_apps)) {
                 ui.toggleAppPicker()
             }
             val strip = if (bar.scrollAll) Modifier else Modifier.weight(1f)

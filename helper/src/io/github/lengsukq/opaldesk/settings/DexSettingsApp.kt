@@ -135,6 +135,11 @@ internal fun DexSettingsOverlay(
         phoneInDetail = true
     }
 
+    fun openBarIcons() {
+        searchQuery = ""
+        selectResult(SettingId.BAR_APPEARANCE)
+    }
+
     LaunchedEffect(Unit) {
         AppPrefs.hydrateFlows(ctx)
         ProfileConfigStore.hydrate(ctx)
@@ -300,6 +305,7 @@ internal fun DexSettingsOverlay(
                                 onToggleWidgetEdit = onToggleWidgetEdit,
                                 onOpenKeyBindings = onOpenKeyBindings,
                                 onOpenFaq = onOpenFaq,
+                                onOpenBarIcons = ::openBarIcons,
                                 onUploadLogs = onUploadLogs,
                                 onDismiss = onDismiss,
                             )
@@ -338,6 +344,7 @@ internal fun DexSettingsOverlay(
                                 onToggleWidgetEdit = onToggleWidgetEdit,
                                 onOpenKeyBindings = onOpenKeyBindings,
                                 onOpenFaq = onOpenFaq,
+                                onOpenBarIcons = ::openBarIcons,
                                 onUploadLogs = onUploadLogs,
                                 onDismiss = onDismiss,
                             )
@@ -601,6 +608,7 @@ private fun DexSettingsCategoryContent(
     onToggleWidgetEdit: () -> Unit,
     onOpenKeyBindings: () -> Unit,
     onOpenFaq: () -> Unit,
+    onOpenBarIcons: () -> Unit,
     onUploadLogs: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -614,7 +622,7 @@ private fun DexSettingsCategoryContent(
             onToggleWidgetEdit = onToggleWidgetEdit,
             onDismiss = onDismiss,
         )
-        DexSettingsCategory.THEME -> DexThemeCenter(isZh, uiState, onPickCustomWallpaper)
+        DexSettingsCategory.THEME -> DexThemeCenter(isZh, uiState, onPickCustomWallpaper, onOpenBarIcons)
         DexSettingsCategory.ABOUT -> DexAboutSettingsSection()
         DexSettingsCategory.PLUGINS -> {
             val status by bridge.statusFlow.collectAsState()

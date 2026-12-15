@@ -26,6 +26,8 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.lengsukq.opaldesk.bar.BarComponentId
+import io.github.lengsukq.opaldesk.bar.BarIconPreferences
 import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.DesktopRenderGrant
 import io.github.lengsukq.opaldesk.DesktopSessionCoordinator
@@ -39,7 +41,8 @@ import kotlin.math.roundToInt
 /** The two pane icons, not the app's video or scrolling surface, own swap gestures. */
 @Composable
 internal fun BoxScope.MultitaskSplitBar(
-    ui: WorkspaceUiState, layout: MultitaskLayout, byId: Map<Int, CompositorWindow>, picker: () -> Unit,
+    ui: WorkspaceUiState, layout: MultitaskLayout, byId: Map<Int, CompositorWindow>,
+    icons: BarIconPreferences, picker: () -> Unit,
 ) {
     val state = ui.multitask
     val upper = byId[layout.mainIds.first()] ?: return
@@ -56,10 +59,10 @@ internal fun BoxScope.MultitaskSplitBar(
         .pointerInput(Unit) { detectTapGestures {} }) {
         Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
             if (wide >= 480.dp)
-                MultitaskButton(ChromeGlyph.HOME_DESKTOP, stringResource(R.string.workspace_switch_to_desktop)) {
+                MultitaskDockButton(BarComponentId.DESKTOP, icons, stringResource(R.string.workspace_switch_to_desktop)) {
                     ui.multitaskRequested = false
                 }
-            MultitaskButton(ChromeGlyph.APPS_GRID, stringResource(R.string.taskbar_hidden_dock_apps)) { ui.toggleAppPicker() }
+            MultitaskDockButton(BarComponentId.APPS, icons, stringResource(R.string.taskbar_hidden_dock_apps)) { ui.toggleAppPicker() }
             if (wide >= 360.dp) MultitaskLayoutButton(layout, onClick = picker)
         }
         Row(Modifier.align(Alignment.Center).multitaskControlBank(), verticalAlignment = Alignment.CenterVertically) {

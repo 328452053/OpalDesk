@@ -68,10 +68,8 @@ import io.github.lengsukq.opaldesk.prefs.DockGlassStyle
 import io.github.lengsukq.opaldesk.prefs.DockPosition
 import io.github.lengsukq.opaldesk.protocol.AppProfileKey
 import io.github.lengsukq.opaldesk.protocol.CompositorWindow
-import io.github.lengsukq.opaldesk.ui.ChromeGlyph
 import io.github.lengsukq.opaldesk.widgets.DockWidgetType
 import io.github.lengsukq.opaldesk.widgets.DockWidgetsStripHost
-import io.github.lengsukq.opaldesk.ui.OpalGlyphIcon
 import io.github.lengsukq.opaldesk.ui.OpalPalette
 import io.github.lengsukq.opaldesk.ui.OpalText
 import io.github.lengsukq.opaldesk.ui.UnifiedAppItem
@@ -135,6 +133,7 @@ fun DexMacTaskbar(
 ) {
     val ctx = LocalContext.current
     val layouts by BarLayoutStore.observe(ctx).collectAsState()
+    val icons = rememberDockIcons()
     val dockDrag = LocalDockShortcutDrag.current
     val desktopDrag = io.github.lengsukq.opaldesk.ui.LocalDesktopShortcutDrag.current
     val desktopDragActive by remember(desktopDrag) { androidx.compose.runtime.derivedStateOf { desktopDrag?.isTransferActive == true } }
@@ -435,23 +434,25 @@ fun DexMacTaskbar(
             val zh = LocalConfiguration.current.locales[0].language == "zh"
             val renderTool: @Composable (String) -> Unit = { id ->
                 val tool = when (id) {
-                    BarComponentId.APPS -> DockTool(ChromeGlyph.APPS_GRID, stringResource(R.string.taskbar_apps), showAppDrawer, onToggleAppDrawer)
-                    BarComponentId.SEARCH -> DockTool(ChromeGlyph.SEARCH, if (zh) "搜索" else "Search", showSpotlight, onOpenSearch)
-                    BarComponentId.CONTROL -> DockTool(ChromeGlyph.CONTROL_CENTER, stringResource(R.string.taskbar_cc_title), showControlCenter, onToggleControlCenter)
-                    BarComponentId.SETTINGS -> DockTool(ChromeGlyph.SETTINGS, stringResource(R.string.taskbar_cc_dex_settings), dexSettingsActive, onToggleDexSettings)
-                    BarComponentId.SHELF -> DockTool(ChromeGlyph.FILE_SHELF, stringResource(R.string.file_shelf_title), showFileShelf, onToggleFileShelf)
-                    BarComponentId.KEYBOARD -> DockTool(ChromeGlyph.KEYBOARD, if (zh) "屏幕键盘" else "On-screen keyboard", imeActive, onToggleSoftKeyboard)
-                    BarComponentId.NOTIFICATION -> DockTool(ChromeGlyph.NOTIFICATIONS,
+                    BarComponentId.APPS -> DockTool(stringResource(R.string.taskbar_apps), showAppDrawer, onToggleAppDrawer)
+                    BarComponentId.SEARCH -> DockTool(if (zh) "搜索" else "Search", showSpotlight, onOpenSearch)
+                    BarComponentId.CONTROL -> DockTool(stringResource(R.string.taskbar_cc_title), showControlCenter, onToggleControlCenter)
+                    BarComponentId.SETTINGS -> DockTool(stringResource(R.string.taskbar_cc_dex_settings), dexSettingsActive, onToggleDexSettings)
+                    BarComponentId.SHELF -> DockTool(stringResource(R.string.file_shelf_title), showFileShelf, onToggleFileShelf)
+                    BarComponentId.KEYBOARD -> DockTool(if (zh) "屏幕键盘" else "On-screen keyboard", imeActive, onToggleSoftKeyboard)
+                    BarComponentId.NOTIFICATION -> DockTool(
                         if (zh) "通知中心" else "Notification Center", showNotificationCenter, onToggleNotificationCenter, unreadNotificationCount)
-                    BarComponentId.TILE -> DockTool(ChromeGlyph.TILE_LEFT, stringResource(R.string.taskbar_tiling_title), showTiling, onToggleTiling)
-                    BarComponentId.DESKTOP -> DockTool(ChromeGlyph.HOME_DESKTOP, stringResource(R.string.dash_hero_show_desktop), false, onShowDesktopToggle)
-                    BarComponentId.EXPOSE -> DockTool(if (stageMode) ChromeGlyph.HOME_DESKTOP else ChromeGlyph.EXPOSE,
+                    BarComponentId.TILE -> DockTool(stringResource(R.string.taskbar_tiling_title), showTiling, onToggleTiling)
+                    BarComponentId.DESKTOP -> DockTool(stringResource(R.string.dash_hero_show_desktop), false, onShowDesktopToggle)
+                    BarComponentId.EXPOSE -> DockTool(
                         stringResource(if (stageMode) R.string.workspace_switch_to_desktop else R.string.workspace_expose_title),
                         !stageMode && showExpose, onToggleExpose)
-                    BarComponentId.COLLAPSE -> DockTool(ChromeGlyph.CHEVRON_DOWN, stringResource(R.string.taskbar_fs_collapse), false, onCollapseToOrb)
+                    BarComponentId.COLLAPSE -> DockTool(stringResource(R.string.taskbar_fs_collapse), false, onCollapseToOrb)
                     else -> null
                 }
-                if (tool != null) GlassDockButton(tool, metrics.appTileDp.dp, metrics.toolGlyphDp.dp)
+                if (tool != null) GlassDockButton(tool, appTileSize) { tint ->
+                    DockActionIcon(id, icons, tint, metrics.toolGlyphDp.dp, stageMode)
+                }
                 if (id == BarComponentId.WIDGETS)
                     DockWidgetsStripHost(activeDockWidgets, isVertical, metrics.appTileDp, metrics.itemSpacingDp, onToggleControlCenter)
             }
@@ -492,7 +493,6 @@ fun DexMacTaskbar(
 }
 
 private data class DockTool(
-    val glyph: ChromeGlyph,
     val label: String,
     val active: Boolean,
     val action: (() -> Unit)?,
@@ -500,7 +500,7 @@ private data class DockTool(
 )
 
 @Composable
-private fun GlassDockButton(tool: DockTool, size: Dp, glyphSize: Dp) {
+private fun GlassDockButton(tool: DockTool, size: Dp, icon: @Composable (Color) -> Unit) {
     val action = tool.action ?: return
     val shape = RoundedCornerShape((size * .28f).coerceIn(8.dp, 19.dp))
     Box(Modifier.size(size).clip(shape)
@@ -510,7 +510,7 @@ private fun GlassDockButton(tool: DockTool, size: Dp, glyphSize: Dp) {
         }.desktopMotionClick(onClick = action), contentAlignment = Alignment.Center) {
         if (tool.active) Box(Modifier.size(size * .82f).clip(shape).background(OpalPalette.ChipActiveFill))
         val tint = if (tool.active) OpalPalette.AccentBlue else OpalPalette.TextPrimary.copy(alpha = .88f)
-        OpalGlyphIcon(tool.glyph, tint = tint, size = glyphSize)
+        icon(tint)
         if (tool.count > 0) {
             val label = if (tool.count > 9) "9+" else tool.count.toString()
             Box(Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 2.dp).clip(CircleShape)

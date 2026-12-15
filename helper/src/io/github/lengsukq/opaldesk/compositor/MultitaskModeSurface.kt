@@ -17,6 +17,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.lengsukq.opaldesk.bar.BarComponentId
+import io.github.lengsukq.opaldesk.bar.DockActionIcon
+import io.github.lengsukq.opaldesk.bar.TopBarAppearanceStore
+import androidx.compose.ui.platform.LocalContext
 import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.protocol.CompositorScene
 import io.github.lengsukq.opaldesk.protocol.WindowRect
@@ -33,6 +37,8 @@ internal fun MultitaskModeSurface(
     ui: WorkspaceUiState, scene: CompositorScene, layout: MultitaskLayout, tray: SystemTrayInfo,
     pinned: List<String>, appLabels: Map<String, String>, modifier: Modifier,
 ) {
+    val appearance by TopBarAppearanceStore.observe(LocalContext.current).collectAsState()
+    val icons = appearance.icons
     val density = LocalDensity.current
     val width = with(density) { layout.toolbar.width.toDp() }
     val stacked = layout.split != null
@@ -72,13 +78,13 @@ internal fun MultitaskModeSurface(
                 Row(Modifier.desktopMenuGlass(OpalShapes.capsule, elevation = 8.dp, overWindow = true)
                     .desktopMotionClick { ui.toggleAppPicker() }.padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OpalGlyphIcon(ChromeGlyph.APPS_GRID, OpalPalette.AccentBlue, 20.dp)
+                    DockActionIcon(BarComponentId.APPS, icons, OpalPalette.AccentBlue, 20.dp)
                     OpalText(stringResource(R.string.multitask_split_add), color = OpalPalette.AccentBlue,
                         fontWeight = FontWeight.Medium, fontSize = 14.sp)
                 }
             }
         }
-        if (stacked) MultitaskSplitBar(ui, layout, byId, ::togglePicker)
+        if (stacked) MultitaskSplitBar(ui, layout, byId, icons, ::togglePicker)
         // Overlay, never reserve another row or cover the video. Retain the original app
         // strip and gesture owner while its active shortcut is being dragged out.
         if (stacked && ui.multitask.splitToolsOpen) {
@@ -92,7 +98,7 @@ internal fun MultitaskModeSurface(
             .desktopMenuGlass(OpalShapes.panel, elevation = 12.dp, overWindow = true)
         else Modifier.multitaskSlot(layout.toolbar).multitaskBarGlass()
         if (!stacked || ui.multitask.splitToolsOpen) {
-            MultitaskToolbarContent(ui, scene, layout, tray, pinned, appLabels, width, height, tools, ::togglePicker)
+            MultitaskToolbarContent(ui, scene, layout, tray, pinned, appLabels, width, height, tools, appearance, ::togglePicker)
         }
         if (layout.primary == null) {
             Box(Modifier.multitaskSlot(layout.main).background(

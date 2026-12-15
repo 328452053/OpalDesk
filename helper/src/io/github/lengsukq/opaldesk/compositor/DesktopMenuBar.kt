@@ -34,7 +34,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import io.github.lengsukq.opaldesk.bar.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,8 +54,6 @@ import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.prefs.DockCustomizationStore
 import io.github.lengsukq.opaldesk.protocol.CompositorGeometry
 import io.github.lengsukq.opaldesk.protocol.CompositorWindow
-import io.github.lengsukq.opaldesk.ui.ChromeGlyph
-import io.github.lengsukq.opaldesk.ui.OpalGlyphIcon
 import io.github.lengsukq.opaldesk.ui.OpalBrandIcon
 import io.github.lengsukq.opaldesk.ui.OpalPalette
 import io.github.lengsukq.opaldesk.ui.desktopMenuBarFilm
@@ -240,6 +241,7 @@ fun MacDesktopMenuBar(
     val ctx = LocalContext.current
     val layouts by BarLayoutStore.observe(ctx).collectAsState()
     val appearance by TopBarAppearanceStore.observe(ctx).collectAsState()
+    val icons = appearance.icons
     val custom = layouts[BarKind.TOP] ?: BarComponentRegistry.default(BarKind.TOP)
     val density = LocalDensity.current
     val layoutDir = LocalLayoutDirection.current
@@ -270,8 +272,8 @@ fun MacDesktopMenuBar(
             val recovery = BarComponentRegistry.requiresRecovery(BarKind.TOP, custom)
             Box(Modifier.weight(1f)) {
                 CenteredMenuBarLayout(custom, protectedEnd = {
-                    if (showDockFallbackActions) MenuBarDockFallbackCluster(isCompactWidth, showAppDrawer, showExpose, onToggleAppDrawer, onToggleExpose)
-                    if (showDockFallbackActions || recovery) MenuBarIconButton(ChromeGlyph.CONTROL_CENTER, showControlCenter, OpalPalette.AccentBlue, onToggleControlCenter)
+                    if (showDockFallbackActions) MenuBarDockFallbackCluster(icons, isCompactWidth, showAppDrawer, showExpose, onToggleAppDrawer, onToggleExpose)
+                    if (showDockFallbackActions || recovery) MenuBarIconButton(BarComponentId.CONTROL, icons, showControlCenter, OpalPalette.AccentBlue, onToggleControlCenter)
                 }) { id ->
                     when (id) {
                         "brand" -> Row(
@@ -302,8 +304,8 @@ fun MacDesktopMenuBar(
                                 maxLines = 1,
                             )
                         }
-                        "apps" -> if (!showDockFallbackActions) MenuBarIconButton(ChromeGlyph.APPS_GRID, showAppDrawer, OpalPalette.AccentBlue, onToggleAppDrawer)
-                        "expose" -> if (!showDockFallbackActions) MenuBarIconButton(ChromeGlyph.EXPOSE, showExpose, OpalPalette.AccentBlue, onToggleExpose)
+                        "apps" -> if (!showDockFallbackActions) MenuBarIconButton(id, icons, showAppDrawer, OpalPalette.AccentBlue, onToggleAppDrawer)
+                        "expose" -> if (!showDockFallbackActions) MenuBarIconButton(id, icons, showExpose, OpalPalette.AccentBlue, onToggleExpose)
                         "title" -> OpalText(
                             focusedWindow?.let { focusedWindowTitle.ifBlank { it.title } } ?: stringResource(if (isExternalMonitor) R.string.taskbar_ext_workstation else R.string.taskbar_workstation),
                             fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
@@ -313,33 +315,34 @@ fun MacDesktopMenuBar(
                                 OpalText(activeSlotLabel, fontSize = 10.5.sp, color = OpalPalette.AccentCyan, maxLines = 1)
                             }
                         }
-                        "tile" -> if (focusedWindow != null) MenuBarChip(ChromeGlyph.TILE_LEFT, "", showTilingPopover, OpalPalette.AccentBlue, onToggleTilingPopover)
-                        "fullscreen" -> if (focusedWindow != null) MenuBarChip(ChromeGlyph.MAXIMIZE, "", false, OpalPalette.AccentBlue, onToggleFullscreen)
+                        "tile" -> if (focusedWindow != null) MenuBarChip(id, icons, "", showTilingPopover, OpalPalette.AccentBlue, onToggleTilingPopover)
+                        "fullscreen" -> if (focusedWindow != null) MenuBarChip(id, icons, "", false, OpalPalette.AccentBlue, onToggleFullscreen)
                         "dpi" -> if (focusedWindow != null) {
                             Box(menuBarAction(active = showDpiPopover, filled = true, onClick = onToggleDpiPopover).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
                                 OpalText("${focusedWindow.contentDpi}dpi", fontSize = 10.5.sp, color = OpalPalette.TextSecondary, maxLines = 1)
                             }
                         }
-                        "search" -> if (onToggleSpotlight != null) MenuBarIconButton(ChromeGlyph.SEARCH, showSpotlight, OpalPalette.AccentBlue, onToggleSpotlight)
-                        "screen" -> if (showHostScreenToggle || hostScreenOff) MenuBarIconButton(ChromeGlyph.SCREEN_OFF, hostScreenOff, OpalPalette.AccentEmerald) { onToggleHostScreenPower(hostScreenOff) }
-                        "trackpad" -> if (showPhoneTrackpadButton) MenuBarIconButton(ChromeGlyph.EXTERNAL_MONITOR, phoneTrackpadVisible, OpalPalette.AccentBlue, onTogglePhoneTrackpad)
+                        "search" -> if (onToggleSpotlight != null) MenuBarIconButton(id, icons, showSpotlight, OpalPalette.AccentBlue, onToggleSpotlight)
+                        "screen" -> if (showHostScreenToggle || hostScreenOff) MenuBarIconButton(id, icons, hostScreenOff, OpalPalette.AccentEmerald) { onToggleHostScreenPower(hostScreenOff) }
+                        "trackpad" -> if (showPhoneTrackpadButton) MenuBarIconButton(id, icons, phoneTrackpadVisible, OpalPalette.AccentBlue, onTogglePhoneTrackpad)
                         "notification" -> {
                             // Notification Bell + Badge / DND indicator
                             Row(
                                 modifier = menuBarAction(
                                     active = showNotificationCenter,
                                     onClick = onToggleNotificationCenter,
-                                ).padding(horizontal = 6.dp),
+                                ).menuActionLabel(id).padding(horizontal = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                DesktopBellIcon(
+                                BarNotificationIcon(
+                                    style = icons.style(BarKind.TOP, id),
                                     tint = when {
                                         doNotDisturb -> OpalPalette.AccentAmber
                                         showNotificationCenter || notificationCount > 0 -> OpalPalette.AccentBlue
                                         else -> OpalPalette.TextPrimary
                                     },
-                                    modifier = Modifier.size(MenuBarIconSize),
+                                    size = MenuBarIconSize,
                                 )
                                 if (notificationCount > 0 && !doNotDisturb) {
                                     Box(
@@ -368,9 +371,9 @@ fun MacDesktopMenuBar(
                                 }
                             }
                         }
-                        "wifi" -> TrayNetworkGlyph(tray)
-                        "battery" -> TopBarBattery(tray.batteryPct, tray.charging, appearance.battery)
-                        "control" -> if (!showDockFallbackActions && !recovery) MenuBarIconButton(ChromeGlyph.CONTROL_CENTER, showControlCenter, OpalPalette.AccentBlue, onToggleControlCenter)
+                        "wifi" -> TrayNetworkGlyph(tray, icons.style(BarKind.TOP, id))
+                        "battery" -> TopBarBattery(tray.batteryPct, tray.charging, appearance.battery, icons.style(BarKind.TOP, id))
+                        "control" -> if (!showDockFallbackActions && !recovery) MenuBarIconButton(id, icons, showControlCenter, OpalPalette.AccentBlue, onToggleControlCenter)
                         "clock" -> OpalText(listOf(tray.dateText, tray.clockText).filter { it.isNotBlank() }.joinToString("  "), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
                 }
@@ -387,6 +390,7 @@ fun MacDesktopMenuBar(
 
 @Composable
 private fun MenuBarDockFallbackCluster(
+    icons: BarIconPreferences,
     isCompactWidth: Boolean,
     showAppDrawer: Boolean,
     showExpose: Boolean,
@@ -398,14 +402,14 @@ private fun MenuBarDockFallbackCluster(
         horizontalArrangement = Arrangement.spacedBy(MenuBarItemGap),
     ) {
         MenuBarChip(
-            glyph = ChromeGlyph.APPS_GRID,
+            id = BarComponentId.APPS, icons = icons,
             label = if (isCompactWidth) "" else stringResource(R.string.taskbar_apps),
             active = showAppDrawer,
             accent = OpalPalette.AccentBlue,
             onClick = onToggleAppDrawer,
         )
         MenuBarChip(
-            glyph = ChromeGlyph.EXPOSE,
+            id = BarComponentId.EXPOSE, icons = icons,
             label = if (isCompactWidth) "" else stringResource(R.string.taskbar_recents),
             active = showExpose,
             accent = OpalPalette.AccentBlue,
@@ -416,7 +420,8 @@ private fun MenuBarDockFallbackCluster(
 
 @Composable
 private fun MenuBarChip(
-    glyph: ChromeGlyph,
+    id: String,
+    icons: BarIconPreferences,
     label: String,
     active: Boolean,
     accent: Color,
@@ -424,12 +429,13 @@ private fun MenuBarChip(
 ) {
     Row(
         modifier = menuBarAction(active = active, filled = label.isNotEmpty(), onClick = onClick)
+            .menuActionLabel(id)
             .padding(horizontal = if (label.isEmpty()) 6.dp else 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        OpalGlyphIcon(
-            glyph = glyph,
+        TopActionIcon(
+            id, icons.style(BarKind.TOP, id),
             tint = if (active) accent else OpalPalette.TextPrimary,
             size = MenuBarIconSize,
         )
@@ -447,21 +453,29 @@ private fun MenuBarChip(
 
 @Composable
 private fun MenuBarIconButton(
-    glyph: ChromeGlyph,
+    id: String,
+    icons: BarIconPreferences,
     active: Boolean,
     activeTint: Color,
     onClick: () -> Unit,
 ) {
     Box(
-        modifier = menuBarAction(active = active, onClick = onClick),
+        modifier = menuBarAction(active = active, onClick = onClick).menuActionLabel(id),
         contentAlignment = Alignment.Center,
     ) {
-        OpalGlyphIcon(
-            glyph = glyph,
+        TopActionIcon(
+            id, icons.style(BarKind.TOP, id),
             tint = if (active) activeTint else OpalPalette.TextPrimary,
             size = MenuBarIconSize,
         )
     }
+}
+
+@Composable
+private fun Modifier.menuActionLabel(id: String): Modifier {
+    val zh = LocalConfiguration.current.locales[0].language == "zh"
+    val label = BarComponentRegistry.items(BarKind.TOP).firstOrNull { it.id == id }?.label(zh) ?: return this
+    return semantics { contentDescription = label }
 }
 
 /** Shared hit area and transient feedback; plain menu icons stay unfilled at rest. */
