@@ -38,6 +38,7 @@ public final class BridgeBinderService extends Binder {
     final Runnable shutdownTrigger;
     private final PeerControlTransactions peers;
     private final WindowProfileTransactions profiles;
+    private final NativeWindowMouseLifecycle nativeMouseLifecycle = new NativeWindowMouseLifecycle();
     private final io.github.lengsukq.opaldesk.daemon.util.WindowLayerFpsSampler layerFps =
             new io.github.lengsukq.opaldesk.daemon.util.WindowLayerFpsSampler();
     private final io.github.lengsukq.opaldesk.daemon.util.DeviceHardwareSampler hardware =
@@ -461,9 +462,11 @@ public final class BridgeBinderService extends Binder {
                         && viewWidth > 1 && viewHeight > 1 && viewWidth <= 32768 && viewHeight <= 32768
                         && data.dataAvail() > 0 && data.dataAvail() <= 262144) {
                     android.view.MotionEvent event = null;
+                    String result = "invalid-native-event";
                     try {
                         event = android.view.MotionEvent.CREATOR.createFromParcel(data);
                         if (data.dataAvail() == 0 && inputRouter.isValidNativeWindowMotion(event)) {
+                            result = "target-replaced";
                             if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN && !ws.focused) {
                                 inputRouter.releaseAllHeldKeys();
                                 compositor.performWindowAction(winId, BridgeProtocol.WIN_ACTION_FOCUS, null);
@@ -473,13 +476,20 @@ public final class BridgeBinderService extends Binder {
                                     && java.util.Objects.equals(ws.vdUniqueId, uniqueId)
                                     && ws.contentWidth == width && ws.contentHeight == height) {
                                 ok = inputRouter.injectNativeWindowMotion(ws, event, viewWidth, viewHeight, cropTop);
+                                result = ok ? "accepted" : "input-router-rejected";
                             }
                         }
                     } catch (RuntimeException malformed) {
                         // Never reinterpret an invalid raw event as a different click.
+                        result = "native-dispatch-failed";
                     } finally {
-                        if (event != null) event.recycle();
+                        if (event != null) {
+                            try { nativeMouseLifecycle.resolved(event, winId, displayId, result); }
+                            finally { event.recycle(); }
+                        }
                     }
+                } else {
+                    nativeMouseLifecycle.rejectedEnvelope(winId, displayId);
                 }
                 if (reply != null) reply.writeInt(ok ? 1 : 0);
                 return true;

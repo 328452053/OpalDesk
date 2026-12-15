@@ -13,6 +13,7 @@ import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.injectNativeWindowMotionOneway
 import io.github.lengsukq.opaldesk.input.InputBindingRule
 import io.github.lengsukq.opaldesk.input.LocalInputBindingExecutor
+import io.github.lengsukq.opaldesk.input.WindowMouseLifecycleDiagnostics
 import io.github.lengsukq.opaldesk.input.extractMouseButtonCode
 import io.github.lengsukq.opaldesk.input.findMatchingMouseBinding
 import io.github.lengsukq.opaldesk.input.normalizeAndroidMetaState
@@ -458,6 +459,7 @@ internal fun forwardMotionEventToWindow(
     val transport = if (isNativeGeneric(masked)) candidate
         else hoverInputState?.selectContactTransport(masked, ev.downTime, candidate, strictSystemInput())
             ?: if (strictSystemInput()) candidate else WindowMotionTransport.COMPATIBILITY
+    WindowMouseLifecycleDiagnostics.route(ev, win.windowId, win.displayId, transport.name)
     if (transport == WindowMotionTransport.BLOCKED) return true
     if (transport == WindowMotionTransport.NATIVE) {
         if (viewW <= 1 || viewH <= 1) return true

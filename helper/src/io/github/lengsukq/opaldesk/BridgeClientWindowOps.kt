@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.view.Surface
 import android.view.MotionEvent
+import io.github.lengsukq.opaldesk.input.WindowMouseLifecycleDiagnostics
 import android.view.KeyEvent
 import io.github.lengsukq.opaldesk.external.AirMouseDispatchScope
 import io.github.lengsukq.opaldesk.external.AirMouseWindowQueue
@@ -259,13 +260,20 @@ internal fun BridgeClient.injectNativeWindowMotionOneway(
     viewHeight: Int,
     cropTop: Int,
 ) {
-    val grant = DesktopSessionCoordinator.commandGrant() ?: return
+    val grant = DesktopSessionCoordinator.commandGrant() ?: run {
+        WindowMouseLifecycleDiagnostics.binder(event, window.windowId, window.displayId, "missing-grant")
+        return
+    }
     val copy = MotionEvent.obtain(event)
     try {
         if (airMouseQueueUsed) airMouseWindowQueue.breakBatch()
         inputExec.execute {
             try {
-                val svc = grant.daemon.takeIf { DesktopSessionCoordinator.isCurrent(grant) } ?: return@execute
+                val svc = grant.daemon.takeIf { DesktopSessionCoordinator.isCurrent(grant) } ?: run {
+                    WindowMouseLifecycleDiagnostics.binder(copy, window.windowId, window.displayId, "stale-grant")
+                    return@execute
+                }
+                WindowMouseLifecycleDiagnostics.binder(copy, window.windowId, window.displayId, "oneway-attempt")
                 transact(svc, BridgeProtocol.Tx.INJECT_NATIVE_WINDOW_MOTION, oneway = true,
                     writeArgs = { d ->
                         d.writeDesktopGrant(grant)
@@ -285,6 +293,7 @@ internal fun BridgeClient.injectNativeWindowMotionOneway(
             }
         }
     } catch (e: RuntimeException) {
+        WindowMouseLifecycleDiagnostics.binder(event, window.windowId, window.displayId, "executor-rejected")
         copy.recycle()
     }
 }
