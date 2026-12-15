@@ -4,7 +4,7 @@
  */
 
 import { probeHttpsHealth } from './activation_client.js';
-import { formatEndpointAuthority } from './endpoint.js';
+import { formatEndpointAuthority, castInputPort } from './endpoint.js';
 import { OpalFileBrowserClient } from './file_browser_client.js';
 import { acquireMediaTarget, mediaTargetKey } from './cast_target_gate.js';
 import { createReversePairing, drawReverseQr } from './reverse_pairing.js';
@@ -150,7 +150,9 @@ async function startCastConnectionInternal(app, audioOverride, codecOverride) {
 
   const isUsb = app.transportMode === 'usb';
   const host = isUsb ? '127.0.0.1' : $('castHostInput').value.trim();
-  const port = Number($('castPortInput').value) || 19878;
+  const port = castInputPort($('castPortInput'));
+  if (port === null) return app.setCastError(t('cast.errInvalidPort'));
+  app.activeUsbLocalPort = null;
   if (!host) {
     app.setCastError(t('cast.errMissingHost'));
     return;
@@ -163,7 +165,7 @@ async function startCastConnectionInternal(app, audioOverride, codecOverride) {
   if (app.desktop.enabled) {
     try {
       if (isUsb) {
-        if (app.sessionRole === SESSION_ROLE_STANDALONE_APP && port !== 19878) {
+        if (app.sessionRole === SESSION_ROLE_STANDALONE_APP && app.portSource === 'adb-forward') {
           app.activeHost = '127.0.0.1';
           app.activePort = port;
           app.activeUsbLocalPort = port;
@@ -497,6 +499,7 @@ export function applyLiveResizeConfig(app, { bitrateOverrideKbps = null, silent 
     app.sendOpalFrame(TYPE_RESIZE_CONFIG, 0, encodeResizeConfig({ width: 0, height: 0, dpi: 0, fps: 0, bitrateKbps: bitrateOverrideKbps }));
     return;
   }
+  if (app.castPreviewActive) return;
   const isStandalone = app.sessionRole === SESSION_ROLE_STANDALONE_APP;
   const isFullscreenFill = !isStandalone && app.isStageFullscreen();
   let w;
@@ -661,6 +664,7 @@ export function disconnectCast(app, reasonMessage = '') {
 }
 
 export function teardownCastSocket(app) {
+  app.dismissCastPreview?.();
   app.hevcFallbackInProgress = false;
   app.fileBrowserClient?.reset(t('cast.errDisconnected'));
   if (app.fileBrowserClient && app.fileBrowser?.client === app.fileBrowserClient) app.fileBrowser.clearSessionCaches?.();

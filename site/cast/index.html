@@ -23,6 +23,7 @@
   <link rel="stylesheet" href="./cast-files.css" />
   <link rel="stylesheet" href="./workspace.css" />
   <link rel="stylesheet" href="./device-lobby.css" />
+  <link rel="stylesheet" href="./desktop-edge.css" />
 </head>
 <body>
   <div class="ambient-backdrop" aria-hidden="true">
@@ -61,6 +62,7 @@
         <span id="codecBadge" class="status-pill mono" data-i18n="nav.codecChecking">Checking WebCodecs…</span>
       </div>
       <div class="nav-actions">
+        <button id="feedbackUnreadBtn" class="pill-btn" aria-live="polite" type="button" hidden></button>
         <a href="../overview.html" class="pill-btn web-only-nav" data-i18n="nav.overview2d">2D Overview</a>
         <a href="../index.html" class="pill-btn web-only-nav" data-i18n="nav.stage3d">3D Stage</a>
         <select id="langSelect" class="pill-btn lang-select" data-i18n-aria="lang.aria" data-i18n-title="lang.label" aria-label="Display Language" title="Language">
@@ -183,7 +185,7 @@
             </label>
             <label class="field field-sm">
               <span data-i18n="cast.portLabel">Cast Port</span>
-              <input id="castPortInput" type="number" value="19878" min="1" max="65535" />
+              <input id="castPortInput" type="text" inputmode="numeric" value="19878" />
             </label>
           </div>
 
@@ -576,6 +578,12 @@
 
   <!-- ==================== FULLSCREEN CAST STAGE ==================== -->
   <div id="stageView" class="stage-shell" hidden>
+    <button id="castPreviewRestore" class="cast-preview-restore" type="button" hidden
+        data-i18n-title="stage.restorePreview" data-i18n-aria="stage.restorePreview">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+        <path d="M2 6V2h4m4 0h4v4M2 10v4h4m4 0h4v-4"/>
+      </svg>
+    </button>
     <!-- Minimal top grab handle to reveal auto-hidden toolbar without blocking app top bars -->
     <button id="stageRevealHandle" type="button" class="stage-reveal-handle" data-i18n-title="stage.revealHandleTitle" data-i18n-aria="stage.revealHandleTitle" title="Show toolbar" aria-label="Show toolbar">
       <span></span>
