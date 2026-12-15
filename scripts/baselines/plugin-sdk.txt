@@ -252,56 +252,6 @@ public final class io.github.lengsukq.opaldesk.daemon.plugin.sdk.PluginSettings$
   public boolean accepts(java.lang.String);
     descriptor: (Ljava/lang/String;)Z
 }
-public interface io.github.lengsukq.opaldesk.daemon.plugin.sdk.carplay.CarPlayMediaEndpoint extends java.lang.AutoCloseable {
-  public abstract boolean prepare(io.github.lengsukq.opaldesk.daemon.plugin.sdk.carplay.CarPlayMediaEndpoint$Profile, io.github.lengsukq.opaldesk.daemon.plugin.sdk.carplay.CarPlayMediaEndpoint$Sink);
-    descriptor: (Lio/github/lengsukq/opaldesk/daemon/plugin/sdk/carplay/CarPlayMediaEndpoint$Profile;Lio/github/lengsukq/opaldesk/daemon/plugin/sdk/carplay/CarPlayMediaEndpoint$Sink;)Z
-  public abstract boolean activate();
-    descriptor: ()Z
-  public abstract boolean startPcm();
-    descriptor: ()Z
-  public abstract boolean requestIdr();
-    descriptor: ()Z
-  public abstract boolean touch(java.util.List<io.github.lengsukq.opaldesk.daemon.plugin.sdk.carplay.CarPlayMediaEndpoint$Contact>);
-    descriptor: (Ljava/util/List;)Z
-  public abstract void cancelTouch();
-    descriptor: ()V
-  public abstract void close();
-    descriptor: ()V
-}
-public final class io.github.lengsukq.opaldesk.daemon.plugin.sdk.carplay.CarPlayMediaEndpoint$Contact {
-  public io.github.lengsukq.opaldesk.daemon.plugin.sdk.carplay.CarPlayMediaEndpoint$Contact(int, float, float);
-    descriptor: (IFF)V
-  public int slot();
-    descriptor: ()I
-  public float x();
-    descriptor: ()F
-  public float y();
-    descriptor: ()F
-  public boolean equals(java.lang.Object);
-    descriptor: (Ljava/lang/Object;)Z
-  public int hashCode();
-    descriptor: ()I
-}
-public final class io.github.lengsukq.opaldesk.daemon.plugin.sdk.carplay.CarPlayMediaEndpoint$Profile {
-  public io.github.lengsukq.opaldesk.daemon.plugin.sdk.carplay.CarPlayMediaEndpoint$Profile(int, int, int, int);
-    descriptor: (IIII)V
-  public int width();
-    descriptor: ()I
-  public int height();
-    descriptor: ()I
-  public int fps();
-    descriptor: ()I
-  public int bitrateKbps();
-    descriptor: ()I
-}
-public interface io.github.lengsukq.opaldesk.daemon.plugin.sdk.carplay.CarPlayMediaEndpoint$Sink {
-  public abstract boolean video(byte[], int, boolean, long, byte[]);
-    descriptor: ([BIZJ[B)Z
-  public abstract boolean pcm(byte[], int);
-    descriptor: ([BI)Z
-  public abstract void ended();
-    descriptor: ()V
-}
 public interface io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionCapabilities {
   public abstract boolean available();
     descriptor: ()Z
