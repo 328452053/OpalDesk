@@ -291,6 +291,11 @@ public struct DisplayWindowView: View {
 
             if let conn = model.activeConnection {
                 toolbarDeviceTitle(conn.deviceName)
+                OpalGlassIconButton(systemName: "macbook.and.iphone", tint: .white,
+                                    helpText: OpalL10n.text("hub.dashboard.title")) {
+                    openWindow(id: WindowID.deviceDashboard)
+                    NSApp.activate(ignoringOtherApps: true)
+                }
                 topBarDivider
             }
             if canDockWindow {
@@ -314,7 +319,7 @@ public struct DisplayWindowView: View {
                 }
                 .fixedSize(horizontal: true, vertical: false)
             }
-            .frame(maxWidth: max(60, maxWidth - (canDockWindow ? 300 : 260)))
+            .frame(maxWidth: max(60, maxWidth - (canDockWindow ? 334 : 294)))
             topBarDivider
             sessionExitControls
         }

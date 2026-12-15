@@ -179,6 +179,8 @@ public final class CompanionConnectionManager: Sendable {
         var isAuthenticated: Bool = false
         var activeGeneration: UInt64 = 0
         var scopedNotificationItems: [RemoteNotificationItem] = []
+        var scopedNotificationSeen = false
+        var scopedCanDial: Bool?
         var hostShares: [HostFileInvitation] = []
         var scopedClipboardEnabled = false
         var scopedClipboardText: String?
@@ -221,7 +223,9 @@ public final class CompanionConnectionManager: Sendable {
         callbacks: Callbacks = Callbacks()
     ) {
         self.trustStore = trustStore
-        self.transport = transport ?? OpalCastSession(trustStore: trustStore)
+        self.transport = transport ?? OpalCastSession(
+            trustStore: trustStore, handshakeDeadline: OpalCastSession.companionHandshakeDeadline
+        )
         self.fileBrowserClient = fileBrowserClient
         self.notificationBridge = notificationBridge
         self.mediaBridge = mediaBridge

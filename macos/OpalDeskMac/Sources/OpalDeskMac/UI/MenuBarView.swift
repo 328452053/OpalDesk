@@ -674,6 +674,14 @@ public struct MenuBarView: View {
                 }
             }
 
+            OpalMenuActionRow(
+                title: OpalL10n.text("hub.dashboard.title"), systemImage: "macbook.and.iphone",
+                tint: OpalFluidPalette.brandBlue
+            ) {
+                openWindow(id: WindowID.deviceDashboard)
+                NSApp.activate(ignoringOtherApps: true)
+            }
+
             OpalMenuActionRow(title: OpalL10n.text("window.file_browser"), systemImage: "folder", tint: .accentColor) {
                 openWindow(id: WindowID.fileBrowser)
                 NSApp.activate(ignoringOtherApps: true)

@@ -6,6 +6,7 @@ import OpalDeskCore
 struct DeviceFileWorkspaceView: View {
     @Bindable var model: AppModel
     let fingerprint: String
+    var onlyCompanion = false
     @State private var path = "/sdcard"
     @State private var items: [RemoteFileItem] = []
     @State private var error: String?
@@ -15,7 +16,8 @@ struct DeviceFileWorkspaceView: View {
     private var channel: DeviceFileChannel? {
         if let channel = model.deviceConnections.existing(fingerprint)?.openDeviceFileChannel(fingerprint: fingerprint),
            channel.isConnected { return channel }
-        if let channel = model.deviceFileChannel, channel.fingerprint == fingerprint, channel.isConnected { return channel }
+        if !onlyCompanion, let channel = model.deviceFileChannel,
+           channel.fingerprint == fingerprint, channel.isConnected { return channel }
         return nil
     }
     private var online: Bool {
@@ -39,7 +41,7 @@ struct DeviceFileWorkspaceView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(deviceName).font(.headline)
                     StatusBadgeView(
-                        text: OpalL10n.text(online ? "files.device.online" : "files.device.offline"),
+                        text: model.fileConnectionLabel(fingerprint, connected: online),
                         color: online ? OpalFluidPalette.brandEmerald : OpalFluidPalette.brandAmber,
                         showDot: online
                     )

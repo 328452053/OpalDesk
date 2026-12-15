@@ -78,25 +78,10 @@ struct OpalSettingsContentView: View {
     var body: some View {
         let _ = model.preferences.appLanguage
         VStack(alignment: .leading, spacing: OpalSpacing.xl) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField(OpalL10n.text("workspace.settings_search"), text: $settingsQuery)
-                    .textFieldStyle(.plain)
-                if !settingsQuery.isEmpty {
-                    Button { settingsQuery = "" } label: { Image(systemName: "xmark.circle.fill") }
-                        .buttonStyle(.borderless)
-                }
-            }
-            .padding(12)
-            .background(OpalFluidPalette.cardTop, in: RoundedRectangle(cornerRadius: 12))
-            HStack {
-                OpalSegmentedControl(
-                    selection: $activeCategory,
-                    options: OpalSettingsCategory.allCases.map {
-                        OpalSegmentOption(value: $0, label: $0.title, icon: $0.icon)
-                    }
-                )
-                Spacer(minLength: 0)
+            OpalSearchField(placeholder: OpalL10n.text("workspace.settings_search"), text: $settingsQuery)
+            ViewThatFits(in: .horizontal) {
+                categoryPicker(showIcons: true)
+                categoryPicker(showIcons: false)
             }
 
             if settingsQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -120,6 +105,16 @@ struct OpalSettingsContentView: View {
         } message: {
             Text(OpalL10n.text("settings.trusted.revoke_all_msg"))
         }
+    }
+
+    private func categoryPicker(showIcons: Bool) -> some View {
+        OpalSegmentedControl(
+            selection: $activeCategory,
+            options: OpalSettingsCategory.allCases.map {
+                OpalSegmentOption(value: $0, label: $0.title, icon: showIcons ? $0.icon : nil)
+            },
+            compact: !showIcons
+        )
     }
 
     @ViewBuilder

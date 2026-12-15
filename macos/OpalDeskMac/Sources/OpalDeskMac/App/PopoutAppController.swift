@@ -63,6 +63,22 @@ public final class PopoutAppController: Identifiable {
     public var deviceName: String
     public var taskId: Int
 
+    /// A pinned destination can determine which window to close on revocation,
+    /// even during reconnect. It never counts as a live, authenticated channel.
+    var ownerFingerprint: String? {
+        if let authenticatedFingerprint, FingerprintUtil.isValidFullHex(authenticatedFingerprint) {
+            return authenticatedFingerprint
+        }
+        guard case .tlsPinned(let expected) = connectionContext.endpoint.security else { return nil }
+        let pin = session.verifiedPeerFingerprint ?? expected
+        return FingerprintUtil.isValidFullHex(pin) ? FingerprintUtil.normalize(pin) : nil
+    }
+
+    func belongsToDevice(_ fingerprint: String) -> Bool {
+        guard let ownerFingerprint else { return false }
+        return ownerFingerprint == FingerprintUtil.normalize(fingerprint)
+    }
+
     public var appKey: String {
         RemoteAppInfo.formatAppKey(pkg: appPackage, userId: appUserId)
     }
@@ -83,6 +99,8 @@ public final class PopoutAppController: Identifiable {
 
     public var sessionState: OpalCastSessionState = .idle
     public var isAuthenticated: Bool = false
+    private(set) var authenticatedFingerprint: String?
+    @ObservationIgnored private var connectionGeneration: UInt64 = 0
     public var isWaitingForApproval: Bool = false
     public var isMigratingConnection: Bool = false
     public var isAudioMuted: Bool
@@ -566,10 +584,17 @@ public final class PopoutAppController: Identifiable {
     // MARK: - Private Stream Pipeline
 
     private func connectCurrentEndpoint() {
+        connectionGeneration &+= 1
+        let generation = connectionGeneration
+        isAuthenticated = false
+        authenticatedFingerprint = nil
         let handler = StreamSessionBridge.makeEventHandler(
             videoRenderer: videoRenderer,
             audioPlayer: audioPlayer,
-            onControlEvent: { [weak self] event in self?.handleSessionEvent(event) }
+            onControlEvent: { [weak self] event in
+                guard let self, self.connectionGeneration == generation else { return }
+                self.handleSessionEvent(event)
+            }
         )
         session.connect(to: connectionContext.endpoint, onEvent: handler)
     }
@@ -579,6 +604,10 @@ public final class PopoutAppController: Identifiable {
         switch event {
         case .stateChanged(let newState):
             sessionState = newState
+            if newState != .connected {
+                isAuthenticated = false
+                authenticatedFingerprint = nil
+            }
             switch newState {
             case .connected:
                 sendStandaloneHello()
@@ -651,6 +680,13 @@ public final class PopoutAppController: Identifiable {
             }) else { return }
             isWaitingForApproval = false
             if auth.ok {
+                let fp = session.verifiedPeerFingerprint ?? auth.certFingerprint
+                if deviceKey.hasPrefix(PopoutDeviceKey.adbPrefix) {
+                    let serial = String(deviceKey.dropFirst(PopoutDeviceKey.adbPrefix.count))
+                    authenticatedFingerprint = AppModel.adbManagementID(serial: serial, fingerprint: fp)
+                } else {
+                    authenticatedFingerprint = FingerprintUtil.normalize(fp)
+                }
                 isAuthenticated = true
                 isMigratingConnection = false
                 errorMessage = nil
@@ -658,7 +694,6 @@ public final class PopoutAppController: Identifiable {
                     deviceName = auth.deviceName
                 }
                 if auth.permanent && !auth.authToken.isEmpty {
-                    let fp = session.verifiedPeerFingerprint ?? auth.certFingerprint
                     onAuthTokenIssued?(deviceName, fp, auth.authToken)
                 }
                 let geom = computeStreamGeometry(

@@ -119,15 +119,14 @@ extension AppModel {
         }
 
         companionManager.setCallbacks(CompanionConnectionManager.Callbacks(
-            onStateChanged: { [weak self] state in
+            onStateChanged: { [weak self] _ in
                 Task { @MainActor [weak self] in
-                    self?.handleCompanionStateChanged(state)
+                    self?.handleCompanionStateChanged()
                 }
             },
-            onDeviceStateUpdated: { [weak self] _ in
-                Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    self.companionTarget = self.companionManager.activeTarget
+            onDeviceStateUpdated: { [weak self] state in
+                if state.chargingState != nil {
+                    Task { @MainActor [weak self] in self?.backgroundNotificationRevision &+= 1 }
                 }
             },
             onHostTopAppChanged: { [weak self] topApp in
@@ -169,8 +168,11 @@ extension AppModel {
             onError: { [weak self] message in
                 Task { @MainActor [weak self] in
                     OpalDeskLog.warn("companion", "Companion error: \(message)")
-                    self?.companionTarget = self?.companionManager.activeTarget
+                    self?.publishBackgroundSnapshot()
                 }
+            },
+            onCallStateChanged: { [weak self] _ in
+                Task { @MainActor [weak self] in self?.backgroundNotificationRevision &+= 1 }
             }
         ))
 
@@ -272,9 +274,7 @@ extension AppModel {
     // MARK: - Explicit Companion Controls
 
     public func connectCompanion(to device: DiscoveredBonjourDevice) {
-        if connectBackgroundDevice(device) {
-            companionTarget = companionManager.activeTarget
-        } else {
+        if !connectBackgroundDevice(device) {
             showToast(OpalL10n.format("app.companion.not_trusted_fmt", device.displayName))
         }
     }
@@ -628,15 +628,12 @@ extension AppModel {
         }
     }
 
-    private func handleCompanionStateChanged(_ newState: CompanionConnectionState) {
+    private func handleCompanionStateChanged() {
         // Callbacks are queued on the main actor. Read the current snapshot to
         // avoid a stale callback tearing down a newly connected device.
-        let newState = companionManager.connectionState
-        companionState = newState
-        companionTarget = companionManager.activeTarget
         refreshBackgroundDevices()
 
-        switch newState {
+        switch companionState {
         case .connected(let deviceName):
             OpalDeskLog.info("companion", "Background companion connected to \(deviceName)")
             bleHotspotProbeTask?.cancel()

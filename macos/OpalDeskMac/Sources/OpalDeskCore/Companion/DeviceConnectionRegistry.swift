@@ -34,10 +34,27 @@ public final class DeviceConnectionRegistry {
         manager.setAutoConnectEnabled(true)
         return manager
     }
-    public func snapshots() -> [Snapshot] {
-        fingerprints.compactMap { id in
-            guard let manager = managers[id], let target = manager.activeTarget else { return nil }
-            return Snapshot(id: id, name: target.deviceName, state: manager.connectionState)
+    /// Snapshot each manager once. The live card and popover must not observe
+    /// different phases of the same connection in one UI update.
+    public func capture() -> (devices: [Snapshot], target: CompanionTargetDevice?, state: CompanionConnectionState) {
+        let main = primary.state.withLock { ($0.activeTarget, $0.connectionState) }
+        let devices = fingerprints.compactMap { id -> Snapshot? in
+            guard let manager = managers[id] else { return nil }
+            let (target, state) = manager === primary ? main :
+                manager.state.withLock { ($0.activeTarget, $0.connectionState) }
+            guard let target else { return nil }
+            return Snapshot(id: id, name: target.deviceName, state: state)
+        }
+        return (devices, main.0, main.1)
+    }
+
+    public func snapshots() -> [Snapshot] { capture().devices }
+
+    /// Losing an mDNS advertisement is not a disconnect, but a dead service
+    /// name must no longer be used to start a new attempt.
+    public func clearMissingDiscoveries(keeping currentIDs: Set<String>) {
+        for (id, manager) in managers where !currentIDs.contains(id) {
+            manager.updateDiscoveredDevices([])
         }
     }
     public func remove(_ fingerprint: String) {

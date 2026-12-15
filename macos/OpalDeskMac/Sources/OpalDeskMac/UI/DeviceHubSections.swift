@@ -30,7 +30,7 @@ extension DeviceHubView {
                         Text(companionTitleText)
                             .font(.headline)
                         StatusBadgeView(
-                            text: model.companionState.isConnected ? OpalL10n.text("hub.companion.online") : OpalL10n.text("common.connecting"),
+                            text: model.companionState.isConnected ? OpalL10n.text("hub.companion.online") : OpalL10n.text(model.companionState.phaseLabelKey),
                             color: model.companionState.isConnected ? .green : .orange
                         )
                         if !model.remoteNotifications.isEmpty {

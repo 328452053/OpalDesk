@@ -363,7 +363,7 @@ public final class AppModel {
         if activeConnection.map({ FingerprintUtil.normalize($0.fingerprint) == FingerprintUtil.normalize(device.certFingerprint) }) == true {
             forceDisconnectAndReturnHome()
         }
-        for controller in popoutManager.controllers where Self.castKeyMatchesFingerprint(controller.deviceKey, device.certFingerprint) {
+        for controller in popoutManager.controllers where controller.belongsToDevice(device.certFingerprint) {
             popoutManager.closeWindow(id: controller.id, sendDisconnect: true)
         }
         if companionManager.activeTarget?.certFingerprint == device.certFingerprint {

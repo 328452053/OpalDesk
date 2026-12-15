@@ -128,6 +128,8 @@ public enum OpalL10n {
         let bundle = localizationBundle(for: resolved)
         let table: String? = if key.hasPrefix("cast.edge.") {
             "EdgeDock"
+        } else if key.hasPrefix("hub.dashboard.") {
+            "Dashboard"
         } else if key.hasPrefix("files.") || key.hasPrefix("app.") {
             "Session"
         } else {

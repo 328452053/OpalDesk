@@ -268,45 +268,50 @@ struct OpalSearchField: View {
     var accessibilityClearLabel: String = OpalL10n.text("common.clear_search")
     var focus: FocusState<Bool>.Binding? = nil
 
+    private let clearButtonSize: CGFloat = 22
+    @FocusState private var localFocus: Bool
+    @Environment(\.opalAccent) private var accent
+
     var body: some View {
+        let activeFocus = focus ?? $localFocus
         HStack(spacing: OpalSpacing.xs) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.secondary)
-                .onTapGesture {
-                    focus?.wrappedValue = true
-                }
+                .accessibilityHidden(true)
+                .onTapGesture { activeFocus.wrappedValue = true }
 
-            searchTextField
+            TextField(placeholder, text: $text)
+                .textFieldStyle(.plain)
+                .font(.callout)
+                .focused(activeFocus)
 
             if !text.isEmpty {
                 Button {
                     text = ""
+                    activeFocus.wrappedValue = true
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
+                        .frame(width: clearButtonSize, height: clearButtonSize)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .help(accessibilityClearLabel)
                 .accessibilityLabel(accessibilityClearLabel)
             }
         }
+        .frame(minHeight: clearButtonSize)
         .padding(.horizontal, 10)
-        .padding(.vertical, 6)
+        .padding(.vertical, OpalSpacing.xs)
         .opalGlassSurface(.inset, cornerRadius: OpalRadius.control)
-    }
-
-    @ViewBuilder
-    private var searchTextField: some View {
-        if let focus {
-            TextField(placeholder, text: $text)
-                .textFieldStyle(.plain)
-                .font(.callout)
-                .focused(focus)
-        } else {
-            TextField(placeholder, text: $text)
-                .textFieldStyle(.plain)
-                .font(.callout)
+        .overlay {
+            if activeFocus.wrappedValue {
+                RoundedRectangle(cornerRadius: OpalRadius.control, style: .continuous)
+                    .strokeBorder(accent, lineWidth: 1.5)
+                    .allowsHitTesting(false)
+            }
         }
     }
 }

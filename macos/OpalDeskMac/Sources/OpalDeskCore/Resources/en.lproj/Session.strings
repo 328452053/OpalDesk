@@ -283,6 +283,14 @@
 "files.device.cast_conflict" = "Another device is being cast. Stop its cast before opening a window on this device.";
 "files.device.online_count" = "%d devices online";
 "files.device.casting" = "Casting";
+"app.companion.timeout" = "Companion connection timed out. Check sharing on the phone and try again.";
+"files.device.channel_unavailable" = "File channel unavailable";
+"files.device.authenticating" = "Authenticating";
+"files.device.reconnecting" = "Reconnecting";
+"files.device.failed" = "Connection failed";
+"files.device.cast_companion" = "Casting · Companion: %@";
+"files.device.pending_count" = "Connecting: %d";
+"files.device.mixed_count" = "%d online · %d connecting";
 "files.transfer.retry" = "Retry from start";
 "files.transfer.retry_same_device" = "Reconnect to the original device to retry this transfer.";
 "files.transfer.destination_busy" = "The destination is already occupied by a file or another download.";

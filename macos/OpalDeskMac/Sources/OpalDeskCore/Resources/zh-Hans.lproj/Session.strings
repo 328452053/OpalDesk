@@ -283,6 +283,14 @@
 "files.device.cast_conflict" = "已有其他设备正在投屏，请先停止该设备投屏再打开此应用窗口。";
 "files.device.online_count" = "%d 台设备在线";
 "files.device.casting" = "正在投屏";
+"app.companion.timeout" = "随行连接超时，请确认手机端仍在共享并重试";
+"files.device.channel_unavailable" = "文件通道未就绪";
+"files.device.authenticating" = "认证中";
+"files.device.reconnecting" = "重连中";
+"files.device.failed" = "连接失败";
+"files.device.cast_companion" = "投屏中 · 随行%@";
+"files.device.pending_count" = "%d 台设备连接中";
+"files.device.mixed_count" = "%d 台在线 · %d 台连接中";
 "files.transfer.retry" = "从头重试";
 "files.transfer.retry_same_device" = "请重新连接原目标设备后重试传输。";
 "files.transfer.destination_busy" = "目标路径已存在文件或被其他下载任务占用。";

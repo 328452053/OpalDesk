@@ -5,17 +5,10 @@ extension AppModel {
     func closePopoutsOutsideCastTarget(fingerprint: String) {
         let target = FingerprintUtil.normalize(fingerprint)
         for controller in popoutManager.controllers {
-            let key = controller.deviceKey
-            if target.isEmpty || !Self.castKeyMatchesFingerprint(key, target) {
+            if !controller.belongsToDevice(target) {
                 popoutManager.closeWindow(id: controller.id, sendDisconnect: true)
             }
         }
-    }
-
-    static func castKeyMatchesFingerprint(_ key: String, _ fingerprint: String) -> Bool {
-        let raw = key.hasPrefix("fp:") ? String(key.dropFirst(3)) : key
-        let normalized = FingerprintUtil.normalize(raw)
-        return !normalized.isEmpty && normalized == FingerprintUtil.normalize(fingerprint)
     }
 
     func mayOpenPopout(on entry: PopoutHistoryEntry) -> Bool {
@@ -32,8 +25,11 @@ extension AppModel {
         }
         // With no main stream, the first independent window owns the cast target.
         return popoutManager.controllers.allSatisfy { controller in
-            controller.deviceKey == entry.deviceKey ||
-            (entry.certFingerprint.map { Self.castKeyMatchesFingerprint(controller.deviceKey, $0) } ?? false)
+            if let fp = entry.certFingerprint, FingerprintUtil.isValidFullHex(fp),
+               controller.ownerFingerprint != nil {
+                return controller.belongsToDevice(fp)
+            }
+            return controller.deviceKey == entry.deviceKey
         }
     }
 
@@ -50,8 +46,10 @@ extension AppModel {
                 onStateChanged: { [weak self] _ in
                     Task { @MainActor [weak self] in self?.refreshBackgroundDevices() }
                 },
-                onDeviceStateUpdated: { [weak self] _ in
-                    Task { @MainActor [weak self] in self?.refreshBackgroundDevices() }
+                onDeviceStateUpdated: { [weak self] state in
+                    if state.chargingState != nil {
+                        Task { @MainActor [weak self] in self?.backgroundNotificationRevision &+= 1 }
+                    }
                 },
                 onNotificationEvent: { [weak self] _ in
                     Task { @MainActor [weak self] in self?.backgroundNotificationRevision &+= 1 }
@@ -97,6 +95,9 @@ extension AppModel {
                     Task { @MainActor [weak self] in
                         self?.handleInboundFileTransferAck(ack, fromCompanion: true, deviceFingerprint: id)
                     }
+                },
+                onCallStateChanged: { [weak self] _ in
+                    Task { @MainActor [weak self] in self?.backgroundNotificationRevision &+= 1 }
                 }
             ))
             return manager
@@ -128,6 +129,7 @@ extension AppModel {
             manager.updateDiscoveredDevices([peer])
             if !manager.autoConnectEnabled { manager.setAutoConnectEnabled(true) }
         }
+        deviceConnections.clearMissingDiscoveries(keeping: seen)
         refreshBackgroundDevices()
     }
 
@@ -237,10 +239,7 @@ extension AppModel {
     }
 
     public func isCastingDevice(_ fingerprint: String) -> Bool {
-        let id = FingerprintUtil.normalize(fingerprint)
-        if isAuthenticated, let active = activeConnection,
-           FingerprintUtil.normalize(active.fingerprint) == id { return true }
-        return popoutManager.controllers.contains { Self.castKeyMatchesFingerprint($0.deviceKey, id) }
+        devicePresence.row(for: fingerprint)?.isCasting == true
     }
 
     /// Canvas drops address the cast device; standalone file tools address the
@@ -289,8 +288,15 @@ extension AppModel {
         refreshBackgroundDevices()
     }
 
+    func publishBackgroundSnapshot() {
+        let snapshot = deviceConnections.capture()
+        backgroundDevices = snapshot.devices
+        companionState = snapshot.state
+        companionTarget = snapshot.target
+    }
+
     func refreshBackgroundDevices() {
-        backgroundDevices = deviceConnections.snapshots()
+        publishBackgroundSnapshot()
         if backgroundClipboardFingerprint != nil { updateClipboardSyncLifecycle() }
         retireDisconnectedFinderMounts()
         // Retire only jobs whose own transport lease is no longer valid.

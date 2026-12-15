@@ -2,40 +2,10 @@ import Foundation
 import Network
 import os
 
-public enum OpalCastSessionState: Sendable, Equatable {
-    case idle
-    case connecting
-    case connected
-    case reconnecting(attempt: Int)
-    case failed(String)
-    case disconnected
-}
-
-public enum OpalCastSessionEvent: Sendable {
-    case stateChanged(OpalCastSessionState)
-    case verifiedPeerFingerprint(String)
-    case frame(OpalCastFrame)
-    case rttUpdated(Double)
-    case error(OpalCastSessionError)
-}
-
 /// Manages an asynchronous OpalCast v1.1 transport connection over `Network.framework`.
 /// Handles wired plaintext localhost and wireless TLS 1.2/1.3 with strict TOFU SHA-256 pinning,
 /// streaming frame reassembly, ping/pong RTT telemetry, bounded send backpressure, and auto-reconnect.
 public final class OpalCastSession: @unchecked Sendable {
-    private static let heartbeatIntervalNs: UInt64 = 2_000_000_000 // 2 seconds timeout check cadence
-    private static let activePingIntervalNs: UInt64 = 5_000_000_000 // 5 seconds RTT probe while streaming
-    private static let idlePingThresholdNs: UInt64 = 4_000_000_000 // probe promptly after 4s silence
-    private static let heartbeatTimeoutNs: UInt64 = 8_000_000_000 // 8 seconds
-    private static let preAuthTimeoutNs: UInt64 = 75_000_000_000 // 75 seconds while awaiting phone consent
-    private static let stalePingCutoffNs: UInt64 = 15_000_000_000 // 15 seconds
-    private static let receiveChunkSize: Int = 256 * 1024 // 256 KiB
-    private static let maxDroppableInFlightBytes: Int = 4 * 1024 * 1024 // 4 MiB
-    private static let pacedInFlightLimitBytes: Int = 2 * 1024 * 1024 // 2 MiB
-    private static let maxHardInFlightBytes: Int = 16 * 1024 * 1024 // 16 MiB OOM guard
-    private static let maxReconnectAttempts: Int = 5
-    private static let maxReconnectDelaySeconds: Double = 8.0
-
     private struct CapacityWaiter {
         let limit: Int
         let continuation: CheckedContinuation<Void, Never>
@@ -66,6 +36,7 @@ public final class OpalCastSession: @unchecked Sendable {
         var udpReceiver: OpalCastUdpMediaReceiver?
     }
 
+    private let handshakeDeadline: DispatchTimeInterval?
     private let trustStore: TrustStore?
     private let networkQueue = DispatchQueue(label: "io.github.lengsukq.opaldesk.mac.session", qos: .userInteractive)
     private let state = OSAllocatedUnfairLock(initialState: MutableState())
@@ -74,7 +45,12 @@ public final class OpalCastSession: @unchecked Sendable {
     private var decoder = OpalCastStreamDecoder(skipUnknownFrameTypes: true)
     private var activeDecoderGeneration: UInt64 = 0
 
-    public init(trustStore: TrustStore? = nil) {
+    public convenience init(trustStore: TrustStore? = nil) {
+        self.init(trustStore: trustStore, handshakeDeadline: nil)
+    }
+
+    init(trustStore: TrustStore?, handshakeDeadline: DispatchTimeInterval?) {
+        self.handshakeDeadline = handshakeDeadline
         self.trustStore = trustStore
     }
 
@@ -267,17 +243,25 @@ public final class OpalCastSession: @unchecked Sendable {
             }
         }
 
+        let previousGeneration = state.withLock { $0.connectionGeneration }
+        let generation = previousGeneration &+ 1
         let params = OpalCastTLSConfiguration.makeParameters(
             for: endpoint,
             trustStore: trustStore,
             verifyQueue: networkQueue,
             onVerified: { [weak self] actualHex in
                 guard let self else { return }
-                self.state.withLock { $0.verifiedFingerprint = actualHex }
-                self.emit(.verifiedPeerFingerprint(actualHex))
+                let handler = self.state.withLock { s -> (@Sendable (OpalCastSessionEvent) -> Void)? in
+                    guard s.connectionGeneration == generation, s.connection != nil else { return nil }
+                    s.verifiedFingerprint = actualHex
+                    return s.eventHandler
+                }
+                handler?(.verifiedPeerFingerprint(actualHex))
             },
             onVerificationError: { [weak self] tlsError in
-                self?.state.withLock { $0.tlsVerificationError = tlsError }
+                self?.state.withLock { s in
+                    if s.connectionGeneration == generation, s.connection != nil { s.tlsVerificationError = tlsError }
+                }
             }
         )
         guard let destination = endpoint.nwEndpoint else {
@@ -288,27 +272,22 @@ public final class OpalCastSession: @unchecked Sendable {
         }
         let connection = NWConnection(to: destination, using: params)
 
-        let installResult: (generation: UInt64, staleWaiters: [CheckedContinuation<Void, Never>])? = state.withLock { s in
-            if let expectedGen = expectedReconnectGeneration {
-                guard !s.isExplicitDisconnect, s.connectionGeneration == expectedGen else {
-                    return nil
-                }
-            } else if s.isExplicitDisconnect {
-                return nil
-            }
-            s.connectionGeneration &+= 1
+        let staleWaiters: [CheckedContinuation<Void, Never>]? = state.withLock { s in
+            guard !s.isExplicitDisconnect, s.connectionGeneration == previousGeneration,
+                  expectedReconnectGeneration == nil || expectedReconnectGeneration == previousGeneration else { return nil }
+            s.connectionGeneration = generation
+            s.verifiedFingerprint = nil
             s.connection = connection
             s.inFlightBytes = 0
             s.pendingPings.removeAll()
             s.tlsVerificationError = nil
-            return (s.connectionGeneration, Self.popAllWaiters(from: &s))
+            return Self.popAllWaiters(from: &s)
         }
-        guard let installResult else {
+        guard let staleWaiters else {
             connection.cancel()
             return
         }
-        let generation = installResult.generation
-        for continuation in installResult.staleWaiters {
+        for continuation in staleWaiters {
             continuation.resume()
         }
 
@@ -320,6 +299,19 @@ public final class OpalCastSession: @unchecked Sendable {
         }
 
         connection.start(queue: networkQueue)
+        // NWConnection.waiting can outlive TCP's timeout, before heartbeats start.
+        guard let handshakeDeadline else { return }
+        networkQueue.asyncAfter(deadline: .now() + handshakeDeadline) { [weak self] in
+            guard let self else { return }
+            let phase = self.state.withLock { s -> String? in
+                guard s.connectionGeneration == generation, !s.inboundAuthenticated else { return nil }
+                return s.sessionState == .connected ? "auth" : "connect"
+            }
+            guard let phase else { return }
+            OpalDeskLog.warn("companion", "Silent handshake timed out phase=\(phase) generation=\(generation)")
+            self.teardownConnection(explicitDisconnect: true, emitDisconnected: true, expectedGeneration: generation,
+                                    terminalEvent: .stateChanged(.failed(OpalL10n.text("app.companion.timeout"))))
+        }
     }
 
     private func handleConnectionState(
@@ -335,7 +327,7 @@ public final class OpalCastSession: @unchecked Sendable {
             decoder.reset()
             activeDecoderGeneration = generation
             state.withLock {
-                $0.reconnectAttempt = 0
+                if handshakeDeadline == nil { $0.reconnectAttempt = 0 }
                 $0.hasReceivedAuthResult = false
                 $0.inboundAuthenticated = false
                 $0.lastInboundActivityNs = DispatchTime.now().uptimeNanoseconds
@@ -419,7 +411,9 @@ public final class OpalCastSession: @unchecked Sendable {
                 if frame.type == .authResult {
                     let accepted = (try? AuthResultPayload.decode(from: frame.payload))?.ok == true
                     state.withLock {
-                        if $0.connectionGeneration == generation { $0.inboundAuthenticated = accepted }
+                        guard $0.connectionGeneration == generation else { return }
+                        $0.inboundAuthenticated = accepted
+                        if accepted { $0.reconnectAttempt = 0 }
                         $0.hasReceivedAuthResult = true
                         $0.lastInboundActivityNs = DispatchTime.now().uptimeNanoseconds
                     }
@@ -436,7 +430,9 @@ public final class OpalCastSession: @unchecked Sendable {
                                        expectedGeneration: generation, terminalEvent: .frame(frame))
                     return true
                 }
-                emit(.frame(frame))
+                let handler = state.withLock { $0.connectionGeneration == generation ? $0.eventHandler : nil }
+                guard let handler else { return true }
+                handler(.frame(frame))
             }
 
         case .failure(let error):
@@ -733,7 +729,8 @@ public final class OpalCastSession: @unchecked Sendable {
             if explicitDisconnect {
                 s.isExplicitDisconnect = true
                 s.reconnectTask = nil
-                s.sessionState = .disconnected
+                if case .stateChanged(let terminalState)? = terminalEvent { s.sessionState = terminalState }
+                else { s.sessionState = .disconnected }
                 s.eventHandler = nil
             }
             return TornDownResources(

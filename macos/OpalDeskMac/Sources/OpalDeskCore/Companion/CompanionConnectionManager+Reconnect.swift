@@ -171,6 +171,7 @@ extension CompanionConnectionManager {
         case .connecting:
             let transition: (String, (@Sendable (CompanionConnectionState) -> Void)?)? = state.withLock { s in
                 guard s.activeGeneration == generation else { return nil }
+                if case .reconnecting = s.connectionState { return nil }
                 let deviceName = s.activeTarget?.deviceName ?? ""
                 s.connectionState = .connecting(deviceName: deviceName)
                 return (deviceName, s.callbacks.onStateChanged)
