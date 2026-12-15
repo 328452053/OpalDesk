@@ -1,7 +1,7 @@
 package io.github.lengsukq.opaldesk.daemon.platform;
 
 import io.github.lengsukq.opaldesk.daemon.DaemonConfig.PackagePolicy;
-import io.github.lengsukq.opaldesk.daemon.stream.SimpleJson;
+import io.github.lengsukq.opaldesk.daemon.util.SimpleJson;
 
 import java.util.ArrayList;
 import java.util.Collections;

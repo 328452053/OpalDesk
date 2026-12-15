@@ -204,6 +204,12 @@ object DaemonBootstrapScripts {
     internal fun shouldVerifyWirelessLaunch(code: Int, output: String): Boolean =
         code == 0 && output.lineSequence().none { it.trimStart().matches(Regex("ERR_[A-Z0-9_]+(?:\\b.*)?")) }
 
+    /** A denied SELinux transition cannot be repaired by retrying the same root process. */
+    internal fun isShellIdentityFailure(output: String): Boolean =
+        output.contains("Root launch did not enter shell SELinux domain:") ||
+            output.contains("Root-to-shell re-exec identity verification failed") ||
+            output.contains("ERR_SHELL_IDENTITY")
+
     /**
      * Standalone Wireless ADB shell bootstrap script (Tier 3 pure-shell fallback) that extracts
      * `opaldesk.jar` from installed split APKs into an exclusive nonce temp file before swapping.
@@ -231,7 +237,7 @@ object DaemonBootstrapScripts {
 
     /**
      * Shizuku Step 2 script: handles both Shizuku ADB (`uid=2000`) and Sui Root (`uid=0`, drops to
-     * `uid=2000` `u:r:shell:s0`), verifying PK + SHA-256 before atomic swap and launch.
+     * verified UID/GID 2000 credentials, preferring the standard shell domain), verifying PK + SHA-256 before atomic swap and launch.
      */
     fun buildShizukuLaunchScript(
         remoteTmp: String,
@@ -254,7 +260,7 @@ object DaemonBootstrapScripts {
         val prepInner = buildShellPrepScript("'$qTmp'", expectedSha256)
         val qPrepInner = prepInner.replace("'", "'\\''")
         val fullInner = buildShellSwapAndLaunchScript("'$qTmp'", expectedSha256)
-        val rootLaunch = buildDaemonProcessLaunchScript(rootEnhance = false, preserveRootGroupsDropInDaemon = true)
+        val rootLaunch = buildVerifiedShellOrRootLaunchScript(rootEnhance = false)
         return "UID_NOW=\$(id -u 2>/dev/null || echo -1); " +
             "if [ \"\$UID_NOW\" = \"0\" ]; then " +
             "(${buildStorageGuard(allowRootRepair = true)}) || { rm -f '$qTmp'; exit 20; }; " +
@@ -287,7 +293,7 @@ object DaemonBootstrapScripts {
         val expSha = expectedSha256.lowercase(Locale.US)
         val rootTmp = "/data/local/tmp/opd_${randomHex16()}.jar"
         val qPrepInner = buildShellPrepScript("'$rootTmp'", expSha).replace("'", "'\\''")
-        val rootLaunch = buildDaemonProcessLaunchScript(rootEnhance = rootEnhance, preserveRootGroupsDropInDaemon = true)
+        val rootLaunch = buildVerifiedShellOrRootLaunchScript(rootEnhance = rootEnhance)
         val fallbackExtract = buildMultiApkUnzipFallback(userId, "'$rootTmp'")
         val preDropEnhance = if (rootEnhance) {
             "settings put global force_resizable_activities 1 >/dev/null 2>&1 || true; " +
@@ -326,6 +332,21 @@ object DaemonBootstrapScripts {
             "su 2000 /system/bin/sh -c \"\$1\" 2>/dev/null && return 0; rc=\$?; [ \"\$rc\" -ge 20 ] && [ \"\$rc\" -le 29 ] && return \"\$rc\"; " +
             "/system/bin/sh -c \"\$1\"; " +
             "}; "
+
+    /** Prefer a genuine shell if the authorized su implementation supplies one; otherwise
+     * retain the daemon's fail-closed root drop. Never accept uid 2000 alone as proof. */
+    private fun buildVerifiedShellOrRootLaunchScript(rootEnhance: Boolean): String {
+        val rootLaunch = buildDaemonProcessLaunchScript(rootEnhance, preserveRootGroupsDropInDaemon = true)
+        // Root enhancements need the existing pre-drop path; do not silently drop that option.
+        if (rootEnhance) return rootLaunch
+        val shellLaunch = buildDaemonProcessLaunchScript(false, preserveRootGroupsDropInDaemon = false)
+        val guard = "[ \"\$(id -u)\" = 2000 ] && [ \"\$(id -g)\" = 2000 ] && " +
+            "[ \"\$(id -Z 2>/dev/null)\" = u:r:shell:s0 ]"
+        val verifiedShell = "$guard || { echo ERR_SHELL_IDENTITY; exit 24; }; $shellLaunch"
+        val q = verifiedShell.replace("'", "'\\''")
+        return "if su 2000 -c '$guard' >/dev/null 2>&1; then su 2000 -c '$q'; " +
+            "else $rootLaunch; fi"
+    }
 
     internal fun buildShellSwapAndLaunchScript(
         tmpJarExpr: String,
@@ -416,8 +437,7 @@ object DaemonBootstrapScripts {
         val launchBody = if (preserveRootGroupsDropInDaemon) {
             // Let OpalDeskDaemon.dropRootFailClosed() drop uid/gid 0->2000 internally so supplementary
             // groups (3003 inet, 3011 uhid, 1004 input) are never stripped by `su 2000` prior to exec.
-            logSetup +
-                "(CLASSPATH=$DST_JAR setsid /system/bin/app_process /data/local/tmp $daemonArgs </dev/null >>\"\$LOG_DST\" 2>&1 &); sleep 0.6; "
+            "(CLASSPATH=$DST_JAR setsid /system/bin/app_process /data/local/tmp $daemonArgs </dev/null >>\"\$LOG_DST\" 2>&1 &); sleep 0.6; "
         } else {
             "CUR_CTX=\$(id -Z 2>/dev/null || echo ''); " +
                 "case \"\$CUR_CTX\" in " +
@@ -429,7 +449,11 @@ object DaemonBootstrapScripts {
                 "(CLASSPATH=$DST_JAR setsid /system/bin/app_process /data/local/tmp $daemonArgs </dev/null >>\"\$LOG_DST\" 2>&1 &); sleep 0.6; fi ;; " +
                 "esac; "
         }
-        return launchBody +
+        // Preparation may have run in a different su shell. Initialize the redirect here
+        // too, otherwise the verified shell would try to open an empty filename.
+        return logSetup + launchBody +
+            "if ! $aliveExpr && [ \"\$LOG_DST\" != /dev/null ] && grep -Eq 'Root launch did not enter shell SELinux domain:|Root-to-shell re-exec identity verification failed' \"\$LOG_DST\" 2>/dev/null; then " +
+            "echo ERR_SHELL_IDENTITY; cat \"\$LOG_DST\" 2>/dev/null; exit 24; fi; " +
             "if ! $aliveExpr; then " +
             "(CLASSPATH=$DST_JAR nohup app_process /data/local/tmp $daemonArgs </dev/null >>\"\$LOG_DST\" 2>&1 &); sleep 0.6; fi; " +
             "if $aliveExpr; then echo LAUNCH_DONE; else echo ERR_DAEMON_DIED; [ \"\$LOG_DST\" != \"/dev/null\" ] && cat \"\$LOG_DST\" 2>/dev/null; exit 24; fi"

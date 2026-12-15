@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.geometry.Offset
 import io.github.lengsukq.opaldesk.protocol.CompositorWindow
 import io.github.lengsukq.opaldesk.protocol.WindowRect
@@ -25,24 +26,35 @@ enum class PopoverAnchorSource {
 
 @Stable
 class WorkspaceUiState(initialSpotlightPulse: Long) {
+    internal val memory = WorkspaceMemorySession(this)
     internal val stage = StageSessionState()
+    internal val multitask = MultitaskState()
     internal var windowDockInsets by mutableStateOf(DockEdgeInsetsDp())
     internal var windowTopInsetDp by mutableStateOf(io.github.lengsukq.opaldesk.protocol.CompositorGeometry.TOP_BAR_DP)
     internal var workMode by mutableStateOf(WorkspaceMode.DESKTOP)
         private set
     internal var stageRequested: Boolean
         get() = workMode == WorkspaceMode.STAGE
-        set(value) {
-            val next = if (value) WorkspaceMode.STAGE else WorkspaceMode.DESKTOP
-            if (next == workMode) return
-            dismissAllPopovers()
-            exposeMotion.clear()
-            desktopDropGrid = null
-            isWidgetEditMode = false
-            showWidgetStore = false
-            snapPreviewRect = null
-            workMode = next
-        }
+        set(value) = switchWorkspace(if (value) WorkspaceMode.STAGE else WorkspaceMode.DESKTOP)
+    internal var multitaskRequested: Boolean
+        get() = workMode == WorkspaceMode.MULTITASK
+        set(value) = switchWorkspace(if (value) WorkspaceMode.MULTITASK else WorkspaceMode.DESKTOP)
+
+    internal var consumedLaunchRequest by mutableStateOf<Long?>(null)
+
+    internal fun switchWorkspace(next: WorkspaceMode) {
+        if (next == workMode) return
+        memory.changingMode()
+        dismissAllPopovers()
+        exposeMotion.clear()
+        desktopDropGrid = null
+        isWidgetEditMode = false
+        showWidgetStore = false
+        snapPreviewRect = null
+        if (next == WorkspaceMode.MULTITASK && showDexSettings) minimizeDexSettings(dexSettingsInitialCategory)
+        workMode = next
+    }
+
     var allApps by mutableStateOf<List<InstalledAppEntry>>(emptyList())
     var lastSpotlightTogglePulse by mutableLongStateOf(initialSpotlightPulse)
     var showSpotlight by mutableStateOf(false)
@@ -94,6 +106,7 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
     var tilingAnchor by mutableStateOf(PopoverAnchorSource.TOP_BAR)
 
     internal fun toggleTilingPopover(anchor: PopoverAnchorSource) {
+        if (multitaskRequested) { openExposeOverview(); return }
         val next = !(showTilingPopover && tilingAnchor == anchor)
         dismissAllPopovers()
         tilingAnchor = anchor
@@ -112,7 +125,26 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
     var showDexSettings by mutableStateOf(false)
     var dexSettingsMinimized by mutableStateOf(false)
         private set
-    var dexSettingsFocused by mutableStateOf(false)
+    private var settingsInFront by mutableStateOf(false)
+    private var settingsInputOwner: FocusManager? = null
+    var dexSettingsFocused: Boolean
+        get() = settingsInFront
+        set(value) {
+            settingsInFront = value
+            // Lowering the retained settings window does not blur its editor. Release only
+            // this group's focus before the app DOWN can be queued behind a stale local IME.
+            if (!value) {
+                val owner = settingsInputOwner ?: return
+                settingsInputOwner = null
+                owner.clearFocus(force = true)
+            }
+        }
+
+    internal fun onDexSettingsGroupFocus(manager: FocusManager, hasFocus: Boolean) {
+        if (hasFocus) settingsInputOwner = manager
+        else if (settingsInputOwner === manager) settingsInputOwner = null
+    }
+
     val dexSettingsRunning: Boolean get() = showDexSettings || dexSettingsMinimized
     var dexSettingsInitialCategory by mutableStateOf(DexSettingsCategory.APPEARANCE)
     var showDpiPopover by mutableStateOf(false)
@@ -143,7 +175,7 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
 
     fun appTopCropPreviewFor(pkg: String): Int? =
         if (appDisplayTarget?.first == pkg) appCropPreviewDp else null
-    var autoRestoredOnce by mutableStateOf(false)
+    // Replay ownership belongs to the Activity ticket, not to this composition.
     var contextMenuTarget by mutableStateOf<Triple<String, CompositorWindow?, Offset>?>(null)
     var windowHeaderMenu by mutableStateOf<WindowHeaderMenuRequest?>(null)
 
@@ -204,7 +236,7 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
     }
 
     fun localOverlayNeedsFocus(hasPendingPairing: Boolean): Boolean =
-        stage.menuGroupId != null || stage.splitAssist != null || showSpotlight ||
+        multitask.drag != null || stage.menuGroupId != null || stage.splitAssist != null || showSpotlight ||
             showAppDrawer ||
             showExposeOverview ||
             showWorkstationMenu ||
@@ -256,6 +288,7 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
     fun dismissAnyOpenOverlay(): Boolean {
         // Esc dismisses one layer. An independent settings window stays open behind popovers.
         when {
+            multitask.drag != null -> multitask.drag = null
             savingOnExit && showExitSlotModal -> return true
             stage.menuGroupId != null -> stage.menuGroupId = null
             stage.splitAssist != null -> stage.splitAssist = null
@@ -291,6 +324,7 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
     }
 
     fun dismissAllPopovers() {
+        multitask.drag = null
         stage.menuGroupId = null
         showSpotlight = false
         showAppDrawer = false

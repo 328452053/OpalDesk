@@ -8,8 +8,6 @@ import android.view.MotionEvent
 import android.view.Surface
 import android.view.TextureView
 import android.view.View
-import android.widget.FrameLayout
-import android.widget.ImageView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Alignment
@@ -59,6 +57,18 @@ internal fun drainWindowSurfaceOperations(onDrained: () -> Unit) =
 internal fun completeWindowSurfaceRelease(grant: DesktopRenderGrant) =
     WindowSurfaceCoordinator.completeRelease(grant)
 
+// Multitask cards already fit the full buffer without window chrome. A desktop crop
+// can remove the app's own toolbar. Resolve once for both the texture and input.
+internal fun windowSurfaceTopCropPx(
+    multitaskCard: Boolean, previewDp: Int?, savedDp: Int?, contentDpi: Int, contentHeight: Int,
+): Int {
+    if (multitaskCard) return 0
+    val dp = previewDp ?: savedDp ?: 0
+    if (dp <= 0) return 0
+    val maxCrop = (contentHeight * 0.14f).roundToInt().coerceAtLeast(0)
+    return (dp * (contentDpi.coerceAtLeast(120) / 160f)).roundToInt().coerceIn(0, maxCrop)
+}
+
 /**
  * Hardware-accelerated `TextureView` (`GL_TEXTURE_EXTERNAL_OES`) client surface host for a single
  * isolated VirtualDisplay window, paired with seamless LRU hibernation snapshot fallback.
@@ -78,21 +88,20 @@ fun WindowSurfaceHost(
     resizeCommitShrink: Boolean = false,
     modifier: Modifier = Modifier,
     topCropPreviewDp: Int? = null,
+    previewOnly: Boolean = false,
+    multitaskCard: Boolean = false,
 ) {
     val hostCtx = LocalContext.current
     val renderGrant = LocalDesktopRenderGrant.current
     val visualGeometry = LocalWindowVisualGeometry.current
     val profileState by ProfileConfigStore.stateFlow.collectAsState()
-    val cropDp = topCropPreviewDp ?: profileState.workingConfig.appTopCropDps[window.pkg] ?: 0
-    val cropTopDisplayPx = if (cropDp > 0) {
-        val dpi = window.contentDpi.coerceAtLeast(120)
-        val maxCrop = (window.contentHeight * 0.14f).roundToInt().coerceAtLeast(0)
-        (cropDp * (dpi / 160f)).roundToInt().coerceIn(0, maxCrop)
-    } else {
-        0
-    }
+    val cropTopDisplayPx = windowSurfaceTopCropPx(
+        multitaskCard, topCropPreviewDp, profileState.workingConfig.appTopCropDps[window.pkg],
+        window.contentDpi, window.contentHeight,
+    )
 
     val currentWin by rememberUpdatedState(window)
+    val currentPreviewOnly by rememberUpdatedState(previewOnly)
     val currentHeaderPx by rememberUpdatedState(headerHeightPx)
     val currentFocusCb by rememberUpdatedState(onTouchFocusRequested)
     val currentCropTopPx by rememberUpdatedState(cropTopDisplayPx)
@@ -117,6 +126,8 @@ fun WindowSurfaceHost(
         mutableStateOf(window.contentWidth to window.contentHeight)
     }
     val liveFrameCounter = remember(window.windowId) { AtomicLong(0L) }
+    // UI-thread-only probe. Observe the existing frame callback without logging on every frame.
+    val resizeFrameProbe = remember(window.windowId) { LongArray(2) }
     val hoverInputState = remember(window.windowId) { WindowHoverInputState() }
 
     LaunchedEffect(window.windowId, window.isHibernated, window.snapshotVersion, occludedByFullscreen) {
@@ -164,14 +175,14 @@ fun WindowSurfaceHost(
             .clipToBounds()
             .onGloballyPositioned { visualGeometry?.updateContent(window.windowId, it) }
             .background(OpalPalette.WindowCanvasBg)
-            .windowSurfaceHoverAndScrollInput(
+            .then(if (previewOnly) Modifier else Modifier.windowSurfaceHoverAndScrollInput(
                 windowId = window.windowId,
                 getCurrentWindow = { currentWin },
                 getCurrentHeaderPx = { currentHeaderPx },
                 getCurrentCropTopPx = { currentCropTopPx },
                 hoverInputState = hoverInputState,
                 visualGeometry = visualGeometry,
-            ),
+            )),
     ) {
         if (!window.isHibernated && !occludedByFullscreen) {
             val holderState = remember(window.windowId, renderGrant) { SurfaceBindHolder(window.windowId, renderGrant) }
@@ -219,6 +230,12 @@ fun WindowSurfaceHost(
                     }
                 }
                 holderState.updateBufferSize(cw, ch)
+                if (prevW != window.contentWidth || prevH != window.contentHeight) {
+                    val tv = surfaceContainer?.textureView
+                    OpalLogStore.i("DisplayDiag", "scene_resize wid=${window.windowId} tid=${window.taskId} display=${window.displayId} " +
+                        "old=${prevW}x${prevH} content=${cw}x${ch}@${window.contentDpi}dpi " +
+                        "presentation=${window.presentation} view=${tv?.width}x${tv?.height} requestedBuffer=${cw}x${ch} actualProducerBuffer=unavailable")
+                }
             }
 
             // Hold the pre-resize freeze frame across BLASTSync + SurfaceFlinger setDisplaySize + ShellTransition,
@@ -228,6 +245,10 @@ fun WindowSurfaceHost(
                 val container = surfaceContainer ?: return@LaunchedEffect
                 if (!container.isResizeBridgeShowing) return@LaunchedEffect
                 val startMs = SystemClock.uptimeMillis()
+                val framesAtStart = liveFrameCounter.get()
+                resizeFrameProbe[0] = startMs
+                resizeFrameProbe[1] = 0L
+                try {
                 delay(resizeBridgeSettleMs)
                 val cw = currentWin.contentWidth.coerceAtLeast(240)
                 val ch = currentWin.contentHeight.coerceAtLeast(200)
@@ -243,7 +264,23 @@ fun WindowSurfaceHost(
                     "ResizeBridge",
                     "release wid=${window.windowId} postFrames=${liveFrameCounter.get() - framesAtSettle} elapsedMs=${SystemClock.uptimeMillis() - startMs} confirmed=${liveFrameCounter.get() - framesAtSettle >= 2L}",
                 )
+                val tv = container.textureView
+                val matrix = android.graphics.Matrix()
+                tv.getTransform(matrix)
+                val values = FloatArray(9)
+                matrix.getValues(values)
+                val first = resizeFrameProbe[1]
+                OpalLogStore.i("DisplayDiag", "resize_bridge wid=${currentWin.windowId} tid=${currentWin.taskId} display=${currentWin.displayId} " +
+                    "generation=$resizeBridgeGen content=${cw}x${ch}@${currentWin.contentDpi}dpi " +
+                    "view=${tv.width}x${tv.height} requestedBuffer=${cw}x${ch} actualProducerBuffer=unavailable " +
+                    "transformScale=${values[0]},${values[4]} transformTranslate=${values[2]},${values[5]} cropPx=$currentCropTopPx " +
+                    "framesDuringSettle=${framesAtSettle - framesAtStart} framesAfterSettle=${liveFrameCounter.get() - framesAtSettle} " +
+                    "firstCallbackMs=${if (first > 0L) first - startMs else -1L} totalMs=${SystemClock.uptimeMillis() - startMs}")
                 container.fadeOutResizeBridge(ResizeBridgePolicy.FADE_OUT_MS)
+                } finally {
+                    resizeFrameProbe[0] = 0L
+                    resizeFrameProbe[1] = 0L
+                }
             }
 
             AndroidView(
@@ -312,8 +349,11 @@ fun WindowSurfaceHost(
                             override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
                                 if (tv.surfaceTexture !== st || !holderState.isCurrentTexture(st)) return
                                 liveFrameCounter.incrementAndGet()
+                                if (resizeFrameProbe[0] > 0L && resizeFrameProbe[1] == 0L) {
+                                    resizeFrameProbe[1] = SystemClock.uptimeMillis()
+                                }
                                 if (!hasRenderedLiveFrame) {
-                                    LiveWindowPreviewRegistry.markRendered(currentWin.windowId, tv)
+                                    LiveWindowPreviewRegistry.markRendered(currentWin.windowId, tv, renderGrant?.generation ?: 0L)
                                     val cw = currentWin.contentWidth.coerceAtLeast(240)
                                     val ch = currentWin.contentHeight.coerceAtLeast(200)
                                     tv.forceSyncBufferSize(cw, ch)
@@ -326,6 +366,7 @@ fun WindowSurfaceHost(
                         val sideNavTouchFilter = CompositorGeometry.SideNavigationTouchFilter()
                         val contactSequence = WindowContactSequence()
                         tv.setOnTouchListener { v, ev ->
+                            if (currentPreviewOnly) return@setOnTouchListener false
                             if (ev?.actionMasked == MotionEvent.ACTION_DOWN) {
                                 v.parent?.requestDisallowInterceptTouchEvent(true)
                             }
@@ -375,6 +416,7 @@ fun WindowSurfaceHost(
                             handled
                         }
                         tv.setOnGenericMotionListener { v, ev ->
+                            if (currentPreviewOnly) return@setOnGenericMotionListener false
                             handleGenericMotionForWindow(
                                 v.width, v.height, ev, currentWin, currentHeaderPx, currentCropTopPx,
                                 hoverInputState, currentFocusCb, visualGeometry,
@@ -407,11 +449,13 @@ fun WindowSurfaceHost(
             )
 
             // Reuse the existing frame counter; no per-frame work is added by the HUD.
-            WindowPerformanceHud(window, liveFrameCounter, restoreReady, Modifier.align(Alignment.TopEnd))
+            if (!previewOnly) WindowPerformanceHud(window, liveFrameCounter, restoreReady, Modifier.align(Alignment.TopEnd))
 
             // Seamless wake bridge: keep showing frozen snapshot until the live VirtualDisplay draws frame 1
             val readiness = WindowRestoreReadiness.evaluate(window.displayId, if (window.taskVerified) window.taskId else -1, hasRenderedLiveFrame, restoreTimedOut)
-            if (readiness != WindowRestoreReadiness.READY && readiness != WindowRestoreReadiness.FRAME_UNVERIFIED) {
+            if (previewOnly && !hasRenderedLiveFrame) {
+                MultitaskPassivePreview(window, hibernateBitmap)
+            } else if (!previewOnly && readiness != WindowRestoreReadiness.READY && readiness != WindowRestoreReadiness.FRAME_UNVERIFIED) {
                 WindowWakeSnapshotOverlay(window = window, hibernateBitmap = hibernateBitmap, readiness = readiness,
                     showSnapshot = !hasRenderedLiveFrame || window.displayId <= 0)
             }
@@ -421,179 +465,10 @@ fun WindowSurfaceHost(
             Box(modifier = Modifier.fillMaxSize().background(OpalPalette.WindowCanvasBg))
         } else {
             // Hibernated window view: renders frozen TaskSnapshot with one-tap instant wake
-            WindowHibernateCard(window = window, hibernateBitmap = hibernateBitmap)
+            if (previewOnly) MultitaskPassivePreview(window, hibernateBitmap)
+            else WindowHibernateCard(window = window, hibernateBitmap = hibernateBitmap)
         }
     }
-}
-
-/**
- * Native View container pairing [FixedBufferTextureView] (child 0) with a non-interactive sibling
- * [ImageView] freeze overlay (child 1) inside the same `AndroidView` host.
- *
- * `bridgeOverlayView` stays permanently at [View.INVISIBLE] (never [View.GONE], never `bringToFront()`)
- * so its laid-out `(0, 0, w, h)` bounds ALWAYS match `textureView` on Frame 0 of finger release
- * without triggering a `requestLayout()` pass on `AndroidViewHolder`.
- */
-internal class WindowSurfaceContainerView(context: android.content.Context) : FrameLayout(context) {
-    val textureView = FixedBufferTextureView(context)
-    private val bridgeOverlayView = ImageView(context).apply {
-        scaleType = ImageView.ScaleType.FIT_XY
-        setBackgroundColor(0xFF0E1118.toInt())
-        visibility = View.INVISIBLE
-        isClickable = false
-        isFocusable = false
-        isFocusableInTouchMode = false
-    }
-
-    @Volatile
-    var isResizeBridgeShowing: Boolean = false
-        private set
-
-    // The native overlay owns its pristine frame until the fade has actually completed.
-    var resizeBridgeBitmap: Bitmap? = null
-        private set
-
-    init {
-        addView(
-            textureView,
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
-        )
-        addView(
-            bridgeOverlayView,
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
-        )
-    }
-
-    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-        val w = (right - left).coerceAtLeast(0)
-        val h = (bottom - top).coerceAtLeast(0)
-        textureView.layout(0, 0, w, h)
-        bridgeOverlayView.layout(0, 0, w, h)
-    }
-
-    fun showResizeBridgeSync(bitmap: Bitmap) {
-        if (bitmap.isRecycled) return
-        bridgeOverlayView.animate().cancel()
-        val w = width
-        val h = height
-        if (w > 0 && h > 0 && (bridgeOverlayView.width != w || bridgeOverlayView.height != h)) {
-            bridgeOverlayView.measure(
-                MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY),
-            )
-            bridgeOverlayView.layout(0, 0, w, h)
-        }
-        resizeBridgeBitmap = bitmap
-        bridgeOverlayView.setImageBitmap(bitmap)
-        bridgeOverlayView.alpha = 1f
-        bridgeOverlayView.visibility = View.VISIBLE
-        isResizeBridgeShowing = true
-        invalidate()
-    }
-
-    fun fadeOutResizeBridge(durationMs: Long) {
-        if (!isResizeBridgeShowing) return
-        isResizeBridgeShowing = false
-        if (bridgeOverlayView.visibility != View.VISIBLE) {
-            resizeBridgeBitmap = null
-            bridgeOverlayView.setImageDrawable(null)
-            return
-        }
-        bridgeOverlayView.animate().cancel()
-        bridgeOverlayView.animate()
-            .alpha(0f)
-            .setDuration(durationMs)
-            .withEndAction {
-                if (!isResizeBridgeShowing) {
-                    bridgeOverlayView.visibility = View.INVISIBLE
-                    bridgeOverlayView.alpha = 1f
-                    resizeBridgeBitmap = null
-                    bridgeOverlayView.setImageDrawable(null)
-                }
-            }
-            .start()
-    }
-
-    fun clearResizeBridgeImmediately() {
-        isResizeBridgeShowing = false
-        bridgeOverlayView.animate().cancel()
-        bridgeOverlayView.visibility = View.INVISIBLE
-        bridgeOverlayView.alpha = 1f
-        resizeBridgeBitmap = null
-        bridgeOverlayView.setImageDrawable(null)
-    }
-}
-
-/**
- * `TextureView` subclass that preserves the committed VirtualDisplay `SurfaceTexture` buffer size
- * across Android visibility/layout/resume transitions (preventing Android/OEM `TextureView`
- * internals from silently resetting `defaultBufferSize` back to view pixel dimensions and zooming
- * or clipping VirtualDisplay content).
- */
-internal class FixedBufferTextureView(context: android.content.Context) : TextureView(context) {
-    @Volatile
-    private var targetBufferWidth: Int = 0
-
-    @Volatile
-    private var targetBufferHeight: Int = 0
-
-    internal var hasCustomTopCropTransform: Boolean = false
-    internal var lastAppliedCropPx: Int = 0
-    internal var lastAppliedCropContentH: Int = 0
-    internal var lastAppliedCropViewH: Int = 0
-
-    fun syncBufferSize(w: Int, h: Int) {
-        if (w <= 0 || h <= 0) return
-        val changed = (targetBufferWidth != w || targetBufferHeight != h)
-        targetBufferWidth = w
-        targetBufferHeight = h
-        if (changed) {
-            surfaceTexture?.setDefaultBufferSize(w, h)
-        }
-    }
-
-    fun forceSyncBufferSize(w: Int, h: Int) {
-        if (w <= 0 || h <= 0) return
-        targetBufferWidth = w
-        targetBufferHeight = h
-        surfaceTexture?.setDefaultBufferSize(w, h)
-    }
-
-    private fun reapplyBufferSize() {
-        val w = targetBufferWidth
-        val h = targetBufferHeight
-        if (w > 0 && h > 0) {
-            surfaceTexture?.setDefaultBufferSize(w, h)
-        }
-    }
-
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        super.onSizeChanged(w, h, oldw, oldh)
-        reapplyBufferSize()
-        post { reapplyBufferSize() }
-    }
-
-    override fun onVisibilityChanged(changedView: View, visibility: Int) {
-        super.onVisibilityChanged(changedView, visibility)
-        if (visibility == View.VISIBLE) {
-            reapplyBufferSize()
-            post { reapplyBufferSize() }
-        }
-    }
-
-    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
-        super.onWindowFocusChanged(hasWindowFocus)
-        if (hasWindowFocus) {
-            reapplyBufferSize()
-            post { reapplyBufferSize() }
-        }
-    }
-}
-
-private fun resolveHostDisplayRefreshRate(view: TextureView): Float {
-    val disp = view.display ?: return 60f
-    val active = disp.mode?.refreshRate ?: disp.refreshRate
-    return active.coerceIn(60f, 165f)
 }
 
 /**

@@ -93,17 +93,20 @@ final class OpalLocalizationTests: XCTestCase {
             "Simplified Chinese localization bundle must resolve distinctly from English bundle"
         )
 
-        let enURL = try XCTUnwrap(
-            enBundle.url(forResource: "Localizable", withExtension: "strings"),
-            "Missing Localizable.strings in en.lproj localization bundle"
-        )
-        let zhURL = try XCTUnwrap(
-            zhBundle.url(forResource: "Localizable", withExtension: "strings"),
-            "Missing Localizable.strings in zh-Hans/zh-hans.lproj localization bundle"
-        )
-
-        let enDict = try XCTUnwrap(NSDictionary(contentsOf: enURL) as? [String: String])
-        let zhDict = try XCTUnwrap(NSDictionary(contentsOf: zhURL) as? [String: String])
+        func catalog(_ bundle: Bundle, language: AppLanguage) throws -> [String: String] {
+            var result: [String: String] = [:]
+            for table in ["Localizable", "Session"] {
+                let url = try XCTUnwrap(bundle.url(forResource: table, withExtension: "strings"))
+                let entries = try XCTUnwrap(NSDictionary(contentsOf: url) as? [String: String])
+                for (key, value) in entries {
+                    XCTAssertNil(result.updateValue(value, forKey: key), "Duplicate key \(key)")
+                    XCTAssertEqual(OpalL10n.text(key, language: language), value, "Unreachable key \(key)")
+                }
+            }
+            return result
+        }
+        let enDict = try catalog(enBundle, language: .en)
+        let zhDict = try catalog(zhBundle, language: .zhHans)
 
         XCTAssertGreaterThan(enDict.count, 300, "Expected comprehensive localization catalog")
 

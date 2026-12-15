@@ -43,4 +43,20 @@ class OpalCastWireContractTest {
             }
         }
     }
+
+    @Test fun rejectPartialOrOversizedFramesAndPreserveUnknownFields() {
+        val codec = OpalCastWireCodec()
+        val out = ByteArrayOutputStream()
+        codec.writeFrame(out, 255, 255, Long.MAX_VALUE, byteArrayOf(1))
+        val bytes = out.toByteArray()
+        for (n in 1 until bytes.size) {
+            assertThrows(java.io.IOException::class.java) { codec.readFrame(bytes.copyOf(n).inputStream()) }
+        }
+        val frame = requireNotNull(codec.readFrame(bytes.inputStream()))
+        assertEquals(255, frame.type)
+        assertEquals(255, frame.flags)
+        assertEquals(Long.MAX_VALUE, frame.timestampUs)
+        java.nio.ByteBuffer.wrap(bytes).putInt(6, OpalCastWireCodec.MAX_PAYLOAD_LEN + 1)
+        assertThrows(java.io.IOException::class.java) { codec.readFrame(bytes.inputStream()) }
+    }
 }

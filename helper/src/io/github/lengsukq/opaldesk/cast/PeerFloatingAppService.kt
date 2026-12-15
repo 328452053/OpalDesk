@@ -49,7 +49,7 @@ class PeerFloatingAppService : Service() {
     )
 
     companion object {
-        private const val TAG = "OpalFloatingApp"
+        internal const val TAG = "OpalFloatingApp"
         private const val CHANNEL_ID = "opaldesk_floating_app"
         private const val NOTIF_ID = 3930
         private const val MUTEX_TAG = "floating_app"
@@ -127,8 +127,8 @@ class PeerFloatingAppService : Service() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var wm: WindowManager? = null
-    private var rootView: View? = null
-    private var layoutParams: WindowManager.LayoutParams? = null
+    internal var rootView: View? = null
+    internal var layoutParams: WindowManager.LayoutParams? = null
     private var bubbleView: View? = null
     private var bubbleParams: WindowManager.LayoutParams? = null
 
@@ -136,44 +136,44 @@ class PeerFloatingAppService : Service() {
     private var activeSurface: Surface? = null
     private var statusDotView: View? = null
     private var titleTextView: TextView? = null
-    private var blackoutBtnContainer: FrameLayout? = null
-    private var blackoutIconView: MirrorGlyphIconView? = null
-    private var imeBtnContainer: FrameLayout? = null
-    private var imeIconView: MirrorGlyphIconView? = null
+    internal var blackoutBtnContainer: FrameLayout? = null
+    internal var blackoutIconView: MirrorGlyphIconView? = null
+    internal var imeBtnContainer: FrameLayout? = null
+    internal var imeIconView: MirrorGlyphIconView? = null
     private var overlayBanner: LinearLayout? = null
     private var overlayBannerText: TextView? = null
     private var overlayRetryBtn: TextView? = null
     private var imeInputBar: LinearLayout? = null
     private var imeEditText: EditText? = null
 
-    private var client: OpalCastPeerClient? = null
+    internal var client: OpalCastPeerClient? = null
     private var wifiLowLatencyLock: WifiLowLatencyLock? = null
-    private var host: String = ""
-    private var port: Int = 19878
-    private var peerLabel: String = ""
+    internal var host: String = ""
+    internal var port: Int = 19878
+    internal var peerLabel: String = ""
     private var appPackage: String = ""
     private var appActivity: String = ""
     private var appLabel: String = ""
     private var appUserId: Int = 0
     private var handoverToken: String = ""
-    private var isMirrorMode = false
+    internal var isMirrorMode = false
     private var attachedMirrorMode: Boolean? = null
-    private var remoteBlackout = false
-    private var mirrorVideoW = 1080
-    private var mirrorVideoH = 2400
+    internal var remoteBlackout = false
+    internal var mirrorVideoW = 1080
+    internal var mirrorVideoH = 2400
     private var lastSnappedMirrorW = 0
     private var lastSnappedMirrorH = 0
-    private var isLandscape = false
+    internal var isLandscape = false
     private var isCollapsed = false
-    private var isImeBarVisible = false
+    internal var isImeBarVisible = false
     private var lastInputModality: io.github.lengsukq.opaldesk.ime.InputModality =
         io.github.lengsukq.opaldesk.ime.InputModality.UNKNOWN
     private var lastTouchDownUptimeMs: Long = 0L
 
-    private var expandedW = 0
-    private var expandedH = 0
-    private var savedX = 48
-    private var savedY = 140
+    internal var expandedW = 0
+    internal var expandedH = 0
+    internal var savedX = 48
+    internal var savedY = 140
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(io.github.lengsukq.opaldesk.prefs.OpalLocalePolicy.wrapContext(newBase))
@@ -283,7 +283,7 @@ class PeerFloatingAppService : Service() {
         super.onDestroy()
     }
 
-    private fun tearDownSessionOnly() {
+    internal fun tearDownSessionOnly() {
         if (isImeBarVisible) hideImeBar()
         client?.stop()
         client = null
@@ -570,129 +570,6 @@ class PeerFloatingAppService : Service() {
         }
     }
 
-    @SuppressLint("ClickableViewAccessibility")
-    private fun installDragMoveListener(handle: View) {
-        installFloatingDragMoveListener(
-            ctx = this,
-            handle = handle,
-            getLayoutParams = { layoutParams },
-            getRootView = { rootView },
-            onPositionChanged = { x, y ->
-                savedX = x
-                savedY = y
-            },
-            onUpdateLayout = ::safeUpdateViewLayout,
-        )
-    }
-
-    @SuppressLint("ClickableViewAccessibility")
-    private fun installResizeListener(grip: View) {
-        installFloatingResizeListener(
-            ctx = this,
-            grip = grip,
-            getLayoutParams = { layoutParams },
-            getRootView = { rootView },
-            isMirrorMode = { isMirrorMode },
-            getMirrorVideoSize = { mirrorVideoW to mirrorVideoH },
-            getChromeHeightPx = ::floatingChromeHeightPx,
-            onSizeChanged = { w, h ->
-                expandedW = w
-                expandedH = h
-            },
-            onUpdateLayout = ::safeUpdateViewLayout,
-            onCommitResize = ::commitRemoteResize,
-        )
-    }
-
-    private fun floatingChromeHeightPx(): Int {
-        val strokePx = max(2, (1.25f * resources.displayMetrics.density).roundToInt())
-        val topChrome = dp(40) + max(1, dp(1))
-        val bottomChrome = if (isMirrorMode) dp(40) + max(1, dp(1)) else 0
-        return topChrome + bottomChrome + strokePx * 2
-    }
-
-    private fun snapWindowToMirrorAspect(videoW: Int, videoH: Int) {
-        val lp = layoutParams ?: return
-        val rv = rootView ?: return
-        val dm = resources.displayMetrics
-        val matched = FloatingOverlayGeometry.computeAspectMatchedWindowSize(
-            videoW = videoW,
-            videoH = videoH,
-            chromeHeightPx = floatingChromeHeightPx(),
-            screenW = dm.widthPixels,
-            screenH = dm.heightPixels,
-            density = dm.density,
-        )
-        applyFloatingWindowResizeAndClamp(
-            ctx = this,
-            lp = lp,
-            rv = rv,
-            targetW = matched.width,
-            targetH = matched.height,
-            onUpdated = { w, h, x, y ->
-                expandedW = w
-                expandedH = h
-                savedX = x
-                savedY = y
-            },
-            onUpdateLayout = ::safeUpdateViewLayout,
-        )
-    }
-
-    private fun expandMirrorToFullscreen() {
-        tearDownSessionOnly()
-        expandFloatingMirrorToFullscreen(this, TAG, host, port, peerLabel)
-        stopSelf()
-    }
-
-    private fun refreshBlackoutPillAppearance() {
-        val btn = blackoutBtnContainer ?: return
-        val glyph = blackoutIconView ?: return
-        applyFloatingBlackoutPillStyle(btn, glyph, remoteBlackout, resolveFloatingDarkTheme(this))
-    }
-
-    private fun refreshImeButtonAppearance() {
-        val btn = imeBtnContainer ?: return
-        val glyph = imeIconView ?: return
-        applyFloatingImeButtonStyle(btn, glyph, isImeBarVisible, resolveFloatingDarkTheme(this))
-    }
-
-    private fun toggleOrientation() {
-        val lp = layoutParams ?: return
-        val rv = rootView ?: return
-        val dm = resources.displayMetrics
-        isLandscape = !isLandscape
-        val nextSize = FloatingOverlayGeometry.computeWindowSize(
-            screenW = dm.widthPixels,
-            screenH = dm.heightPixels,
-            density = dm.density,
-            isLandscape = isLandscape,
-        )
-        applyFloatingWindowResizeAndClamp(
-            ctx = this,
-            lp = lp,
-            rv = rv,
-            targetW = nextSize.width,
-            targetH = nextSize.height,
-            onUpdated = { w, h, x, y ->
-                expandedW = w
-                expandedH = h
-                savedX = x
-                savedY = y
-            },
-            onUpdateLayout = ::safeUpdateViewLayout,
-        )
-        commitRemoteResize()
-    }
-
-    private fun commitRemoteResize() {
-        val (streamW, streamH, reqDpi) = computeStreamSpecForView(expandedW, expandedH)
-        client?.sendResizeConfig(streamW, streamH, reqDpi, 60)
-    }
-
-    private fun computeStreamSpecForView(viewW: Int, viewH: Int): Triple<Int, Int, Int> =
-        computeFloatingStreamSpec(this, viewW, viewH)
-
     private fun showImeBar(showSoftKeyboard: Boolean = true) {
         val lp = layoutParams ?: return
         val rv = rootView ?: return
@@ -842,7 +719,7 @@ class PeerFloatingAppService : Service() {
         activeSurface = null
     }
 
-    private fun safeUpdateViewLayout(view: View, params: WindowManager.LayoutParams) {
+    internal fun safeUpdateViewLayout(view: View, params: WindowManager.LayoutParams) {
         try {
             wm?.updateViewLayout(view, params)
         } catch (_: Throwable) {
@@ -851,7 +728,7 @@ class PeerFloatingAppService : Service() {
 
     private fun circleDrawable(color: Int): GradientDrawable = floatingCircleDrawable(color)
 
-    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).roundToInt()
+    internal fun dp(v: Int): Int = (v * resources.displayMetrics.density).roundToInt()
 
     private fun stopForegroundAndSelf() {
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }

@@ -41,3 +41,14 @@ test('Windows/Web codec matches shared OpalCast golden bytes', () => {
     if (name === 'PING') assert.deepEqual(wire.encodePingPong(0x1122334455667788n), payload);
   }
 });
+
+test('frame length, unknown flags and signed timestamp boundary', () => {
+  const bytes = wire.encodeFrame(255, 255, 0x7fffffffffffffffn, Uint8Array.of(1));
+  for (let i = 0; i < bytes.length; ++i) assert.throws(() => wire.decodeFrame(bytes.slice(0, i)));
+  const frame = wire.decodeFrame(bytes);
+  assert.equal(frame.type, 255);
+  assert.equal(frame.flags, 255);
+  assert.equal(frame.timestampUs, 0x7fffffffffffffffn);
+  new DataView(bytes.buffer, bytes.byteOffset).setUint32(6, wire.MAX_PAYLOAD_LEN + 1, false);
+  assert.throws(() => wire.decodeFrame(bytes), /limit/);
+});

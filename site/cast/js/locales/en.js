@@ -359,6 +359,7 @@ export default Object.freeze({
   'standalone.modalStatusTimeout': 'Timed out loading app list. Ensure phone allowed the connection and Wireless Share is on.',
   'standalone.modalStatusRejected': 'Phone declined app list request',
   'standalone.modalStatusConnectFail': 'Failed to connect to phone app catalog. Ensure device is online.',
+  'standalone.modalStatusDisconnected': 'The app catalog disconnected. Reopen the app picker to reconnect.',
   'standalone.modalStatusFetchFail': 'Failed to fetch app list: {error}',
   'standalone.searchPlaceholder': 'Search app name or package…',
   'standalone.noMatch': 'No matching apps',

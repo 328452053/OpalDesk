@@ -44,6 +44,7 @@ data class DaemonStatus(
     val mouseTouchCompatibility: Boolean = false,
     val nativeMotionPassthrough: Boolean = false,
     val nativeKeyPassthrough: Boolean = false,
+    val hostBlackoutMode: HostBlackoutMode = HostBlackoutMode.UNKNOWN,
 ) {
     val restartRequired: Boolean get() = connected && versionState == DaemonVersionState.RESTART_REQUIRED
     val injectBackendLabel: String
@@ -60,6 +61,19 @@ data class DaemonStatus(
             rootEnhanced -> "Shell 沙盒 (uid=$daemonUid) · 已启用可选 Root 增强"
             else -> "免 Root 纯净模式 (uid=$daemonUid)"
         }
+}
+
+/** Optional status metadata. Legacy daemons only report the combined off flag. */
+enum class HostBlackoutMode(val isOverlay: Boolean = false) {
+    UNKNOWN, PHYSICAL_REQUESTED, OVERLAY_PREFERRED(true);
+
+    companion object {
+        fun fromWire(value: String?): HostBlackoutMode = when (value) {
+            "physical_requested" -> PHYSICAL_REQUESTED
+            "overlay_preferred" -> OVERLAY_PREFERRED
+            else -> UNKNOWN
+        }
+    }
 }
 
 data class RemoteStreamStatus(
@@ -397,6 +411,9 @@ data class CompositorWindow(
     val renderResolutionPinned: Boolean = false,
     val geometryInstanceSlot: Int = 0,
     val independentTask: Boolean = false,
+    // Missing in earlier daemons: keep the app aspect-fit without issuing unknown frame commands.
+    val multitaskFrame: Boolean? = null,
+    val stageFrame: Boolean = false,
 ) {
     val isLive: Boolean get() = state == BridgeProtocol.WinState.LIVE && displayId > 0
     val isHibernated: Boolean get() = state == BridgeProtocol.WinState.HIBERNATED
@@ -455,6 +472,50 @@ enum class WindowTilingLayout(
 }
 
 object CompositorSceneParser {
+    /** Strict, opt-in read for workspace memory. Never interpret absent fields or failed parsing as an empty desktop. */
+    internal fun parseAuthoritative(json: String?, width: Int, height: Int): CompositorScene? {
+        if (json.isNullOrBlank() || width < 360 || height < 360) return null
+        return try {
+            val root = JSONObject(json)
+            val seq = root.opt("seq")
+            if (seq !is Long && seq !is Int || root.opt("canvasW") != width || root.opt("canvasH") != height) return null
+            for (key in listOf("canvasDpi", "activeVdCount", "maxVdCount", "softVdBudget", "memoryPressure")) {
+                if (root.opt(key) !is Int) return null
+            }
+            val windows = root.optJSONArray("windows") ?: return null
+            val seen = hashSetOf<Int>()
+            val identities = hashSetOf<Triple<String, Int, Int>>()
+            for (index in 0 until windows.length()) {
+                val window = windows.optJSONObject(index) ?: return null
+                val id = window.opt("windowId") as? Int ?: return null
+                val user = window.opt("userId") as? Int ?: return null
+                val slot = window.opt("geometryInstanceSlot") as? Int ?: return null
+                val pkg = window.opt("pkg") as? String ?: return null
+                // Missing ownership flags would quietly turn a transient frame into a DeX bound.
+                // A display not bound yet has an explicit empty ID, never a missing field.
+                if (window.opt("stageFrame") !is Boolean || window.opt("multitaskFrame") !is Boolean ||
+                    window.opt("displayUniqueId") !is String) return null
+                if (id <= 0 || !seen.add(id) || user < 0 || slot !in 0..9999 || pkg.isBlank() ||
+                    !identities.add(Triple(pkg, user, slot)) ||
+                    window.opt("stageParked") !is Boolean || window.opt("focused") !is Boolean ||
+                    window.opt("presentation") !is String ||
+                    window.opt("taskVerified") !is Boolean || window.opt("independentTask") !is Boolean ||
+                    window.opt("state") !in setOf(BridgeProtocol.WinState.LIVE, BridgeProtocol.WinState.MINIMIZED,
+                        BridgeProtocol.WinState.HIBERNATED)) return null
+                for (key in listOf("taskId", "displayId", "left", "top", "right", "bottom", "zOrder")) {
+                    if (window.opt(key) !is Int) return null
+                }
+            }
+            parse(json).takeIf { it.seq > 0 && it.canvasDpi > 0 && it.windows.size == windows.length() &&
+                it.activeVdCount >= 0 && it.maxVdCount > 0 && it.softVdBudget > 0 &&
+                (it.windows.isNotEmpty() || it.activeVdCount == 0) &&
+                it.windows.none { window -> window.frame.isEmpty ||
+                    window.taskVerified && (window.taskId <= 0 || window.displayId <= 0) } }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun parse(json: String?): CompositorScene {
         if (json.isNullOrBlank()) return CompositorScene()
         return try {
@@ -495,6 +556,8 @@ object CompositorSceneParser {
                             } else null,
                             appOrientationDirection = o.optInt("appOrientationDirection", 0),
                             stageParked = o.optBoolean("stageParked", false),
+                            stageFrame = o.optBoolean("stageFrame", false),
+                            multitaskFrame = o.opt("multitaskFrame") as? Boolean,
                             renderResolutionPinned = o.optBoolean("renderResolutionPinned", false),
                             geometryInstanceSlot = o.optInt("geometryInstanceSlot", 0).coerceIn(0, 9999),
                             independentTask = o.optBoolean("independentTask", false),

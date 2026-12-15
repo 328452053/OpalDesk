@@ -7,12 +7,11 @@ import io.github.lengsukq.opaldesk.external.ResolutionOutputChannel
 import io.github.lengsukq.opaldesk.external.SlotResolutionAction
 import io.github.lengsukq.opaldesk.external.SlotResolutionEvalInput
 import io.github.lengsukq.opaldesk.external.SlotResolutionPolicy
-import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
 import io.github.lengsukq.opaldesk.prefs.WorkspaceProfileConfig
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
-import io.github.lengsukq.opaldesk.protocol.DexImeRuntimeState
-import io.github.lengsukq.opaldesk.protocol.DexImeStateParser
+import io.github.lengsukq.opaldesk.protocol.DaemonStatus
+import io.github.lengsukq.opaldesk.protocol.HostBlackoutMode
 import kotlin.math.roundToInt
 
 internal fun BridgeClient.setExternalDisplayModeAsyncImpl(
@@ -111,7 +110,34 @@ internal fun BridgeClient.updateDefaultWindowPresetAsyncImpl(preset: Int) {
     }
 }
 
-internal fun BridgeClient.setHostScreenPowerAsyncImpl(screenOn: Boolean, onDone: ((Boolean) -> Unit)?) {
+internal fun hostScreenStateLabel(status: DaemonStatus): Int = when (status.hostBlackoutMode) {
+    HostBlackoutMode.PHYSICAL_REQUESTED -> R.string.tile_host_screen_off_sub
+    HostBlackoutMode.OVERLAY_PREFERRED -> R.string.host_screen_overlay_active
+    HostBlackoutMode.UNKNOWN -> R.string.host_screen_state_unknown
+}
+
+internal fun hostPowerMessage(
+    screenOn: Boolean, accepted: Boolean?, status: DaemonStatus?, pseudoRequested: Boolean = false,
+): Int = when {
+    accepted == false && screenOn -> R.string.toast_host_screen_wake_failed
+    accepted == false && pseudoRequested -> R.string.toast_host_screen_overlay_failed
+    accepted == false -> R.string.toast_host_screen_unsupported
+    accepted == null || status?.connected != true || status.restartRequired || status.hostScreenOff == screenOn ->
+        R.string.toast_host_screen_unconfirmed
+    screenOn -> R.string.toast_host_screen_on
+    else -> when (status.hostBlackoutMode) {
+        HostBlackoutMode.PHYSICAL_REQUESTED -> R.string.toast_host_screen_off_hint
+        HostBlackoutMode.OVERLAY_PREFERRED -> R.string.toast_host_screen_overlay
+        HostBlackoutMode.UNKNOWN -> R.string.toast_host_screen_unconfirmed
+    }
+}
+
+internal fun BridgeClient.requestHostPowerFeedback(screenOn: Boolean, onFeedback: (Int) -> Unit) =
+    setHostScreenPowerAsyncImpl(screenOn, null, onFeedback)
+
+internal fun BridgeClient.setHostScreenPowerAsyncImpl(
+    screenOn: Boolean, onDone: ((Boolean) -> Unit)?, onFeedback: ((Int) -> Unit)? = null,
+) {
     val requestedBinder = currentBinderFast()
     val originGrant = DesktopSessionCoordinator.commandGrant()
     desktopControlExec.execute {
@@ -121,26 +147,32 @@ internal fun BridgeClient.setHostScreenPowerAsyncImpl(screenOn: Boolean, onDone:
             (screenOn || DesktopSessionCoordinator.isControlOriginCurrent(originGrant)) }
         val start = android.os.SystemClock.elapsedRealtime()
         OpalLogStore.i("ScreenPower", "request on=$screenOn daemon=${svc != null} previouslyOff=${_statusFlow.value.hostScreenOff} cast=${_remoteStatusFlow.value.connected}")
-        val ok = if (svc != null) {
-            // Read the current slot preference at execution time, before any blackout request.
-            if (!screenOn) {
-                transact(svc, BridgeProtocol.Tx.SET_PSEUDO_BLACKOUT_MODE, oneway = false, writeArgs = { d ->
-                    d.writeInt(if (ProfileConfigStore.workingConfig.displayPreferences.pseudoBlackout) 1 else 0)
-                }) { it.readInt() }
-            }
+        val pseudoRequested = !screenOn && ProfileConfigStore.workingConfig.displayPreferences.pseudoBlackout
+        // Do not use a stale slot mode when syncing the user's choice failed. Wake is independent.
+        val modeReady = screenOn || (svc != null &&
+            transact(svc, BridgeProtocol.Tx.SET_PSEUDO_BLACKOUT_MODE, oneway = false, writeArgs = { d ->
+                d.writeInt(if (pseudoRequested) 1 else 0)
+            }) { it.readInt() } == 1)
+        val accepted = if (svc != null && modeReady) {
             transact(
                 svc,
                 BridgeProtocol.Tx.SET_HOST_SCREEN_POWER,
                 oneway = false,
                 writeArgs = { d -> d.writeInt(if (screenOn) 1 else 0) },
-            ) { it.readInt() != 0 } ?: false
-        } else {
-            false
+            ) { it.readInt() != 0 }
+        } else null
+        val ok = accepted == true
+        val status = refreshStatus().takeIf { svc != null && currentBinderFast() === svc }
+        val message = hostPowerMessage(screenOn, accepted, status, pseudoRequested)
+        val result = "result on=$screenOn pseudo=$pseudoRequested modeReady=$modeReady accepted=$accepted reportedOff=${status?.hostScreenOff}" +
+            " mode=${status?.hostBlackoutMode} uid=${status?.daemonUid} rootEnhanced=${status?.rootEnhanced}" +
+            " lastActivationAttempt=${AdbBootstrap.lastActivationAttemptLabel()} elapsedMs=${android.os.SystemClock.elapsedRealtime() - start}"
+        if (ok && message != R.string.toast_host_screen_unconfirmed) OpalLogStore.i("ScreenPower", result)
+        else OpalLogStore.w("ScreenPower", result)
+        if (onDone != null || onFeedback != null) mainHandler.post {
+            onDone?.invoke(ok)
+            onFeedback?.invoke(message)
         }
-        refreshStatus()
-        val result = "result on=$screenOn ok=$ok reportedOff=${_statusFlow.value.hostScreenOff} elapsedMs=${android.os.SystemClock.elapsedRealtime() - start}"
-        if (ok) OpalLogStore.i("ScreenPower", result) else OpalLogStore.w("ScreenPower", result)
-        if (onDone != null) mainHandler.post { onDone(ok) }
     }
 }
 
@@ -496,331 +528,5 @@ internal fun BridgeClient.pullDaemonWindowBoundsAsyncImpl(onDone: (() -> Unit)?)
     ioExec.execute {
         pullDaemonWindowBoundsSync()
         if (onDone != null) mainHandler.post(onDone)
-    }
-}
-
-internal data class PendingExternalMouseTarget(
-    val mode: Int,
-    val externalDisplayId: Int,
-)
-
-internal fun BridgeClient.replayPendingMouseTargetsSync(svc: IBinder) {
-    if (localDesktopMousePinned) {
-        transact(svc, BridgeProtocol.Tx.SET_MOUSE_TARGET, oneway = false, writeArgs = { d ->
-            d.writeInt(BridgeProtocol.MouseTarget.PIN_LOCAL_DISPLAY0)
-            d.writeInt(-1)
-        }) { it.readInt() }
-    }
-    val pendingExt = pendingExternalMouseTarget
-    if (pendingExt != null && pendingExt.externalDisplayId > android.view.Display.DEFAULT_DISPLAY) {
-        transact(svc, BridgeProtocol.Tx.SET_MOUSE_TARGET, oneway = false, writeArgs = { d ->
-            d.writeInt(pendingExt.mode)
-            d.writeInt(pendingExt.externalDisplayId)
-        }) { it.readInt() }
-    }
-}
-
-internal fun BridgeClient.setMouseTargetAsyncImpl(
-    targetMode: Int,
-    externalDisplayId: Int,
-    onDone: ((Int) -> Unit)?,
-    persist: Boolean = true,
-) {
-    if (persist) pendingExternalMouseTarget = if (
-        externalDisplayId > android.view.Display.DEFAULT_DISPLAY &&
-        targetMode != BridgeProtocol.MouseTarget.RELEASE_EXTERNAL
-    ) {
-        PendingExternalMouseTarget(targetMode, externalDisplayId)
-    } else {
-        null
-    }
-    val requestedBinder = currentBinderFast()
-    val originGrant = DesktopSessionCoordinator.commandGrant()
-    desktopControlExec.execute {
-        val svc = requestedBinder?.takeIf { currentBinderFast() === it && DesktopSessionCoordinator.isControlOriginCurrent(originGrant) }
-        val bound = if (svc != null) {
-            transact(
-                svc,
-                BridgeProtocol.Tx.SET_MOUSE_TARGET,
-                oneway = false,
-                writeArgs = { d ->
-                    d.writeInt(targetMode)
-                    d.writeInt(externalDisplayId)
-                    if (!persist) d.writeInt(0)
-                },
-            ) { r ->
-                r.readInt()
-                if (r.dataAvail() >= 4) r.readInt() else 0
-            } ?: 0
-        } else {
-            0
-        }
-        refreshStatus()
-        refreshDexImeState()
-        if (onDone != null) mainHandler.post { onDone(bound) }
-    }
-}
-
-internal fun BridgeClient.setLocalDesktopMousePinAsyncImpl(pinned: Boolean) {
-    localDesktopMousePinned = pinned
-    val mode = if (pinned) {
-        BridgeProtocol.MouseTarget.PIN_LOCAL_DISPLAY0
-    } else {
-        BridgeProtocol.MouseTarget.UNPIN_LOCAL_DISPLAY0
-    }
-    val requestedBinder = currentBinderFast()
-    val originGrant = DesktopSessionCoordinator.commandGrant()
-    desktopControlExec.execute {
-        val svc = requestedBinder?.takeIf { currentBinderFast() === it && DesktopSessionCoordinator.isControlOriginCurrent(originGrant) } ?: return@execute
-        transact(
-            svc,
-            BridgeProtocol.Tx.SET_MOUSE_TARGET,
-            oneway = false,
-            writeArgs = { d ->
-                d.writeInt(mode)
-                d.writeInt(-1)
-            },
-        ) { it.readInt() }
-        refreshDexImeState()
-    }
-}
-
-internal fun BridgeClient.releaseExternalMouseRoutingAsyncImpl() {
-    pendingExternalMouseTarget = null
-    val requestedBinder = currentBinderFast()
-    val originGrant = DesktopSessionCoordinator.commandGrant()
-    desktopControlExec.execute {
-        val svc = requestedBinder?.takeIf { currentBinderFast() === it && DesktopSessionCoordinator.isControlOriginCurrent(originGrant) } ?: return@execute
-        transact(
-            svc,
-            BridgeProtocol.Tx.SET_MOUSE_TARGET,
-            oneway = false,
-            writeArgs = { d ->
-                d.writeInt(BridgeProtocol.MouseTarget.RELEASE_EXTERNAL)
-                d.writeInt(-1)
-            },
-        ) { it.readInt() }
-        refreshStatus()
-        refreshDexImeState()
-    }
-}
-
-internal fun BridgeClient.onHostTaskRemovedImpl(hasPhysicalExternal: Boolean) {
-    localDesktopMousePinned = false
-    if (!hasPhysicalExternal) pendingExternalMouseTarget = null
-    val requestedBinder = currentBinderFast()
-    val originGrant = DesktopSessionCoordinator.commandGrant()
-    desktopControlExec.execute {
-        val start = android.os.SystemClock.elapsedRealtime()
-        val svc = requestedBinder?.takeIf { currentBinderFast() === it && DesktopSessionCoordinator.isControlOriginCurrent(originGrant) } ?: run {
-            OpalLogStore.w("InputFocus", "task_removed skipped daemon_disconnected")
-            return@execute
-        }
-        if (_statusFlow.value.hostScreenOff && !_remoteStatusFlow.value.connected && !hasPhysicalExternal) {
-            val wakeResult = transact(
-                svc,
-                BridgeProtocol.Tx.SET_HOST_SCREEN_POWER,
-                oneway = false,
-                writeArgs = { d -> d.writeInt(1) },
-            ) { it.readInt() }
-            OpalLogStore.i("InputFocus", "task_removed wake_result=$wakeResult")
-        }
-        val releaseMode = if (!hasPhysicalExternal && !_remoteStatusFlow.value.connected) {
-            BridgeProtocol.MouseTarget.RELEASE_EXTERNAL
-        } else {
-            BridgeProtocol.MouseTarget.UNPIN_LOCAL_DISPLAY0
-        }
-        val result = transact(
-            svc,
-            BridgeProtocol.Tx.SET_MOUSE_TARGET,
-            oneway = false,
-            writeArgs = { d ->
-                d.writeInt(releaseMode)
-                d.writeInt(-1)
-            },
-        ) { it.readInt() }
-        refreshStatus()
-        OpalLogStore.i("InputFocus", "task_removed releaseMode=$releaseMode result=$result ext=$hasPhysicalExternal cast=${_remoteStatusFlow.value.connected} elapsedMs=${android.os.SystemClock.elapsedRealtime() - start}")
-    }
-}
-
-internal fun BridgeClient.setPointerSpeedAsyncImpl(sensitivity: Float) {
-    inputExec.execute {
-        val svc = getService() ?: return@execute
-        transact(
-            svc,
-            BridgeProtocol.Tx.SET_POINTER_SPEED,
-            oneway = true,
-            writeArgs = { d -> d.writeFloat(sensitivity) },
-            readReply = { Unit },
-        )
-    }
-}
-
-internal fun BridgeClient.sendLocalImeFocus(
-    focused: Boolean,
-    hostDisplayId: Int,
-    oneway: Boolean,
-    onAck: (() -> Unit)?,
-) {
-    val original = currentBinderFast()
-    val grant = DesktopSessionCoordinator.commandGrant()
-    inputExec.execute {
-        val svc = original?.takeIf { currentBinderFast() === it && DesktopSessionCoordinator.isControlOriginCurrent(grant) }
-        if (svc != null) {
-            transact(
-                svc,
-                BridgeProtocol.Tx.SET_LOCAL_IME_FOCUS,
-                oneway = oneway,
-                writeArgs = { d ->
-                    d.writeInt(if (focused) 1 else 0)
-                    d.writeInt(hostDisplayId.coerceAtLeast(0))
-                },
-                readReply = { r -> if (!oneway && r.dataAvail() >= 4) r.readInt() else 1 },
-            )
-        }
-        if (onAck != null) {
-            mainHandler.post(onAck)
-        }
-    }
-}
-
-internal fun BridgeClient.syncDexImeConfigSync(svc: IBinder, ctx: Context) {
-    val displayMode = AppPrefs.getDexImeDisplayMode(ctx)
-    val lockedIme = AppPrefs.getDexLockedImeId(ctx)
-    val muteOnCast = AppPrefs.isMuteHostImeOnCastEnabled(ctx)
-    val hardKbd = AppPrefs.getHardKbdSoftImeMode(ctx)
-    val autoBridgeCast = AppPrefs.isAutoBridgeImeOnCastEnabled(ctx)
-    transact(svc, BridgeProtocol.Tx.SET_DEX_IME_CONFIG, oneway = false, writeArgs = { d ->
-        d.writeInt(displayMode)
-        d.writeString(lockedIme)
-        d.writeInt(if (muteOnCast) 1 else 0)
-        d.writeInt(hardKbd)
-        d.writeInt(if (autoBridgeCast) 1 else 0)
-    }) { r ->
-        r.readInt()
-        if (r.dataAvail() > 0) r.readString()
-    }
-}
-
-internal fun BridgeClient.setDexImeConfigAsyncImpl(
-    ctx: Context?,
-    displayMode: Int,
-    lockedImeId: String,
-    muteHostOnCast: Boolean,
-    showWithHardKbd: Int,
-    autoBridgeImeOnCast: Boolean,
-    onDone: ((ok: Boolean, activeImeId: String) -> Unit)?,
-) {
-    if (ctx != null) {
-        AppPrefs.setDexImeDisplayMode(ctx, displayMode)
-        AppPrefs.setDexLockedImeId(ctx, lockedImeId)
-        AppPrefs.setMuteHostImeOnCastEnabled(ctx, muteHostOnCast)
-        AppPrefs.setHardKbdSoftImeMode(ctx, showWithHardKbd)
-        AppPrefs.setAutoBridgeImeOnCastEnabled(ctx, autoBridgeImeOnCast)
-    }
-    ioExec.execute {
-        val svc = getService()
-        if (svc == null) {
-            if (onDone != null) mainHandler.post { onDone(false, "") }
-            return@execute
-        }
-        val result = transact(svc, BridgeProtocol.Tx.SET_DEX_IME_CONFIG, oneway = false, writeArgs = { d ->
-            d.writeInt(displayMode)
-            d.writeString(lockedImeId.trim())
-            d.writeInt(if (muteHostOnCast) 1 else 0)
-            d.writeInt(showWithHardKbd)
-            d.writeInt(if (autoBridgeImeOnCast) 1 else 0)
-        }) { r ->
-            val ok = r.readInt() != 0
-            val activeIme = if (r.dataAvail() > 0) r.readString().orEmpty() else ""
-            ok to activeIme
-        }
-        refreshDexImeState()
-        if (onDone != null) {
-            mainHandler.post { onDone(result?.first == true, result?.second.orEmpty()) }
-        }
-    }
-}
-
-internal fun BridgeClient.setDexImeSessionActiveImpl(tag: String, active: Boolean) {
-    val wasActive = activeDexSessionTags.isNotEmpty()
-    if (active) {
-        activeDexSessionTags.add(tag)
-    } else {
-        activeDexSessionTags.remove(tag)
-    }
-    val nowActive = activeDexSessionTags.isNotEmpty()
-    io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.onSessionChanged()
-    if (wasActive == nowActive) return
-    val requestedBinder = currentBinderFast()
-    val originGrant = DesktopSessionCoordinator.commandGrant()
-    desktopControlExec.execute {
-        val svc = requestedBinder?.takeIf { currentBinderFast() === it && DesktopSessionCoordinator.isControlOriginCurrent(originGrant) } ?: return@execute
-        transact(svc, BridgeProtocol.Tx.SET_DEX_IME_SESSION_ACTIVE, oneway = false, writeArgs = { d ->
-            d.writeInt(if (nowActive) 1 else 0)
-        }) { it.readInt() }
-        refreshDexImeState()
-    }
-}
-
-internal fun BridgeClient.refreshDexImeStateImpl(): DexImeRuntimeState {
-    val svc = getService()
-    if (svc == null) {
-        val empty = DexImeRuntimeState()
-        _imeStateFlow.value = empty
-        return empty
-    }
-    val json = transact(svc, BridgeProtocol.Tx.GET_SYSTEM_IME_STATE, oneway = false, writeArgs = {}) { r ->
-        r.readString().orEmpty()
-    }
-    return DexImeStateParser.parse(json).also { _imeStateFlow.value = it }
-}
-
-internal fun BridgeClient.refreshDexImeStateAsyncImpl(onDone: ((DexImeRuntimeState) -> Unit)?) {
-    ioExec.execute {
-        val state = refreshDexImeState()
-        if (onDone != null) mainHandler.post { onDone(state) }
-    }
-}
-
-internal fun BridgeClient.notifyBridgeImeEventAsyncImpl(
-    eventType: Int,
-    imeDisplayId: Int,
-    inputType: Int,
-    pkg: String,
-    onYieldResult: ((String) -> Unit)?,
-) {
-    inputExec.execute {
-        val svc = getService()
-        if (svc == null) {
-            if (onYieldResult != null) mainHandler.post { onYieldResult("") }
-            return@execute
-        }
-        val oneway = onYieldResult == null && eventType != BridgeProtocol.BridgeImeEvent.YIELD_TO_DISPLAY0
-        val yieldedImeId = transact(
-            svc,
-            BridgeProtocol.Tx.NOTIFY_BRIDGE_IME_EVENT,
-            oneway = oneway,
-            writeArgs = { d ->
-                d.writeInt(eventType)
-                d.writeInt(imeDisplayId)
-                d.writeInt(inputType)
-                d.writeString(pkg)
-            },
-        ) { r ->
-            if (!oneway) {
-                r.readInt()
-                if (r.dataAvail() > 0) r.readString().orEmpty() else ""
-            } else {
-                ""
-            }
-        }.orEmpty()
-        if (eventType == BridgeProtocol.BridgeImeEvent.YIELD_TO_DISPLAY0) {
-            ioExec.execute { refreshDexImeState() }
-        }
-        if (onYieldResult != null) {
-            mainHandler.post { onYieldResult(yieldedImeId) }
-        }
     }
 }

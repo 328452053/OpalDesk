@@ -115,13 +115,11 @@ private fun StageVacancyPicker(slot: WindowRect, apps: List<InstalledAppEntry>, 
             verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp),
             horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp)) {
             items(apps, key = { it.appKey }) { app ->
-                val icon by produceState<androidx.compose.ui.graphics.ImageBitmap?>(AppCatalogRepository.getCachedIcon(app.pkg, app.userId), app.appKey) {
-                    value = AppCatalogRepository.loadAppIconAsync(ctx, app.pkg, app.userId, app.profileType)
-                }
+                val icon = rememberCatalogAppIcon(app.pkg, app.userId, app.profileType)
                 Column(Modifier.fillMaxWidth().clip(OpalShapes.compact).background(OpalPalette.GlassSurface)
                     .desktopMotionClick(onClick = { onSelect(app) }).padding(if (compact) 4.dp else 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (icon != null) DesktopStyledAppIcon(icon!!, app.label, Modifier.size(if (compact) 24.dp else 32.dp))
+                    if (icon != null) DesktopStyledAppIcon(icon, app.label, Modifier.size(if (compact) 24.dp else 32.dp))
                     else OpalGlyphIcon(ChromeGlyph.STAGE_MANAGER, size = if (compact) 24.dp else 30.dp)
                     OpalText(app.label, fontSize = if (compact) 10.sp else 11.sp, maxLines = 1)
                 }

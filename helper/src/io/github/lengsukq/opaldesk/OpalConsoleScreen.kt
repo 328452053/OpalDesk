@@ -3,8 +3,6 @@ package io.github.lengsukq.opaldesk
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
-import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,18 +21,17 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import io.github.lengsukq.opaldesk.compositor.WorkspaceMemoryExit
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.adb.ShizukuBootstrap
 import io.github.lengsukq.opaldesk.cast.OpalPeerCastMutex
 import io.github.lengsukq.opaldesk.cast.OpalPeerDiscovery
@@ -48,7 +45,6 @@ import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import io.github.lengsukq.opaldesk.search.ConsoleSearchCatalog
 import io.github.lengsukq.opaldesk.search.ConsoleSpotlightActionIds
-import io.github.lengsukq.opaldesk.search.ConsoleSpotlightState
 import io.github.lengsukq.opaldesk.search.SpotlightCategory
 import io.github.lengsukq.opaldesk.service.QuickEntryPolicy
 import io.github.lengsukq.opaldesk.ui.ActivationModal
@@ -59,7 +55,6 @@ import io.github.lengsukq.opaldesk.ui.ConsoleEngineSettingsTab
 import io.github.lengsukq.opaldesk.ui.ConsoleFeatureGuideModal
 import io.github.lengsukq.opaldesk.ui.ConsoleLogsTab
 import io.github.lengsukq.opaldesk.ui.ConsoleSectionKeys
-import io.github.lengsukq.opaldesk.ui.DexImeCatalog
 import io.github.lengsukq.opaldesk.ui.ExitSaveSlotModal
 import io.github.lengsukq.opaldesk.ui.HostConsoleBackdrop
 import io.github.lengsukq.opaldesk.ui.OpalConsoleBottomBar
@@ -68,11 +63,8 @@ import io.github.lengsukq.opaldesk.ui.OpalFaqModal
 import io.github.lengsukq.opaldesk.ui.withSettingsDestination
 import io.github.lengsukq.opaldesk.ui.OpalSpotlightController
 import io.github.lengsukq.opaldesk.ui.OpalSpotlightOverlay
-import io.github.lengsukq.opaldesk.ui.OpalText
 import io.github.lengsukq.opaldesk.ui.PairingConsentModal
 import io.github.lengsukq.opaldesk.ui.ProvideOpalModalPortal
-import io.github.lengsukq.opaldesk.ui.WorkstationShortcutCatalog
-import io.github.lengsukq.opaldesk.ui.formatCompactResolutionBadge
 import io.github.lengsukq.opaldesk.ui.joinOpalDeskQqChannel
 import io.github.lengsukq.opaldesk.ui.openAllowedGuideUrl
 import io.github.lengsukq.opaldesk.ui.rememberConsoleNavigationController
@@ -81,8 +73,6 @@ import io.github.lengsukq.opaldesk.update.AppUpdateManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import java.util.Locale
-import kotlin.math.roundToInt
 
 /**
  * Main Jetpack Compose shell for [MainActivity]: hosts the 4 console tabs, bottom navigation bar,
@@ -103,6 +93,7 @@ internal fun OpalConsoleScreen(
     onDisarmAutoEnterDex: () -> Unit,
     onRequestLocalNetworkPerm: () -> Unit,
     onEnterDesktop: () -> Unit,
+    onEnterWorkspaceMode: (String) -> Unit,
     onEnterLandscapeMirrorDesktop: () -> Unit,
     onOpenRemoteTrackpad: () -> Unit,
     onProjectExternalOrTrackpad: (Int) -> Unit,
@@ -113,6 +104,7 @@ internal fun OpalConsoleScreen(
     onCompleteExitApp: () -> Unit,
 ) {
     val ctx = LocalContext.current
+    val exitScope = rememberCoroutineScope()
     val status by BridgeClient.statusFlow.collectAsState()
     val scene by BridgeClient.sceneFlow.collectAsState()
     val remote by BridgeClient.remoteStatusFlow.collectAsState()
@@ -308,6 +300,10 @@ internal fun OpalConsoleScreen(
                                 onDisarmAutoEnterDex()
                                 onEnterDesktop()
                             },
+                            onEnterWorkspaceMode = { mode ->
+                                onDisarmAutoEnterDex()
+                                onEnterWorkspaceMode(mode)
+                            },
                             onEnterLandscapeMirrorDesktop = {
                                 onDisarmAutoEnterDex()
                                 onEnterLandscapeMirrorDesktop()
@@ -479,6 +475,7 @@ internal fun OpalConsoleScreen(
         }
 
         if (showExitConfirmModal) {
+            val exitOwner = remember { WorkspaceMemoryExit.currentBinding() }
             val detailText = buildString {
                 append(ctx.getString(R.string.exit_app_subtitle_base))
                 if (scene.windows.isNotEmpty()) {
@@ -495,14 +492,19 @@ internal fun OpalConsoleScreen(
                 onExitWithoutSaving = {
                     if (!exitingApp) {
                         exitingApp = true
-                        onCompleteExitApp()
+                        exitScope.launch {
+                            if (WorkspaceMemoryExit.skip(ctx, exitOwner)) onCompleteExitApp()
+                            else {
+                                exitingApp = false
+                                Toast.makeText(ctx, R.string.wm_failed, Toast.LENGTH_SHORT).show()
+                            }
+                        }
                     }
                 },
                 onSaveToSlotAndExit = { slotId, saveLayout ->
                     if (!exitingApp) {
                         exitingApp = true
-                        Thread({
-                            BridgeClient.pullDaemonWindowBoundsSync()
+                        exitScope.launch {
                             val curTarget = ProfileConfigStore.resolveDisplayTarget(
                                 isExternalMonitor = extDisplay != null,
                                 remoteConnected = remote.connected,
@@ -513,17 +515,11 @@ internal fun OpalConsoleScreen(
                                 externalNativeWidth = extDisplay?.nativeWidth ?: 0,
                                 externalNativeHeight = extDisplay?.nativeHeight ?: 0,
                             )
-                            ProfileConfigStore.saveWorkingToSlot(
-                                ctx = ctx,
-                                targetSlotId = slotId,
-                                scene = scene,
-                                saveCurrentLayout = saveLayout,
-                                bindTargetKey = curTarget.key,
-                            )
-                            Handler(Looper.getMainLooper()).post {
-                                onCompleteExitApp()
-                            }
-                        }, "OpalSaveAndExit").start()
+                            if (WorkspaceMemoryExit.save(ctx, slotId, saveLayout, curTarget.key, exitOwner) == null) {
+                                exitingApp = false
+                                Toast.makeText(ctx, R.string.wm_failed, Toast.LENGTH_SHORT).show()
+                            } else onCompleteExitApp()
+                        }
                     }
                 },
             )
@@ -664,141 +660,6 @@ internal fun OpalConsoleScreen(
         if (status.hostScreenOff) {
             ConsoleBlackoutWakeOverlay()
         }
-        }
-    }
-}
-
-@Composable
-private fun buildConsoleSpotlightState(
-    status: io.github.lengsukq.opaldesk.protocol.DaemonStatus,
-    scene: io.github.lengsukq.opaldesk.protocol.CompositorScene,
-    remote: io.github.lengsukq.opaldesk.protocol.RemoteStreamStatus,
-    extDisplay: BridgeService.ExternalDisplayInfo?,
-    trustedPeerCount: Int,
-    imeState: io.github.lengsukq.opaldesk.protocol.DexImeRuntimeState,
-    peerRole: OpalPeerCastMutex.CastRoleState,
-    profileState: io.github.lengsukq.opaldesk.prefs.ProfileStoreState,
-    themeMode: Int,
-    extUiScale: Float,
-    trackpadSens: Float,
-    customWallpaperPath: String,
-    globalShortcutsEnabled: Boolean,
-    disabledShortcutIds: Set<String>,
-    dexImeDisplayMode: Int,
-    dexLockedImeId: String,
-    autoBridgeImeOnCast: Boolean,
-    audioRouteMode: Int,
-    usbTetherEnabled: Boolean,
-    callControlEnabled: Boolean,
-    bleNearbyEnabled: Boolean,
-    notifAccessGranted: Boolean,
-    currentVersion: String,
-    availableReleaseTag: String?,
-): ConsoleSpotlightState {
-    val working = profileState.workingConfig
-    val activeSlot = profileState.activeSavedSlot
-    val activeShortcuts = WorkstationShortcutCatalog.countActiveGlobalShortcuts(
-        globalShortcutsEnabled,
-        disabledShortcutIds,
-    )
-    val backendShort = when (status.inputBackendMode) {
-        BridgeProtocol.InputBackend.SYSTEM -> stringResource(R.string.settings_backend_system)
-        BridgeProtocol.InputBackend.UHID -> "UHID"
-        else -> stringResource(R.string.common_auto)
-    }
-    val effectiveQuota = status.maxVdCount.takeIf { it > 0 } ?: working.maxVdCount
-    return ConsoleSpotlightState(
-        connected = status.connected,
-        rootEnhanced = status.rootEnhanced,
-        windowCount = scene.windows.size,
-        remoteConnected = remote.connected,
-        lanShareActive = remote.isLanShareActive && !peerRole.isReceiving,
-        lanEndpoint = if (remote.lanIp.isNotEmpty()) "${remote.lanIp}:${if (remote.wifiPort > 0) remote.wifiPort else 19878}" else "",
-        extDisplaySummary = extDisplay?.let { "${it.name} · ${it.width}×${it.height} @ ${it.refreshRateHz}Hz" }.orEmpty(),
-        themeModeLabel = when (themeMode) {
-            AppPrefs.THEME_DARK -> stringResource(R.string.common_dark)
-            AppPrefs.THEME_SYSTEM -> stringResource(R.string.common_follow_system)
-            else -> stringResource(R.string.common_light)
-        },
-        targetFpsLabel = if (status.targetFps > 0) "${status.targetFps}Hz" else stringResource(R.string.common_auto),
-        uiScaleLabel = "${(extUiScale * 100f).roundToInt()}%",
-        resolutionSummary = when {
-            extDisplay != null -> formatCompactResolutionBadge(extDisplay.width, extDisplay.height, extDisplay.refreshRateHz)
-            remote.connected -> formatCompactResolutionBadge(remote.width, remote.height, (remote.fpsX100 / 100f).roundToInt().coerceAtLeast(24))
-            !activeSlot.isLocalOnlySlot && activeSlot.autoCustomResolutionEnabled && activeSlot.customResolution != null ->
-                formatCompactResolutionBadge(activeSlot.customResolution.width, activeSlot.customResolution.height, activeSlot.customResolution.fps)
-            !activeSlot.isLocalOnlySlot && activeSlot.externalNative1To1 -> stringResource(R.string.slot_res_native_1to1)
-            else -> stringResource(R.string.display_res_adaptive_edid)
-        },
-        perAppDpiSummary = when {
-            working.appCustomDpis.isNotEmpty() -> stringResource(R.string.display_dpi_custom_count, working.appCustomDpis.size)
-            working.globalCustomDpi > 0 -> stringResource(R.string.display_dpi_global_val, working.globalCustomDpi)
-            else -> stringResource(R.string.display_dpi_auto)
-        },
-        peripheralsSummary = if (customWallpaperPath.isNotBlank()) {
-            stringResource(R.string.display_album_wallpaper_short, String.format(Locale.US, "%.2f×", trackpadSens))
-        } else {
-            String.format(Locale.US, "%.2f×", trackpadSens)
-        },
-        imeSummary = if (dexLockedImeId.isNotBlank()) {
-            DexImeCatalog.fallbackLabelForImeId(dexLockedImeId).substringBefore(" (").take(10)
-        } else {
-            DexImeCatalog.displayModeTitle(dexImeDisplayMode)
-        },
-        shortcutsSummary = if (!globalShortcutsEnabled || activeShortcuts == 0) {
-            stringResource(R.string.common_disabled)
-        } else {
-            stringResource(R.string.display_shortcuts_active_count, activeShortcuts)
-        },
-        notifAccessGranted = notifAccessGranted,
-        callControlEnabled = callControlEnabled,
-        bleNearbyEnabled = bleNearbyEnabled,
-        slotSummary = stringResource(R.string.settings_slot_named, profileState.activeSlotId + 1, activeSlot.name.take(6)),
-        audioSummary = stringResource(if (audioRouteMode == BridgeProtocol.AudioRoute.SPLIT_BY_APP) R.string.settings_audio_sum_split else R.string.settings_audio_sum_all),
-        usbTetherEnabled = usbTetherEnabled,
-        inputBackendSummary = stringResource(R.string.settings_engine_lowlevel_summary, backendShort, effectiveQuota),
-        currentVersion = currentVersion,
-        availableReleaseTag = availableReleaseTag,
-        hostScreenOff = status.hostScreenOff,
-        trustedPeerCount = trustedPeerCount,
-    )
-}
-
-@Composable
-private fun ConsoleBlackoutWakeOverlay() {
-    val ctx = LocalContext.current
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black)
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onDoubleTap = {
-                        BridgeClient.setHostScreenPowerAsync(true) { ok ->
-                            if (ok) {
-                                Toast.makeText(ctx, ctx.getString(R.string.toast_host_screen_on), Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    },
-                )
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            OpalText(
-                text = stringResource(R.string.blackout_overlay_title),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                color = Color.White.copy(alpha = 0.28f),
-            )
-            OpalText(
-                text = stringResource(R.string.blackout_overlay_hint),
-                fontSize = 11.sp,
-                color = Color.White.copy(alpha = 0.20f),
-            )
         }
     }
 }

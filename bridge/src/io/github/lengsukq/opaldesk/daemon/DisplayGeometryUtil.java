@@ -1,7 +1,5 @@
 package io.github.lengsukq.opaldesk.daemon;
 
-import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
-
 /**
  * Pure Java 11 geometry math for the Universal Per-Window Compositor:
  * dimension alignment, DPI clamping, work-area constraints, cascade placement, and snap zones.
@@ -413,7 +411,7 @@ public final class DisplayGeometryUtil {
     public static final int AVC_LEVEL_42 = 0x2000, AVC_LEVEL_51 = 0x8000, AVC_LEVEL_52 = 0x10000;
     public static final int HEVC_PROFILE_MAIN = 1;
     public static final int HEVC_MAIN_TIER_LEVEL_41 = 0x1000, HEVC_MAIN_TIER_LEVEL_5 = 0x4000, HEVC_MAIN_TIER_LEVEL_51 = 0x10000;
-    private static final int HEVC_MAIN_TIER_MASK = 0x05555555; // AOSP HEVCMainTierLevel* even bit positions
+    static final int HEVC_MAIN_TIER_MASK = 0x05555555; // AOSP HEVCMainTierLevel* even bit positions
 
     private static final int SINK_TYPE_REMOTE_USB = 2;
     private static final int SINK_TYPE_REMOTE_USB_TETHER = 6;
@@ -495,38 +493,12 @@ public final class DisplayGeometryUtil {
      * so hardware encoders never stamp HEVC High Tier or Level 6.x that Windows D3D11/DXVA decoders reject.
      */
     public static int[] selectPreferredProfileLevel(String mime, int[] profiles, int[] levels) {
-        if (mime == null || profiles == null || levels == null || profiles.length == 0) {
-            return new int[]{0, 0};
-        }
-        int count = Math.min(profiles.length, levels.length);
-        if ("video/avc".equalsIgnoreCase(mime)) {
-            int high = findCompatibleLevel(profiles, levels, count, AVC_PROFILE_HIGH, 0, AVC_LEVEL_52);
-            if (high > 0) return new int[]{AVC_PROFILE_HIGH, high};
-            int main = findCompatibleLevel(profiles, levels, count, AVC_PROFILE_MAIN, 0, AVC_LEVEL_52);
-            if (main > 0) return new int[]{AVC_PROFILE_MAIN, main};
-        } else if ("video/hevc".equalsIgnoreCase(mime)) {
-            int main = findCompatibleLevel(
-                    profiles, levels, count, HEVC_PROFILE_MAIN, HEVC_MAIN_TIER_MASK, HEVC_MAIN_TIER_LEVEL_51);
-            if (main > 0) return new int[]{HEVC_PROFILE_MAIN, main};
-        }
-        return new int[]{0, 0};
+        return EncoderLevelPolicy.selectPreferredProfileLevel(mime, profiles, levels);
     }
 
-    private static int findCompatibleLevel(
+    static int findCompatibleLevel(
             int[] profiles, int[] levels, int count, int targetProfile, int allowedMask, int maxCap) {
-        int bestWithinCap = 0;
-        int smallestAboveCap = 0;
-        for (int i = 0; i < count; i++) {
-            int lvl = levels[i];
-            if (profiles[i] != targetProfile || lvl <= 0) continue;
-            if (allowedMask != 0 && ((lvl & allowedMask) != lvl || (lvl & (lvl - 1)) != 0)) continue;
-            if (lvl <= maxCap) {
-                if (lvl > bestWithinCap) bestWithinCap = lvl;
-            } else if (smallestAboveCap == 0 || lvl < smallestAboveCap) {
-                smallestAboveCap = lvl;
-            }
-        }
-        return bestWithinCap > 0 ? bestWithinCap : smallestAboveCap;
+        return EncoderLevelPolicy.findCompatibleLevel(profiles, levels, count, targetProfile, allowedMask, maxCap);
     }
 
     /**
@@ -535,31 +507,7 @@ public final class DisplayGeometryUtil {
      */
     public static int resolveEncoderLevelForStream(
             String mime, int maxSupportedLevel, int width, int height, float fps) {
-        if (maxSupportedLevel <= 0) return 0;
-        long pixels = (long) Math.max(1, width) * Math.max(1, height);
-        float safeFps = (Float.isFinite(fps) && fps > 0f) ? fps : 60f;
-        double sampleRate = (double) pixels * (double) safeFps;
-        int desired;
-        if ("video/hevc".equalsIgnoreCase(mime)) {
-            if (pixels <= 2_228_224L && sampleRate <= 135_000_000.0) {
-                desired = HEVC_MAIN_TIER_LEVEL_41;
-            } else if (pixels <= 4_194_304L && sampleRate <= 270_000_000.0) {
-                desired = HEVC_MAIN_TIER_LEVEL_5;
-            } else {
-                desired = HEVC_MAIN_TIER_LEVEL_51;
-            }
-        } else if ("video/avc".equalsIgnoreCase(mime)) {
-            if (pixels <= 2_228_224L && sampleRate <= 135_000_000.0) {
-                desired = AVC_LEVEL_42;
-            } else if (pixels <= 4_194_304L && sampleRate <= 270_000_000.0) {
-                desired = AVC_LEVEL_51;
-            } else {
-                desired = AVC_LEVEL_52;
-            }
-        } else {
-            return maxSupportedLevel;
-        }
-        return Math.min(maxSupportedLevel, desired);
+        return EncoderLevelPolicy.resolveEncoderLevelForStream(mime, maxSupportedLevel, width, height, fps);
     }
 
     /**

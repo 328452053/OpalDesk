@@ -77,6 +77,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
+/**
+ * null lets an ordinary DeX window use its saved crop; zero explicitly keeps the full app.
+ * Mode owns this policy, not card geometry or active-group membership: those arrive later
+ * on entry and can linger while the daemon restores windows on exit.
+ */
+internal fun WorkspaceUiState.windowTopCropOverrideDp(win: CompositorWindow): Int? {
+    if (workMode != WorkspaceMode.DESKTOP || stage.groups != null || stage.busy ||
+        win.stageParked || win.stageFrame == true || win.multitaskFrame == true) return 0
+    return appTopCropPreviewFor(win.pkg)
+}
+
 @Composable
 internal fun BoxScope.WorkspaceWindowLayer(
     ui: WorkspaceUiState,
@@ -111,7 +122,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
     val dockPinnedPkgs by AppPrefs.dockPinnedFlow.collectAsState()
     val normalDockVisible by AppPrefs.dockVisibleFlow.collectAsState()
     val stagePrefs by remember(ctx) { io.github.lengsukq.opaldesk.prefs.StageModePrefs.observe(ctx) }.collectAsState(initial = io.github.lengsukq.opaldesk.prefs.StageModePrefs.current(ctx))
-    val dockVisible = stagePrefs.dockVisible(ui.stageRequested, normalDockVisible)
+    val dockVisible = !ui.multitaskRequested && stagePrefs.dockVisible(ui.stageRequested, normalDockVisible)
     val dockOpacity by AppPrefs.dockOpacityFlow.collectAsState()
     val dockScale by AppPrefs.dockScaleFlow.collectAsState()
     val storedDockCustom by remember(ctx) { io.github.lengsukq.opaldesk.prefs.DockCustomizationStore.observe(ctx) }.collectAsState()
@@ -159,6 +170,10 @@ internal fun BoxScope.WorkspaceWindowLayer(
         io.github.lengsukq.opaldesk.notifications.OpalMediaSessionMonitor.ensureStartedIfPermitted(ctx)
     }
 
+    RecoverOrphanedStageFrames(ui, scene, status.connected)
+    val multitask = rememberMultitaskLayout(ui, scene, status.connected, fullscreenWin != null,
+        canvasW, canvasH, density.density, effectiveTopWorkInsetDp)
+
     // Mode-owned backdrop and content; the common window layer stays mounted.
     when (ui.workMode) {
         WorkspaceMode.DESKTOP -> if (fullscreenWin == null) {
@@ -166,6 +181,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
                 effectiveDockInsetDp, effectiveTopBarDp, dockEdgeInsets, isExternalMonitor, phoneTrackpadVisible, onOpenConsole)
         } else WorkspaceModeBackdrop(ui, stage = false, fullscreen = true)
         WorkspaceMode.STAGE -> WorkspaceModeBackdrop(ui, stage = true, fullscreen = fullscreenWin != null)
+        WorkspaceMode.MULTITASK -> WorkspaceModeBackdrop(ui, stage = false, fullscreen = fullscreenWin != null)
     }
 
     // Edge/corner snap frosted-glass preview frame
@@ -206,7 +222,8 @@ internal fun BoxScope.WorkspaceWindowLayer(
             canvasW - dockEdgeInsets.right.dp.roundToPx(), canvasH - dockEdgeInsets.bottom.dp.roundToPx()) }
     PublishRemoteInputHitMap(LocalDesktopRenderGrant.current, directWindow, extSession.widthPx, extSession.heightPx,
         visualGeometry, safeBounds, scene.visibleWindows.filter { it.windowId != directWindow?.windowId }, pinnedWindowIds,
-        directInputAllowed && (directWindow?.isFullscreen == true || staticChrome) &&
+        directInputAllowed && (!ui.multitaskRequested || directWindow?.isFullscreen == true) &&
+            (directWindow?.isFullscreen == true || staticChrome) &&
             (!ui.stageRequested || directWindow?.isFullscreen == true || (!stageOverlayRail && stageWorkArea != null)) &&
             canvasW == extSession.widthPx && canvasH == extSession.heightPx)
     val exitMotionStore = remember(visualGeometry) { WindowExitMotionStore(visualGeometry) }
@@ -222,6 +239,9 @@ internal fun BoxScope.WorkspaceWindowLayer(
         key(win.windowId) {
             val stagePreviewOnly = win.stageParked || (ui.stageRequested && fullscreenWin != null && win.windowId != fullscreenWin.windowId)
             val displayTitle = rememberWindowAppTitle(win, appLabels[win.appKey])
+            val card = multitask?.slots?.get(win.windowId)
+            val secondary = card != null && !multitask.isMain(win.windowId)
+            val pagedOut = multitask != null && card == null
             CompositionLocalProvider(LocalWindowVisualGeometry provides visualGeometry) {
                 CompositorWindowFrameNode(
                     window = if (win.title == displayTitle) win else win.copy(title = displayTitle),
@@ -231,10 +251,16 @@ internal fun BoxScope.WorkspaceWindowLayer(
                     topBarDp = effectiveTopWorkInsetDp,
                     leftDockInsetDp = dockEdgeInsets.left,
                     rightDockInsetDp = dockEdgeInsets.right,
-                    occludedByFullscreen = (!stagePreviewOnly && fullscreenWin != null && win.windowId != fullscreenWin.windowId),
+                    // Off-page cards use the existing fully-occluded path (no background Surface).
+                    occludedByFullscreen = pagedOut || (!stagePreviewOnly && fullscreenWin != null && win.windowId != fullscreenWin.windowId),
+                    multitaskArea = card ?: multitask?.parkedOrigin(),
+                    multitaskPreview = secondary,
+                    multitaskChrome = if (multitask == null || card == null) null else ({
+                        MultitaskCardChrome(ui, multitask, win, displayTitle, secondary)
+                    }),
                     animateEntrance = win.windowId in enteringIds,
                     restoringWindow = win.windowId in restoringIds,
-                    suppressWindowMotion = stagePreviewOnly || ui.stage.busy || ui.stage.ghosts.isNotEmpty() || ui.exposeMotion.isReturning(win.windowId) ||
+                    suppressWindowMotion = pagedOut || stagePreviewOnly || ui.stage.busy || ui.stage.ghosts.isNotEmpty() || ui.exposeMotion.isReturning(win.windowId) ||
                         (fullscreenWin != null && win.windowId != fullscreenWin.windowId),
                     onSnapPreviewChanged = { ui.snapPreviewRect = it },
                     onWindowInteraction = { ui.dexSettingsFocused = false },
@@ -278,14 +304,25 @@ internal fun BoxScope.WorkspaceWindowLayer(
                         ui.stage.hoverId = target
                         target != null
                     },
-                    topCropPreviewDp = ui.appTopCropPreviewFor(win.pkg),
-                    modifier = if (stagePreviewOnly) Modifier.zIndex(-1f).graphicsLayer {
+                    topCropPreviewDp = ui.windowTopCropOverrideDp(win),
+                    modifier = if (pagedOut) Modifier.zIndex(-1f).graphicsLayer {
+                        translationX = -canvasW * 3f
+                        alpha = 0f
+                    } else if (card != null) Modifier.zIndex(if (secondary) 1f else if (win.focused) 3f else 2f)
+                    else if (stagePreviewOnly) Modifier.zIndex(-1f).graphicsLayer {
                         // Nonzero scale/alpha keep the native texture attached and consuming frames,
                         // without leaving a full-sized interactive window over the active group.
                         scaleX = 0.001f; scaleY = 0.001f; alpha = 0.01f
                     } else Modifier.zIndex(CompositorGeometry.effectiveZOrder(win, pinnedWindowIds).toFloat()),
                 )
             }
+        }
+    }
+
+    if (multitask != null) {
+        CompositionLocalProvider(LocalWindowVisualGeometry provides visualGeometry) {
+            MultitaskModeSurface(ui, scene, multitask, trayInfo, dockPinnedPkgs, appLabels,
+                Modifier.fillMaxSize().zIndex(10_005f))
         }
     }
 
@@ -456,7 +493,9 @@ internal fun BoxScope.WorkspaceWindowLayer(
     }
 
     // Controller must also be mounted during exit to restore daemon window frames.
-    if (ui.workMode == WorkspaceMode.STAGE || ui.stage.groups != null || ui.stage.busy || ui.stage.managedWindows.isNotEmpty() || scene.windows.any { it.stageParked }) {
+    if (!ui.multitask.ownsFrame && scene.windows.none { it.multitaskFrame == true } &&
+        (ui.workMode == WorkspaceMode.STAGE || ui.stage.groups != null ||
+        ui.stage.busy || ui.stage.managedWindows.isNotEmpty() || scene.windows.any { it.stageParked })) {
         StageModeSurface(ui, scene, status.connected, fullscreenWin != null, canvasW, canvasH,
             stageWorkArea, stageRailWidthDp, effectiveTopWorkInsetDp, dockEdgeInsets, stageOverlayRail)
     }
@@ -573,7 +612,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
             onToggleTiling = { if (!ui.stage.busy) ui.toggleTilingPopover(PopoverAnchorSource.DOCK) },
             modifier = Modifier.zIndex(10_010f),
         )
-    } else if (fullscreenWin == null && !editingDesktopWidgets &&
+    } else if (fullscreenWin == null && !ui.multitaskRequested && !editingDesktopWidgets &&
         TopMenuBarPolicy.shouldShowHiddenDockPill(dockVisible, topBarVisible)) {
         HiddenDockQuickPill(
             stageEnabled = ui.stageRequested,

@@ -1,8 +1,7 @@
 package io.github.lengsukq.opaldesk.daemon.input;
 
 import io.github.lengsukq.opaldesk.daemon.DaemonConfig;
-import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
-import io.github.lengsukq.opaldesk.daemon.stream.SimpleJson;
+import io.github.lengsukq.opaldesk.daemon.util.SimpleJson;
 import io.github.lengsukq.opaldesk.daemon.util.AtomicFiles;
 
 import java.io.BufferedReader;
@@ -41,7 +40,7 @@ public final class DexImeManager {
     private boolean clientDexSessionActive = false;
     private boolean remoteSessionActive = false;
     private String backedUpOriginalImeId = "";
-    private int backedUpOriginalHardKbd = BridgeProtocol.HARD_KBD_SOFT_IME_SYSTEM;
+    private int backedUpOriginalHardKbd = InputContract.HARD_KBD_SOFT_IME_SYSTEM;
     private boolean imeLockApplied = false;
     private boolean hardKbdOverrideApplied = false;
     private volatile boolean yieldedToDisplay0 = false;
@@ -132,7 +131,7 @@ public final class DexImeManager {
             if (!clientDexSessionActive && !remoteSessionActive) return "";
             String orig = backedUpOriginalImeId;
             if (orig.isEmpty()
-                    || BridgeProtocol.isManagedOpalImeId(orig)
+                    || InputContract.isManagedOpalImeId(orig)
                     || bridge == null) {
                 return "";
             }
@@ -222,16 +221,16 @@ public final class DexImeManager {
                     .put("currentImeId", currentIme)
                     .put("originalImeId", backedUpOriginalImeId)
                     .put("lockedImeId", config != null ? config.getDexLockedImeId() : "")
-                    .put("bridgeImeId", BridgeProtocol.OPALDESK_BRIDGE_IME_ID)
-                    .put("bridgeImeActive", BridgeProtocol.isManagedOpalImeId(currentIme))
+                    .put("bridgeImeId", InputContract.OPALDESK_BRIDGE_IME_ID)
+                    .put("bridgeImeActive", InputContract.isManagedOpalImeId(currentIme))
                     .put("yieldedToDisplay0", yieldedToDisplay0)
                     .put("autoBridgeImeOnCast", config != null && config.isAutoBridgeImeOnCast())
                     .put("imeLockApplied", imeLockApplied)
                     .put("hardKbdOverrideApplied", hardKbdOverrideApplied)
                     .put("dexSessionActive", clientDexSessionActive || remoteSessionActive)
-                    .put("dexImeDisplayMode", config != null ? config.getDexImeDisplayMode() : BridgeProtocol.DEX_IME_DISPLAY_AUTO)
+                    .put("dexImeDisplayMode", config != null ? config.getDexImeDisplayMode() : InputContract.DEX_IME_DISPLAY_AUTO)
                     .put("muteHostImeOnCast", config != null && config.isMuteHostImeOnCast())
-                    .put("showImeWithHardKeyboard", config != null ? config.getShowImeWithHardKeyboard() : BridgeProtocol.HARD_KBD_SOFT_IME_SYSTEM)
+                    .put("showImeWithHardKeyboard", config != null ? config.getShowImeWithHardKeyboard() : InputContract.HARD_KBD_SOFT_IME_SYSTEM)
                     .put("effectiveWindowImePolicy", effectiveWindowImePolicy)
                     .put("physicalKeyboardDetected", physicalKeyboardDetected)
                     .putRaw("enabledImeIds", enabledArr.build())
@@ -248,7 +247,7 @@ public final class DexImeManager {
      *   <li><b>Auto mode ({@code lockedImeId} empty)</b>:
      *       <ul>
      *         <li>Remote OpalCast session ({@code remoteSessionActive && autoBridgeImeOnCast}):
-     *             uses the zero-UI {@link BridgeProtocol#OPALDESK_BRIDGE_IME_ID} pipe so the
+     *             uses the zero-UI {@link InputContract#OPALDESK_BRIDGE_IME_ID} pipe so the
      *             remote receiver's own input method handles typing cleanly.</li>
      *         <li>Local DeX &amp; wired external display: returns {@code ""} so the phone's native
      *             system IME works directly untouched.</li>
@@ -270,13 +269,13 @@ public final class DexImeManager {
             return cleanLocked;
         }
         if (remoteSessionActive && autoBridgeImeOnCast) {
-            return BridgeProtocol.OPALDESK_BRIDGE_IME_ID;
+            return InputContract.OPALDESK_BRIDGE_IME_ID;
         }
         return "";
     }
 
     public boolean isBridgeImeCurrentlyActive() {
-        return BridgeProtocol.isManagedOpalImeId(getCurrentDefaultImeIdSafe());
+        return InputContract.isManagedOpalImeId(getCurrentDefaultImeIdSafe());
     }
 
     public boolean isBridgeImeConfiguredOrActive() {
@@ -312,7 +311,7 @@ public final class DexImeManager {
         String currentIme = safeTrim(bridge.getDefaultInputMethodId());
         if (backedUpOriginalImeId.isEmpty()
                 && DaemonConfig.PackagePolicy.isValidImeId(currentIme)
-                && !BridgeProtocol.isManagedOpalImeId(currentIme)) {
+                && !InputContract.isManagedOpalImeId(currentIme)) {
             backedUpOriginalImeId = currentIme;
             // Persist backup atomically BEFORE switching system IME so crash recovery always knows the original.
             writeBackupLocked();
@@ -336,8 +335,8 @@ public final class DexImeManager {
     private void reconcileHardKeyboardSoftImeLocked(boolean sessionActive) {
         int desired = config.getShowImeWithHardKeyboard();
         boolean wantOverride = sessionActive
-                && (desired == BridgeProtocol.HARD_KBD_SOFT_IME_HIDE
-                || desired == BridgeProtocol.HARD_KBD_SOFT_IME_SHOW);
+                && (desired == InputContract.HARD_KBD_SOFT_IME_HIDE
+                || desired == InputContract.HARD_KBD_SOFT_IME_SHOW);
         if (!wantOverride) {
             restoreHardKbdOnlyLocked();
             return;
@@ -356,7 +355,7 @@ public final class DexImeManager {
         System.out.println("OPALDESK_IME_HARD_KBD_APPLY desired=" + desired
                 + " orig=" + backedUpOriginalHardKbd + " ok=" + ok);
         if (!ok && current == backedUpOriginalHardKbd) {
-            backedUpOriginalHardKbd = BridgeProtocol.HARD_KBD_SOFT_IME_SYSTEM;
+            backedUpOriginalHardKbd = InputContract.HARD_KBD_SOFT_IME_SYSTEM;
         }
     }
 
@@ -382,7 +381,7 @@ public final class DexImeManager {
 
     private void restoreHardKbdOnlyLocked() {
         int orig = backedUpOriginalHardKbd;
-        backedUpOriginalHardKbd = BridgeProtocol.HARD_KBD_SOFT_IME_SYSTEM;
+        backedUpOriginalHardKbd = InputContract.HARD_KBD_SOFT_IME_SYSTEM;
         hardKbdOverrideApplied = false;
         if ((orig != 0 && orig != 1) || bridge == null) return;
         int cur = bridge.getShowImeWithHardKeyboard();

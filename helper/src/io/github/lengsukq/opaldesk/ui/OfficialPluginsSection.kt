@@ -8,6 +8,7 @@ import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.update.AppUpdateLogic.DownloadRoute
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,6 +25,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.BridgeClient
+import io.github.lengsukq.opaldesk.compositor.openConsoleSectionAction
 import io.github.lengsukq.opaldesk.OfficialPluginState
 import io.github.lengsukq.opaldesk.officialPluginState
 import io.github.lengsukq.opaldesk.installOfficialPlugin
@@ -47,7 +49,9 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navController: ConsoleNavigationController? = null) {
     val ctx = LocalContext.current
-    val onPhone = LocalView.current.display?.displayId == Display.DEFAULT_DISPLAY
+    val onPrimaryDisplay = LocalView.current.display?.displayId == Display.DEFAULT_DISPLAY
+    val hasResultOwner = LocalActivityResultRegistryOwner.current != null
+    val onPhone = onPrimaryDisplay && hasResultOwner
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf(OfficialPluginState()) }
     val busy by OfficialPluginUpdateChecker.activeOperation.collectAsState()
@@ -159,11 +163,11 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
     }
 
     var importId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
-    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val importLauncher = if (onPhone) rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val id = importId
         importId = null
         if (uri != null && id != null) operation(id, false, uri)
-    }
+    } else null
     Column(
         modifier = Modifier.fillMaxWidth().consoleSearchAnchor(navController, ConsoleSectionKeys.PLUGINS),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -268,6 +272,11 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
                             fontSize = 12.5.sp,
                             color = OpalPalette.TextSecondary,
                         )
+                        OpalButton(
+                            label = if (isZh) "在手机主屏打开插件中心" else "Open plugins on phone",
+                            compact = true, filled = false,
+                            onClick = { openConsoleSectionAction(ctx, !onPrimaryDisplay, null, 4, ConsoleSectionKeys.PLUGINS) },
+                        )
                     }
                 }
             }
@@ -344,12 +353,20 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
                             { operation(plugin.id, false) }, { confirmRemove = plugin.id },
                             bundled = bundled, supported = supported,
                         )
-                        if (connected && onPhone && supported && !bundled) {
+                        if (connected && importLauncher != null && supported && !bundled) {
                             OpalButton(
                                 label = if (isZh) "导入本地插件包" else "Import local plugin",
                                 compact = true, filled = false,
                                 enabled = busy == null && importId == null && !inUse && !plugin.updateBlocked(state, remote),
-                                onClick = { importId = plugin.id; importLauncher.launch(arrayOf("*/*")) },
+                                onClick = {
+                                    importId = plugin.id
+                                    try {
+                                        importLauncher.launch(arrayOf("*/*"))
+                                    } catch (_: Exception) {
+                                        importId = null
+                                        message = if (isZh) "无法打开文件选择器，请重试" else "Unable to open file picker; please try again"
+                                    }
+                                },
                             )
                         }
                         if (plugin.id == "moonlight" && connected) {

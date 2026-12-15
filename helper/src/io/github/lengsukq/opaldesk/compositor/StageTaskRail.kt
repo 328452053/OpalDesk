@@ -1,6 +1,5 @@
 package io.github.lengsukq.opaldesk.compositor
 
-import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.input.pointer.pointerHoverIcon
@@ -40,8 +39,11 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
-import io.github.lengsukq.opaldesk.prefs.TaskLayoutPresetStore
-import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
+import androidx.compose.runtime.rememberCoroutineScope
+import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
+import io.github.lengsukq.opaldesk.prefs.WorkspaceLaunchMode
+import io.github.lengsukq.opaldesk.prefs.WorkspaceSnapshot
+import kotlinx.coroutines.launch
 import io.github.lengsukq.opaldesk.protocol.CompositorScene
 import io.github.lengsukq.opaldesk.ui.*
 
@@ -52,6 +54,7 @@ internal fun StageTaskRail(ui: WorkspaceUiState, scene: CompositorScene, connect
     railTopInsetDp: Float, railBottomInsetDp: Float, railSideInsetDp: Float,
     railRightInsetDp: Float, autoHideRail: Boolean, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
+    val templateScope = rememberCoroutineScope()
     val language by AppPrefs.languagePrefFlow.collectAsState()
     val zh = io.github.lengsukq.opaldesk.settings.isDexSettingsZh(language)
     fun label(zhText: String, en: String) = if (zh) zhText else en
@@ -59,6 +62,7 @@ internal fun StageTaskRail(ui: WorkspaceUiState, scene: CompositorScene, connect
     var draggingId by remember { mutableStateOf<Int?>(null) }
     var dragPosition by remember { mutableStateOf(Offset.Zero) }
     val density = LocalDensity.current
+    val appearance = LocalDesktopChromeAppearance.current
     val currentState by rememberUpdatedState(ui.stage.groups)
     val currentBusy by rememberUpdatedState(ui.stage.busy)
     val state = ui.stage.groups
@@ -96,9 +100,10 @@ internal fun StageTaskRail(ui: WorkspaceUiState, scene: CompositorScene, connect
             .filter { it.stageParked && it.isLive }.map { it.windowId }
     }.distinct()
     val currentMemoryPressure by rememberUpdatedState(scene.memoryPressure)
-    LaunchedEffect(previewIds, collapsed) {
+    val paused = busy || ui.stage.ghosts.isNotEmpty() || draggingId != null || ui.stage.catalogDragging
+    LaunchedEffect(previewIds, collapsed, paused) {
         livePreviews.keys.retainAll(previewIds.toSet())
-        if (collapsed || previewIds.isEmpty()) return@LaunchedEffect
+        if (collapsed || paused || previewIds.isEmpty()) return@LaunchedEffect
         var cursor = 0
         var lastSlowLog = -30_000L
         while (true) {
@@ -124,7 +129,8 @@ internal fun StageTaskRail(ui: WorkspaceUiState, scene: CompositorScene, connect
             kotlinx.coroutines.delay(StagePreviewSamplingPolicy.nextDelayMs(previewIds.size, elapsed))
         }
     }
-    val slide by animateFloatAsState(if (collapsed) 0f else 1f, tween(230, easing = DesktopMotion.Ease), label = "stageRailReveal")
+    val slide by animateFloatAsState(if (collapsed) 0f else 1f, tween(appearance.duration(230), easing = DesktopMotion.Ease), label = "stageRailReveal")
+    val railAnimatingOut by remember { derivedStateOf { slide > .01f } }
     LaunchedEffect(collapsed) {
         if (collapsed) { ui.stage.dropTargets.clear(); ui.stage.railBounds = null; ui.stage.menuGroupId = null }
     }
@@ -158,8 +164,8 @@ internal fun StageTaskRail(ui: WorkspaceUiState, scene: CompositorScene, connect
                     val members = scene.windows.filter { it.windowId in group.windows }.sortedByDescending { it.zOrder }
                     val hovered = ui.stage.hoverId == group.id || (draggingId != null && draggingId != group.id && ui.stage.dropTargets[group.id]?.contains(dragPosition) == true)
                     var origin by remember { mutableStateOf(Offset.Zero) }
-                    val scale by animateFloatAsState(if (hovered || draggingId == group.id) 1.06f else 1f, tween(160), label = "stageThumbnailScale")
-                    val alpha by animateFloatAsState(if (draggingId == group.id) .45f else 1f, tween(140), label = "stageThumbnailAlpha")
+                    val scale by animateFloatAsState(if (hovered || draggingId == group.id) 1.06f else 1f, tween(appearance.duration(DesktopMotion.RELEASE), easing = DesktopMotion.Ease), label = "stageThumbnailScale")
+                    val alpha by animateFloatAsState(if (draggingId == group.id) .45f else 1f, tween(appearance.duration(DesktopMotion.EXIT), easing = DesktopMotion.Ease), label = "stageThumbnailAlpha")
                     Box((if (topRail) Modifier.width(railWidth) else Modifier.fillMaxWidth()).height(82.dp)
                         .onGloballyPositioned {
                             origin = it.positionInRoot()
@@ -232,11 +238,12 @@ internal fun StageTaskRail(ui: WorkspaceUiState, scene: CompositorScene, connect
                             contentAlignment = Alignment.Center) {
                             val win = members.firstOrNull()
                             val deferred = group.deferred.firstOrNull()
-                            val appIcon by produceState<androidx.compose.ui.graphics.ImageBitmap?>(win?.let { AppCatalogRepository.getCachedIcon(it.pkg, it.userId) } ?: deferred?.let { AppCatalogRepository.getCachedIcon(it.pkg, it.userId) }, win?.appKey ?: deferred?.let(StageSlotPolicy::key)) {
-                                value = win?.let { AppCatalogRepository.loadAppIconAsync(ctx, it.pkg, it.userId, it.profileType) }
-                                    ?: deferred?.let { AppCatalogRepository.loadAppIconAsync(ctx, it.pkg, it.userId) }
+                            val appIcon = when {
+                                win != null -> rememberCatalogAppIcon(win.pkg, win.userId, win.profileType)
+                                deferred != null -> rememberCatalogAppIcon(deferred.pkg, deferred.userId)
+                                else -> null
                             }
-                            if (appIcon != null) DesktopStyledAppIcon(appIcon!!, null, Modifier.size(21.dp))
+                            if (appIcon != null) DesktopStyledAppIcon(appIcon, null, Modifier.size(21.dp))
                             else OpalGlyphIcon(ChromeGlyph.STAGE_MANAGER, size = 15.dp, tint = OpalPalette.TextPrimary)
                         }
                         OpalText(
@@ -265,12 +272,13 @@ internal fun StageTaskRail(ui: WorkspaceUiState, scene: CompositorScene, connect
             }
             if ((autoHideRail || activeOverlaps) && reveal && !ui.showAppDrawer && !ui.stage.catalogDragging) OpalButton(label = if (topRail) "⌃" else if (towardRight) "›" else "‹", compact = true, filled = false, onClick = { ui.stage.railRevealed = false })
         }
-        if (!collapsed || slide > .01f) {
+        if (!collapsed || railAnimatingOut) {
             val railModifier = Modifier.fillMaxWidth().graphicsLayer {
                 alpha = slide
                 if (topRail) translationY = -(1f - slide) * 82.dp.toPx()
                 else translationX = (1f - slide) * railWidth.toPx() * if (towardRight) 1f else -1f
-            }.onGloballyPositioned { if (!collapsed) ui.stage.railBounds = it.boundsInRoot() }
+            }.liquidGlassSurface(OpalShapes.panel, elevation = 6.dp)
+                .onGloballyPositioned { if (!collapsed) ui.stage.railBounds = it.boundsInRoot() }
             if (topRail) {
                 Row(railModifier.height(82.dp).desktopHorizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
@@ -303,14 +311,17 @@ internal fun StageTaskRail(ui: WorkspaceUiState, scene: CompositorScene, connect
             StageGroupEditor(
                 group = editingGroup, appCount = members.size + editingGroup.deferred.size,
                 busy = busy, canMerge = !StageCatalogDropPolicy.conflicts(editingGroup, state.active, scene.windows.associate { it.windowId to it.appKey }),
-                canSave = members.isNotEmpty(), width = menuWidth, maxHeight = menuHeight,
+                canSave = editingGroup.hasMembers, width = menuWidth, maxHeight = menuHeight,
                 onRename = { name -> ui.stage.groups = state.rename(editingGroup.id, name); ui.stage.menuGroupId = null },
                 onMerge = { ui.stage.mergeRequest = editingGroup.id; ui.stage.menuGroupId = null },
                 onSave = {
-                    val saved = TaskLayoutPresetStore.saveCurrentScene(ctx, scene.copy(windows = members.map { win ->
-                        if (win.windowId in state.hiddenByStage) win.copy(state = BridgeProtocol.WinState.LIVE, stageParked = false) else win
-                    }), { pkg, userId -> ui.allApps.firstOrNull { it.pkg == pkg && it.userId == userId }?.label ?: pkg }, editingGroup.name)
-                    Toast.makeText(ctx, if (saved != null) label("已保存任务布局", "Layout saved") else label("没有可保存的窗口", "No windows to save"), Toast.LENGTH_SHORT).show()
+                    // Capture the logical group, including deferred apps, never the rail's parked thumbnail frame.
+                    val slot = ProfileConfigStore.stateFlow.value.activeSlotId
+                    val stage = captureStageSlot(ui, scene, ctx)
+                    val group = stage?.groups?.firstOrNull { it.id == editingGroup.id }
+                    val snapshot = if (stage != null && group != null) WorkspaceSnapshot(WorkspaceLaunchMode.STAGE,
+                        stage = stage.copy(groups = listOf(group), activeGroupId = group.id)) else null
+                    templateScope.launch { saveWorkspaceTemplate(ctx, slot, snapshot, editingGroup.name) }
                     ui.stage.menuGroupId = null
                 },
                 onDismiss = { ui.stage.menuGroupId = null },

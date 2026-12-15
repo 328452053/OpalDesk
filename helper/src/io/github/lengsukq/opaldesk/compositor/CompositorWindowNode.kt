@@ -38,8 +38,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -103,6 +105,9 @@ fun CompositorWindowFrameNode(
     suppressWindowMotion: Boolean = false,
     leftDockInsetDp: Float = 0f,
     rightDockInsetDp: Float = 0f,
+    multitaskArea: WindowRect? = null,
+    multitaskPreview: Boolean = false,
+    multitaskChrome: (@Composable () -> Unit)? = null,
 ) {
     val ctx = LocalContext.current
     val visualGeometry = LocalWindowVisualGeometry.current
@@ -179,11 +184,15 @@ fun CompositorWindowFrameNode(
         }
     }
 
-    val activeFrame = if (isInteracting || pendingCommitFrame != null) liveFrame else window.frame
+    val managed = multitaskArea != null
+    val contentScales = remember(window.windowId) { WindowGeometryScales() }
+    val activeFrame = multitaskArea ?: if (isInteracting || pendingCommitFrame != null) liveFrame else window.frame
+    val minEdge = if (managed) 1 else 220
     val isFullscreen = window.isFullscreen
     val winShape = RoundedCornerShape(
         when {
             isFullscreen -> 0.dp
+            managed -> 0.dp
             window.isMaximized -> OpalShapes.compactRadius
             else -> OpalShapes.windowRadius
         },
@@ -192,14 +201,14 @@ fun CompositorWindowFrameNode(
         tween(DesktopMotion.FOCUS, easing = DesktopMotion.Ease), label = "windowBorder")
     val headerBg by animateColorAsState(if (window.focused) OpalPalette.GlassHeaderFocused else OpalPalette.GlassHeaderUnfocused,
         tween(DesktopMotion.FOCUS, easing = DesktopMotion.Ease), label = "windowHeader")
-    val appIcon = remember(window.appKey) {
-        AppCatalogRepository.getAppIcon(ctx, window.pkg, window.userId, window.profileType)
-    }
+    val appIcon = rememberCatalogAppIcon(window.pkg, window.userId, window.profileType)
 
-    val frameWidthDp = with(density) { activeFrame.width.coerceAtLeast(220).toDp() }
-    val frameHeightDp = with(density) { activeFrame.height.coerceAtLeast(220).toDp() }
-    val headerHeightPx = if (isFullscreen) 0 else with(density) { CompositorGeometry.HEADER_HEIGHT_DP.dp.roundToPx() }
+    val frameWidthDp = with(density) { activeFrame.width.coerceAtLeast(minEdge).toDp() }
+    val frameHeightDp = with(density) { activeFrame.height.coerceAtLeast(minEdge).toDp() }
+    val headerHeightPx = if (isFullscreen || managed) 0 else with(density) { CompositorGeometry.HEADER_HEIGHT_DP.dp.roundToPx() }
     val currentHeaderHeightPx by rememberUpdatedState(headerHeightPx)
+    val managedChrome by rememberUpdatedState(managed)
+    val previewChrome by rememberUpdatedState(multitaskPreview)
     val swapHeaderButtons by AppPrefs.swapWindowHeaderButtonsFlow.collectAsState()
     val barLayouts by BarLayoutStore.observe(ctx).collectAsState()
     val customHeader = barLayouts[BarKind.WINDOW] ?: BarComponentRegistry.default(BarKind.WINDOW, swapHeaderButtons)
@@ -212,7 +221,9 @@ fun CompositorWindowFrameNode(
             .size(width = frameWidthDp, height = frameHeightDp)
             .windowGeometryMotion(activeFrame, isFullscreen, isInteracting || suppressWindowMotion,
                 animateEntrance && !suppressWindowMotion, window.appKey, restoringWindow, window.windowId, closeToken,
-                softenFloatingClose = !isFullscreen && !window.isMaximized &&
+                minimumEdge = minEdge,
+                contentScales = contentScales.takeIf { managed },
+                softenFloatingClose = !managed && !isFullscreen && !window.isMaximized &&
                     window.presentation == BridgeProtocol.Presentation.FLOATING && currentStageArea == null)
             .onGloballyPositioned { frameCoords = it; visualGeometry?.update(window.windowId, it) }
             // Focus title chrome immediately. Live content is focused by the daemon before DOWN
@@ -233,6 +244,12 @@ fun CompositorWindowFrameNode(
                         return@awaitEachGesture
                     }
                     currentWindowInteraction()
+                    // The card owns a preview DOWN through UP or cancellation. Focusing on DOWN
+                    // would swap it before a drag or close tap, and shielding an unclaimed title
+                    // DOWN would cancel the main handle before it could reach touch slop.
+                    if (previewChrome || (managedChrome && down.position.y < currentHeaderHeightPx)) {
+                        return@awaitEachGesture
+                    }
                     fun requestFocusIfVisible() {
                         if (currentWin.focused) return
                         val pt = down.position
@@ -270,6 +287,10 @@ fun CompositorWindowFrameNode(
             isFullscreen -> Modifier
                 .fillMaxSize()
                 .background(OpalPalette.WindowCanvasBg)
+            managed -> Modifier
+                .fillMaxSize()
+                .clipToBounds()
+                .background(OpalPalette.WindowCanvasBg)
             window.isMaximized -> Modifier
                 .fillMaxSize()
                 .clip(winShape)
@@ -289,7 +310,7 @@ fun CompositorWindowFrameNode(
         Column(
             modifier = columnModifier,
         ) {
-            if (!isFullscreen) {
+            if (!managed && !isFullscreen) {
             // macOS 36dp Title Bar Chrome — unified root-space drag + tap/double-tap gesture
             var titleCoords by remember(window.windowId) { mutableStateOf<LayoutCoordinates?>(null) }
             val probeRefreshRate by rememberUpdatedState(androidx.compose.ui.platform.LocalView.current.display?.refreshRate ?: 60f)
@@ -611,11 +632,15 @@ fun CompositorWindowFrameNode(
             }
 
             // One mounted surface; fixed render resolutions fit inside the window without stretching.
-            Box(Modifier.weight(1f).fillMaxWidth().background(OpalPalette.WindowCanvasBg),
+            Box(Modifier.weight(1f).fillMaxWidth().then(if (managed) Modifier.clipToBounds() else Modifier).background(OpalPalette.WindowCanvasBg),
                 contentAlignment = Alignment.Center) {
                 val aspect = window.contentWidth.coerceAtLeast(1).toFloat() / window.contentHeight.coerceAtLeast(1)
+                // Presentation-only letterboxing. Keep the same keyed TextureView and map input
+                // from its actual content bounds even while the primary resize is settling.
+                val surfaceWindow = if (managed && !window.renderResolutionPinned)
+                    window.copy(renderResolutionPinned = true) else window
                 WindowSurfaceHost(
-                    window = window,
+                    window = surfaceWindow,
                     headerHeightPx = headerHeightPx,
                     onTouchFocusRequested = {
                         BridgeClient.sendWindowActionAsync(window.windowId, BridgeProtocol.WinAction.FOCUS)
@@ -624,13 +649,28 @@ fun CompositorWindowFrameNode(
                     resizeCommitToken = resizeCommitToken,
                     resizeCommitShrink = resizeCommitShrink,
                     topCropPreviewDp = topCropPreviewDp,
-                    modifier = if (window.renderResolutionPinned) Modifier.aspectRatio(aspect) else Modifier.fillMaxSize(),
+                    multitaskCard = managed,
+                    previewOnly = multitaskPreview,
+                    modifier = when {
+                        managed -> {
+                            val (w, h) = MultitaskLayoutPolicy.contentFit(window.contentWidth, window.contentHeight,
+                                activeFrame.width, activeFrame.height)
+                            with(density) { Modifier.size(w.toDp(), h.toDp()) }.graphicsLayer {
+                                val (sx, sy) = contentScales.correction(w, h, activeFrame.width, activeFrame.height)
+                                scaleX = sx
+                                scaleY = sy
+                            }
+                        }
+                        surfaceWindow.renderResolutionPinned -> Modifier.aspectRatio(aspect)
+                        else -> Modifier.fillMaxSize()
+                    },
                 )
             }
         }
 
         // 8-Way Live GPU Resize Handles (pure GPU frame preview during drag; single atomic VirtualDisplay resize on commit)
-        if (!window.isMaximized && !isFullscreen) {
+        multitaskChrome?.invoke()
+        if (!managed && !window.isMaximized && !isFullscreen) {
             val onStart = {
                 isInteracting = true
                 pendingCommitFrame = null

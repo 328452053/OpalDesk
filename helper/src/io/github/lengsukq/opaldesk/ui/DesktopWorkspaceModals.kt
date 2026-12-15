@@ -43,8 +43,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.R
-import io.github.lengsukq.opaldesk.compositor.AppCatalogRepository
 import io.github.lengsukq.opaldesk.compositor.InstalledAppEntry
+import io.github.lengsukq.opaldesk.compositor.rememberCatalogAppIcon
 import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
 import io.github.lengsukq.opaldesk.prefs.WorkspaceProfileConfig
 import io.github.lengsukq.opaldesk.protocol.CompositorWindow
@@ -314,7 +314,7 @@ fun PerAppDpiEditorModal(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 val ctx = LocalContext.current
-                val appIcon = remember(pkg) { AppCatalogRepository.getAppIcon(ctx, pkg) }
+                val appIcon = rememberCatalogAppIcon(pkg)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (appIcon != null) Image(bitmap = appIcon, contentDescription = appLabel,
                         modifier = Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)))
@@ -357,6 +357,20 @@ fun PerAppDpiEditorModal(
                     checked = pkg in monitoredApps,
                     onCheckedChange = { io.github.lengsukq.opaldesk.prefs.PerformanceHudPrefs.setEnabled(ctx, pkg, it) },
                 )
+                if (pkg in monitoredApps) {
+                    val configured by io.github.lengsukq.opaldesk.prefs.PerformanceHudPrefs.metrics.collectAsState()
+                    val selected = configured[pkg] ?: io.github.lengsukq.opaldesk.prefs.PerformanceHudPrefs.defaults
+                    io.github.lengsukq.opaldesk.prefs.PerformanceHudPrefs.Metric.entries.forEach { metric ->
+                        OpalSwitchRow(
+                            title = stringResource(metric.labelRes),
+                            subtitle = "",
+                            checked = metric in selected,
+                            onCheckedChange = {
+                                io.github.lengsukq.opaldesk.prefs.PerformanceHudPrefs.setMetric(ctx, pkg, metric, it)
+                            },
+                        )
+                    }
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OpalButton(label = stringResource(R.string.app_display_editor_reset), enabled = isOpen,
                         compact = true, filled = false, onClick = { onChange(0) }, modifier = Modifier.weight(1f))
@@ -575,9 +589,8 @@ private fun OpenWindowDpiControlCard(
     onToggleTopCrop: () -> Unit,
     onUpdateTopCropDp: (Int) -> Unit,
 ) {
-    val ctx = LocalContext.current
     val effectiveScale = ProfileConfigStore.appScalePercent(customDpi, baseDpi, globalScalePercent)
-    val icon = remember(win.pkg) { AppCatalogRepository.getAppIcon(ctx, win.pkg) }
+    val icon = rememberCatalogAppIcon(win.pkg, win.userId, win.profileType)
     val isCropTop = cropDp > 0
 
     Column(
@@ -684,7 +697,6 @@ private fun ClosedAppDpiOverridesSection(
     appLabelByPkg: Map<String, String>,
     onRemoveOverride: (String) -> Unit,
 ) {
-    val ctx = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         OpalText(
             text = "已存独立 DPI · 未打开 (${closedOverrides.size})",
@@ -694,7 +706,7 @@ private fun ClosedAppDpiOverridesSection(
         )
         closedOverrides.forEach { (pkg, dpi) ->
             val label = appLabelByPkg[pkg] ?: pkg
-            val icon = remember(pkg) { AppCatalogRepository.getAppIcon(ctx, pkg) }
+            val icon = rememberCatalogAppIcon(pkg)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

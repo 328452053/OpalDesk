@@ -11,7 +11,9 @@ internal enum class SettingId(
     private val needsConnection: Boolean = false,
 ) {
     PROFILE_SLOTS(DexSettingsCategory.APPEARANCE, "桌面配置插槽 (1–5)", "Profile Slots (1–5)"),
-    AUTO_RESTORE(DexSettingsCategory.APPEARANCE, "自动恢复桌面布局", "Auto-restore Desktop Layout"),
+    STARTUP_MODE(DexSettingsCategory.APPEARANCE, "默认启动模式", "Default startup mode", "槽位 插槽 启动 桌面 台前调度 多任务 launch slot stage multitask"),
+    AUTO_RESTORE(DexSettingsCategory.APPEARANCE, "工作区记忆", "Workspace memory",
+        "自动恢复桌面布局 保存布局 继续上次 工作区模板 Auto-restore Desktop Layout resume templates"),
     AUTO_MATCH(DexSettingsCategory.APPEARANCE, "按显示设备自动匹配插槽", "Auto-match slot by display"),
     WIDGETS(DexSettingsCategory.APPEARANCE, "桌面小组件", "Desktop Widgets"),
     WIDGET_STORE(DexSettingsCategory.APPEARANCE, "组件商店", "Widget Store"),
@@ -79,6 +81,7 @@ internal enum class SettingId(
     ORIENTATION(DexSettingsCategory.WINDOWS, "跟随应用方向请求", "Follow App Orientation"),
     WINDOW_MEMORY(DexSettingsCategory.WINDOWS, "窗口记忆", "Remember App Window"),
     STAGE(DexSettingsCategory.WINDOWS, "台前调度", "Stage Manager"),
+    MULTITASK(DexSettingsCategory.WINDOWS, "多任务工作区", "Multitasking Workspace", "主窗口 预览 拖动 多任务模式 preview"),
     SWAP_HEADER(DexSettingsCategory.WINDOWS, "互换窗口左右按钮", "Swap Window Header Buttons"),
     KEEP_LAYOUT(DexSettingsCategory.WINDOWS, "退出时记住窗口布局", "Keep Layout on Exit"),
     WINDOW_QUOTA(DexSettingsCategory.WINDOWS, "并发活跃窗口配额 (VirtualDisplay)", "Active Window Pool Quota"),

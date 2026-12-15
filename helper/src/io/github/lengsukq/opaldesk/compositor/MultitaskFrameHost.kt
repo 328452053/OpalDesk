@@ -1,0 +1,311 @@
+package io.github.lengsukq.opaldesk.compositor
+
+import androidx.compose.runtime.*
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalContext
+import io.github.lengsukq.opaldesk.BridgeClient
+import io.github.lengsukq.opaldesk.DesktopRenderGrant
+import io.github.lengsukq.opaldesk.DesktopSessionCoordinator
+import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
+import io.github.lengsukq.opaldesk.protocol.CompositorScene
+import io.github.lengsukq.opaldesk.protocol.CompositorWindow
+import io.github.lengsukq.opaldesk.protocol.WindowRect
+import io.github.lengsukq.opaldesk.updateWindowFrameSync
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** The pointer is read by the proxy's draw layer only. Cards observe target changes, not every MOVE. */
+@Stable
+internal class MultitaskDrag(val layout: MultitaskLayout, val source: Int, private val start: Offset,
+    val app: InstalledAppEntry? = null) {
+    private fun targetAt(point: Offset) = if (app == null) layout.dropTarget(source, point) else layout.launchTarget(point)
+    var point by mutableStateOf(start)
+        private set
+    var target by mutableStateOf(targetAt(start))
+        private set
+    var committed = false
+        private set
+
+    fun move(next: Offset) {
+        if (!next.x.isFinite() || !next.y.isFinite()) {
+            target = null
+            return
+        }
+        point = next
+        target = targetAt(next)
+    }
+
+    fun release(): MultitaskDrop? {
+        if (target == null || committed) return null
+        return layout.drop(source, point)?.also { committed = true }
+    }
+
+    fun releaseLaunch(): Int? {
+        if (app == null || committed) return null
+        return target?.also { committed = true }
+    }
+
+    fun badgeOrigin(width: Float, height: Float, lift: Float, returnProgress: Float): Offset {
+        val src = layout.slots[source]
+        val p = returnProgress.coerceIn(0f, 1f)
+        val end = src?.let { Offset(it.left + it.width * .5f, it.top + it.height * .5f) } ?: start
+        val x = point.x.coerceIn(width / 2f, maxOf(width / 2f, layout.toolbar.right - width / 2f))
+        val y = (point.y - lift).coerceIn(height / 2f, maxOf(height / 2f, layout.main.bottom - height / 2f))
+        val offset = Offset(x, y) * (1f - p) + end * p - Offset(width / 2f, height / 2f)
+        return Offset(offset.x.coerceIn(0f, maxOf(0f, layout.toolbar.right - width)),
+            offset.y.coerceIn(0f, maxOf(0f, layout.main.bottom - height)))
+    }
+}
+
+internal data class MultitaskFit(val id: Int, val appKey: String, val area: WindowRect, val generation: Long) {
+    fun matches(window: CompositorWindow) = id == window.windowId && appKey == window.appKey
+    fun sameBufferAs(other: MultitaskFit): Boolean =
+        id == other.id && appKey == other.appKey && generation == other.generation &&
+            area.width == other.area.width && area.height == other.area.height
+    fun ownedBy(window: CompositorWindow, currentGeneration: Long?) = generation == currentGeneration && matches(window)
+
+    // A remembered request isn't an acknowledgement. The daemon aligns edges to even
+    // pixels and may supersample proportionally; neither should trigger another resize.
+    fun confirmedBy(window: CompositorWindow): Boolean {
+        if (!matches(window) || window.multitaskFrame != true || window.stageFrame) return false
+        if (kotlin.math.abs(window.frame.width - area.width) > 1 ||
+            kotlin.math.abs(window.frame.height - area.height) > 1) return false
+        // WindowSnapGeometry limits the native buffer to 4096px per edge.
+        val w = window.frame.width.coerceAtMost(4096)
+        val h = window.frame.height.coerceAtMost(4096)
+        if (window.contentWidth < w || window.contentHeight < h) return false
+        return kotlin.math.abs(window.contentWidth.toLong() * h - window.contentHeight.toLong() * w) <= 2L * (w + h)
+    }
+}
+
+// Suppress repeated refusals only while this exact display/task and geometry are unchanged.
+// Title, z-order and focus changes do not create work.
+internal data class MultitaskFitAttempt(
+    val fit: MultitaskFit, val displayId: Int, val displayUniqueId: String, val taskId: Int,
+    val verified: Boolean, val applied: Boolean?, val frame: WindowRect, val contentW: Int, val contentH: Int,
+) {
+    constructor(fit: MultitaskFit, w: CompositorWindow) : this(fit, w.displayId, w.displayUniqueId, w.taskId,
+        w.taskVerified, w.multitaskFrame, w.frame, w.contentWidth, w.contentHeight)
+}
+
+internal data class MultitaskOriginal(val fit: MultitaskFit, val frame: WindowRect, val presentation: String,
+    val hasDesktopFrame: Boolean = true)
+
+@Stable
+internal class MultitaskState {
+    var order by mutableStateOf(emptyList<Int>())
+    var page by mutableIntStateOf(0)
+    var preset by mutableStateOf<MultitaskPreset?>(null)
+    var requestedPreset by mutableStateOf(MultitaskPreset.AUTO)
+    var currentLayout by mutableStateOf<MultitaskLayout?>(null)
+    var restoredMain by mutableStateOf<Int?>(null)
+    var drag by mutableStateOf<MultitaskDrag?>(null)
+    var originals by mutableStateOf<Map<Int, MultitaskOriginal>>(emptyMap())
+    var busy by mutableStateOf(false)
+    var launchInProgress by mutableStateOf(false)
+    var launchHoldPrimary by mutableStateOf<Int?>(null)
+    var lastMainFocus by mutableStateOf<Int?>(null)
+    var pendingMainTarget by mutableStateOf<MultitaskDrop.Activate?>(null)
+    val ownsFrame: Boolean get() = originals.isNotEmpty() || busy
+
+    /** A transient working area must never become a saved DeX window, including an explicit slot save. */
+    fun desktopScene(scene: CompositorScene): CompositorScene {
+        if (originals.isEmpty()) return scene
+        return scene.copy(windows = scene.windows.mapNotNull { window ->
+            val saved = originals[window.windowId]?.takeIf { it.fit.matches(window) }
+            when {
+                saved == null -> window
+                !saved.hasDesktopFrame -> null // only the daemon knows pre-replay bounds
+                else -> window.copy(frame = saved.frame, presentation = saved.presentation)
+            }
+        })
+    }
+}
+
+@Composable
+internal fun rememberMultitaskLayout(
+    ui: WorkspaceUiState, scene: CompositorScene, connected: Boolean, fullscreen: Boolean,
+    canvasW: Int, canvasH: Int, density: Float, topInsetDp: Float,
+): MultitaskLayout? {
+    val state = ui.multitask
+    val ctx = LocalContext.current
+    val savedPreset = remember(ctx) {
+        val name = io.github.lengsukq.opaldesk.prefs.AppPrefs.sharedPrefs(ctx)?.getString("multitask_layout_preset", null)
+        MultitaskPreset.entries.firstOrNull { it.name == name } ?: MultitaskPreset.AUTO
+    }
+    val preset = state.preset ?: savedPreset
+    val marked = scene.windows.firstOrNull { it.multitaskFrame == true }
+    if (!ui.multitaskRequested && !state.ownsFrame && marked == null) return null
+    val grant = LocalDesktopRenderGrant.current
+    // During a direct Stage → Multitask switch let Stage finish unparking its own windows first.
+    val ready = ui.multitaskRequested && connected && !fullscreen && !ui.stage.busy &&
+        ui.stage.groups == null && ui.stage.managedWindows.isEmpty() && scene.windows.none { it.stageParked }
+    val twin = ready && MultitaskLayoutPolicy.plan(canvasW, canvasH, density, topInsetDp,
+        state.order, state.page, preset)?.preset?.isTwin == true
+    val requested = state.pendingMainTarget
+    val held = state.launchHoldPrimary ?: state.restoredMain
+    val focus = held ?: scene.focusedWindow?.windowId
+    val order = if (ready) remember(scene.windows, state.order, held, twin, state.lastMainFocus, requested) {
+        if (twin) MultitaskLayoutPolicy.reconcileTwin(state.order, scene, state.lastMainFocus, held, requested)
+        else MultitaskLayoutPolicy.reconcile(state.order, scene, held)
+    } else emptyList()
+    val layout = if (ready) remember(canvasW, canvasH, density, topInsetDp, order, state.page, preset, focus) {
+        MultitaskLayoutPolicy.plan(canvasW, canvasH, density, topInsetDp, order, state.page, preset, focus)
+    } else null
+    SideEffect {
+        state.requestedPreset = preset
+        state.currentLayout = layout
+        if (layout != null && !ui.memory.busy) {
+            state.order = layout.order
+            state.page = layout.page
+            state.lastMainFocus = layout.primary
+        }
+        if (!twin || requested?.id == scene.focusedWindow?.windowId) state.pendingMainTarget = null
+        if (state.drag?.layout != layout) state.drag = null
+    }
+    LaunchedEffect(requested) {
+        if (requested != null) {
+            delay(1500)
+            if (state.pendingMainTarget == requested) state.pendingMainTarget = null
+        }
+    }
+    key(grant) { MultitaskFrameEffect(ui, scene, connected, layout, grant) }
+    return layout
+}
+
+/**
+ * Every prepared app keeps the SAME native working area whether primary or preview.
+ * Focus/page swaps are GPU-only; only entering the mode, adding a live app, or changing
+ * the actual workspace dimensions can require a VirtualDisplay.resize().
+ * Prepare visible live windows serially, never wake a hibernated window to prewarm it.
+ */
+internal fun multitaskFitTargets(
+    scene: CompositorScene, layout: MultitaskLayout?, generation: Long,
+): List<MultitaskFit> {
+    if (layout == null || layout.main.width < 260 || layout.main.height < 260) return emptyList()
+    // Bound proactive buffer growth: seven 1080p-class displays are reasonable, but do
+    // not inflate every background display to a 4K external monitor's full main area.
+    val allowPrewarm = !scene.resourceProtected && scene.memoryPressure < 2 &&
+        layout.main.width.toLong() * layout.main.height * layout.slots.size <= 14_000_000L
+    return scene.visibleWindows.asSequence()
+        .filter { it.windowId in layout.slots && it.multitaskFrame != null && !it.stageFrame && it.isLive &&
+            !it.renderResolutionPinned && !it.isFullscreen && (allowPrewarm || layout.isMain(it.windowId)) }
+        .map { MultitaskFit(it.windowId, it.appKey, layout.main, generation) }
+        .sortedBy { it.id }.toList()
+}
+
+@Composable
+private fun MultitaskFrameEffect(
+    ui: WorkspaceUiState, scene: CompositorScene, connected: Boolean, layout: MultitaskLayout?,
+    grant: DesktopRenderGrant?,
+) {
+    val state = ui.multitask
+    val scope = rememberDesktopCommandScope()
+    val active = ui.multitaskRequested
+    val latestLayout by rememberUpdatedState(layout)
+    val latestActive by rememberUpdatedState(active)
+    val saved = state.originals
+    val targets = if (grant == null) emptyList() else multitaskFitTargets(scene, layout, grant.generation)
+    val failed = remember { mutableMapOf<Int, MultitaskFitAttempt>() }
+    val liveOriginals = saved.filterValues { entry ->
+        scene.windows.any { entry.fit.ownedBy(it, grant?.generation) }
+    }
+    val restore = scene.windows.filter { it.multitaskFrame == true &&
+        (!active || liveOriginals[it.windowId] == null) }.sortedBy { it.windowId }
+    val attempts = targets.mapNotNull { fit ->
+        val w = scene.windows.firstOrNull { fit.matches(it) } ?: return@mapNotNull null
+        if (liveOriginals[fit.id]?.fit?.sameBufferAs(fit) == true && fit.confirmedBy(w)) null
+        else MultitaskFitAttempt(fit, w)
+    }
+    val dragging = state.drag != null || state.launchInProgress
+    val held = ui.memory.holdFrames(ui, scene, WorkspaceMode.MULTITASK)
+    LaunchedEffect(active, connected, grant, state.busy, liveOriginals, restore.map { it.windowId to it.appKey }, attempts, dragging, held) {
+        if (state.busy || held) return@LaunchedEffect
+        if (!connected || grant == null || !DesktopSessionCoordinator.isCurrent(grant)) {
+            state.originals = emptyMap()
+            state.order = emptyList()
+            state.page = 0
+            failed.clear()
+            if (active) ui.multitaskRequested = false
+            return@LaunchedEffect
+        }
+        state.originals = liveOriginals
+        failed.entries.removeAll { it.value !in attempts }
+        val pending = attempts.filterNot { failed[it.fit.id] == it }
+        // Restore every original on exit, including off-page/minimized apps; also recover
+        // daemon markers after a UI restart. No restore on ordinary focus swaps.
+        val release = restore.firstOrNull()
+        if (release == null && (!active || dragging || pending.isEmpty())) return@LaunchedEffect
+        if (release == null) delay(110L) // coalesce geometry changes and leave gestures alone
+        val current = BridgeClient.sceneFlow.value
+        val request = if (release == null) {
+            val allowed = multitaskFitTargets(current, latestLayout, grant.generation)
+            pending.filter { it.fit in allowed }.let { candidates ->
+                candidates.firstOrNull { it.fit.id == latestLayout?.primary } ?: candidates.firstOrNull()
+            } ?: return@LaunchedEffect
+        } else null
+        val target = request?.fit
+        if (target != null && (!latestActive || state.drag != null || state.launchInProgress)) return@LaunchedEffect
+        val window = if (release != null) current.windows.firstOrNull {
+            it.windowId == release.windowId && it.appKey == release.appKey && it.multitaskFrame == true
+        } else current.windows.firstOrNull { target?.matches(it) == true }
+        if (window == null) return@LaunchedEffect
+        if (request != null && request != MultitaskFitAttempt(request.fit, window)) return@LaunchedEffect
+        val previous = state.originals[window.windowId]?.takeIf { it.fit.ownedBy(window, grant.generation) }
+        state.busy = true
+        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            try {
+                // Prepare a bounded visual bridge before an actual resize. No captures on focus-only swaps.
+                val frozen = LiveWindowPreviewRegistry.armMultitaskResizeBridge(window.windowId)
+                if (target != null && (!latestActive || state.launchInProgress || !DesktopSessionCoordinator.isCurrent(grant) ||
+                    target !in multitaskFitTargets(BridgeClient.sceneFlow.value, latestLayout, grant.generation))) {
+                    if (frozen) LiveWindowPreviewRegistry.clearUnusedMultitaskResizeBridge(window.windowId)
+                    return@launch
+                }
+                if (release != null && latestActive && state.originals[window.windowId]?.fit?.ownedBy(window, grant.generation) == true) {
+                    if (frozen) LiveWindowPreviewRegistry.clearUnusedMultitaskResizeBridge(window.windowId)
+                    return@launch
+                }
+                if (target != null) state.originals = state.originals + (target.id to (
+                    previous?.copy(fit = target) ?: MultitaskOriginal(target, window.frame, window.presentation)))
+                val ok = withContext(Dispatchers.IO) {
+                    val result = updateMultitaskFrame(grant, window.windowId, target?.area)
+                    BridgeClient.refreshSceneSnapshot()
+                    result
+                }
+                val after = BridgeClient.sceneFlow.value.windows.firstOrNull {
+                    it.windowId == window.windowId && it.appKey == window.appKey
+                }
+                if (frozen && (after == null || (after.contentWidth == window.contentWidth &&
+                    after.contentHeight == window.contentHeight))) {
+                    LiveWindowPreviewRegistry.clearUnusedMultitaskResizeBridge(window.windowId)
+                }
+                if (release != null) {
+                    if (ok || after?.multitaskFrame != true) state.originals = state.originals - window.windowId
+                    else delay(500L) // bound recovery retries; preserve the original until confirmed
+                } else if (request != null && (!ok || after == null || !request.fit.confirmedBy(after))) {
+                    failed[request.fit.id] = request
+                    if (!ok && after?.multitaskFrame != true) state.originals = state.originals - request.fit.id
+                    else if (!ok && previous != null) state.originals = state.originals + (request.fit.id to previous)
+                }
+                // Do not issue a burst of simultaneous native resizes to six live displays.
+                if (target != null) delay(100L)
+            } finally {
+                state.busy = false
+            }
+        }
+    }
+}
+
+private fun updateMultitaskFrame(grant: DesktopRenderGrant, id: Int, frame: WindowRect?): Boolean {
+    val presentation = if (frame == null) BridgeProtocol.Presentation.MULTITASK_RESTORE
+        else BridgeProtocol.Presentation.MULTITASK_AREA
+    val r = frame ?: WindowRect(0, 0, 0, 0)
+    repeat(2) {
+        if (!DesktopSessionCoordinator.isCurrent(grant)) return false
+        if (BridgeClient.updateWindowFrameSync(id, r.left, r.top, r.right, r.bottom, presentation, grant)) return true
+    }
+    return false
+}

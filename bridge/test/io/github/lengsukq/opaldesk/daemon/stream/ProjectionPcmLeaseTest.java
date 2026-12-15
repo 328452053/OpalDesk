@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk.daemon.stream;
 
+import io.github.lengsukq.opaldesk.daemon.audio.AudioCaptureControl;
+import io.github.lengsukq.opaldesk.daemon.audio.AudioStreamCapturer;
 import io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionResources.PcmCapture;
 import java.util.Collection;
 import java.util.List;
@@ -7,7 +9,16 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class ProjectionPcmLeaseTest {
-    static final class Capture implements PcmCapture {
+    @Test public void onlyTheScopedLeaseIsAnSdkCapture() {
+        assertTrue(AudioCaptureControl.class.isAssignableFrom(AudioStreamCapturer.class));
+        assertFalse(PcmCapture.class.isAssignableFrom(AudioStreamCapturer.class));
+        assertTrue(PcmCapture.class.isAssignableFrom(ProjectionPcmLease.class));
+    }
+
+    static final class Capture implements AudioCaptureControl {
+        public boolean setSplitMode(boolean split, Collection<Integer> uids) {
+            throw new AssertionError("Projection must use the lease's checked start/refresh path");
+        }
         int starts,stops,updates;boolean active,split;
         Collection<Integer> applied;
         public boolean start(boolean split,Collection<Integer> uids){starts++;active=true;this.split=split;applied=uids;return true;}

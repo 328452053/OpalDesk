@@ -29,20 +29,21 @@ import java.util.Set;
  */
 public final class TaskApiAdapter {
     public static final int WINDOWING_MODE_FULLSCREEN = 1;
-    private static final int DEFAULT_MAX_TASKS = 40;
+    static final int DEFAULT_MAX_TASKS = 40;
     private static final int SNAPSHOT_RESOLUTION_ANY = 3;
 
     private static volatile Method sSetLaunchWindowingMode;
     private static volatile boolean sSetLaunchWindowingModeChecked;
 
     private final Object atm;
+    private final TaskDisplayDiagnostics displayDiagnostics;
     private volatile Object taskSnapshotMgr;
     private volatile boolean taskSnapshotMgrChecked;
 
     public TaskApiAdapter(Object iActivityTaskManager) {
         this.atm = iActivityTaskManager;
+        displayDiagnostics = new TaskDisplayDiagnostics(this::getTasks);
     }
-
 
     public static ActivityOptions makeFullscreenLaunchOptions(int displayId) {
         ActivityOptions opts = ActivityOptions.makeBasic();
@@ -70,27 +71,25 @@ public final class TaskApiAdapter {
         return invokeTaskQuery("getTasks", DEFAULT_MAX_TASKS, 0);
     }
 
-    /** One bounded task query per debounced stack event, not a per-frame poll. */
     public void dispatchAppOrientations(java.util.Map<Integer, Integer> requests,
             io.github.lengsukq.opaldesk.daemon.compositor.CompositorEngine compositor) {
-        List<?> tasks = getTasks();
-        if (tasks == null) return;
-        for (Object t : tasks) {
-            int displayId = readIntField(t, "displayId", -1);
-            int taskId = extractTaskId(t);
-            if (displayId <= 0 || taskId <= 0 || !readBooleanField(t, "isVisible", true)) continue;
-            Object top = readObjField(t, "topActivity");
-            if (!(top instanceof ComponentName)) continue;
-            String key = ((ComponentName) top).flattenToShortString();
-            Integer requested = requests.get(taskId);
-            Object info = readObjField(t, "topActivityInfo");
-            if (requested != null) {
-                compositor.onAppOrientationRequested(taskId, displayId, key, requested, true);
-            } else if (info instanceof android.content.pm.ActivityInfo) {
-                compositor.onAppOrientationRequested(taskId, displayId, key,
-                        ((android.content.pm.ActivityInfo) info).screenOrientation, false);
-            }
-        }
+        displayDiagnostics.dispatchAppOrientations(requests, compositor);
+    }
+
+    public void scheduleDisplayConfigSample(int displayId, String reason) {
+        displayDiagnostics.scheduleDisplayConfigSample(displayId, reason);
+    }
+
+    public void logDisplayTaskConfigurations(int displayId, String reason) {
+        displayDiagnostics.logDisplayTaskConfigurations(displayId, reason);
+    }
+
+    public void logTaskBeforeLaunch(int taskId, String pkg, int userId) {
+        displayDiagnostics.logTaskBeforeLaunch(taskId, pkg, userId);
+    }
+
+    public void shutdownDisplayDiagnostics() {
+        displayDiagnostics.shutdownDisplayDiagnostics();
     }
 
     public List<?> getRecentTasks() {
@@ -99,6 +98,35 @@ public final class TaskApiAdapter {
 
     public List<?> getRecentTasks(int userId) {
         return invokeTaskQuery("getRecentTasks", DEFAULT_MAX_TASKS, Math.max(0, userId));
+    }
+
+    /** Replay needs positive evidence of absence. A null/truncated task query is not that evidence. */
+    boolean replayConflictFree(String pkg, int userId, java.util.Map<Integer, Integer> ownedTasks) {
+        final int limit = 256;
+        List<?> running = invokeTaskQuery("getTasks", limit, userId);
+        List<?> recent = invokeTaskQuery("getRecentTasks", limit, userId);
+        if (running == null || running.isEmpty() || recent == null || running.size() >= limit || recent.size() >= limit) {
+            return false;
+        }
+        Set<Integer> verified = new HashSet<>();
+        for (List<?> tasks : java.util.Arrays.<List<?>>asList(running, recent)) {
+            for (Object task : tasks) {
+                if (task == null) return false;
+                String name = extractTaskPkg(task);
+                if (name == null || name.isEmpty()) return false;
+                if (!pkg.equals(name) && !pkg.equals(readComponentPkg(task, "topActivity"))
+                        && !pkg.equals(readComponentPkg(task, "baseActivity"))) continue;
+                int observedUser = readIntField(task, "userId", -1);
+                if (observedUser < 0) return false;
+                if (observedUser != userId) continue;
+                int taskId = extractTaskId(task);
+                int displayId = readIntField(task, "displayId", -1);
+                if (taskId <= 0 || displayId <= 0 || !pkg.equals(name) ||
+                        !Integer.valueOf(displayId).equals(ownedTasks.get(taskId))) return false;
+                if (tasks == running) verified.add(taskId);
+            }
+        }
+        return verified.equals(ownedTasks.keySet());
     }
 
     public Set<Integer> collectAliveTaskIds() {
@@ -183,6 +211,22 @@ public final class TaskApiAdapter {
         return null;
     }
 
+    public void logHostTaskConfiguration(int taskId, String pkg, int userId) {
+        displayDiagnostics.logHostTaskConfiguration(taskId, pkg, userId);
+    }
+
+    public void watchHostTaskAfterClose(String pkg, int userId) {
+        displayDiagnostics.watchHostTaskAfterClose(pkg, userId);
+    }
+
+    public void logWatchedHostTasks() {
+        displayDiagnostics.logWatchedHostTasks();
+    }
+
+    static String describeTaskConfiguration(Object task) {
+        return TaskDisplayDiagnostics.describeTaskConfiguration(task);
+    }
+
     public TaskCandidate inspectTaskById(int taskId) {
         if (taskId <= 0) return null;
         List<?> running = getTasks();
@@ -212,12 +256,17 @@ public final class TaskApiAdapter {
     }
 
     public int findExactVisibleTaskOnDisplay(int displayId, String pkg, int userId, int ownedTaskId) {
+        return findExactVisibleTaskOnDisplay(displayId, pkg, userId, ownedTaskId, false);
+    }
+
+    int findExactVisibleTaskOnDisplay(int displayId, String pkg, int userId, int ownedTaskId, boolean strictUser) {
         if (displayId <= 0 || pkg == null) return -1;
         List<?> running = getTasks();
         if (running == null) return -1;
         for (Object t : running) {
-            if (t == null || readIntField(t, "displayId", -1) != displayId || !isTaskVisibleAndActive(t)
-                    || !pkg.equals(extractTaskPkg(t)) || extractTaskUserId(t) != userId) continue;
+            if (t == null || readIntField(t, "displayId", -1) != displayId || !isTaskVisibleAndActive(t, strictUser)
+                    || !pkg.equals(extractTaskPkg(t))
+                    || (strictUser ? readIntField(t, "userId", -1) : extractTaskUserId(t)) != userId) continue;
             int id = extractTaskId(t);
             if (id > 0 && (ownedTaskId <= 0 || id == ownedTaskId)) return id;
         }
@@ -225,7 +274,7 @@ public final class TaskApiAdapter {
     }
 
     public int findExactTaskOnDisplay(int displayId, String pkg, int userId) {
-        if (displayId <= 0 || pkg == null) return -1;
+        if (displayId < 0 || pkg == null) return -1;
         List<?> running = getTasks();
         if (running == null) return -1;
         for (Object t : running) {
@@ -325,18 +374,23 @@ public final class TaskApiAdapter {
     }
 
     /**
-     * Returns {@code true} if {@code taskId} (or another task on {@code displayId}) is still in
+     * Returns {@code true} if a task on the specified display is still in
      * {@code getTasks()} with {@code isRunning && numActivities > 0} (e.g. moved to back rather than
      * exited). Ignores {@code getRecentTasks()}, which retains finished/dead tasks indefinitely.
      */
     public boolean isTaskRunningWithActivities(int taskId, int displayId) {
-        List<?> running = getTasks();
+        return hasRunningActivitiesOnDisplay(getTasks(), taskId, displayId);
+    }
+
+    static boolean hasRunningActivitiesOnDisplay(List<?> running, int taskId, int displayId) {
         if (running == null) return false;
         for (Object t : running) {
             if (t == null) continue;
             int tid = extractTaskId(t);
             int dId = readIntField(t, "displayId", -1);
-            boolean matches = (taskId > 0 && tid == taskId) || (displayId > 0 && dId == displayId);
+            // A matching task ID on Display 0 (or another VD) is not a background
+            // task on this display. Keep the same-display fallback for nested activities.
+            boolean matches = displayId >= 0 ? dId == displayId : taskId > 0 && tid == taskId;
             if (!matches) continue;
             if (readBooleanField(t, "isRunning", true) && readIntField(t, "numActivities", 1) > 0) {
                 return true;
@@ -346,9 +400,14 @@ public final class TaskApiAdapter {
     }
 
     private static boolean isTaskVisibleAndActive(Object taskInfo) {
-        if (!readBooleanField(taskInfo, "isVisible", true)) return false;
-        if (!readBooleanField(taskInfo, "isRunning", true)) return false;
-        if (readIntField(taskInfo, "numActivities", 1) <= 0) return false;
+        return isTaskVisibleAndActive(taskInfo, false);
+    }
+
+    // Legacy reconciliation tolerates absent OEM fields. Replay cannot infer a successful launch from them.
+    static boolean isTaskVisibleAndActive(Object taskInfo, boolean strict) {
+        if (!readBooleanField(taskInfo, "isVisible", !strict)) return false;
+        if (!readBooleanField(taskInfo, "isRunning", !strict)) return false;
+        if (readIntField(taskInfo, "numActivities", strict ? 0 : 1) <= 0) return false;
         return readObjField(taskInfo, "topActivity") != null;
     }
 

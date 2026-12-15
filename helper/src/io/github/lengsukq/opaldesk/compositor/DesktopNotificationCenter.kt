@@ -50,8 +50,6 @@ import io.github.lengsukq.opaldesk.ui.desktopPanelEntrance
 import io.github.lengsukq.opaldesk.ui.desktopMotionClick
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.runtime.key
 import androidx.compose.ui.res.stringResource
@@ -62,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.notifications.DesktopNotificationItem
+import io.github.lengsukq.opaldesk.notifications.NotificationConnectionState
 import io.github.lengsukq.opaldesk.ui.OpalButton
 import io.github.lengsukq.opaldesk.ui.OpalPalette
 import io.github.lengsukq.opaldesk.ui.OpalStatusBadge
@@ -109,20 +108,12 @@ private fun NotificationAppIcon(
     iconSize: Dp,
     modifier: Modifier = Modifier,
 ) {
-    val ctx = LocalContext.current
-    val pkg = item.packageName
-    var bitmap by remember(pkg) { mutableStateOf<ImageBitmap?>(AppCatalogRepository.getCachedIcon(pkg)) }
-    LaunchedEffect(ctx, pkg) {
-        if (bitmap == null && pkg.isNotBlank()) {
-            bitmap = AppCatalogRepository.loadAppIconAsync(ctx, pkg)
-        }
-    }
+    val icon = rememberCatalogAppIcon(item.packageName)
     val shape = RoundedCornerShape(iconSize * 0.28f)
     Box(
         modifier = modifier.size(iconSize).clip(shape),
         contentAlignment = Alignment.Center,
     ) {
-        val icon = bitmap
         if (icon != null) {
             Image(
                 bitmap = icon,
@@ -317,6 +308,8 @@ fun DesktopNotificationBanner(
 fun DesktopNotificationCenterPopover(
     notifications: List<DesktopNotificationItem>,
     accessGranted: Boolean,
+    connectionState: NotificationConnectionState,
+    onRetryConnection: () -> Unit,
     doNotDisturb: Boolean = false,
     maxHeight: Dp,
     onOpenApp: (String) -> Unit,
@@ -351,7 +344,7 @@ fun DesktopNotificationCenterPopover(
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
                 OpalText(text = stringResource(R.string.notif_center_title), fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                if (notifications.isNotEmpty()) {
+                if (connectionState == NotificationConnectionState.CONNECTED && notifications.isNotEmpty()) {
                     OpalStatusBadge(label = "${notifications.size}", color = OpalPalette.AccentBlue)
                 }
             }
@@ -380,7 +373,7 @@ fun DesktopNotificationCenterPopover(
                         color = if (doNotDisturb) OpalPalette.AccentAmber else OpalPalette.TextSecondary,
                     )
                 }
-                if (notifications.any { it.clearable }) {
+                if (connectionState == NotificationConnectionState.CONNECTED && notifications.any { it.clearable }) {
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
@@ -426,6 +419,28 @@ fun DesktopNotificationCenterPopover(
                     onClick = onRequestAccess,
                     modifier = Modifier.fillMaxWidth(),
                 )
+            }
+        } else if (connectionState != NotificationConnectionState.CONNECTED) {
+            val connecting = connectionState == NotificationConnectionState.CONNECTING
+            Column(
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                    .background(OpalPalette.ChipFill).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OpalText(
+                    text = stringResource(if (connecting) R.string.notif_connecting else R.string.notif_disconnected),
+                    fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold,
+                )
+                OpalText(
+                    text = stringResource(R.string.notif_disconnected_desc),
+                    fontSize = 11.5.sp, color = OpalPalette.TextSecondary,
+                )
+                if (!connecting) {
+                    OpalButton(label = stringResource(R.string.notif_retry), compact = true,
+                        onClick = onRetryConnection, modifier = Modifier.fillMaxWidth())
+                    OpalButton(label = stringResource(R.string.notif_access_settings), compact = true,
+                        onClick = onRequestAccess, modifier = Modifier.fillMaxWidth())
+                }
             }
         } else if (notifications.isEmpty()) {
             Box(

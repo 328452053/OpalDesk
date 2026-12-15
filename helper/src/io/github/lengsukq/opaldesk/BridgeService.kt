@@ -11,8 +11,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.ServiceInfo
-import android.graphics.Point
 import android.hardware.display.DisplayManager
 import android.media.MediaRouter
 import android.os.Build
@@ -22,7 +20,6 @@ import android.os.Looper
 import android.os.Process
 import android.util.Log
 import android.view.Display
-import kotlin.math.roundToInt
 import io.github.lengsukq.opaldesk.adb.AdbProcessRunner
 import io.github.lengsukq.opaldesk.cast.OpalPeerDiscovery
 import io.github.lengsukq.opaldesk.cast.PeerFloatingAppService
@@ -33,12 +30,7 @@ import io.github.lengsukq.opaldesk.external.ExternalAutoLaunchTracker
 import io.github.lengsukq.opaldesk.external.ExternalDisplayPolicy
 import io.github.lengsukq.opaldesk.external.ExternalDisplayTransport
 import io.github.lengsukq.opaldesk.external.ExternalTrackpadBridge
-import io.github.lengsukq.opaldesk.external.ResolutionOutputChannel
-import io.github.lengsukq.opaldesk.external.SlotResolutionEvalInput
-import io.github.lengsukq.opaldesk.external.SlotResolutionPolicy
-import io.github.lengsukq.opaldesk.external.WirelessDisplayHelper
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
-import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import io.github.lengsukq.opaldesk.protocol.PendingPairingRequest
 import io.github.lengsukq.opaldesk.service.BridgeServiceLifecyclePolicy
@@ -65,9 +57,9 @@ import kotlin.system.exitProcess
  */
 class BridgeService : Service() {
     companion object {
-        private const val TAG = "OpalBridgeService"
-        private const val CHANNEL_ID = "opaldesk_compositor_session"
-        private const val NOTIF_ID = 3910
+        internal const val TAG = "OpalBridgeService"
+        internal const val CHANNEL_ID = "opaldesk_compositor_session"
+        internal const val NOTIF_ID = 3910
         private const val PAIRING_CHANNEL_ID = "opaldesk_pairing_requests"
         private const val PAIRING_NOTIF_ID = 3915
 
@@ -206,10 +198,10 @@ class BridgeService : Service() {
             }, 1500L)
         }
 
-        private val _externalDisplayFlow = MutableStateFlow<ExternalDisplayInfo?>(null)
+        internal val _externalDisplayFlow = MutableStateFlow<ExternalDisplayInfo?>(null)
         val externalDisplayFlow: StateFlow<ExternalDisplayInfo?> = _externalDisplayFlow.asStateFlow()
 
-        private val _detectedExternalDisplaysFlow = MutableStateFlow<List<ExternalDisplayInfo>>(emptyList())
+        internal val _detectedExternalDisplaysFlow = MutableStateFlow<List<ExternalDisplayInfo>>(emptyList())
         val detectedExternalDisplaysFlow: StateFlow<List<ExternalDisplayInfo>> =
             _detectedExternalDisplaysFlow.asStateFlow()
 
@@ -507,7 +499,7 @@ class BridgeService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var daemonRecoveryJob: Job? = null
     private var senderWifiLowLatencyLock: WifiLowLatencyLock? = null
-    private var displayManager: DisplayManager? = null
+    internal var displayManager: DisplayManager? = null
     private var mediaRouter: MediaRouter? = null
     private var mediaRouterRegistered = false
     private var screenWakeReceiverRegistered = false
@@ -763,217 +755,19 @@ class BridgeService : Service() {
         BridgeClient.onTrimMemory(level)
     }
 
-    override fun onBind(intent: Intent?): IBinder? = null
-
-    @Suppress("DEPRECATION")
-    private fun scanExternalDisplays(autoLaunchNew: Boolean) {
-        val dm = displayManager ?: return
-        val remoteDesktopId = BridgeClient.remoteStatusFlow.value.desktopDisplayId
-        val (primaryW, primaryH) = WirelessDisplayHelper.queryPrimaryDisplaySizePx(dm)
-        val inspected = WirelessDisplayHelper.inspectExternalDisplays(this, dm, remoteDesktopId)
-        val allInfos = inspected.map { item ->
-            val d = item.display
-            val mode = d.mode
-            val modeW = mode?.physicalWidth ?: 0
-            val modeH = mode?.physicalHeight ?: 0
-            val modeHz = mode?.refreshRate ?: 60f
-            val (extXDpi, extYDpi) = WirelessDisplayHelper.queryDisplayRealDpi(d)
-            val rawModes = d.supportedModes
-                .orEmpty()
-                .map {
-                    ExternalDisplayPolicy.RawExternalMode(
-                        width = it.physicalWidth,
-                        height = it.physicalHeight,
-                        refreshRate = it.refreshRate,
-                        isSynthetic = WirelessDisplayHelper.isModeSyntheticOrAnisotropy(it),
-                    )
-                }
-            val curated = ExternalDisplayPolicy.curateExternalDisplayModesWithNative(
-                rawModes = rawModes,
-                nativeW = modeW,
-                nativeH = modeH,
-                nativeRefreshRate = modeHz,
-                xDpi = extXDpi,
-                yDpi = extYDpi,
-                maxCount = 18,
-            )
-            val modes = curated.modes.map {
-                ExternalDisplayMode(
-                    width = it.width,
-                    height = it.height,
-                    refreshRateHz = it.refreshRateHz,
-                    isNativePhysical = it.isNativePhysical,
-                    isAnisotropySynthetic = it.isAnisotropySynthetic,
-                )
-            }
-            val realPt = Point()
-            runCatching { d.getRealSize(realPt) }
-            val mirrorCollapsed = ExternalDisplayPolicy.isMirroredPrimaryDisplayCollapse(
-                nativeW = modeW,
-                nativeH = modeH,
-                logicalW = realPt.x,
-                logicalH = realPt.y,
-                primaryW = primaryW,
-                primaryH = primaryH,
-            )
-            val (effW, effH) = ExternalDisplayPolicy.resolveEffectiveDisplaySize(
-                modeW = modeW,
-                modeH = modeH,
-                realW = realPt.x,
-                realH = realPt.y,
-                primaryW = primaryW,
-                primaryH = primaryH,
-            )
-            val nativeW = if (modeW >= 320) modeW else effW
-            val nativeH = if (modeH >= 320) modeH else effH
-            ExternalDisplayInfo(
-                displayId = d.displayId,
-                name = item.displayName,
-                width = effW,
-                height = effH,
-                refreshRateHz = modeHz.roundToInt().coerceAtLeast(24),
-                supportedModes = modes,
-                transport = item.transport,
-                isPresentationCapable = item.isPresentationCapable,
-                nativeWidth = nativeW,
-                nativeHeight = nativeH,
-                hasAnisotropyDistortion = curated.hasAnisotropyDistortion,
-                logicalMirrorCollapsed = mirrorCollapsed,
-            )
-        }
-        _detectedExternalDisplaysFlow.value = allInfos
-
-        val activeSession = ExternalTrackpadBridge.sessionFlow.value
-        val primary = allInfos.firstOrNull { ExternalDisplayPolicy.isAutoProjectable(it.transport) }
-        if (primary == null) {
-            _externalDisplayFlow.value = null
-            val activeDispStillValid = activeSession.isPhysicalActive &&
-                runCatching { dm.getDisplay(activeSession.displayId)?.isValid == true }.getOrDefault(false)
-            if (!activeDispStillValid) {
-                ExternalAutoLaunchState.tracker.onNoPrimaryExternalDisplay()
-            }
-            return
-        }
-        _externalDisplayFlow.value = primary
-
-        val alreadyHostingPrimary = activeSession.isPhysicalActive && activeSession.displayId == primary.displayId
-        val autoExternalEnabled = AppPrefs.isAutoExternalDisplayEnabled(this)
-        val shouldInspectNewPrimary = autoLaunchNew &&
-            !alreadyHostingPrimary &&
-            DesktopSessionCoordinator.canProjectPhysical(primary.isWirelessDisplay, primary.displayId) &&
-            primary.displayId != ExternalAutoLaunchState.tracker.snapshotDismissedDisplayId() &&
-            primary.displayId != ExternalAutoLaunchState.tracker.snapshotLastProjectedDisplayId()
-        if (shouldInspectNewPrimary && BridgeClient.statusFlow.value.connected) {
-            ProfileConfigStore.hydrate(this)
-            val storeState = ProfileConfigStore.stateFlow.value
-            val activeSlot = if (storeState.autoMatchTargetSlot) {
-                val target = ProfileConfigStore.resolveDisplayTarget(
-                    isExternalMonitor = true,
-                    remoteConnected = false,
-                    externalDisplayName = primary.name,
-                    externalWidth = primary.width,
-                    externalHeight = primary.height,
-                    externalNativeWidth = primary.nativeWidth,
-                    externalNativeHeight = primary.nativeHeight,
-                )
-                val (matched, changed) = ProfileConfigStore.autoSelectSlotForTarget(this, target)
-                if (changed) {
-                    OpalLogStore.i(
-                        "Slots",
-                        "Auto-matched external display '${primary.name}' (${target.key}) -> Slot ${matched.id + 1} '${matched.name}'",
-                    )
-                    BridgeClient.syncProfileToDaemonAsync(matched)
-                }
-                matched
-            } else {
-                storeState.workingConfig
-            }
-            val action = SlotResolutionPolicy.evaluate(
-                SlotResolutionEvalInput(
-                    channel = ResolutionOutputChannel.EXTERNAL_DISPLAY,
-                    slot = activeSlot,
-                    currentWidth = primary.width,
-                    currentHeight = primary.height,
-                    currentFps = primary.refreshRateHz,
-                    nativeWidth = primary.nativeWidth,
-                    nativeHeight = primary.nativeHeight,
-                    isCustomSizeOverride = primary.isCustomSizeOverride,
-                    hasAnisotropyDistortion = primary.hasAnisotropyDistortion,
-                    mirrorCollapsed = primary.logicalMirrorCollapsed,
-                    restoreNativeIfUnset = false,
-                ),
-            )
-            if (primary.transport == ExternalDisplayTransport.WIRED &&
-                AppPrefs.isWiredStabilityCompatibilityEnabled(this)
-            ) {
-                OpalLogStore.i("Slots", "Skipped automatic wired resolution override in compatibility mode")
-            } else {
-                BridgeClient.dispatchSlotResolutionAction(
-                    targetDisplayId = primary.displayId,
-                    action = action,
-                    slotId = activeSlot.id,
-                    reason = "external_connect",
-                )
-            }
-            if (ExternalAutoLaunchState.tracker.shouldAutoProject(primary.displayId, autoExternalEnabled)) {
-                projectToExternalDisplay(this, primary.displayId, primary.transport, primary.isPresentationCapable)
-            }
-        }
-    }
-
     fun projectToExternalDisplay(
         ctx: Context,
         displayId: Int,
         transport: ExternalDisplayTransport = ExternalDisplayTransport.WIRED,
         isPresentationCapable: Boolean = true,
-    ) {
-        projectToDisplay(
-            ctx = ctx,
-            displayId = displayId,
-            transport = transport,
-            isPresentationCapable = isPresentationCapable,
-            userInitiated = false,
-        )
-    }
+    ) = projectToDisplay(
+        ctx = ctx,
+        displayId = displayId,
+        transport = transport,
+        isPresentationCapable = isPresentationCapable,
+        userInitiated = false,
+    )
 
-    private fun startSessionForeground(): Boolean = try {
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-            ?: throw IllegalStateException("NotificationManager unavailable")
-        val ch = NotificationChannel(
-            CHANNEL_ID,
-            "OpalDesk 桌面引擎服务",
-            NotificationManager.IMPORTANCE_LOW,
-        ).apply {
-            description = "保持多窗口虚拟屏池与外接显示器自动投射运行"
-        }
-        nm.createNotificationChannel(ch)
+    override fun onBind(intent: Intent?): IBinder? = null
 
-        val openPi = PendingIntent.getActivity(
-            this,
-            3911,
-            Intent(this, MainActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        val notif = Notification.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_opaldesk)
-            .setContentTitle("OpalDesk 通用多窗合成引擎")
-            .setContentText("点击打开主控台或进入桌面工作站")
-            .setContentIntent(openPi)
-            .setOngoing(true)
-            .build()
-
-            if (Build.VERSION.SDK_INT >= 34) {
-                startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-            } else {
-                startForeground(NOTIF_ID, notif)
-            }
-        OpalLogStore.i("Service", "BridgeService foreground promotion complete")
-        true
-    } catch (e: RuntimeException) {
-        Log.w(TAG, "startForeground warning", e)
-        OpalLogStore.w("Service", "BridgeService foreground promotion failed: ${e.javaClass.simpleName}: ${e.message}")
-        false
-    }
 }

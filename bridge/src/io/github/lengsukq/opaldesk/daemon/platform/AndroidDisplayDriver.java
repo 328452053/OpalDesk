@@ -1,8 +1,6 @@
 package io.github.lengsukq.opaldesk.daemon.platform;
 
-import android.content.ComponentName;
 import android.content.Intent;
-import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.hardware.display.VirtualDisplay;
 import android.os.Build;
@@ -15,7 +13,6 @@ import io.github.lengsukq.opaldesk.daemon.DaemonConfig.PackagePolicy;
 import io.github.lengsukq.opaldesk.daemon.compositor.CompositorEngine;
 import io.github.lengsukq.opaldesk.daemon.compositor.VirtualDisplayPool;
 import io.github.lengsukq.opaldesk.daemon.input.PerDisplayInputRouter;
-import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
 import io.github.lengsukq.opaldesk.daemon.util.ShellCommand;
 
 import java.io.File;
@@ -40,6 +37,16 @@ public final class AndroidDisplayDriver
                 String name, int width, int height, int dpi, int flags, float refreshRate, Surface surface);
     }
 
+    public void reconcileTaskInsetLocations() {
+        taskLocalStatusInset.reconcileTaskLocations();
+        taskApi.logWatchedHostTasks();
+    }
+
+    @Override
+    public void watchHostTaskAfterClose(String pkg, int userId) {
+        taskApi.watchHostTaskAfterClose(pkg, userId);
+    }
+
     @Override
     public boolean detachVirtualDisplaySurface(Object handle) {
         if (!(handle instanceof VirtualDisplay)) return false;
@@ -54,15 +61,15 @@ public final class AndroidDisplayDriver
         }
     }
 
-    private final AndroidServices services;
-    private final TaskApiAdapter taskApi;
+    final AndroidServices services;
+    final TaskApiAdapter taskApi;
     private final VirtualDisplayStatusBarInset statusBarInset;
-    private final TaskLocalStatusInset taskLocalStatusInset;
-    private final Map<Integer, Integer> ownedDisplayWidths = new ConcurrentHashMap<>();
+    final TaskLocalStatusInset taskLocalStatusInset;
+    final Map<Integer, Integer> ownedDisplayWidths = new ConcurrentHashMap<>();
     private final AppOrientationCompatHelper orientationCompat;
-    private final Map<Integer, Boolean> trustedByDisplayId = new ConcurrentHashMap<>();
-    private volatile int desiredWindowImePolicy = BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
-    private volatile PerDisplayInputRouter inputRouter;
+    final Map<Integer, Boolean> trustedByDisplayId = new ConcurrentHashMap<>();
+    private volatile int desiredWindowImePolicy = DisplayContract.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
+    volatile PerDisplayInputRouter inputRouter;
     private volatile Runnable allSurfacesDetachedListener;
     private volatile VirtualDisplayProvider customVirtualDisplayProvider;
 
@@ -109,7 +116,7 @@ public final class AndroidDisplayDriver
         for (Map.Entry<Integer, Boolean> entry : trustedByDisplayId.entrySet()) {
             int dispId = entry.getKey();
             boolean trusted = Boolean.TRUE.equals(entry.getValue());
-            int effective = trusted ? clamped : BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
+            int effective = trusted ? clamped : DisplayContract.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
             boolean ok = services.setDisplayImePolicy(dispId, effective);
             System.out.println("OPALDESK_VD_IME_POLICY displayId=" + dispId
                     + " policy=" + imePolicyName(effective)
@@ -123,20 +130,21 @@ public final class AndroidDisplayDriver
     }
 
     private static int normalizeImePolicy(int policy) {
-        if (policy == BridgeProtocol.DISPLAY_IME_POLICY_LOCAL
-                || policy == BridgeProtocol.DISPLAY_IME_POLICY_HIDE) {
+        if (policy == DisplayContract.DISPLAY_IME_POLICY_LOCAL
+                || policy == DisplayContract.DISPLAY_IME_POLICY_HIDE) {
             return policy;
         }
-        return BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
+        return DisplayContract.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
     }
 
     private static String imePolicyName(int policy) {
-        if (policy == BridgeProtocol.DISPLAY_IME_POLICY_LOCAL) return "LOCAL";
-        if (policy == BridgeProtocol.DISPLAY_IME_POLICY_HIDE) return "HIDE";
+        if (policy == DisplayContract.DISPLAY_IME_POLICY_LOCAL) return "LOCAL";
+        if (policy == DisplayContract.DISPLAY_IME_POLICY_HIDE) return "HIDE";
         return "FALLBACK";
     }
 
     public void shutdown() {
+        taskApi.shutdownDisplayDiagnostics();
         taskLocalStatusInset.detachAll();
         ownedDisplayWidths.clear();
         trustedByDisplayId.clear();
@@ -160,31 +168,31 @@ public final class AndroidDisplayDriver
             }
         }
 
-        int secBit = allowSecure ? BridgeProtocol.VD_FLAG_SECURE : 0;
-        int dcor = BridgeProtocol.VD_FLAG_DESTROY_CONTENT_ON_REMOVAL;
+        int secBit = allowSecure ? DisplayContract.VD_FLAG_SECURE : 0;
+        int dcor = DisplayContract.VD_FLAG_DESTROY_CONTENT_ON_REMOVAL;
         // Prefer VD_FLAGS_TRUSTED_FOCUS (0x04449: includes OWN_FOCUS, omits STEAL_TOP_FOCUS_DISABLED)
         // so both Display 0 (host IME bridge / Dock) and each OpalWin-* maintain independent
         // mCurrentFocus simultaneously — opening the host soft keyboard never strips cursor focus
         // from the managed app, while tapping inside the app still registers IMMS client requests.
         int[] candidates = allowSecure
                 ? new int[]{
-                        BridgeProtocol.VD_FLAGS_TRUSTED_FOCUS | dcor | secBit,
-                        BridgeProtocol.VD_FLAGS_TRUSTED_FOCUS | dcor,
-                        BridgeProtocol.VD_FLAGS_TRUSTED_FOCUS | secBit,
-                        BridgeProtocol.VD_FLAGS_TRUSTED_FOCUS,
-                        BridgeProtocol.VD_FLAGS_TRUSTED_IME | dcor | secBit,
-                        BridgeProtocol.VD_FLAGS_TRUSTED_IME | dcor,
-                        BridgeProtocol.VD_FLAGS_BASE_PUBLIC | dcor | secBit,
-                        BridgeProtocol.VD_FLAGS_BASE_PUBLIC | secBit,
-                        BridgeProtocol.VD_FLAGS_BASE_PUBLIC
+                        DisplayContract.VD_FLAGS_TRUSTED_FOCUS | dcor | secBit,
+                        DisplayContract.VD_FLAGS_TRUSTED_FOCUS | dcor,
+                        DisplayContract.VD_FLAGS_TRUSTED_FOCUS | secBit,
+                        DisplayContract.VD_FLAGS_TRUSTED_FOCUS,
+                        DisplayContract.VD_FLAGS_TRUSTED_IME | dcor | secBit,
+                        DisplayContract.VD_FLAGS_TRUSTED_IME | dcor,
+                        DisplayContract.VD_FLAGS_BASE_PUBLIC | dcor | secBit,
+                        DisplayContract.VD_FLAGS_BASE_PUBLIC | secBit,
+                        DisplayContract.VD_FLAGS_BASE_PUBLIC
                 }
                 : new int[]{
-                        BridgeProtocol.VD_FLAGS_TRUSTED_FOCUS | dcor,
-                        BridgeProtocol.VD_FLAGS_TRUSTED_FOCUS,
-                        BridgeProtocol.VD_FLAGS_TRUSTED_IME | dcor,
-                        BridgeProtocol.VD_FLAGS_TRUSTED_IME,
-                        BridgeProtocol.VD_FLAGS_BASE_PUBLIC | dcor,
-                        BridgeProtocol.VD_FLAGS_BASE_PUBLIC
+                        DisplayContract.VD_FLAGS_TRUSTED_FOCUS | dcor,
+                        DisplayContract.VD_FLAGS_TRUSTED_FOCUS,
+                        DisplayContract.VD_FLAGS_TRUSTED_IME | dcor,
+                        DisplayContract.VD_FLAGS_TRUSTED_IME,
+                        DisplayContract.VD_FLAGS_BASE_PUBLIC | dcor,
+                        DisplayContract.VD_FLAGS_BASE_PUBLIC
                 };
 
         float vdRefreshRate = (fps > 60.5f) ? fps : 0f;
@@ -216,10 +224,10 @@ public final class AndroidDisplayDriver
         int displayId = disp.getDisplayId();
         String uniqueId = VirtualDisplayFactory.getUniqueId(disp);
         boolean isTrusted = VirtualDisplayFactory.resolveTrusted(vd,
-                (chosenFlags[0] & BridgeProtocol.VD_FLAG_TRUSTED) != 0);
+                (chosenFlags[0] & DisplayContract.VD_FLAG_TRUSTED) != 0);
         int effectiveImePolicy = isTrusted
                 ? desiredWindowImePolicy
-                : BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
+                : DisplayContract.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
         trustedByDisplayId.put(displayId, isTrusted);
         ownedDisplayWidths.put(displayId, width);
         System.out.println("OPALDESK_VD_CREATED name=" + name
@@ -243,91 +251,10 @@ public final class AndroidDisplayDriver
 
     @Override
     public boolean resizeAndVerify(Object handle, int width, int height, int dpi) {
-        if (!(handle instanceof VirtualDisplay)) return false;
-        VirtualDisplay vd = (VirtualDisplay) handle;
-        Display disp = vd.getDisplay();
-        Surface savedSurface = vd.getSurface();
-        int displayId = (disp != null) ? disp.getDisplayId() : -1;
-        try {
-            PerDisplayInputRouter router = inputRouter;
-            if (router != null && !displayMatchesSpec(disp, width, height, dpi)) {
-                router.cancelMotionsForDisplay(displayId);
-            }
-            VirtualDisplayResizeCoordinator.ResizeOutcome outcome =
-                    VirtualDisplayResizeCoordinator.performResize(
-                            Build.VERSION.SDK_INT,
-                            width,
-                            height,
-                            dpi,
-                            new VirtualDisplayResizeCoordinator.ResizeAdapter() {
-                                @Override
-                                public boolean hasValidAttachedSurface() {
-                                    return savedSurface != null && savedSurface.isValid();
-                                }
-
-                                @Override
-                                public boolean matchesTargetSpec(int targetW, int targetH, int targetDpi) {
-                                    return displayMatchesSpec(disp, targetW, targetH, targetDpi);
-                                }
-
-                                @Override
-                                public void detachSurface() {
-                                    vd.setSurface(null);
-                                }
-
-                                @Override
-                                public boolean isDisplayStateOff() {
-                                    return disp != null && disp.getState() == Display.STATE_OFF;
-                                }
-
-                                @Override
-                                public void applyResize(int targetW, int targetH, int targetDpi) {
-                                    vd.resize(targetW, targetH, targetDpi);
-                                }
-
-                                @Override
-                                public void reattachSurface() {
-                                    if (savedSurface != null && savedSurface.isValid()) {
-                                        vd.setSurface(savedSurface);
-                                    }
-                                }
-
-                                @Override
-                                public void sleepMs(long ms) {
-                                    if (ms > 0L) {
-                                        SystemClock.sleep(ms);
-                                    }
-                                }
-
-                                @Override
-                                public long uptimeMs() {
-                                    return SystemClock.uptimeMillis();
-                                }
-                            });
-            if (outcome.usedOffSurfacePath) {
-                System.out.println("OPALDESK_VD_RESIZE_OFF_SURFACE displayId=" + displayId
-                        + " size=" + width + "x" + height + "@" + dpi + "dpi"
-                        + " off=" + outcome.observedStateOff + "(" + outcome.stateOffElapsedMs + "ms)"
-                        + " spec=" + outcome.observedTargetSpec + "(" + outcome.resizeAppliedElapsedMs + "ms)");
-            }
-            long deadline = SystemClock.uptimeMillis() + 64L;
-            while (!displayMatchesSpec(disp, width, height, dpi) && SystemClock.uptimeMillis() < deadline) {
-                SystemClock.sleep(4L);
-            }
-            boolean verified = displayMatchesSpec(disp, width, height, dpi);
-            if (verified && trustedByDisplayId.containsKey(displayId)) {
-                services.verifyVirtualDisplayDecorPolicy(displayId);
-                ownedDisplayWidths.put(displayId, width);
-                taskLocalStatusInset.resize(displayId, width);
-            }
-            return verified;
-        } catch (RuntimeException e) {
-            System.err.println("OPALDESK_VD_RESIZE_WARN: " + e.getMessage());
-            return false;
-        }
+        return DisplayResize.resizeAndVerify(this, handle, width, height, dpi);
     }
 
-    private static boolean displayMatchesSpec(Display disp, int width, int height, int dpi) {
+    static boolean displayMatchesSpec(Display disp, int width, int height, int dpi) {
         if (disp == null) return false;
         try {
             Display.Mode mode = disp.getMode();
@@ -409,50 +336,24 @@ public final class AndroidDisplayDriver
         return services.resolveProfileTypeForUser(userId);
     }
 
+    /**
+     * Launcher-only, one attempt. No arbitrary saved activity, reparent, task clearing,
+     * focus promotion, package force-stop or second launch after an ambiguous response.
+     */
+    @Override
+    public boolean launchReplayApp(String pkg, String cls, int userId, int displayId, boolean independent,
+            Map<Integer, Integer> ownedTasks, java.util.function.BooleanSupplier current) {
+        return DisplayAppLaunch.launchReplayApp(this, pkg, cls, userId, displayId, independent, ownedTasks, current);
+    }
+
     @Override
     public boolean supportsIndependentLaunch(String pkg, String cls, int userId) {
-        // If metadata cannot be verified for the target user, fail closed.
-        try {
-            Intent intent = resolveSafeLaunchIntent(pkg, cls, userId);
-            if (intent == null || intent.getComponent() == null || userId != 0) return false;
-            android.content.pm.ActivityInfo info = services.context.getPackageManager().getActivityInfo(intent.getComponent(), 0);
-            return (info.launchMode == android.content.pm.ActivityInfo.LAUNCH_MULTIPLE ||
-                    info.launchMode == android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP)
-                    && info.documentLaunchMode != android.content.pm.ActivityInfo.DOCUMENT_LAUNCH_NEVER
-                    && info.documentLaunchMode != android.content.pm.ActivityInfo.DOCUMENT_LAUNCH_INTO_EXISTING;
-        } catch (Exception e) { return false; }
+        return DisplayResize.supportsIndependentLaunch(this, pkg, cls, userId);
     }
 
     @Override
     public int launchIndependentFullscreenApp(String pkg, String cls, int userId, int displayId, int ownedTaskId) {
-        if (displayId <= 0 || PackagePolicy.isBlockedWindowPkg(pkg)) return CompositorEngine.LAUNCH_REJECTED;
-        int existing = taskApi.findExactTaskOnDisplay(displayId, pkg, userId);
-        if (existing > 0 && (ownedTaskId <= 0 || existing == ownedTaskId)) {
-            focusConfirmedLaunchTarget(displayId, pkg, userId, existing);
-            return existing;
-        }
-        if (ownedTaskId > 0) {
-            TaskApiAdapter.TaskCandidate owned = taskApi.inspectTaskById(ownedTaskId);
-            if (owned != null && owned.displayId != displayId) {
-                if (!taskApi.matchesTaskIdentity(ownedTaskId, pkg, userId)) return CompositorEngine.LAUNCH_REJECTED;
-                taskApi.moveRootTaskToDisplay(ownedTaskId, displayId);
-                if (taskApi.findExactTaskOnDisplay(displayId, pkg, userId) == ownedTaskId) return ownedTaskId;
-                return CompositorEngine.LAUNCH_REJECTED;
-            }
-        }
-        if (!supportsIndependentLaunch(pkg, cls, userId)) return CompositorEngine.LAUNCH_REJECTED;
-        Intent intent = resolveSafeLaunchIntent(pkg, cls, userId);
-        if (intent == null) return CompositorEngine.LAUNCH_REJECTED;
-        // Never recycle another package task, use CLEAR_TASK, or fall back to global task lookup.
-        intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
-        Bundle opts = TaskApiAdapter.makeFullscreenLaunchOptions(displayId).toBundle();
-        if (!startActivityWithAmFallback(intent, opts, displayId, false, userId)) return CompositorEngine.LAUNCH_REJECTED;
-        for (int i = 0; i < 10; i++) {
-            int task = taskApi.findExactTaskOnDisplay(displayId, pkg, userId);
-            if (task > 0) { focusConfirmedLaunchTarget(displayId, pkg, userId, task); return task; }
-            SystemClock.sleep(50L);
-        }
-        return CompositorEngine.LAUNCH_REJECTED;
+        return DisplayResize.launchIndependentFullscreenApp(this, pkg, cls, userId, displayId, ownedTaskId);
     }
 
     @Override
@@ -481,7 +382,7 @@ public final class AndroidDisplayDriver
             }
         }
 
-        ResolvedLaunchIntent resolvedLaunch = resolveLaunchIntentInfo(pkg, cls, safeUserId);
+        DisplayAppLaunch.ResolvedLaunchIntent resolvedLaunch = DisplayAppLaunch.resolveLaunchIntentInfo(services, pkg, cls, safeUserId);
         if (resolvedLaunch == null) {
             System.err.println("OPALDESK_LAUNCH_NO_INTENT pkg=" + pkg + " user=" + safeUserId
                     + " cls=" + cls + " displayId=" + displayId);
@@ -499,6 +400,7 @@ public final class AndroidDisplayDriver
                 ? existingTaskId
                 : (candidate != null ? candidate.taskId : -1);
         int candidateDisplayId = (candidate != null) ? candidate.displayId : -1;
+        taskApi.logTaskBeforeLaunch(candidateTid, pkg, safeUserId);
         String preCleanReason = (candidate != null) ? candidate.cleanLaunchReason : null;
         boolean cleanedBeforeLaunch = false;
         if (TaskLaunchPolicy.shouldCleanLaunchBeforeReparent(
@@ -650,7 +552,7 @@ public final class AndroidDisplayDriver
      * created empty virtual display to global top focus: Display 0 can otherwise lose its
      * focused window while the new app is still starting. Input routing can focus it later.
      */
-    private void focusConfirmedLaunchTarget(int displayId, String pkg, int userId, int taskId) {
+    void focusConfirmedLaunchTarget(int displayId, String pkg, int userId, int taskId) {
         if (taskId <= 0) return;
         int visibleTaskId = taskApi.findTopVisibleTaskIdOnDisplay(displayId, pkg, userId);
         if (TaskLaunchPolicy.shouldPromoteLaunchedDisplay(taskId, visibleTaskId,
@@ -662,12 +564,13 @@ public final class AndroidDisplayDriver
         }
     }
 
-    private void reconcileTaskLocalInset(int displayId, int taskId) {
+    void reconcileTaskLocalInset(int displayId, int taskId) {
         Integer width = ownedDisplayWidths.get(displayId);
         if (width != null && statusBarInset.requiresTaskLocalFallback()
                 && Boolean.TRUE.equals(trustedByDisplayId.get(displayId))) {
             taskLocalStatusInset.reconcile(displayId, taskId, width);
         }
+        taskApi.scheduleDisplayConfigSample(displayId, "after_launch");
     }
 
     /**
@@ -675,7 +578,7 @@ public final class AndroidDisplayDriver
      * {@code am start [--user <userId>] --display <id> --windowingMode 1} if an OEM ROM rejects
      * direct hidden-API Binder calls.
      */
-    private boolean startActivityWithAmFallback(
+    boolean startActivityWithAmFallback(
             Intent launchIntent, Bundle launchOpts, int displayId, boolean clearTask, int userId) {
         return services.startActivityAsShellWithAmFallback(launchIntent, launchOpts, displayId, clearTask, userId);
     }
@@ -688,6 +591,10 @@ public final class AndroidDisplayDriver
     @Override
     public int findTopTaskIdOnDisplay(int displayId, String expectedPkg, int userId) {
         return taskApi.findTopTaskIdOnDisplay(displayId, expectedPkg, Math.max(0, userId));
+    }
+
+    @Override public ParkedTaskState inspectParkedTask(int taskId, int displayId) {
+        return ParkedTaskState.inspect(taskApi.getTasks(), taskId, displayId);
     }
 
     /** Negative means the OEM task service did not expose a trustworthy current location. */
@@ -710,6 +617,15 @@ public final class AndroidDisplayDriver
     @Override
     public int findOwnedVisibleTask(int displayId, String pkg, int userId, int ownedTaskId) {
         return taskApi.findExactVisibleTaskOnDisplay(displayId, pkg, userId, ownedTaskId);
+    }
+
+    @Override
+    public int findReplayVisibleTask(int displayId, String pkg, int userId, int ownedTaskId) {
+        try {
+            return taskApi.findExactVisibleTaskOnDisplay(displayId, pkg, userId, ownedTaskId, true);
+        } catch (RuntimeException unreadable) {
+            return -1; // A restricted task query cannot verify a replay.
+        }
     }
 
     @Override
@@ -765,6 +681,31 @@ public final class AndroidDisplayDriver
     @Override
     public void removeTask(int taskId) {
         taskApi.removeTask(taskId);
+    }
+
+    @Override
+    public boolean removeTaskOnOwnedDisplay(int taskId, int expectedDisplayId) {
+        if (expectedDisplayId <= 0 || inspectTaskDisplayId(taskId) != expectedDisplayId) {
+            System.out.println("OPALDESK_TASK_CLOSE_SKIP_UNOWNED tid=" + taskId + " expected=" + expectedDisplayId);
+            return false;
+        }
+        return taskApi.removeTask(taskId);
+    }
+
+    @Override
+    public boolean hasHostTask(String pkg, int userId) {
+        return taskApi.findExactTaskOnDisplay(0, pkg, userId) > 0;
+    }
+
+    @Override
+    public void prepareDisplayRelease(int displayId) {
+        taskApi.logDisplayTaskConfigurations(displayId, "before_release");
+        taskLocalStatusInset.detach(displayId);
+    }
+
+    @Override
+    public void onTaskReturnedToHost(int taskId, String pkg, int userId) {
+        taskApi.logHostTaskConfiguration(taskId, pkg, userId);
     }
 
     @Override
@@ -825,50 +766,8 @@ public final class AndroidDisplayDriver
         return (metrics != null && metrics.length >= 3 && metrics[2] > 0) ? metrics[2] : 0;
     }
 
-    private static final class ResolvedLaunchIntent {
-        final Intent intent;
-        final boolean isExplicitSubActivity;
-
-        ResolvedLaunchIntent(Intent intent, boolean isExplicitSubActivity) {
-            this.intent = intent;
-            this.isExplicitSubActivity = isExplicitSubActivity;
-        }
-    }
-
-    private Intent resolveSafeLaunchIntent(String pkg, String cls, int userId) {
-        ResolvedLaunchIntent info = resolveLaunchIntentInfo(pkg, cls, userId);
+    Intent resolveSafeLaunchIntent(String pkg, String cls, int userId) {
+        DisplayAppLaunch.ResolvedLaunchIntent info = DisplayAppLaunch.resolveLaunchIntentInfo(services, pkg, cls, userId);
         return (info != null) ? info.intent : null;
-    }
-
-    private ResolvedLaunchIntent resolveLaunchIntentInfo(String pkg, String cls, int userId) {
-        if (services.context == null || !PackagePolicy.isValidPackageName(pkg)) return null;
-        int safeUserId = Math.max(0, userId);
-        ComponentName launcherComp = services.resolveLaunchComponentForUser(pkg, safeUserId);
-        Intent launcher = (launcherComp != null)
-                ? new Intent(Intent.ACTION_MAIN)
-                        .addCategory(Intent.CATEGORY_LAUNCHER)
-                        .setComponent(launcherComp)
-                : services.context.getPackageManager().getLaunchIntentForPackage(pkg);
-        if (cls != null && PackagePolicy.isValidClassName(cls)) {
-            boolean isMainLauncher = launcherComp != null && cls.equals(launcherComp.getClassName());
-            Intent explicit = isMainLauncher
-                    ? new Intent(Intent.ACTION_MAIN)
-                            .addCategory(Intent.CATEGORY_LAUNCHER)
-                            .setComponent(new ComponentName(pkg, cls))
-                    : new Intent(Intent.ACTION_MAIN)
-                            .setComponent(new ComponentName(pkg, cls));
-            if (services.canResolveActivityForUser(explicit, safeUserId)) {
-                return new ResolvedLaunchIntent(explicit, !isMainLauncher);
-            }
-            if (safeUserId > 0) {
-                // Allow explicit component launch in secondary profile even if ROM hides queryIntentActivities.
-                return new ResolvedLaunchIntent(
-                        new Intent(Intent.ACTION_MAIN)
-                                .addCategory(Intent.CATEGORY_LAUNCHER)
-                                .setComponent(new ComponentName(pkg, cls)),
-                        false);
-            }
-        }
-        return (launcher != null) ? new ResolvedLaunchIntent(launcher, false) : null;
     }
 }

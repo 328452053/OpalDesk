@@ -13,6 +13,7 @@ public enum PopoutDeviceTarget: Sendable, Equatable {
 
 public struct RemoteAppPickerContext: Identifiable, Sendable {
     public let id = UUID()
+    var catalogRequestID = UUID()
     public let target: PopoutDeviceTarget
     public var deviceKey: String
     public var deviceName: String

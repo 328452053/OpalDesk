@@ -1,7 +1,6 @@
 package io.github.lengsukq.opaldesk.daemon.security;
 
-import io.github.lengsukq.opaldesk.daemon.stream.BleNearbyProtocol;
-import io.github.lengsukq.opaldesk.daemon.stream.SimpleJson;
+import io.github.lengsukq.opaldesk.daemon.util.SimpleJson;
 import io.github.lengsukq.opaldesk.daemon.util.AtomicFiles;
 import io.github.lengsukq.opaldesk.daemon.util.CryptoHex;
 
@@ -305,7 +304,7 @@ public final class TrustStoreManager {
             }
             storedTokenSha256 = peer.tokenSha256;
         }
-        return BleNearbyProtocol.verifyHotspotHmacWithTokenHash(
+        return HotspotAuthenticator.verifyHotspotHmacWithTokenHash(
                 storedTokenSha256, sanitizedId, nonceHex, providedHmacHex);
     }
 

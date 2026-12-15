@@ -1,12 +1,14 @@
 package io.github.lengsukq.opaldesk.daemon.stream;
 
+import io.github.lengsukq.opaldesk.daemon.util.Cleanup;
+
 import android.hardware.display.VirtualDisplay;
 import android.view.Surface;
 import io.github.lengsukq.opaldesk.daemon.DaemonConfig;
 import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil;
 import io.github.lengsukq.opaldesk.daemon.input.ImeDisplayPolicyResolver;
 import io.github.lengsukq.opaldesk.daemon.input.PerDisplayInputRouter;
-import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
+import io.github.lengsukq.opaldesk.daemon.platform.DisplayContract;
 import io.github.lengsukq.opaldesk.daemon.platform.AndroidServices;
 import io.github.lengsukq.opaldesk.daemon.platform.VirtualDisplayFactory;
 import io.github.lengsukq.opaldesk.daemon.sink.DisplaySink;
@@ -27,7 +29,7 @@ public class ProjectionDesktopResources implements io.github.lengsukq.opaldesk.d
     private final BooleanSupplier bridgeImeActive;
     private final io.github.lengsukq.opaldesk.daemon.compositor.CompositorEngine compositor;
     private final io.github.lengsukq.opaldesk.daemon.input.InputBindingEngine bindings;
-    private final java.util.Map<Integer, OpalCastCompositorBridge.HeldKeyTarget> directKeys = new java.util.HashMap<>();
+    private final java.util.Map<Integer, HeldKeyTarget> directKeys = new java.util.HashMap<>();
     private final ProjectionSessionGate gate = new ProjectionSessionGate();
     private final long ownerLease, displayLease, desktopToken;
     private RemoteStreamSink sink;
@@ -115,7 +117,7 @@ public class ProjectionDesktopResources implements io.github.lengsukq.opaldesk.d
             throw new IllegalStateException("Projection audio unavailable");
         var capture = io.github.lengsukq.opaldesk.daemon.audio.AudioStreamCapturer.forAppOnlyAac(services.context,
                 new io.github.lengsukq.opaldesk.daemon.audio.AudioStreamCapturer.AudioListener() {
-                    public void onAudioConfig(OpalCastProtocol.AudioConfig cfg, long pts) {}
+                    public void onAudioConfig(int sampleRate, int channels, byte[] asc, long pts) {}
                     public void onAudioFrame(byte[] bytes, long pts) { listener.frame(bytes, pts); }
                     public void onAudioStateChanged(boolean active) { listener.active(active); }
                 });
@@ -129,7 +131,7 @@ public class ProjectionDesktopResources implements io.github.lengsukq.opaldesk.d
             public void onPcm(byte[] pcm,int length){listener.onPcm(pcm,length);}
             public void onAudioStateChanged(boolean active){listener.onAudioStateChanged(active);}
             public void onCaptureTimestamp(long framePosition,long nanoTime){listener.onCaptureTimestamp(framePosition,nanoTime);}
-        }), () -> deviceAudioGranted && config.getAudioRouteMode() == BridgeProtocol.AUDIO_ROUTE_ALL_TO_DEX, audioUids);
+        }), () -> deviceAudioGranted && config.getAudioRouteMode() == DaemonConfig.AUDIO_ROUTE_ALL_TO_DEX, audioUids);
         return pcmLease;
     }
 
@@ -176,7 +178,7 @@ public class ProjectionDesktopResources implements io.github.lengsukq.opaldesk.d
                 return false;
             }
             boolean trusted = VirtualDisplayFactory.resolveTrusted(display,
-                    (chosen[0] & BridgeProtocol.VD_FLAG_TRUSTED) != 0);
+                    (chosen[0] & DisplayContract.VD_FLAG_TRUSTED) != 0);
             int ime = ImeDisplayPolicyResolver.resolveRemoteOuterDisplayImePolicy(
                     config.getDexImeDisplayMode(), config.isMuteHostImeOnCast(), trusted,
                     bridgeImeActive.getAsBoolean(), ImeDisplayPolicyResolver.hasLockedSystemIme(config));
@@ -236,7 +238,7 @@ public class ProjectionDesktopResources implements io.github.lengsukq.opaldesk.d
             if (hit != null) {
                 Boolean accepted = input.dispatchDirectRemoteKeyDown(hit, keyCode, metaState);
                 if (accepted != null) {
-                    if (accepted) directKeys.put(keyCode, new OpalCastCompositorBridge.HeldKeyTarget(keyCode,
+                    if (accepted) directKeys.put(keyCode, new HeldKeyTarget(keyCode,
                             hit.windowId, hit.displayId, hit.uniqueId, hit.width, hit.height, hit.taskId));
                     return accepted;
                 }
@@ -247,7 +249,7 @@ public class ProjectionDesktopResources implements io.github.lengsukq.opaldesk.d
                 : input.injectRawKeyToDisplay(displayId, uniqueId, width, height, action, keyCode, metaState);
     }
 
-    private boolean releaseOrRepeatDirectKey(OpalCastCompositorBridge.HeldKeyTarget target, int action, int meta, int repeat) {
+    private boolean releaseOrRepeatDirectKey(HeldKeyTarget target, int action, int meta, int repeat) {
         if (compositor == null || !target.matchesWindow(compositor.getWindowSnapshot(target.windowId))) return false;
         return input.injectHeldKeyToDisplay(target.displayId, target.uniqueId, target.width, target.height,
                 action, target.keyCode, meta, repeat);
@@ -320,48 +322,48 @@ public class ProjectionDesktopResources implements io.github.lengsukq.opaldesk.d
         directMouseCancelled = false;
     }
 
+    private boolean stillOwnsDisplay() {
+        try {
+            return displayId > 0 && uniqueId != null && !uniqueId.isEmpty()
+                    && uniqueId.equals(services.getDisplayUniqueId(displayId));
+        } catch (RuntimeException | LinkageError unavailable) {
+            // Only the captured handle is safe to release if the numeric ID may have been reused.
+            return false;
+        }
+    }
+
     @Override public synchronized void close() {
         if (closed) return;
-        cancelDirectMouse();
-        directTouch.finish(input);
+        closed = true;
+        gate.beginDrain(displayLease);
+        geometry = null;
+        Cleanup.run("projection mouse", this::cancelDirectMouse);
+        Cleanup.run("projection touch", () -> directTouch.finish(input));
         for (var target : directKeys.values()) {
-            try { releaseOrRepeatDirectKey(target, android.view.KeyEvent.ACTION_UP, 0, 0); }
-            catch (RuntimeException ignored) {}
+            Cleanup.run("projection key", () ->
+                    releaseOrRepeatDirectKey(target, android.view.KeyEvent.ACTION_UP, 0, 0));
         }
         directKeys.clear();
-        input.invalidateRemoteInputForDisplay(displayId);
-        // Revoke input before removing tasks and the display; release shared lease last.
-        gate.beginDrain(displayLease);
-        closed = true;
-        geometry = null;
+        if (pcmLease != null) Cleanup.run("projection audio", pcmLease::revoke);
+        pcmLease = null;
+        boolean owned = stillOwnsDisplay();
+        if (owned) Cleanup.run("held keys", () -> input.releaseHeldKeysOnDisplay(displayId));
+        if (display != null) Cleanup.run("projection display", () ->
+                handler.releaseVirtualDisplayResources(display, owned ? displayId : -1, false, "", owned));
+        if (sink != null) Cleanup.run("projection encoder", sink::stop);
+        Cleanup.run("host power", () -> {
+            if (displayId > 0 && services.isHostScreenOff()) services.setPrimaryPhysicalDisplayPower(true);
+        });
+        display = null;
+        sink = null;
+        displayId = -1;
+        uniqueId = "";
+        gate.finishDrain(displayLease);
+        Cleanup.run("projection canvas", () -> config.endProjectionCanvas(ownerLease));
         try {
-            if(pcmLease!=null){try{pcmLease.revoke();}catch(RuntimeException ignored){}pcmLease=null;}
-            boolean owned = displayId > 0 && uniqueId != null && !uniqueId.isEmpty()
-                    && uniqueId.equals(services.getDisplayUniqueId(displayId));
-            if (owned) {
-                try { input.releaseHeldKeysOnDisplay(displayId); } catch (RuntimeException ignored) {}
-            }
-            if (display != null) {
-                handler.releaseVirtualDisplayResources(display, owned ? displayId : -1, false, "", owned);
-            }
+            server.releaseProjectionLease(ownerLease);
         } finally {
-            try {
-                if (sink != null) sink.stop();
-            } finally {
-                // Match the normal desktop disconnect path while the exclusive lease is held.
-                if (displayId > 0 && services.isHostScreenOff()) {
-                    try { services.setPrimaryPhysicalDisplayPower(true); }
-                    catch (RuntimeException ignored) {}
-                }
-                display = null;
-                sink = null;
-                displayId = -1;
-                uniqueId = "";
-                gate.finishDrain(displayLease);
-                config.endProjectionCanvas(ownerLease);
-                server.releaseProjectionLease(ownerLease);
-                io.github.lengsukq.opaldesk.daemon.compositor.DesktopOwnership.INSTANCE.releaseProjection(desktopToken);
-            }
+            io.github.lengsukq.opaldesk.daemon.compositor.DesktopOwnership.INSTANCE.releaseProjection(desktopToken);
         }
     }
 }

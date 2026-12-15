@@ -8,12 +8,9 @@ import android.media.AudioRecord;
 import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
 import android.media.MediaFormat;
-import android.media.MediaRecorder;
-import android.os.Build;
 import android.os.SystemClock;
 import android.util.Pair;
 
-import io.github.lengsukq.opaldesk.daemon.stream.OpalCastProtocol;
 
 import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
@@ -37,7 +34,7 @@ import java.util.List;
  * Ordinary OpalCast may use REMOTE_SUBMIX if a split policy is rejected. Projection
  * scopes must fail closed before any device-wide source is opened.
  */
-public final class AudioStreamCapturer implements io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionResources.PcmCapture {
+public final class AudioStreamCapturer implements AudioCaptureControl {
     public static final int SAMPLE_RATE = 48_000;
     public static final int CHANNELS = 2;
     public static final int AAC_BITRATE = 256_000;
@@ -74,7 +71,7 @@ public final class AudioStreamCapturer implements io.github.lengsukq.opaldesk.da
     // Standard 2-byte AudioSpecificConfig: AAC-LC (2), 48kHz (idx 3), stereo (2) -> 0x11 0x90
     private static final byte[] FALLBACK_AAC_LC_48K_STEREO_ASC = new byte[]{0x11, (byte) 0x90};
 
-    private static final int[] SPLIT_MATCH_USAGES = new int[]{
+    static final int[] SPLIT_MATCH_USAGES = new int[]{
             AudioAttributes.USAGE_MEDIA,
             AudioAttributes.USAGE_GAME,
             AudioAttributes.USAGE_UNKNOWN,
@@ -84,12 +81,12 @@ public final class AudioStreamCapturer implements io.github.lengsukq.opaldesk.da
     };
 
     public interface AudioListener {
-        void onAudioConfig(OpalCastProtocol.AudioConfig config, long timestampUs);
+        void onAudioConfig(int sampleRate, int channels, byte[] asc, long timestampUs);
         void onAudioFrame(byte[] aacAu, long timestampUs);
         void onAudioStateChanged(boolean active);
     }
 
-    private final Context ctx;
+    final Context ctx;
     private final AudioListener listener;
     private final PcmListener pcmListener;
     private final int requestedBitrate;
@@ -151,10 +148,12 @@ public final class AudioStreamCapturer implements io.github.lengsukq.opaldesk.da
     private static final int NOTIFY_INACTIVE = 1;
     private static final int NOTIFY_ACTIVE = 2;
 
+    @Override
     public boolean isActive() {
         return running && active;
     }
 
+    @Override
     public boolean isSplitPolicyActive() {
         return running && active && splitPolicyActive;
     }
@@ -167,6 +166,7 @@ public final class AudioStreamCapturer implements io.github.lengsukq.opaldesk.da
         return start(false, null);
     }
 
+    @Override
     public boolean start(boolean splitByUid, Collection<Integer> initialUids) {
         int[] notifyStateOut = new int[]{NOTIFY_NONE};
         boolean started;
@@ -189,6 +189,7 @@ public final class AudioStreamCapturer implements io.github.lengsukq.opaldesk.da
      * Switches live between {@code ALL_TO_DEX} and {@code SPLIT_BY_APP} without tearing down the
      * parent OpalCast video session.
      */
+    @Override
     public boolean setSplitMode(boolean splitByUid, Collection<Integer> currentUids) {
         int[] notifyStateOut = new int[]{NOTIFY_NONE};
         boolean ok;
@@ -216,6 +217,7 @@ public final class AudioStreamCapturer implements io.github.lengsukq.opaldesk.da
      * {@code SPLIT_BY_APP} mode. Uses zero-drop {@code AudioPolicy.updateMixingRules} on Android 14+
      * and seamless policy rebuild on Android 11–13.
      */
+    @Override
     public void updateTargetUids(Collection<Integer> uids) {
         List<Integer> normUids = AudioRoutingPolicy.normalizeTargetUids(uids);
         int[] notifyStateOut = new int[]{NOTIFY_NONE};
@@ -359,6 +361,7 @@ public final class AudioStreamCapturer implements io.github.lengsukq.opaldesk.da
         }
     }
 
+    @Override
     public void stop() {
         int[] notifyStateOut = new int[]{NOTIFY_NONE};
         synchronized (lock) {
@@ -481,60 +484,11 @@ public final class AudioStreamCapturer implements io.github.lengsukq.opaldesk.da
     }
 
     private AudioRecord buildSplitSinkRecord(Object policy, Object mix, AudioFormat recFmt, int bufSize) {
-        // Primary: AudioRecord.Builder + setContext(shellCtx) + addr=<mixRegistration> (required on Android 16)
-        try {
-            String reg = (String) mix.getClass().getMethod("getRegistration").invoke(mix);
-            if (reg != null && !reg.isEmpty()) {
-                AudioAttributes.Builder ab = new AudioAttributes.Builder();
-                AudioAttributes.Builder.class.getMethod("setInternalCapturePreset", int.class)
-                        .invoke(ab, MediaRecorder.AudioSource.REMOTE_SUBMIX);
-                AudioAttributes.Builder.class.getMethod("addTag", String.class)
-                        .invoke(ab, RemoteMicInjector.formatMixAddressTag(reg));
-                AudioRecord.Builder rb = new AudioRecord.Builder()
-                        .setAudioFormat(recFmt)
-                        .setBufferSizeInBytes(bufSize);
-                AudioRecord.Builder.class.getMethod("setAudioAttributes", AudioAttributes.class)
-                        .invoke(rb, ab.build());
-                applyShellContext(rb);
-                AudioRecord r = rb.build();
-                if (r.getState() == AudioRecord.STATE_INITIALIZED) {
-                    return r;
-                }
-                r.release();
-            }
-        } catch (Throwable t) {
-            System.err.println("OPALDESK_AUDIO_SPLIT_SINK_BUILDER_WARN: " + t.getMessage());
-        }
-        // Fallback: AudioPolicy.createAudioRecordSink(mix)
-        try {
-            AudioRecord r = (AudioRecord) policy.getClass()
-                    .getMethod("createAudioRecordSink", mix.getClass()).invoke(policy, mix);
-            if (r != null && r.getState() == AudioRecord.STATE_INITIALIZED) {
-                return r;
-            }
-            if (r != null) r.release();
-        } catch (Throwable t) {
-            System.err.println("OPALDESK_AUDIO_SPLIT_SINK_FALLBACK_WARN: " + t.getMessage());
-        }
-        return null;
+        return AudioRecordFactory.buildSplitSinkRecord(this, policy, mix, recFmt, bufSize);
     }
 
     private static Object buildSplitMixingRule(List<Integer> targetUids) throws ReflectiveOperationException {
-        Class<?> ruleCls = Class.forName("android.media.audiopolicy.AudioMixingRule");
-        Class<?> ruleBCls = Class.forName("android.media.audiopolicy.AudioMixingRule$Builder");
-        int matchUsage = readStaticInt(ruleCls, "RULE_MATCH_ATTRIBUTE_USAGE", 1);
-        int matchUid = readStaticInt(ruleCls, "RULE_MATCH_UID", 4);
-
-        Object rb = ruleBCls.getConstructor().newInstance();
-        Method addRule = ruleBCls.getMethod("addRule", AudioAttributes.class, int.class);
-        for (int usage : SPLIT_MATCH_USAGES) {
-            addRule.invoke(rb, new AudioAttributes.Builder().setUsage(usage).build(), matchUsage);
-        }
-        Method addMixRule = ruleBCls.getMethod("addMixRule", int.class, Object.class);
-        for (Integer uid : targetUids) {
-            addMixRule.invoke(rb, matchUid, uid);
-        }
-        return ruleBCls.getMethod("build").invoke(rb);
+        return AudioRecordFactory.buildSplitMixingRule(targetUids);
     }
 
     private static boolean tryHotUpdateSplitMixingRules(Object policy, Object mix, List<Integer> targetUids) {
@@ -563,92 +517,23 @@ public final class AudioStreamCapturer implements io.github.lengsukq.opaldesk.da
     }
 
     private static void unregisterPolicyQuietly(AudioManager am, Object policy) {
-        try {
-            Class<?> polCls = Class.forName("android.media.audiopolicy.AudioPolicy");
-            AudioManager.class.getMethod("unregisterAudioPolicy", polCls).invoke(am, policy);
-        } catch (Throwable ignored) {
-        }
+        AudioRecordFactory.unregisterPolicyQuietly(am, policy);
     }
 
-    private static int readStaticInt(Class<?> cls, String fieldName, int fallback) {
-        try {
-            return cls.getField(fieldName).getInt(null);
-        } catch (Throwable ignored) {
-            return fallback;
-        }
+    static int readStaticInt(Class<?> cls, String fieldName, int fallback) {
+        return AudioRecordFactory.readStaticInt(cls, fieldName, fallback);
     }
 
     private AudioRecord createRemoteSubmixAudioRecord() {
-        int minBuf = AudioRecord.getMinBufferSize(
-                SAMPLE_RATE, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT);
-        if (minBuf <= 0) {
-            minBuf = 8192;
-        }
-        int bufSize = Math.max(minBuf * 2, 16_384);
-        AudioFormat af = new AudioFormat.Builder()
-                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                .setSampleRate(SAMPLE_RATE)
-                .setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
-                .build();
-
-        // Attempt 1: internal capture preset REMOTE_SUBMIX + shell Context;
-        // Attempt 2: standard AudioRecord.Builder with REMOTE_SUBMIX + shell Context.
-        AudioRecord rec = tryBuildAudioRecord(af, bufSize, true);
-        if (rec != null) return rec;
-        return tryBuildAudioRecord(af, bufSize, false);
+        return AudioRecordFactory.createRemoteSubmixAudioRecord(this);
     }
 
-    private AudioRecord tryBuildAudioRecord(AudioFormat af, int bufSize, boolean useInternalPreset) {
-        try {
-            AudioRecord.Builder recB = new AudioRecord.Builder()
-                    .setAudioFormat(af)
-                    .setBufferSizeInBytes(bufSize);
-
-            if (useInternalPreset) {
-                Method setInternal;
-                try {
-                    setInternal = AudioAttributes.Builder.class.getMethod("setInternalCapturePreset", int.class);
-                } catch (NoSuchMethodException ignored) {
-                    return null;
-                }
-                AudioAttributes.Builder attrB = new AudioAttributes.Builder();
-                setInternal.invoke(attrB, MediaRecorder.AudioSource.REMOTE_SUBMIX);
-                try {
-                    AudioRecord.Builder.class.getMethod("setAudioAttributes", AudioAttributes.class)
-                            .invoke(recB, attrB.build());
-                } catch (NoSuchMethodException ignored) {
-                    recB.setAudioSource(MediaRecorder.AudioSource.REMOTE_SUBMIX);
-                }
-                if (Build.VERSION.SDK_INT >= 30) {
-                    recB.setPrivacySensitive(false);
-                }
-            } else {
-                recB.setAudioSource(MediaRecorder.AudioSource.REMOTE_SUBMIX);
-            }
-
-            applyShellContext(recB);
-
-            AudioRecord r = recB.build();
-            if (r.getState() == AudioRecord.STATE_INITIALIZED) {
-                return r;
-            }
-            r.release();
-        } catch (Throwable t) {
-            System.err.println("OPALDESK_AUDIO_RECORD_ATTEMPT_WARN internalPreset="
-                    + useInternalPreset + ": " + t.getMessage());
-        }
-        return null;
+    AudioRecord tryBuildAudioRecord(AudioFormat af, int bufSize, boolean useInternalPreset) {
+        return AudioRecordFactory.tryBuildAudioRecord(this, af, bufSize, useInternalPreset);
     }
 
-    private void applyShellContext(AudioRecord.Builder recB) {
-        if (ctx == null || Build.VERSION.SDK_INT < 31) return;
-        try {
-            AudioRecord.Builder.class.getMethod("setContext", Context.class).invoke(recB, ctx);
-        } catch (NoSuchMethodException ignored) {
-            // Optional hidden API.
-        } catch (ReflectiveOperationException e) {
-            System.err.println("OPALDESK_AUDIO_SET_CTX_WARN: " + e.getMessage());
-        }
+    void applyShellContext(AudioRecord.Builder recB) {
+        AudioRecordFactory.applyShellContext(this, recB);
     }
 
     private void capturePcmLoop(AudioRecord rec) {
@@ -852,12 +737,8 @@ public final class AudioStreamCapturer implements io.github.lengsukq.opaldesk.da
 
     private void emitAudioConfig(byte[] asc, long ptsUs) {
         if (listener == null || !running) return;
-        OpalCastProtocol.AudioConfig cfg = new OpalCastProtocol.AudioConfig(
-                OpalCastProtocol.AUDIO_CODEC_AAC_LC,
-                SAMPLE_RATE,
-                CHANNELS,
-                (asc != null && asc.length > 0) ? asc : FALLBACK_AAC_LC_48K_STEREO_ASC);
-        listener.onAudioConfig(cfg, ptsUs);
+        listener.onAudioConfig(SAMPLE_RATE, CHANNELS,
+                (asc != null && asc.length > 0) ? asc : FALLBACK_AAC_LC_48K_STEREO_ASC, ptsUs);
     }
 
     private void failAndDisableAsync() {

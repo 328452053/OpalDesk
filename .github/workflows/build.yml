@@ -177,6 +177,9 @@ jobs:
           if [ "${OPALDESK_ALLOW_UNSIGNED_RELEASE:-0}" = "1" ]; then
             GRADLE_ARGS+=(-PallowUnsignedRelease=true)
           fi
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            GRADLE_ARGS+=(:helper:assembleDebug :receiver:testDebugUnitTest :receiver:assembleDebug)
+          fi
           ./gradlew "${GRADLE_ARGS[@]}"
 
           VER="$(sed -nE 's/.*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' helper/build.gradle.kts | head -n 1)"
@@ -224,6 +227,14 @@ jobs:
           echo "app_version=$VER" >> "$GITHUB_OUTPUT"
           echo "app_version_code=$VER_CODE" >> "$GITHUB_OUTPUT"
           ls -lh build/out
+
+      - name: Verify public plugin ABI and report JVM casting trends
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -o pipefail
+          python3 scripts/verify-architecture.py --classes bridge/build/classes/java/main
+          bash scripts/cast-benchmark.sh | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Cleanup temporary keystore
         if: always()

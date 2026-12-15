@@ -40,6 +40,11 @@ final class OpalCastAppCatalogBuilder {
         this.displayDriver = displayDriver;
     }
 
+    void invalidateHostAppLabel(String pkg) {
+        if (pkg == null || pkg.isEmpty()) hostAppLabelCache.clear();
+        else hostAppLabelCache.remove(pkg);
+    }
+
     String getHostTopAppPackage() {
         return hostTopAppPackage;
     }

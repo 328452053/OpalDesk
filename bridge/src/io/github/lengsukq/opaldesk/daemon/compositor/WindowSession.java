@@ -1,9 +1,8 @@
 package io.github.lengsukq.opaldesk.daemon.compositor;
 
 import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil.IntRect;
-import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
 import io.github.lengsukq.opaldesk.daemon.platform.UserProfileAppPolicy;
-import io.github.lengsukq.opaldesk.daemon.stream.SimpleJson;
+import io.github.lengsukq.opaldesk.daemon.util.SimpleJson;
 
 /**
  * State container for a single desktop window in the Universal Per-Window Compositor.
@@ -20,6 +19,8 @@ public final class WindowSession {
     public long widgetActionUntilMs = 0L;
     public boolean widgetActionOnly = false;
     public boolean independentTask = false;
+    // Transient reservation only; never exported in a scene or stored in the window profile.
+    WorkspaceReplayController.Reservation replay;
     public int geometryInstanceSlot = 0;
     public String geometryMemoryKey() {
         String key = UserProfileAppPolicy.formatAppKey(pkg, userId);
@@ -43,6 +44,8 @@ public final class WindowSession {
     public IntRect preStageFrame;
     public IntRect preStageRestoreFrame;
     public String preStagePresentation;
+    /** Owner discriminator for the shared transient geometry, not a second window session. */
+    public boolean multitaskFrame;
     /** Transient app-requested orientation never replaces the user's saved geometry. */
     public IntRect preAutoOrientationFrame;
     public boolean manualOrientationOverride;
@@ -64,6 +67,17 @@ public final class WindowSession {
     public boolean focused = false;
     /** Hidden by Stage Manager only; its live display and task remain attached. */
     public boolean stageParked = false;
+    /** Invalidates in-flight task observations even across park/restore within one clock tick. */
+    long stageGeneration;
+
+    void setStageParked(boolean parked) {
+        if (stageParked == parked) return;
+        stageParked = parked;
+        stageGeneration++;
+        emptyDisplayTicks = 0;
+        emptySinceMs = 0L;
+    }
+
     public long lastActiveAtMs = 0L;
     public long lastLaunchAtMs = 0L;
     public long lastResizeAtMs = 0L;
@@ -107,8 +121,8 @@ public final class WindowSession {
         this.title = (title != null && !title.isEmpty()) ? title : this.pkg;
         // Start in LIVE so client mounts TextureView and calls attachWindowSurface() immediately;
         // isLive() remains false until displayId > 0 is assigned.
-        this.state = BridgeProtocol.STATE_LIVE;
-        this.presentation = BridgeProtocol.PRES_FLOATING;
+        this.state = WindowContract.STATE_LIVE;
+        this.presentation = WindowContract.PRES_FLOATING;
         this.frame = initialFrame;
         this.restoreFrame = initialFrame;
         this.contentWidth = contentWidth;
@@ -137,19 +151,19 @@ public final class WindowSession {
     }
 
     public boolean isLive() {
-        return BridgeProtocol.STATE_LIVE.equals(state) && displayId > 0;
+        return WindowContract.STATE_LIVE.equals(state) && displayId > 0;
     }
 
     public boolean isMinimized() {
-        return stageParked || BridgeProtocol.STATE_MINIMIZED.equals(state);
+        return stageParked || WindowContract.STATE_MINIMIZED.equals(state);
     }
 
     public boolean isStageProtected() {
-        return stageParked || (!isMinimized() && preStageFrame != null);
+        return stageParked || (!isMinimized() && preStageFrame != null && !multitaskFrame);
     }
 
     public boolean isHibernated() {
-        return BridgeProtocol.STATE_HIBERNATED.equals(state);
+        return WindowContract.STATE_HIBERNATED.equals(state);
     }
 
     public String toJson() {
@@ -161,6 +175,10 @@ public final class WindowSession {
                 .put("title", title)
                 .put("state", state)
                 .put("stageParked", stageParked)
+                // Parking controls visibility. The active Stage window also owns a transient
+                // frame across renderer recreation, even though it was never parked.
+                .put("stageFrame", preStageFrame != null && !multitaskFrame)
+                .put("multitaskFrame", multitaskFrame)
                 .put("presentation", presentation)
                 .put("left", frame.left)
                 .put("top", frame.top)
@@ -185,7 +203,7 @@ public final class WindowSession {
             b.put("profileType", profileType);
         }
         if (!manualOrientationOverride && orientationRequest != Integer.MIN_VALUE && preStageFrame == null
-                && !(userAdjustedGeometry && BridgeProtocol.PRES_FLOATING.equals(presentation))) {
+                && !(userAdjustedGeometry && WindowContract.PRES_FLOATING.equals(presentation))) {
             b.put("appOrientationDirection", AppOrientationPolicy.direction(orientationRequest));
         }
         if (preAutoOrientationFrame != null) {

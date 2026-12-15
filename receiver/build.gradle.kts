@@ -123,8 +123,8 @@ android {
         // 100% universal single APK across armeabi-v7a, arm64-v8a, x86, and x86_64.
         minSdk = 21
         targetSdk = 37
-        versionCode = 10040
-        versionName = "1.0.40"
+        versionCode = 10041
+        versionName = "1.0.41"
         buildConfigField("String", "RECEIVER_CERT_SHA256", "\"$receiverCertSha256\"")
         buildConfigField("String", "SENTRY_DSN", receiverConfigString(resolveReceiverFeedbackConfig("sentryDsn", "opaldesk.sentry.dsn", "OPALDESK_SENTRY_DSN", "SENTRY_DSN")))
         buildConfigField("String", "SENTRY_TUNNEL_URL", receiverConfigString(resolveReceiverFeedbackConfig("sentryTunnelUrl", "opaldesk.sentry.tunnelUrl", "OPALDESK_SENTRY_TUNNEL_URL", "SENTRY_TUNNEL_URL")))
@@ -219,4 +219,10 @@ android {
 dependencies {
     implementation("com.google.zxing:core:3.5.3")
     testImplementation("junit:junit:4.13.2")
+}
+
+// Changes to shared fixtures must invalidate cached codec and viewport test results.
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    inputs.dir(rootProject.file("shared/opalcast/test-vectors"))
+    inputs.dir(rootProject.file("shared/input/test-vectors"))
 }

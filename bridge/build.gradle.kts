@@ -696,3 +696,9 @@ val dexBridgeJar = tasks.register<DexBridgeJarTask>("dexBridgeJar") {
     javaHomePath.set(System.getProperty("java.home"))
     outputJar.set(layout.buildDirectory.file("libs/opaldesk.jar"))
 }
+
+// Changes to shared fixtures must invalidate cached codec and viewport test results.
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    inputs.dir(rootProject.file("shared/opalcast/test-vectors"))
+    inputs.dir(rootProject.file("shared/input/test-vectors"))
+}

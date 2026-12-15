@@ -5,7 +5,7 @@ import android.hardware.input.InputManager;
 import android.os.Handler;
 
 import io.github.lengsukq.opaldesk.daemon.DaemonConfig;
-import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
+import io.github.lengsukq.opaldesk.daemon.platform.DisplayContract;
 import io.github.lengsukq.opaldesk.daemon.platform.AndroidServices;
 import io.github.lengsukq.opaldesk.daemon.util.AtomicFiles;
 
@@ -15,11 +15,8 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * Daemon-level physical mouse & keyboard display router ({@code uid=2000},
@@ -73,33 +70,33 @@ public final class ExternalMouseRouter {
     private final AndroidServices services;
     private final DaemonConfig config;
     private final Handler mainHandler;
-    private final ExternalMouseEventSynthesizer synthesizer;
-    private final DelayScheduler delayScheduler;
-    private final Object lock = new Object();
-    private final Map<String, ExternalMouseEventSynthesizer.BoundMouse> boundByKey = new HashMap<>();
+    final ExternalMouseEventSynthesizer synthesizer;
+    final DelayScheduler delayScheduler;
+    final Object lock = new Object();
+    final Map<String, ExternalMouseEventSynthesizer.BoundMouse> boundByKey = new HashMap<>();
 
-    private volatile int activeExternalDisplayId = -1;
-    private volatile String activeDisplayUniqueId = null;
-    private volatile int activeDisplayPort = -1;
-    private volatile int observedExternalDisplayId = -1;
+    volatile int activeExternalDisplayId = -1;
+    volatile String activeDisplayUniqueId = null;
+    volatile int activeDisplayPort = -1;
+    volatile int observedExternalDisplayId = -1;
     private volatile String observedExternalDisplayUniqueId = null;
-    private volatile boolean comboKeyboardBoundToOuter = false;
-    private volatile boolean remoteDesktopActive = false;
+    volatile boolean comboKeyboardBoundToOuter = false;
+    volatile boolean remoteDesktopActive = false;
     private int imePolicyOverriddenDisplayId = -1;
     private int imePolicyOriginalValue = -1;
-    private volatile boolean physicalKeyboardConnected = false;
-    private volatile boolean externalTouchscreenConnected = false;
-    private Runnable pendingKbdDisconnectRunnable = null;
+    volatile boolean physicalKeyboardConnected = false;
+    volatile boolean externalTouchscreenConnected = false;
+    Runnable pendingKbdDisconnectRunnable = null;
     private volatile PhysicalKeyboardListener physicalKeyboardListener;
     private volatile Runnable externalImeContextListener;
     private volatile Runnable externalDisplayAddedListener;
-    private volatile Runnable comboKeyboardStateListener;
-    private volatile boolean localDesktopPinned = false;
-    private boolean absoluteCompatibility;
-    private boolean absolutePenExternal = true;
-    private boolean absoluteTouchExternal;
-    private volatile java.util.function.BooleanSupplier nativeRoutingActive = () -> true;
-    private volatile Runnable peripheralRoutingListener;
+    volatile Runnable comboKeyboardStateListener;
+    volatile boolean localDesktopPinned = false;
+    boolean absoluteCompatibility;
+    boolean absolutePenExternal = true;
+    boolean absoluteTouchExternal;
+    volatile java.util.function.BooleanSupplier nativeRoutingActive = () -> true;
+    volatile Runnable peripheralRoutingListener;
     private volatile boolean listenersRegistered = false;
     private volatile int temporaryMouseTargetMode = -1;
     private Runnable pendingMouseTargetRestore;
@@ -146,7 +143,7 @@ public final class ExternalMouseRouter {
     public void setPeripheralRoutingListener(Runnable listener) { peripheralRoutingListener = listener; }
     public boolean isNativeRoutingSuspended() {
         return localDesktopPinned || remoteDesktopActive
-                || temporaryMouseTargetMode == BridgeProtocol.MOUSE_TARGET_LOCAL;
+                || temporaryMouseTargetMode == InputContract.MOUSE_TARGET_LOCAL;
     }
     public void setComboKeyboardStateListener(Runnable listener) { this.comboKeyboardStateListener = listener; }
 
@@ -213,10 +210,29 @@ public final class ExternalMouseRouter {
         }
     }
 
-    private void onExternalDisplayAdded(int displayId) {
+    private synchronized void onExternalDisplayAdded(int displayId) {
         if (displayId <= 0) return;
         String uid = synthesizer.getDisplayUniqueId(displayId);
-        if (uid != null && uid.startsWith("virtual:")) return;
+        if (MouseRoutingPolicy.isVirtualCastDisplayUniqueId(uid)) return;
+        int port = synthesizer.getDisplayPhysicalPort(displayId);
+        if ((uid == null || uid.isEmpty()) && port < 0) return;
+        boolean wasPhysical = hasPhysicalExternalDisplay();
+        synchronized (lock) {
+            // Do not replace an explicitly active external target with a different monitor.
+            if (activeExternalDisplayId <= 0 || activeExternalDisplayId == displayId) {
+                observedExternalDisplayId = displayId;
+                observedExternalDisplayUniqueId = uid;
+            }
+            if (MouseRoutingPolicy.shouldAdoptAddedDisplay(getEffectiveMouseTargetMode(),
+                    activeExternalDisplayId, displayId, uid, port, localDesktopPinned, remoteDesktopActive)) {
+                activeExternalDisplayId = displayId;
+                activeDisplayUniqueId = uid;
+                activeDisplayPort = port;
+            }
+        }
+        // Use existing policy: LOCAL, remote and native routing retain their ownership.
+        resyncBindings();
+        if (wasPhysical != hasPhysicalExternalDisplay()) notifyExternalImeContextChanged();
         Runnable listener = this.externalDisplayAddedListener;
         if (listener != null) listener.run();
     }
@@ -324,12 +340,12 @@ public final class ExternalMouseRouter {
     }
 
     public synchronized int setMouseTarget(int targetMode, int externalDisplayId, boolean persist) {
-        if (targetMode == BridgeProtocol.MOUSE_TARGET_PIN_LOCAL_DISPLAY0) {
+        if (targetMode == InputContract.MOUSE_TARGET_PIN_LOCAL_DISPLAY0) {
             localDesktopPinned = true;
             refreshPhysicalKeyboardState(true);
             return resyncBindings(false);
         }
-        if (targetMode == BridgeProtocol.MOUSE_TARGET_UNPIN_LOCAL_DISPLAY0) {
+        if (targetMode == InputContract.MOUSE_TARGET_UNPIN_LOCAL_DISPLAY0) {
             localDesktopPinned = false;
             int bound = resyncBindings(false);
             if (services != null && !hasPhysicalExternalDisplay()
@@ -339,7 +355,7 @@ public final class ExternalMouseRouter {
             }
             return bound;
         }
-        if (targetMode == BridgeProtocol.MOUSE_TARGET_RELEASE_EXTERNAL) {
+        if (targetMode == InputContract.MOUSE_TARGET_RELEASE_EXTERNAL) {
             releaseToLocal();
             return 0;
         }
@@ -375,7 +391,7 @@ public final class ExternalMouseRouter {
         }
         refreshPhysicalKeyboardState(true);
 
-        if (targetMode != BridgeProtocol.MOUSE_TARGET_EXTERNAL || externalDisplayId <= 0) {
+        if (targetMode != InputContract.MOUSE_TARGET_EXTERNAL || externalDisplayId <= 0) {
             synchronized (lock) {
                 activeExternalDisplayId = -1;
                 activeDisplayUniqueId = null;
@@ -516,211 +532,22 @@ public final class ExternalMouseRouter {
     }
 
     private int resyncBindings(boolean forceRebind) {
-        if (!synthesizer.isReady()) return 0;
-        int boundMouseCount;
-        boolean prevComboOuter, nextComboOuter;
-        synchronized (lock) {
-            prevComboOuter = comboKeyboardBoundToOuter;
-            int outerDisplayId = -1;
-            String outerUniqueId = null;
-            int outerPort = -1;
-
-            int mouseTargetMode = getEffectiveMouseTargetMode();
-            boolean routeExternal = MouseRoutingPolicy.shouldRoutePhysicalPeripheralsToDisplay(
-                    mouseTargetMode, activeExternalDisplayId, activeDisplayUniqueId, activeDisplayPort);
-            boolean pinDisplay0 = !routeExternal && MouseRoutingPolicy.shouldPinPhysicalMiceToDisplay0(
-                    localDesktopPinned, remoteDesktopActive, observedExternalDisplayId > 0, mouseTargetMode);
-            if (routeExternal) {
-                outerDisplayId = activeExternalDisplayId;
-                outerUniqueId = activeDisplayUniqueId;
-                outerPort = activeDisplayPort;
-            } else if (pinDisplay0) {
-                String d0Uid = synthesizer.getDisplayUniqueId(android.view.Display.DEFAULT_DISPLAY);
-                int d0Port = synthesizer.getDisplayPhysicalPort(android.view.Display.DEFAULT_DISPLAY);
-                if ((d0Uid != null && !d0Uid.isEmpty()) || d0Port >= 0) {
-                    outerDisplayId = android.view.Display.DEFAULT_DISPLAY;
-                    outerUniqueId = d0Uid;
-                    outerPort = d0Port;
-                }
-            }
-
-            boolean nativeActive = absoluteCompatibility && nativeRoutingActive.getAsBoolean();
-            int absolutePhysical = nativeActive && !isNativeRoutingSuspended()
-                    && hasPhysicalExternalDisplay() ? observedExternalDisplayId : -1;
-            if (outerDisplayId < 0 && absolutePhysical <= 0) {
-                unbindLocked();
-                nextComboOuter = comboKeyboardBoundToOuter;
-                boundMouseCount = 0;
-            } else {
-                ExternalMouseEventSynthesizer.CandidateScanResult scan;
-                try {
-                    scan = synthesizer.scanCandidateDevices();
-                } catch (RuntimeException e) {
-                    return getBoundMouseCount();
-                }
-                Set<String> stillPresentKeys = new HashSet<>();
-                boolean sawComboKbdOnOuter = false;
-                for (Map.Entry<String, ExternalMouseEventSynthesizer.CandidateDevice> entry : scan.candidatesByKey.entrySet()) {
-                    String key = entry.getKey();
-                    ExternalMouseEventSynthesizer.CandidateDevice cand = entry.getValue();
-                    if (!MouseRoutingPolicy.shouldAssociateDeviceToOuterDisplay(cand.isMouse, cand.isWindowKbd)) {
-                        continue;
-                    }
-
-                    int targetId = NativePeripheralCapabilities.compositeTarget(nativeActive,
-                            cand.absolutePen, cand.absoluteTouch,
-                            cand.keyboardType == MouseRoutingPolicy.KEYBOARD_TYPE_ALPHABETIC,
-                            absolutePenExternal, absoluteTouchExternal, absolutePhysical, outerDisplayId);
-                    if (targetId < 0) continue;
-                    String targetUid = targetId == outerDisplayId ? outerUniqueId : synthesizer.getDisplayUniqueId(targetId);
-                    int targetPort = targetId == outerDisplayId ? outerPort : synthesizer.getDisplayPhysicalPort(targetId);
-                    if ((targetUid == null || targetUid.isEmpty()) && targetPort < 0) continue;
-                    stillPresentKeys.add(key);
-                    ExternalMouseEventSynthesizer.BoundMouse existing = boundByKey.get(key);
-                    boolean sameTarget = existing != null
-                            && existing.isMouse == cand.isMouse
-                            && existing.targetDisplayId == targetId
-                            && ((targetUid == null && existing.displayUniqueId == null)
-                                    || (targetUid != null && targetUid.equals(existing.displayUniqueId)));
-                    if (sameTarget && !forceRebind) {
-                        if (cand.isMouse && cand.keyboardType == MouseRoutingPolicy.KEYBOARD_TYPE_ALPHABETIC) {
-                            sawComboKbdOnOuter = true;
-                        }
-                        continue;
-                    }
-                    if (existing != null) {
-                        synthesizer.unbindSingle(existing);
-                        boundByKey.remove(key);
-                    }
-                    int kind = synthesizer.bindSingle(cand.descriptor, cand.location, targetUid, targetPort);
-                    if (kind > 0) {
-                        if (cand.isMouse && cand.keyboardType == MouseRoutingPolicy.KEYBOARD_TYPE_ALPHABETIC) {
-                            sawComboKbdOnOuter = true;
-                        }
-                        boundByKey.put(key, new ExternalMouseEventSynthesizer.BoundMouse(
-                                cand.descriptor, cand.location, kind, targetId,
-                                targetUid, cand.isMouse));
-                        System.out.println("OPALDESK_MOUSE_ROUTED name=" + cand.name
-                                + " displayId=" + targetId + " uniqueId=" + targetUid
-                                + " kind=" + kind + " src=0x" + Integer.toHexString(cand.sources)
-                                + " kbdType=" + cand.keyboardType + " dedMouse=" + scan.hasDedicatedMouse);
-                    }
-                }
-
-                ArrayList<String> staleKeys = new ArrayList<>();
-                for (String k : boundByKey.keySet()) {
-                    if (!stillPresentKeys.contains(k)) staleKeys.add(k);
-                }
-                for (String stale : staleKeys) {
-                    ExternalMouseEventSynthesizer.BoundMouse bm = boundByKey.remove(stale);
-                    if (bm != null) synthesizer.unbindSingle(bm);
-                }
-
-                comboKeyboardBoundToOuter = sawComboKbdOnOuter;
-                nextComboOuter = sawComboKbdOnOuter;
-                boundMouseCount = getBoundMouseCount();
-            }
-        }
-        if (prevComboOuter != nextComboOuter) {
-            Runnable listener = this.comboKeyboardStateListener;
-            if (listener != null) {
-                try { listener.run(); } catch (RuntimeException ignored) {}
-            }
-        }
-        Runnable peripheralListener = peripheralRoutingListener;
-        if (peripheralListener != null) peripheralListener.run();
-        return boundMouseCount;
+        return PeripheralBindingRefresh.resyncBindings(this, forceRebind);
     }
 
     void refreshPhysicalKeyboardState(boolean notifyListener) {
-        int mask = synthesizer.detectHardwareInputFlags();
-        boolean kbdDetected = (mask & 1) != 0;
-        boolean touchDetected = (mask & 2) != 0;
-        boolean kbdChanged = false;
-        boolean touchChanged;
-        Runnable taskToSchedule = null;
-        Runnable taskToCancel = null;
-        synchronized (lock) {
-            touchChanged = (touchDetected != externalTouchscreenConnected);
-            externalTouchscreenConnected = touchDetected;
-            if (kbdDetected) {
-                taskToCancel = clearPendingKbdDisconnectLocked();
-                if (!physicalKeyboardConnected) {
-                    physicalKeyboardConnected = true;
-                    kbdChanged = true;
-                }
-            } else if (physicalKeyboardConnected) {
-                if (delayScheduler != null && notifyListener) {
-                    if (pendingKbdDisconnectRunnable == null) {
-                        final Runnable disconnectTask = new Runnable() {
-                            @Override
-                            public void run() {
-                                commitDebouncedKbdDisconnect(this);
-                            }
-                        };
-                        pendingKbdDisconnectRunnable = disconnectTask;
-                        taskToSchedule = disconnectTask;
-                    }
-                } else {
-                    taskToCancel = clearPendingKbdDisconnectLocked();
-                    physicalKeyboardConnected = false;
-                    kbdChanged = true;
-                }
-            }
-            syncExternalDisplayImePolicyLocked();
-        }
-        if (taskToCancel != null && delayScheduler != null) {
-            delayScheduler.removeCallbacks(taskToCancel);
-        }
-        if (taskToSchedule != null) {
-            delayScheduler.postDelayed(taskToSchedule, PHYSICAL_KBD_DISCONNECT_DEBOUNCE_MS);
-        }
-        if (kbdChanged) {
-            emitPhysicalKeyboardStateChanged(kbdDetected, notifyListener);
-        }
-        if (touchChanged) {
-            System.out.println("OPALDESK_EXTERNAL_TOUCH_STATE connected=" + touchDetected);
-            if (notifyListener) notifyExternalImeContextChanged();
-        }
+        PeripheralBindingRefresh.refreshPhysicalKeyboardState(this, notifyListener);
     }
 
-    private Runnable clearPendingKbdDisconnectLocked() {
-        Runnable pending = pendingKbdDisconnectRunnable;
-        pendingKbdDisconnectRunnable = null;
-        return pending;
+    Runnable clearPendingKbdDisconnectLocked() {
+        return PeripheralBindingRefresh.clearPendingKbdDisconnectLocked(this);
     }
 
-    private void commitDebouncedKbdDisconnect(Runnable task) {
-        int mask = synthesizer.detectHardwareInputFlags();
-        boolean kbdDetected = (mask & 1) != 0;
-        boolean touchDetected = (mask & 2) != 0;
-        boolean kbdChanged = false;
-        boolean touchChanged;
-        synchronized (lock) {
-            if (pendingKbdDisconnectRunnable != task) {
-                return;
-            }
-            pendingKbdDisconnectRunnable = null;
-            touchChanged = (touchDetected != externalTouchscreenConnected);
-            externalTouchscreenConnected = touchDetected;
-            if (kbdDetected) {
-                syncExternalDisplayImePolicyLocked();
-            } else if (physicalKeyboardConnected) {
-                physicalKeyboardConnected = false;
-                kbdChanged = true;
-                syncExternalDisplayImePolicyLocked();
-            }
-        }
-        if (kbdChanged) {
-            emitPhysicalKeyboardStateChanged(false, true);
-        }
-        if (touchChanged) {
-            System.out.println("OPALDESK_EXTERNAL_TOUCH_STATE connected=" + touchDetected);
-            notifyExternalImeContextChanged();
-        }
+    void commitDebouncedKbdDisconnect(Runnable task) {
+        PeripheralBindingRefresh.commitDebouncedKbdDisconnect(this, task);
     }
 
-    private void emitPhysicalKeyboardStateChanged(boolean connected, boolean notifyListener) {
+    void emitPhysicalKeyboardStateChanged(boolean connected, boolean notifyListener) {
         System.out.println("OPALDESK_PHYSICAL_KBD_STATE connected=" + connected);
         if (notifyListener) {
             PhysicalKeyboardListener listener = physicalKeyboardListener;
@@ -730,7 +557,7 @@ public final class ExternalMouseRouter {
         }
     }
 
-    private void notifyExternalImeContextChanged() {
+    void notifyExternalImeContextChanged() {
         Runnable listener = externalImeContextListener;
         if (listener != null) {
             try { listener.run(); } catch (RuntimeException ignored) {}
@@ -744,11 +571,11 @@ public final class ExternalMouseRouter {
         resyncBindings();
     }
 
-    private void syncExternalDisplayImePolicyLocked() {
+    void syncExternalDisplayImePolicyLocked() {
         int extId = observedExternalDisplayId;
         String extUid = observedExternalDisplayUniqueId;
         boolean isPhysicalExternal = extId > 0 && (extUid == null || !extUid.startsWith("virtual:"));
-        int dexImeMode = (config != null) ? config.getDexImeDisplayMode() : BridgeProtocol.DEX_IME_DISPLAY_AUTO;
+        int dexImeMode = (config != null) ? config.getDexImeDisplayMode() : InputContract.DEX_IME_DISPLAY_AUTO;
         boolean wantLocal = MouseRoutingPolicy.shouldForcePhysicalExternalDisplayLocalIme(
                 isPhysicalExternal, physicalKeyboardConnected, externalTouchscreenConnected, dexImeMode);
         int desiredTarget = wantLocal ? extId : -1;
@@ -756,10 +583,10 @@ public final class ExternalMouseRouter {
         restoreExternalDisplayImePolicyLocked();
         if (desiredTarget > 0) {
             int prior = synthesizer.getDisplayImePolicy(desiredTarget);
-            if (prior == BridgeProtocol.DISPLAY_IME_POLICY_LOCAL) return;
-            int restoreValue = (prior >= 0) ? prior : BridgeProtocol.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
+            if (prior == DisplayContract.DISPLAY_IME_POLICY_LOCAL) return;
+            int restoreValue = (prior >= 0) ? prior : DisplayContract.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
             writeExtImePolicyBackupLocked(desiredTarget, restoreValue);
-            if (synthesizer.setDisplayImePolicy(desiredTarget, BridgeProtocol.DISPLAY_IME_POLICY_LOCAL)) {
+            if (synthesizer.setDisplayImePolicy(desiredTarget, DisplayContract.DISPLAY_IME_POLICY_LOCAL)) {
                 imePolicyOverriddenDisplayId = desiredTarget;
                 imePolicyOriginalValue = restoreValue;
                 System.out.println("OPALDESK_EXT_DISPLAY_IME_POLICY displayId=" + desiredTarget
@@ -852,7 +679,7 @@ public final class ExternalMouseRouter {
         }
     }
 
-    private void unbindLocked() {
+    void unbindLocked() {
         comboKeyboardBoundToOuter = false;
         if (boundByKey.isEmpty()) return;
         for (ExternalMouseEventSynthesizer.BoundMouse bm : boundByKey.values()) {

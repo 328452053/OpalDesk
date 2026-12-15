@@ -290,4 +290,22 @@ public class ClientSessionTest {
         assertEquals(OpalCastProtocol.TYPE_FILE_PULL_CHUNK, f3.type);
         assertEquals(OpalCastProtocol.TYPE_FILE_PULL_CHUNK, f4.type);
     }
+
+    @Test public void failingRecyclerCannotStrandBuffersOrTransport() {
+        AtomicInteger closes = new AtomicInteger();
+        ClientSession session = new ClientSession(1, DisplaySink.SINK_REMOTE_USB, true, true,
+                OpalCastProtocol.SESSION_ROLE_DESKTOP, "", "id", "Mac", closes::incrementAndGet,
+                new ByteArrayOutputStream(), null);
+        AtomicInteger releases = new AtomicInteger();
+        session.enqueue(OpalCastProtocol.TYPE_PONG, 0, 1, new byte[1], 1, bytes -> {
+            releases.incrementAndGet();
+            throw new IllegalStateException("recycler");
+        });
+        session.enqueue(OpalCastProtocol.TYPE_VIDEO_FRAME, 1, 2, new byte[8], 1, b -> releases.incrementAndGet());
+        session.close("test");
+        session.close("again");
+        session.enqueue(OpalCastProtocol.TYPE_VIDEO_FRAME, 1, 3, new byte[8], 1, b -> releases.incrementAndGet());
+        assertEquals(3, releases.get());
+        assertEquals(1, closes.get());
+    }
 }

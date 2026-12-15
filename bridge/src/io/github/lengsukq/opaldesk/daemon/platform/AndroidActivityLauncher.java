@@ -9,7 +9,6 @@ import android.os.IBinder;
 import android.view.Display;
 
 import io.github.lengsukq.opaldesk.daemon.BridgeBuildConfig;
-import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
 import io.github.lengsukq.opaldesk.daemon.util.ShellCommand;
 
 import java.lang.reflect.Method;
@@ -119,7 +118,7 @@ final class AndroidActivityLauncher {
             }
         }
         String[] cmd = TaskLaunchPolicy.buildAmStartArgs(
-                cn.flattenToShortString(), displayId, BridgeProtocol.WINDOWING_MODE_FULLSCREEN,
+                cn.flattenToShortString(), displayId, TaskLaunchPolicy.WINDOWING_MODE_FULLSCREEN,
                 flags, extraMap, safeUserId);
         ShellCommand.Result res = ShellCommand.runWithTimeout(cmd, ShellCommand.DEFAULT_TIMEOUT_MS);
         if (!TaskLaunchPolicy.isAmStartResultSuccessful(res.exitCode, res.timedOut, res.output)) {

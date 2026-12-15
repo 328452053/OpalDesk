@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk.daemon.compositor;
 
+import io.github.lengsukq.opaldesk.daemon.util.Cleanup;
+
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -232,6 +234,9 @@ public final class VirtualDisplayPool {
             }
         }
 
+        // Background replay never borrows budget from an existing window, even on OEM quota failure.
+        if (target.replay != null && (getMemoryPressureLevel() >= 2 ||
+                activeLeases.size() >= Math.min(getEffectiveMaxDisplays(), getSoftBudget()))) return null;
         reclaimSoftLocked(target.windowId, allSessions, evictionListener, true);
         long nowNanos = System.nanoTime();
         boolean probe = !isProtectedActivity() && getMemoryPressureLevel() == 0
@@ -257,7 +262,7 @@ public final class VirtualDisplayPool {
             dynamicRuntimeCeiling = Math.min(configuredMaxDisplays, activeLeases.size() + 1);
             quotaRecoveryCount++;
         }
-        if (created == null && activeLeases.size() >= 2) {
+        if (created == null && target.replay == null && activeLeases.size() >= 2) {
             dynamicRuntimeCeiling = activeLeases.size();
             lastQuotaProbeNanos = System.nanoTime();
             System.err.println("OPALDESK_VD_QUOTA_ADAPT wid=" + target.windowId
@@ -412,14 +417,20 @@ public final class VirtualDisplayPool {
     }
 
     public void releaseAll() {
-        List<Lease> snapshot;
-        synchronized (this) {
-            snapshot = new ArrayList<>(activeLeases.values());
-            for (Lease lease : snapshot) lease.resizeRevision++;
-            activeLeases.clear();
-        }
+        releaseClaimed(claimAll());
+    }
+
+    // Claim before unlocking the scene. A new scene may bind displays during teardown.
+    synchronized List<Lease> claimAll() {
+        List<Lease> snapshot = new ArrayList<>(activeLeases.values());
+        for (Lease lease : snapshot) lease.resizeRevision++;
+        activeLeases.clear();
+        return snapshot;
+    }
+
+    void releaseClaimed(List<Lease> snapshot) {
         for (Lease lease : snapshot) {
-            releaseLeaseHandle(lease);
+            Cleanup.run("window display", () -> releaseLeaseHandle(lease));
         }
     }
 

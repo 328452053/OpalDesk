@@ -1,6 +1,8 @@
 package io.github.lengsukq.opaldesk.daemon.stream;
 
 import io.github.lengsukq.opaldesk.daemon.BridgeBuildConfig;
+import io.github.lengsukq.opaldesk.daemon.audio.MicrophoneFormat;
+import io.github.lengsukq.opaldesk.daemon.video.CameraFormat;
 
 import java.io.EOFException;
 import java.io.IOException;
@@ -76,17 +78,17 @@ public final class OpalCastProtocol {
     public static final int TYPE_CALL_ACTION = 0x35;
 
     // Remote microphone uplink defaults
-    public static final String MIC_CODEC_PCM16 = "pcm16";
-    public static final int DEFAULT_MIC_SAMPLE_RATE = 16_000;
-    public static final int DEFAULT_MIC_CHANNELS = 1;
-    public static final int MAX_MIC_FRAME_BYTES = 65_536;
+    public static final String MIC_CODEC_PCM16 = MicrophoneFormat.MIC_CODEC_PCM16;
+    public static final int DEFAULT_MIC_SAMPLE_RATE = MicrophoneFormat.DEFAULT_MIC_SAMPLE_RATE;
+    public static final int DEFAULT_MIC_CHANNELS = MicrophoneFormat.DEFAULT_MIC_CHANNELS;
+    public static final int MAX_MIC_FRAME_BYTES = MicrophoneFormat.MAX_MIC_FRAME_BYTES;
 
     // Root-gated remote camera uplink defaults
-    public static final String CAMERA_CODEC_MJPEG = "mjpeg";
-    public static final int DEFAULT_CAMERA_WIDTH = 640;
-    public static final int DEFAULT_CAMERA_HEIGHT = 480;
-    public static final int DEFAULT_CAMERA_FPS = 15;
-    public static final int MAX_CAMERA_FRAME_BYTES = 512 * 1024;
+    public static final String CAMERA_CODEC_MJPEG = CameraFormat.CAMERA_CODEC_MJPEG;
+    public static final int DEFAULT_CAMERA_WIDTH = CameraFormat.DEFAULT_CAMERA_WIDTH;
+    public static final int DEFAULT_CAMERA_HEIGHT = CameraFormat.DEFAULT_CAMERA_HEIGHT;
+    public static final int DEFAULT_CAMERA_FPS = CameraFormat.DEFAULT_CAMERA_FPS;
+    public static final int MAX_CAMERA_FRAME_BYTES = CameraFormat.MAX_CAMERA_FRAME_BYTES;
 
     // Video codec IDs
     public static final int VIDEO_CODEC_H264 = 1;
@@ -191,12 +193,7 @@ public final class OpalCastProtocol {
         return true;
     }
 
-    public static boolean isValidJpegHeader(byte[] data) {
-        return data != null && data.length >= 3
-                && (data[0] & 0xFF) == 0xFF
-                && (data[1] & 0xFF) == 0xD8
-                && (data[2] & 0xFF) == 0xFF;
-    }
+    public static boolean isValidJpegHeader(byte[] data) { return CameraFormat.isValidJpegHeader(data); }
 
     public static final class ProtocolException extends IOException {
         public ProtocolException(String message) { super(message); }

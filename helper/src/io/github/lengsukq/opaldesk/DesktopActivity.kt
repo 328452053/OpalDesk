@@ -93,6 +93,17 @@ class DesktopActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_FORCE_LANDSCAPE = "force_landscape"
+        const val EXTRA_WORKSPACE_MODE = "workspace_mode"
+    }
+
+    private var launchSequence = 0L
+    private var workspaceLaunchRequest by mutableStateOf<io.github.lengsukq.opaldesk.compositor.WorkspaceLaunchRequest?>(null)
+
+    private fun acceptWorkspaceLaunch(src: Intent?, fresh: Boolean = true) {
+        val direct = fresh && src != null && (src.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0
+        workspaceLaunchRequest = io.github.lengsukq.opaldesk.compositor.WorkspaceLaunchRequest(
+            ++launchSequence, io.github.lengsukq.opaldesk.prefs.WorkspaceLaunchMode.parse(
+                src?.getStringExtra(EXTRA_WORKSPACE_MODE).takeIf { direct }), allowAutomatic = direct)
     }
 
     private var mouseRoot: HardwareMouseDetectingFrameLayout? = null
@@ -110,6 +121,7 @@ class DesktopActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        acceptWorkspaceLaunch(intent, fresh = savedInstanceState == null)
         OpalLogStore.init(applicationContext)
         val currentDisplayId = display?.displayId
             ?: Display.DEFAULT_DISPLAY
@@ -118,6 +130,7 @@ class DesktopActivity : ComponentActivity() {
             val extIntent = Intent(this, ExternalDesktopActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 putExtra("targetDisplayId", currentDisplayId)
+                intent?.getStringExtra(EXTRA_WORKSPACE_MODE)?.let { putExtra(EXTRA_WORKSPACE_MODE, it) }
             }
             DisplayLaunchHelper.launchOnDisplay(this, extIntent, currentDisplayId)
             finish()
@@ -300,6 +313,7 @@ class DesktopActivity : ComponentActivity() {
                     OpalCompositorWorkspace(
                         renderGrant = DesktopSessionCoordinator.renderGrant(this@DesktopActivity),
                         isExternalMonitor = false,
+                        launchRequest = workspaceLaunchRequest,
                         virtualCursorPx = pointer.cursorPosState.value.takeIf { pointer.showVirtualCursorState.value },
                         imeActive = imeVisible,
                         onToggleSoftKeyboard = { imeController.toggleKeyboard(imeVisible) },
@@ -347,6 +361,7 @@ class DesktopActivity : ComponentActivity() {
             finish()
             return
         }
+        acceptWorkspaceLaunch(intent)
         applyOrientationPreference(intent)
     }
 
@@ -467,6 +482,8 @@ class DesktopActivity : ComponentActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (!ownsDesktopSession || !DesktopSessionCoordinator.canEnterLocal()) return super.dispatchKeyEvent(event)
+        if (event.action == KeyEvent.ACTION_DOWN)
+            io.github.lengsukq.opaldesk.compositor.WorkspaceMemoryExit.input(DesktopSessionCoordinator.renderGrant(this))
         if (BridgeClient.tryWakeHostScreenFromKeyEvent(event)) return true
         if (WorkstationKeyDispatcher.consumeDuplicateMouseBackKey(event)) return true
         if (WorkstationKeyDispatcher.handleGlobalShortcut(event)) return true

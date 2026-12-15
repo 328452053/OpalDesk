@@ -359,6 +359,7 @@ export default Object.freeze({
   'standalone.modalStatusTimeout': '获取应用列表超时，请确认手机端已允许连接并开启无线共享。',
   'standalone.modalStatusRejected': '手机端拒绝了应用列表请求',
   'standalone.modalStatusConnectFail': '连接手机应用目录失败，请确认设备在线。',
+  'standalone.modalStatusDisconnected': '应用目录连接已断开，请重新打开应用列表。',
   'standalone.modalStatusFetchFail': '获取应用列表失败：{error}',
   'standalone.searchPlaceholder': '搜索手机应用名称或包名…',
   'standalone.noMatch': '未找到匹配应用',

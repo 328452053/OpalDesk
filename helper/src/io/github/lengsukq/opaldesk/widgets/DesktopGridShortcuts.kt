@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.compositor.AppCatalogRepository
+import io.github.lengsukq.opaldesk.compositor.rememberCatalogAppIcon
 import io.github.lengsukq.opaldesk.compositor.InstalledAppEntry
 import io.github.lengsukq.opaldesk.ui.ChromeGlyph
 import io.github.lengsukq.opaldesk.ui.LocalOpalColors
@@ -317,9 +318,7 @@ internal fun DesktopGridShortcutTile(
 
                 is DesktopGridShortcutItem.App -> {
                     val app = item.entry
-                    val icon = remember(app.appKey) {
-                        AppCatalogRepository.getAppIcon(ctx, app.pkg, app.userId, app.profileType)
-                    }
+                    val icon = rememberCatalogAppIcon(app.pkg, app.userId, app.profileType)
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier

@@ -109,6 +109,8 @@ fun MacControlCenterPopover(
     stageEnabled: Boolean = false,
     stageAvailable: Boolean = true,
     onToggleStage: () -> Unit = {},
+    multitaskEnabled: Boolean = false,
+    onToggleMultitask: () -> Unit = {},
     onToggleTopBarVisible: (Boolean) -> Unit = {},
     onToggleDockVisible: (Boolean) -> Unit = {},
     onSelectDockPosition: (DockPosition) -> Unit = {},
@@ -305,6 +307,8 @@ fun MacControlCenterPopover(
                     stageEnabled = stageEnabled,
                     stageAvailable = stageAvailable,
                     onToggleStage = onToggleStage,
+                    multitaskEnabled = multitaskEnabled,
+                    onToggleMultitask = onToggleMultitask,
                     onOpenOverview = onOpenExpose,
                     selectedTabKey = selectedTab,
                     focusedWindowId = focusedWindowId,
@@ -354,6 +358,7 @@ fun MacControlCenterPopover(
                 1 -> ControlCenterWindowsTab(
                     totalWindows = totalWindows,
                     stageMode = stageEnabled,
+                    multitaskEnabled = multitaskEnabled,
                     stageAvailable = stageAvailable,
                     canvasW = canvasW,
                     canvasH = canvasH,
@@ -395,6 +400,7 @@ fun MacControlCenterPopover(
 
                 else -> ControlCenterDesktopTab(
                     stageEnabled = stageEnabled,
+                    multitaskEnabled = multitaskEnabled,
                     topBarVisible = topBarVisible,
                     dockVisible = dockVisible,
                     dockCustom = dockCustom,

@@ -1,7 +1,6 @@
 package io.github.lengsukq.opaldesk.daemon.stream;
 
 import io.github.lengsukq.opaldesk.daemon.DaemonConfig;
-import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
 import io.github.lengsukq.opaldesk.daemon.platform.AndroidServices;
 import io.github.lengsukq.opaldesk.daemon.security.SelfSignedCertGenerator;
 import io.github.lengsukq.opaldesk.daemon.stream.gamestream.*;
@@ -118,7 +117,7 @@ final class GameStreamHost implements MoonlightControlPlane.DesktopBackend, Auto
                 if(desktop!=null)usedKeys.add(digest);
                 return desktop;
             },desktop->extension.createProjectionSession(fingerprint,desktop,services.context,bind,(Inet4Address)ip,
-                    key,keyId,config.getCastAudioBitrate(),config.getAudioRouteMode()==BridgeProtocol.AUDIO_ROUTE_SPLIT_BY_APP,
+                    key,keyId,config.getCastAudioBitrate(),config.getAudioRouteMode()==DaemonConfig.AUDIO_ROUTE_SPLIT_BY_APP,
                     uids,capabilities,this::ended),MoonlightSession::open);
             if(url!=null)changed.run();
             return url;

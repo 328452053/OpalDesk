@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk.daemon.stream;
 
+import io.github.lengsukq.opaldesk.daemon.util.SimpleJson;
+
 import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;

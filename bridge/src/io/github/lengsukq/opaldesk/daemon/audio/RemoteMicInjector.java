@@ -8,7 +8,6 @@ import android.media.AudioTrack;
 import android.media.MediaRecorder;
 import android.os.Build;
 
-import io.github.lengsukq.opaldesk.daemon.stream.OpalCastProtocol;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
@@ -60,8 +59,8 @@ public final class RemoteMicInjector {
     private final ArrayBlockingQueue<byte[]> pcmQueue = new ArrayBlockingQueue<>(MAX_QUEUED_CHUNKS);
 
     private volatile boolean running = false;
-    private volatile int activeSampleRate = OpalCastProtocol.DEFAULT_MIC_SAMPLE_RATE;
-    private volatile int activeChannels = OpalCastProtocol.DEFAULT_MIC_CHANNELS;
+    private volatile int activeSampleRate = MicrophoneFormat.DEFAULT_MIC_SAMPLE_RATE;
+    private volatile int activeChannels = MicrophoneFormat.DEFAULT_MIC_CHANNELS;
     private AudioManager audioManager;
     private Object registeredPolicy;
     private AudioTrack audioTrack;
@@ -76,12 +75,12 @@ public final class RemoteMicInjector {
     }
 
     public static int clampSampleRate(int requested) {
-        if (requested <= 0) return OpalCastProtocol.DEFAULT_MIC_SAMPLE_RATE;
+        if (requested <= 0) return MicrophoneFormat.DEFAULT_MIC_SAMPLE_RATE;
         return Math.max(8_000, Math.min(48_000, requested));
     }
 
     public static int clampChannels(int requested) {
-        if (requested <= 0) return OpalCastProtocol.DEFAULT_MIC_CHANNELS;
+        if (requested <= 0) return MicrophoneFormat.DEFAULT_MIC_CHANNELS;
         return Math.max(1, Math.min(2, requested));
     }
 
@@ -257,7 +256,7 @@ public final class RemoteMicInjector {
 
     public void feedPcm(byte[] pcmData) {
         if (!running || pcmData == null || pcmData.length == 0) return;
-        if (pcmData.length > OpalCastProtocol.MAX_MIC_FRAME_BYTES) return;
+        if (pcmData.length > MicrophoneFormat.MAX_MIC_FRAME_BYTES) return;
         if (!pcmQueue.offer(pcmData)) {
             // Drop oldest frame to keep voice latency bounded under jitter.
             pcmQueue.poll();

@@ -40,6 +40,14 @@ object AdbBootstrap {
 
     fun wasRootActivatedRecently(): Boolean = lastActivationMethod == DIAG_ROOT
 
+    // Last attempt in this process, not proof of the currently connected daemon identity.
+    internal fun lastActivationAttemptLabel(): String = when (lastActivationMethod) {
+        DIAG_ROOT -> "root"
+        DIAG_SHIZUKU -> "shizuku"
+        DIAG_WIRELESS -> "wireless"
+        else -> "unknown"
+    }
+
     private val PAIR_SPLIT_REGEX = Regex("[\\s:]+")
     private val exec = Executors.newSingleThreadExecutor()
     private val postmortemExec = Executors.newSingleThreadExecutor { r ->
@@ -211,6 +219,10 @@ object AdbBootstrap {
         val res = AdbProcessRunner.runSu(25000, script)
         val out = res.output.trim()
         if (res.code != 0 || !out.contains("LAUNCH_DONE")) {
+            if (DaemonBootstrapScripts.isShellIdentityFailure(out)) {
+                recoverShellIdentityFailure(appCtx, listener, out)
+                return@submitBootstrap
+            }
             val hint = if (out.contains("NO_ROOT")) {
                 "未获取到 Root 权限（请在 Magisk / KernelSU / APatch 弹窗中允许授权，或改用无线调试/Shizuku/ADB 激活）。"
             } else "Root 执行失败（设备可能未 Root 或未对 OpalDesk 授权 Root）：\n$out"
@@ -251,6 +263,10 @@ object AdbBootstrap {
             val res = ShizukuBootstrap.execShell(25000, null, launchCmd)
             if (res.code != 0 || !res.output.contains("LAUNCH_DONE")) {
                 ShizukuBootstrap.execShell(2000, null, "rm -f '$tmpJar' 2>/dev/null")
+                if (DaemonBootstrapScripts.isShellIdentityFailure(res.output)) {
+                    recoverShellIdentityFailure(appCtx, listener, res.output)
+                    return@submitBootstrap
+                }
                 postResult(listener, false, "Shizuku 启动守护进程失败:\n${res.output}")
                 return@submitBootstrap
             }
@@ -259,23 +275,62 @@ object AdbBootstrap {
             awaitDaemonBinderReady(appCtx, DIAG_SHIZUKU, listener, "Shizuku 一键激活成功，OpalDesk 服务已就绪！")
         }
 
+    private fun recoverShellIdentityFailure(appCtx: Context, listener: ProgressListener?, output: String) {
+        val hint = "Root 启动未通过运行身份或权限校验。请使用无线调试模式启动 Shizuku，或在本应用的无线调试页完成配对后激活。不会修改系统 SELinux 策略。"
+        if (!AdbProcessRunner.isNativeAdbAvailable(appCtx)) {
+            postResult(listener, false, "$hint\n$output")
+            return
+        }
+        val discoveryWasActive = AdbMdnsDiscovery.isActive
+        try {
+            ensureDiscoveryStarted(appCtx)
+            val ds = getDiscoveryState()
+            val (host, port) = awaitConnectEndpoint(ds.connectHost.ifEmpty { getLocalIpv4() }, ds.connectPort)
+            if (port !in 1..65535 || !AdbProcessRunner.isAllowedLocalHost(host)) {
+                postResult(listener, false, "$hint\n$output")
+                return
+            }
+            postStep(listener, "Root 无法进入标准 Shell，尝试已授权的本机无线调试连接…")
+            val fallbackListener = object : ProgressListener {
+                override fun onStep(message: String?) { listener?.onStep(message) }
+                override fun onResult(success: Boolean, message: String?) {
+                    listener?.onResult(success, if (success) message else "$hint\n${message.orEmpty()}\n$output")
+                }
+            }
+            try { connectAndBootstrapCore(appCtx, host, port, fallbackListener, needStartServer = true) }
+            finally { AdbProcessRunner.stopLocalAdbServerSync(appCtx) }
+        } finally {
+            if (!discoveryWasActive) stopDiscoveryIfIdle()
+        }
+    }
+
     private fun submitBootstrap(ctx: Context, listener: ProgressListener?, label: String, block: (Context) -> Unit) {
         val appCtx = ctx.applicationContext
+        // Auto activation and repeated taps must not queue destructive daemon restarts.
+        if (!bootstrapActiveCount.compareAndSet(0, 1)) {
+            if (listener != null) postResult(listener, false, "已有引擎激活任务正在执行，请勿重复激活。")
+            return
+        }
         // Reset user-stopping flag before any activation attempt so BridgeProvider accepts the
         // newly started daemon's Binder handshake even right after "停止引擎".
-        BridgeService.sUserStopping = false
-        BridgeService.ensureStarted(appCtx)
-        OpalLogStore.i("ADB", "Bootstrap started: $label")
-        bootstrapActiveCount.incrementAndGet()
-        exec.execute {
-            try { block(appCtx) }
-            catch (t: Throwable) {
-                Log.e(TAG, "$label failed", t)
-                OpalLogStore.e("ADB", "$label threw exception", t)
-                postResult(listener, false, "执行异常: ${t.message}")
-            } finally {
-                bootstrapActiveCount.decrementAndGet()
+        try {
+            BridgeService.sUserStopping = false
+            BridgeService.ensureStarted(appCtx)
+            OpalLogStore.i("ADB", "Bootstrap started: $label")
+            exec.execute {
+                try { block(appCtx) }
+                catch (t: Throwable) {
+                    Log.e(TAG, "$label failed", t)
+                    OpalLogStore.e("ADB", "$label threw exception", t)
+                    postResult(listener, false, "执行异常: ${t.message}")
+                } finally {
+                    bootstrapActiveCount.set(0)
+                }
             }
+        } catch (t: Throwable) {
+            bootstrapActiveCount.set(0)
+            Log.e(TAG, "$label submission failed", t)
+            postResult(listener, false, "执行异常: ${t.message}")
         }
     }
 

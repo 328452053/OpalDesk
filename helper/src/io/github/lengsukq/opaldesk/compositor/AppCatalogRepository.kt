@@ -1,7 +1,9 @@
 package io.github.lengsukq.opaldesk.compositor
 
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.LauncherApps
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -11,6 +13,9 @@ import android.graphics.RectF
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.Process
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.UserHandle
 import android.os.UserManager
 import android.util.LruCache
@@ -20,6 +25,7 @@ import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.protocol.AppProfileKey
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.text.Collator
 import java.util.Locale
@@ -51,6 +57,60 @@ object AppCatalogRepository {
     @Volatile
     private var cachedWithDaemonSecondary: Boolean = false
 
+    private val changes = AppCatalogChanges(
+        clearApps = { cachedApps = emptyList(); cachedWithDaemonSecondary = false },
+        snapshotIconKeys = { iconCache.snapshot().keys },
+        removeIcon = { iconCache.remove(it) },
+    )
+    val revision = changes.revision
+    private var observerRegistered = false
+    private var profileObserverRegistered = false
+    private val profileCallback = object : LauncherApps.Callback() {
+        override fun onPackageRemoved(packageName: String, user: UserHandle) = changes.invalidate(arrayOf(packageName))
+        override fun onPackageAdded(packageName: String, user: UserHandle) = changes.invalidate(arrayOf(packageName))
+        override fun onPackageChanged(packageName: String, user: UserHandle) = changes.invalidate(arrayOf(packageName))
+        override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) {
+            changes.invalidate(packageNames)
+        }
+        override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) {
+            changes.invalidate(packageNames)
+        }
+    }
+    private val packageReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            changes.invalidate(arrayOf(intent?.data?.schemeSpecificPart))
+        }
+    }
+
+    @Synchronized
+    private fun observePackages(ctx: Context) {
+        if (!profileObserverRegistered) {
+            profileObserverRegistered = runCatching {
+                val apps = ctx.applicationContext.getSystemService(LauncherApps::class.java)
+                    ?: return@runCatching false
+                apps.registerCallback(profileCallback, Handler(Looper.getMainLooper()))
+                true
+            }.getOrDefault(false)
+        }
+        if (observerRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_REPLACED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
+            addDataScheme("package")
+        }
+        observerRegistered = runCatching {
+            val app = ctx.applicationContext
+            if (Build.VERSION.SDK_INT >= 33) {
+                app.registerReceiver(packageReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                app.registerReceiver(packageReceiver, filter)
+            }
+            true
+        }.getOrDefault(false)
+    }
+
     fun formatProfileBadge(ctx: Context, profileType: String, userId: Int): String {
         if (userId <= 0) return ""
         return when (AppProfileKey.normalizeProfileType(profileType, userId)) {
@@ -62,9 +122,13 @@ object AppCatalogRepository {
     }
 
     suspend fun loadLaunchableApps(ctx: Context, forceReload: Boolean = false): List<InstalledAppEntry> {
+        observePackages(ctx)
         val daemonReady = BridgeClient.isBinderAliveFast()
-        if (!forceReload && cachedApps.isNotEmpty() && (!daemonReady || cachedWithDaemonSecondary)) {
-            return cachedApps
+        val loadRevision = synchronized(changes) {
+            if (!forceReload && cachedApps.isNotEmpty() && (!daemonReady || cachedWithDaemonSecondary)) {
+                return cachedApps
+            }
+            revision.value
         }
         return withContext(Dispatchers.IO) {
             val appCtx = ctx.applicationContext
@@ -131,8 +195,10 @@ object AppCatalogRepository {
                 val cmpLabel = collator.compare(a.label, b.label)
                 if (cmpLabel != 0) cmpLabel else a.userId.compareTo(b.userId)
             }
-            cachedApps = out
-            cachedWithDaemonSecondary = daemonUsed
+            changes.publishIfCurrent(loadRevision) {
+                cachedApps = out
+                cachedWithDaemonSecondary = daemonUsed
+            }
             out
         }
     }
@@ -200,6 +266,7 @@ object AppCatalogRepository {
         profileType: String = "",
     ): ImageBitmap? {
         if (pkg.isEmpty()) return null
+        observePackages(ctx)
         val key = AppProfileKey.format(pkg, userId)
         iconCache.get(key)?.let { return it }
         return withContext(Dispatchers.IO) {
@@ -211,6 +278,7 @@ object AppCatalogRepository {
     suspend fun prewarmIcons(ctx: Context, apps: List<InstalledAppEntry>) = withContext(Dispatchers.IO) {
         val appCtx = ctx.applicationContext
         for (entry in apps) {
+            ensureActive()
             if (iconCache.get(entry.appKey) == null) {
                 getAppIcon(appCtx, entry.pkg, entry.userId, entry.profileType)
             }
@@ -226,7 +294,10 @@ object AppCatalogRepository {
         if (pkg.isEmpty()) return null
         val safeUserId = userId.coerceAtLeast(0)
         val cacheKey = AppProfileKey.format(pkg, safeUserId)
-        iconCache.get(cacheKey)?.let { return it }
+        val iconRevision = synchronized(changes) {
+            iconCache.get(cacheKey)?.let { return it }
+            revision.value
+        }
         return try {
             val appCtx = ctx.applicationContext
             val drawable = resolveBaseIconDrawable(appCtx, pkg, safeUserId) ?: return null
@@ -236,7 +307,9 @@ object AppCatalogRepository {
             } else {
                 bmp
             }
-            finalBmp.asImageBitmap().also { iconCache.put(cacheKey, it) }
+            finalBmp.asImageBitmap().also { icon ->
+                changes.publishIfCurrent(iconRevision) { iconCache.put(cacheKey, icon) }
+            }
         } catch (_: Throwable) {
             null
         }

@@ -4,9 +4,14 @@
  * transport/discovery, downlink frame router, stage toolbar UI, and LAN activation.
  */
 
-import { buildTrustPageUrl } from './activation_client.js';
+import './cast_dialogs.js';
 import { OpalAudioPlayer } from './audio_player.js';
-import { DEFAULT_CAMERA_FPS, DEFAULT_CAMERA_HEIGHT, DEFAULT_CAMERA_WIDTH, OpalCameraCapturer } from './camera_capturer.js';
+import {
+  DEFAULT_CAMERA_FPS,
+  DEFAULT_CAMERA_HEIGHT,
+  DEFAULT_CAMERA_WIDTH,
+  OpalCameraCapturer,
+} from './camera_capturer.js';
 import { OpalCompanionController } from './companion_controller.js';
 import { OpalDesktopBridge } from './desktop_bridge.js';
 import { OpalDiagnosticsController } from './diagnostics_controller.js';
@@ -58,11 +63,7 @@ import {
   resolveMergedCastPrefs,
   resolveSelectedBitrateConfig,
   restoreSavedCastPrefsUi,
-  saveCodecPref,
   saveLocalCastPrefs,
-  saveUsbTetherBetaPref,
-  STORAGE_DEVICES,
-  STORAGE_THEME,
   syncBitrateInputsUi,
 } from './cast_storage.js';
 import {
@@ -71,12 +72,9 @@ import {
   ensureDesktopTlsTunnel,
   handleAutoCodecFallback,
   refreshDesktopUsbPanel,
-  refreshDesktopUsbTetherPanel,
   renderDesktopMdnsDevices,
   renderDesktopUsbTetherDevices,
-  resolveTofuModal,
   restoreRememberedAdbPath,
-  saveCustomAdbPath,
   sendDroppedFiles,
   startCastConnection,
   startHeartbeat,
@@ -85,7 +83,6 @@ import {
 } from './cast_session_transport.js';
 import { handleDownlinkFrame } from './cast_frame_router.js';
 import {
-  bindStageAndGlobalEvents,
   bumpToolbarVisibility,
   disableRemoteCamera,
   disableRemoteMic,
@@ -100,16 +97,14 @@ import {
   syncRemoteFullscreenUi,
   updateTelemetry,
 } from './cast_toolbar_ui.js';
-import {
-  bindActivationEvents,
-  createActivationController,
-  startActivationConnection,
-} from './lan_activation_controller.js';
+import { createActivationController, startActivationConnection } from './lan_activation_controller.js';
+import { CastAppEvents } from './app_events.js';
 
 const $ = (id) => document.getElementById(id);
 
-class OpalCastWebApp {
+class OpalCastWebApp extends CastAppEvents {
   constructor() {
+    super();
     this.desktop = new OpalDesktopBridge();
     this.clientId = getOrCreateClientId();
     this.transportMode = 'wifi';
@@ -534,164 +529,6 @@ class OpalCastWebApp {
       this.selectLobbyTab('activate');
       if (host && sessionCode) setTimeout(() => startActivationConnection(this), 250);
     }
-  }
-
-  bindUiEvents() {
-    const langSel = $('langSelect');
-    if (langSel) {
-      langSel.value = getLanguagePref();
-      langSel.addEventListener('change', (e) => {
-        setLanguagePref(e.target.value, { persist: true });
-        if (this.desktop.enabled) void this.desktop.updateClientPrefs({ language: getLanguagePref() });
-      });
-    }
-    $('themeToggleBtn').addEventListener('click', () => {
-      const next = document.documentElement.getAttribute('data-theme') === 'prism-pulse' ? 'pure-frost' : 'prism-pulse';
-      document.documentElement.setAttribute('data-theme', next);
-      try { localStorage.setItem(STORAGE_THEME, next); } catch {}
-    });
-    $('tabCastBtn').addEventListener('click', () => this.selectLobbyTab('cast'));
-    $('tabActivateBtn').addEventListener('click', () => this.selectLobbyTab('activate'));
-    $('tabLogsBtn')?.addEventListener('click', () => this.selectLobbyTab('logs'));
-    $('tabSettingsBtn')?.addEventListener('click', () => this.selectLobbyTab('settings'));
-    this.diagnostics.bindEvents();
-    this.standalone.bindEvents();
-    this.fileBrowser.bindEvents();
-    this.companion.bindEvents();
-    $('hideToTrayCheck')?.addEventListener('change', (e) => this.persistCastPrefs({ hideToTrayOnClose: Boolean(e.target.checked) }));
-    $('modeWifiBtn').addEventListener('click', () => this.selectTransportMode('wifi'));
-    $('modeUsbBtn').addEventListener('click', () => this.selectTransportMode('usb'));
-    $('copyAdbForwardBtn').addEventListener('click', () => {
-      const port = Number($('castPortInput').value) || 19878;
-      this.copyText(`adb forward tcp:${port} localabstract:opaldesk_stream`, t('cast.copyForwardToast'));
-    });
-    $('castPortInput').addEventListener('input', () => this.updateUsbForwardHint());
-    const connectOnEnter = (e) => {
-      if (e.key === 'Enter' && !$('connectCastBtn')?.disabled) { e.preventDefault(); this.startCastConnection(); }
-    };
-    $('castHostInput')?.addEventListener('keydown', connectOnEnter);
-    $('castPortInput')?.addEventListener('keydown', connectOnEnter);
-    $('castCodecSelect')?.addEventListener('change', (e) => { saveCodecPref(e.target.value); this.persistCastPrefs({ preferredCodec: e.target.value }); });
-    $('castFpsSelect')?.addEventListener('change', (e) => this.persistCastPrefs({ targetFps: Number(e.target.value) || 60 }));
-    $('castBitrateSelect')?.addEventListener('change', () => {
-      this.syncBitrateInputsUi('cast');
-      const cfg = this.resolveSelectedBitrateConfig('castBitrateSelect', 'castCustomBitrateInput', { notifyOnClamp: true });
-      this.bitrateMode = cfg.mode;
-      this.persistCastPrefs({ bitrateMode: cfg.mode, bitrateKbps: cfg.bitrateKbps });
-    });
-    $('castCustomBitrateInput')?.addEventListener('change', () => {
-      const cfg = this.resolveSelectedBitrateConfig('castBitrateSelect', 'castCustomBitrateInput', { notifyOnClamp: true });
-      this.bitrateMode = cfg.mode;
-      this.syncBitrateInputsUi('both');
-      this.persistCastPrefs({ bitrateMode: cfg.mode, bitrateKbps: cfg.bitrateKbps });
-    });
-    $('liveBitrateSelect')?.addEventListener('change', () => {
-      this.syncBitrateInputsUi('live');
-      if (this.authenticated) this.applyLiveResizeConfig({ bitrateOnly: true });
-    });
-    $('liveCustomBitrateInput')?.addEventListener('change', () => {
-      this.resolveSelectedBitrateConfig('liveBitrateSelect', 'liveCustomBitrateInput', { notifyOnClamp: true });
-      this.syncBitrateInputsUi('both');
-      if (this.authenticated) this.applyLiveResizeConfig({ bitrateOnly: true });
-    });
-    $('castAudioCheck')?.addEventListener('change', (e) => this.persistCastPrefs({ audioEnabled: Boolean(e.target.checked) }));
-    $('connectCastBtn').addEventListener('click', () => this.startCastConnection());
-    $('openCastTrustBtn').addEventListener('click', () => this.openTrustPopup($('castHostInput').value.trim(), Number($('castPortInput').value) || 19878));
-    $('clearRecentBtn').addEventListener('click', async () => {
-      try { localStorage.removeItem(STORAGE_DEVICES); } catch {}
-      if (this.desktop.enabled) {
-        for (const dev of [...this.desktop.trustedDevices]) {
-          try { await this.desktop.revokeTrustedDevice(dev.id); } catch {}
-        }
-      }
-      this.renderRecentDevices();
-    });
-    $('refreshMdnsBtn')?.addEventListener('click', async () => {
-      if (!this.desktop.enabled) return;
-      renderDesktopMdnsDevices(this, await this.desktop.pollMdnsDevices(true));
-      this.showToast(t('cast.mdnsRefreshedToast'));
-    });
-    $('scanAdbDevicesBtn')?.addEventListener('click', () => refreshDesktopUsbPanel(this));
-    $('usbTetherBetaCheck')?.addEventListener('change', (e) => {
-      if (!this.desktop.enabled) return;
-      this.usbTetherBetaEnabled = Boolean(e.target.checked);
-      saveUsbTetherBetaPref(this.usbTetherBetaEnabled);
-      syncDesktopUsbTetherUi(this);
-      if (this.usbTetherBetaEnabled) refreshDesktopUsbTetherPanel(this);
-      else { this.desktop.usbTetherDevices = []; renderDesktopUsbTetherDevices(this, []); }
-    });
-    $('scanUsbTetherBtn')?.addEventListener('click', () => refreshDesktopUsbTetherPanel(this, true));
-    $('customAdbPathInput')?.addEventListener('input', () => { this.customAdbPathDirty = true; });
-    $('customAdbPathInput')?.addEventListener('keydown', async (e) => {
-      if (e.key !== 'Enter' || !this.desktop.enabled) return;
-      e.preventDefault();
-      await saveCustomAdbPath(this, { customPath: $('customAdbPathInput').value });
-      await refreshDesktopUsbPanel(this);
-    });
-    $('saveAdbPathBtn')?.addEventListener('click', async () => {
-      if (!this.desktop.enabled) return;
-      await saveCustomAdbPath(this, { customPath: $('customAdbPathInput').value });
-      await refreshDesktopUsbPanel(this);
-    });
-    $('clearAdbPathBtn')?.addEventListener('click', async () => {
-      if (!this.desktop.enabled) return;
-      await saveCustomAdbPath(this, { customPath: '' });
-      await refreshDesktopUsbPanel(this);
-    });
-    $('tofuApproveBtn')?.addEventListener('click', () => resolveTofuModal(this, true));
-    $('tofuRejectBtn')?.addEventListener('click', () => resolveTofuModal(this, false));
-
-    bindActivationEvents(this);
-    bindStageAndGlobalEvents(this);
-  }
-
-  updateUsbForwardHint() {
-    const port = Number($('castPortInput')?.value) || 19878;
-    if ($('usbForwardCode')) $('usbForwardCode').textContent = `adb forward tcp:${port} localabstract:opaldesk_stream`;
-    if ($('usbForwardHint')) $('usbForwardHint').textContent = t('cast.usbForwardHint', { port });
-  }
-
-  installTrustPopupListener() {
-    window.addEventListener('message', (ev) => {
-      const d = ev.data;
-      if (!d || d.type !== 'opaldesk-tls-trusted') return;
-      if (d.role === 'activate') {
-        $('actTrustBox').hidden = true;
-        this.showToast(t('cast.trustCertReadyAct'));
-        startActivationConnection(this);
-      } else if (d.role === 'cast') {
-        $('castTrustBox').hidden = true;
-        this.showToast(t('cast.trustCertReadyCast'));
-        this.startCastConnection();
-      }
-    });
-  }
-
-  installResizeObserver() {
-    const ro = new ResizeObserver(() => {
-      if (!this.authenticated) return;
-      if (this.desktop?.enabled && this.isNativeFullscreen && typeof this.desktop.getCurrentWindowFullscreen === 'function') {
-        this.desktop.getCurrentWindowFullscreen().then((actual) => {
-          const actualFs = Boolean(actual);
-          if (this.isNativeFullscreen && !actualFs) {
-            this.isNativeFullscreen = false;
-            this.syncFullscreenUi();
-            clearTimeout(this.resizeDebounceTimer);
-            this.resizeDebounceTimer = setTimeout(() => this.applyLiveResizeConfig({ silent: true }), 260);
-          }
-        }).catch(() => {});
-      }
-      if (this.resizeMode !== 'auto' && !this.isStageFullscreen()) return;
-      clearTimeout(this.resizeDebounceTimer);
-      this.resizeDebounceTimer = setTimeout(() => this.applyLiveResizeConfig(), 260);
-    });
-    ro.observe($('canvasWrap'));
-  }
-
-  openTrustPopup(host, port) {
-    if (!host) return;
-    const trustUrl = buildTrustPageUrl(host, port, window.location.href);
-    if (!window.open(trustUrl, 'opaldesk_tls_trust', 'width=520,height=640')) window.location.href = trustUrl;
   }
 
   selectLobbyTab(tab) {

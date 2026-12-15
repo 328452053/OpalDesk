@@ -19,6 +19,21 @@ public class CastPreferencesTest {
         assertEquals(320_000, AudioStreamCapturer.normalizeBitrate(320_000));
     }
 
+    @Test public void unknownAudioModesAreRestrictedAfterSetAndReload() throws Exception {
+        File main = temp.newFile("route.conf");
+        DaemonConfig config = new DaemonConfig(main);
+        config.setAudioRouteMode(DaemonConfig.AUDIO_ROUTE_ALL_TO_DEX);
+        assertEquals(0, config.getAudioRouteMode());
+        config.setAudioRouteMode(Integer.MAX_VALUE);
+        assertEquals(DaemonConfig.AUDIO_ROUTE_SPLIT_BY_APP, config.getAudioRouteMode());
+        String[] fields = Files.readString(main.toPath()).trim().split(",");
+        fields[11] = "-1";
+        Files.writeString(main.toPath(), String.join(",", fields));
+        DaemonConfig loaded = new DaemonConfig(main);
+        loaded.loadAll();
+        assertEquals(DaemonConfig.AUDIO_ROUTE_SPLIT_BY_APP, loaded.getAudioRouteMode());
+    }
+
     @Test public void newPreferencesPersistAndLegacyConfigRetainsDefaults() throws Exception {
         File main = temp.newFile("main.conf");
         File profiles = temp.newFile("profiles.conf");

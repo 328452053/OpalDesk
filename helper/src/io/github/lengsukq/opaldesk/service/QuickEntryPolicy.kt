@@ -14,6 +14,19 @@ object QuickEntryPolicy {
     const val EXISTING_DAEMON_WAIT_BUDGET_MS = 1500L
     const val SILENT_BOOTSTRAP_WAIT_BUDGET_MS = 5000L
 
+    /** These actions are shared by the launcher and Quick Settings; no mode extra means slot default. */
+    enum class WorkspaceEntry(val action: String, val mode: String? = null, val forceLandscape: Boolean = false) {
+        DEFAULT("io.github.lengsukq.opaldesk.action.ENTER_DEX"),
+        LANDSCAPE("io.github.lengsukq.opaldesk.action.ENTER_LANDSCAPE_DEX", forceLandscape = true),
+        DESKTOP("io.github.lengsukq.opaldesk.action.ENTER_DESKTOP_MODE", "DESKTOP"),
+        STAGE("io.github.lengsukq.opaldesk.action.ENTER_STAGE_MODE", "STAGE"),
+        MULTITASK("io.github.lengsukq.opaldesk.action.ENTER_MULTITASK_MODE", "MULTITASK");
+
+        companion object {
+            fun fromAction(action: String?): WorkspaceEntry = entries.firstOrNull { it.action == action } ?: DEFAULT
+        }
+    }
+
     data class AutoEnterDexInput(
         val autoEnterEnabled: Boolean,
         val isColdLaunch: Boolean,
@@ -100,7 +113,11 @@ object QuickEntryPolicy {
             return QuickTileSpec(QuickTileVisualState.INACTIVE, "引擎未激活")
         }
         return if (status.hostScreenOff) {
-            QuickTileSpec(QuickTileVisualState.ACTIVE, "已物理息屏")
+            QuickTileSpec(QuickTileVisualState.ACTIVE, when {
+                status.hostBlackoutMode.isOverlay -> "伪息屏中"
+                status.hostBlackoutMode == io.github.lengsukq.opaldesk.protocol.HostBlackoutMode.PHYSICAL_REQUESTED -> "已请求物理息屏"
+                else -> "状态待确认"
+            })
         } else {
             QuickTileSpec(QuickTileVisualState.INACTIVE, "亮屏运行中")
         }

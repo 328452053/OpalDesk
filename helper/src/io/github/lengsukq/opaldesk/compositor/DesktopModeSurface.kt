@@ -35,7 +35,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -171,8 +170,8 @@ internal fun DesktopModeSurface(
     }
     val widgetAppShortcuts = remember(ui.allApps) {
         ui.allApps.distinctBy { it.pkg }.map { entry ->
-            val bmp = runCatching { AppCatalogRepository.getCachedIcon(entry.pkg, entry.userId)?.asAndroidBitmap() }.getOrNull()
-            WidgetAppShortcut(packageName = entry.pkg, label = entry.label, iconBitmap = bmp)
+            // Resolve only visible tiles, even if this list was published before icon prewarming.
+            WidgetAppShortcut(entry.pkg, entry.label, entry.userId, entry.profileType)
         }
     }
     val widgetCallbacks = remember(ctx, scope, ui, audioMgr, status.hostScreenOff, phoneTrackpadVisible, canvasW, canvasH, effectiveDockInsetDp) {

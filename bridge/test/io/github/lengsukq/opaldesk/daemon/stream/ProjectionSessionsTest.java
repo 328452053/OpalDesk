@@ -7,12 +7,12 @@ import static org.junit.Assert.*;
 
 public class ProjectionSessionsTest {
     static final class Session implements ProjectionSession {
-        boolean closed,drained;int updates;
+        boolean closed,drained,failClose;int updates;
         public boolean isPlaying(){return !closed;}
         public ProjectionResources.Geometry projectionGeometry(){return closed?null:new ProjectionResources.Geometry(9,1280,720,160,30);}
         public boolean awaitDrained(long millis){return drained;}
         public void syncAudioUids(){updates++;}
-        public void close(){closed=true;}
+        public void close(){if (failClose) throw new IllegalStateException("close"); closed=true;}
     }
     @Test public void constructionFailureReleasesReservationButStartFailureDrainsSession() throws Exception {
         var registry=new ProjectionSessions();
@@ -48,5 +48,18 @@ public class ProjectionSessionsTest {
         one.drained=true;assertTrue(registry.disconnect(1));assertTrue(registry.attach("carplay",two));
         assertFalse(registry.ended("moonlight",one));assertFalse(registry.ended("carplay",one));assertSame(two,registry.get("carplay",Session.class));
         assertTrue(registry.ended("carplay",two));assertFalse(registry.active());
+    }
+
+    @Test public void closeFailureRetainsOwnerUntilSuccessfulRetry() {
+        var registry = new ProjectionSessions();
+        var session = new Session();
+        assertTrue(registry.attach("car", session));
+        session.failClose = true;
+        assertFalse(registry.disconnect(1));
+        assertFalse(registry.attach("next", new Session()));
+        session.failClose = false;
+        session.drained = true;
+        assertTrue(registry.disconnect(1));
+        assertFalse(registry.active());
     }
 }

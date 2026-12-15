@@ -59,6 +59,7 @@ import kotlin.math.abs
 internal fun ControlCenterWindowsTab(
     totalWindows: Int,
     stageMode: Boolean = false,
+    multitaskEnabled: Boolean = false,
     stageAvailable: Boolean = true,
     canvasW: Int,
     canvasH: Int,
@@ -79,7 +80,7 @@ internal fun ControlCenterWindowsTab(
         canvasH = canvasH,
     )
 
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    if (!multitaskEnabled) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -455,6 +456,7 @@ internal fun ControlCenterDisplayTab(
 @Composable
 internal fun ControlCenterDesktopTab(
     stageEnabled: Boolean = false,
+    multitaskEnabled: Boolean = false,
     topBarVisible: Boolean,
     dockVisible: Boolean,
     dockCustom: DockCustomizationConfig,
@@ -675,7 +677,7 @@ internal fun ControlCenterDesktopTab(
     }
 
     // 2. Desktop Widgets & Layout Edit Quick Tiles
-    if (!stageEnabled) Row(
+    if (!stageEnabled && !multitaskEnabled) Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {

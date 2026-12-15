@@ -112,12 +112,12 @@ object OpalFaqCatalog {
             id = ID_TOUCH_UNRESPONSIVE,
             category = OpalFaqCategory.TOUCH_INPUT,
             question = "无法触控 / 桌面窗口点击无响应",
-            summary = "需在系统开发者选项开启 USB 调试及安全输入授权，并确认引擎守护进程处于已连接状态。",
+            summary = "确认引擎已连接及系统输入授权正常，优先使用自动输入模式。",
             steps = listOf(
                 "打开手机「系统设置 → 开发者选项」，确认已开启「USB 调试」。",
-                "小米 / Redmi（HyperOS / MIUI）机型需额外开启「USB 调试（安全设置）」，否则系统会拦截跨屏点击与键鼠注入。",
-                "OPPO / 一加 / 真我（ColorOS）机型需在开发者选项最底部开启「禁止权限监控」。",
-                "返回 OpalDesk 主控制台顶部确认引擎状态为「引擎就绪 / 已连接」；若个别 ROM 仍限制系统注入，可在「设置 → 底层引擎配置」将输入后端切换为「/dev/uhid 内核通道」。",
+                "若系统提供额外的 USB 调试输入授权，请检查对应授权。原生 Android 不一定提供此选项。",
+                "返回主控制台确认引擎已连接，在底层引擎配置中优先使用自动输入模式。UHID 仅在系统允许访问时可用。",
+                "若仍无法输入，请提交诊断日志，并注明激活方式、输入模式及使用场景。",
             ),
             keywords = listOf(
                 "触控", "点击", "无响应", "没反应", "USB调试", "USB 调试", "安全设置",
@@ -347,12 +347,12 @@ object OpalFaqCatalog {
             id = ID_TOUCH_UNRESPONSIVE,
             category = OpalFaqCategory.TOUCH_INPUT,
             question = "Touch not working / Desktop windows unresponsive to clicks",
-            summary = "Enable USB Debugging and vendor input-injection permissions in Developer Options, and verify the engine daemon is connected.",
+            summary = "Check engine connection and system input permissions, and prefer Auto input mode.",
             steps = listOf(
                 "Open Android Settings → Developer Options and make sure \"USB Debugging\" is enabled.",
-                "On Xiaomi / Redmi (HyperOS / MIUI), also enable \"USB Debugging (Security Settings)\" so the OS allows cross-display touch and mouse injection.",
-                "On OPPO / OnePlus / Realme (ColorOS), enable \"Disable Permission Monitoring\" near the bottom of Developer Options.",
-                "Confirm the top status pill in OpalDesk Console shows \"Engine Ready\". If touch is still blocked on your ROM, switch Input Backend to \"/dev/uhid\" under Settings → Engine.",
+                "If your system offers additional USB debugging input permissions, check them. Stock Android may not have this option.",
+                "Confirm the engine is connected and prefer Auto input mode under Settings → Engine. UHID is available only when the system permits access.",
+                "If input still fails, submit diagnostics with the activation method, input mode and usage scenario.",
             ),
             keywords = listOf(
                 "touch", "click", "unresponsive", "usb debugging", "security settings",

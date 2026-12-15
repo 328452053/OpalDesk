@@ -320,6 +320,16 @@ public final class HelperClientBridge {
         return res != null && res.getBoolean(BridgeProtocol.EXTRA_IME_COMMITTED, false);
     }
 
+    /** Dedicated verified provider request; the display driver never chooses an IPC method. */
+    public boolean requestHostBlackout(String operation, String token, IBinder daemonLifetime) {
+        Bundle extras = new Bundle();
+        extras.putString("operation", operation);
+        extras.putString("blackoutToken", token);
+        if ("prepare".equals(operation)) extras.putBinder("daemonLifetime", daemonLifetime);
+        Bundle result = callHelperProvider(BridgeProtocol.PROVIDER_METHOD_HOST_BLACKOUT, extras);
+        return result != null && result.getBoolean("ok", false);
+    }
+
     public void pushRemoteStateChanged() {
         if (config.shuttingDown || !isHelperAlive()) return;
         scenePushExec.execute(() -> {

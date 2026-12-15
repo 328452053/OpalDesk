@@ -32,7 +32,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,7 +44,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -332,7 +330,6 @@ private fun SavedTaskLayoutCard(
     onClick: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val ctx = LocalContext.current
     val shape = OpalShapes.control
     Row(
         modifier = Modifier
@@ -346,7 +343,7 @@ private fun SavedTaskLayoutCard(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
-        MiniTaskLayoutWireframe(windows = preset.windows)
+        WorkspaceLayoutDiagram(preset.snapshot)
 
         Column(
             modifier = Modifier.weight(1f),
@@ -364,15 +361,7 @@ private fun SavedTaskLayoutCard(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 preset.windows.distinctBy { "${it.pkg}:${it.userId}" }.take(3).forEach { w ->
-                    var icon by remember(w.pkg, w.userId) {
-                        mutableStateOf(AppCatalogRepository.getCachedIcon(w.pkg, w.userId))
-                    }
-                    LaunchedEffect(w.pkg, w.userId) {
-                        if (icon == null) {
-                            icon = AppCatalogRepository.loadAppIconAsync(ctx, w.pkg, w.userId)
-                        }
-                    }
-                    val bmp = icon
+                    val bmp = rememberCatalogAppIcon(w.pkg, w.userId)
                     if (bmp != null) {
                         Image(
                             bitmap = bmp,
@@ -406,7 +395,24 @@ private fun SavedTaskLayoutCard(
 }
 
 @Composable
-private fun MiniTaskLayoutWireframe(windows: List<SavedLayoutWindow>) {
+internal fun WorkspaceLayoutDiagram(snapshot: io.github.lengsukq.opaldesk.prefs.WorkspaceSnapshot) {
+    val windows = remember(snapshot) {
+        val groups = snapshot.stage?.groups
+        when {
+            groups != null -> groups.firstOrNull { it.id == snapshot.stage?.activeGroupId }?.windows.orEmpty()
+            snapshot.mode == io.github.lengsukq.opaldesk.prefs.WorkspaceLaunchMode.MULTITASK -> {
+                val preset = MultitaskPreset.entries.firstOrNull { it.name == snapshot.preset } ?: MultitaskPreset.AUTO
+                val ids = (1..snapshot.order.size.coerceAtLeast(1)).toList()
+                val layout = MultitaskLayoutPolicy.plan(1000, 800, 1f, 0f, ids, snapshot.page, preset)
+                layout?.slots?.map { (id, frame) ->
+                    SavedLayoutWindow("", leftRatio = frame.left / 1000f, topRatio = frame.top / 800f,
+                        rightRatio = frame.right / 1000f, bottomRatio = frame.bottom / 800f,
+                        zOrder = if (layout.isMain(id)) 1 else 0)
+                }.orEmpty()
+            }
+            else -> snapshot.windows
+        }
+    }
     val accent = OpalPalette.AccentBlue
     val secondary = OpalPalette.AccentCyan
     val borderCol = OpalPalette.BorderSubtle

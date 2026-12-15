@@ -1,4 +1,4 @@
-package io.github.lengsukq.opaldesk.daemon.stream;
+package io.github.lengsukq.opaldesk.daemon.input;
 
 import android.hardware.input.InputManager;
 import android.os.SystemClock;

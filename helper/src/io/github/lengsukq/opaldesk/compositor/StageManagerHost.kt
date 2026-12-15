@@ -5,9 +5,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.github.lengsukq.opaldesk.BridgeClient
+import io.github.lengsukq.opaldesk.DesktopSessionCoordinator
 import io.github.lengsukq.opaldesk.performWindowActionSync
 import io.github.lengsukq.opaldesk.updateWindowFrameSync
 import io.github.lengsukq.opaldesk.protocol.WindowRect
@@ -17,11 +19,51 @@ import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import io.github.lengsukq.opaldesk.protocol.CompositorScene
+import io.github.lengsukq.opaldesk.protocol.CompositorWindow
 import io.github.lengsukq.opaldesk.ui.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+
+internal data class StageOrphan(val id: Int, val appKey: String, val parked: Boolean)
+
+internal fun CompositorWindow.stageOrphan(): StageOrphan? =
+    if ((stageParked || stageFrame) && multitaskFrame != true) StageOrphan(windowId, appKey, stageParked) else null
+
+// An Activity can exit Stage without its normal transition. Both the parked tasks and
+// the active app retain daemon geometry. Run outside either mode's conditional UI so
+// restoring a different app in Multitask cannot unmount this recovery mid-handoff.
+@Composable
+internal fun RecoverOrphanedStageFrames(ui: WorkspaceUiState, scene: CompositorScene, connected: Boolean) {
+    val grant = LocalDesktopRenderGrant.current
+    fun idle() = !ui.stageRequested && ui.stage.groups == null && !ui.stage.busy && ui.stage.managedWindows.isEmpty() &&
+        !ui.memory.holdFrames(ui, scene, WorkspaceMode.STAGE)
+    if (!connected || grant == null || !idle()) return
+    val orphans = scene.windows.mapNotNull { it.stageOrphan() }.sortedBy { it.id }
+    if (orphans.isEmpty()) return
+    LaunchedEffect(grant, orphans) {
+        for (entry in orphans) {
+            fun stillOwned() = BridgeClient.sceneFlow.value.windows.any { it.windowId == entry.id && it.stageOrphan() == entry }
+            for (attempt in 0..1) {
+                if (attempt > 0) delay(180L)
+                if (!idle() || !DesktopSessionCoordinator.isCurrent(grant)) return@LaunchedEffect
+                if (!stillOwned()) break
+                val restored = withContext(Dispatchers.IO) {
+                    BridgeClient.updateWindowFrameSync(entry.id, 0, 0, 0, 0, BridgeProtocol.Presentation.STAGE_RESTORE, grant)
+                }
+                if (!restored) continue
+                // Releasing geometry must never focus a manually minimized or hibernated app.
+                if (!entry.parked || !stillOwned() || !idle()) break
+                if (withContext(Dispatchers.IO) {
+                    BridgeClient.performWindowActionSync(entry.id, BridgeProtocol.WinAction.FOCUS, grant)
+                }) break
+            }
+        }
+        if (DesktopSessionCoordinator.isCurrent(grant)) withContext(Dispatchers.IO) { BridgeClient.refreshSceneSnapshot() }
+    }
+}
 
 /**
  * Stage Manager is an opt-in desktop window mode. It reuses daemon minimize/focus rather
@@ -48,26 +90,13 @@ internal fun StageManagerHost(
 ) {
     val ctx = LocalContext.current
     val scope = rememberDesktopCommandScope()
+    val appearance = LocalDesktopChromeAppearance.current
     val language by AppPrefs.languagePrefFlow.collectAsState()
     val zh = io.github.lengsukq.opaldesk.settings.isDexSettingsZh(language)
     fun label(zhText: String, en: String) = if (zh) zhText else en
     val density = LocalDensity.current
     val state = ui.stage.groups
     val busy = ui.stage.busy
-
-    // A renderer/Activity may be recreated while the daemon still owns live parked tasks.
-    // If Stage is no longer enabled, unpark those tasks instead of stranding them invisibly.
-    val orphanedParkedIds = if (!ui.stageRequested && state == null && !busy)
-        scene.windows.filter { it.stageParked }.map { it.windowId }.sorted() else emptyList()
-    LaunchedEffect(connected, orphanedParkedIds) {
-        if (connected && orphanedParkedIds.isNotEmpty()) withContext(Dispatchers.IO) {
-            for (id in orphanedParkedIds) {
-                BridgeClient.updateWindowFrameSync(id, 0, 0, 0, 0, BridgeProtocol.Presentation.STAGE_RESTORE)
-                BridgeClient.performWindowActionSync(id, BridgeProtocol.WinAction.FOCUS)
-            }
-            BridgeClient.refreshSceneSnapshot()
-        }
-    }
 
     fun planForGroup(groupId: Int, windows: List<io.github.lengsukq.opaldesk.protocol.CompositorWindow>): Pair<StageLayoutStamp, Map<Int, WindowRect>>? {
         val area = stageWorkArea ?: return null
@@ -154,31 +183,42 @@ internal fun StageManagerHost(
         val layout = if (disable) null else planForGroup(target, latest.windows.filter { it.windowId in targetVisible && it.windowId in targetMembers })
         val targetFrames = layout?.second.orEmpty()
         ui.stage.busy = true
-        val outgoingWindows = latest.windows.filter { it.windowId in change.minimize }.take(6)
+        val outgoingWindows = latest.visibleWindows.filter { it.windowId in change.minimize }
+            .sortedByDescending { it.zOrder }.take(6)
+        val anchors = ui.stage.dropTargets.toMap()
         val managed = ui.stage.managedWindows.toSet()
         val priorFocus = latest.focusedWindow?.windowId
         val savedFocus = ui.stage.savedLayouts[target]?.focusId
         scope.launch {
             try {
-            // Animation previews are optional. Bound the entire capture batch and never
-            // wait synchronously for TextureView/HWUI on the desktop input thread.
-            val captured = mutableMapOf<Int, android.graphics.Bitmap>()
-            withTimeoutOrNull(120L) {
-                for (win in outgoingWindows) {
-                    LiveWindowPreviewRegistry.capturePassivePreview(win.windowId)?.let { captured[win.windowId] = it }
+            val animate = StageSwitchMotionPolicy.enabled(appearance.speed,
+                coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f)
+            ui.stage.ghosts = if (animate) {
+                val captured = mutableMapOf<Int, android.graphics.Bitmap>()
+                val budget = StageSwitchMotionPolicy.captureBudgetMs(animate, latest.memoryPressure)
+                if (budget > 0L) withTimeoutOrNull(budget) {
+                    for ((index, win) in outgoingWindows.withIndex()) {
+                        // Refresh the frontmost app; reuse cached backgrounds when possible.
+                        if (index == 0 || LiveWindowPreviewRegistry.getCachedPreview(win.windowId) == null) {
+                            LiveWindowPreviewRegistry.capturePassivePreview(win.windowId)?.let { captured[win.windowId] = it }
+                        }
+                    }
                 }
-            }
-            val outgoing = outgoingWindows.mapNotNull { win ->
-                (captured[win.windowId] ?: LiveWindowPreviewRegistry.getCachedPreview(win.windowId))?.takeUnless { it.isRecycled }?.let {
-                    StageWindowGhost(win.windowId, win.frame, it, ui.stage.dropTargets[next.groups.firstOrNull { group -> win.windowId in group.windows }?.id], false)
+                val outgoing = outgoingWindows.asReversed().mapNotNull { win ->
+                    (captured[win.windowId] ?: LiveWindowPreviewRegistry.getCachedPreview(win.windowId))
+                        ?.takeUnless { it.isRecycled }?.let {
+                            StageWindowGhost(win.windowId, win.frame, it,
+                                anchors[next.groups.firstOrNull { group -> win.windowId in group.windows }?.id], false)
+                        }
                 }
-            }
-            val incoming = latest.windows.filter { it.windowId in change.restore }.take(6).mapNotNull { win ->
-                LiveWindowPreviewRegistry.getCachedPreview(win.windowId)?.takeUnless { it.isRecycled }?.let {
-                    StageWindowGhost(win.windowId, targetFrames[win.windowId] ?: win.frame, it, ui.stage.dropTargets[target], true)
-                }
-            }
-            ui.stage.ghosts = outgoing + incoming
+                val incoming = latest.windows.filter { it.windowId in change.restore }
+                    .sortedByDescending { it.zOrder }.take(6).asReversed().mapNotNull { win ->
+                        LiveWindowPreviewRegistry.getCachedPreview(win.windowId)?.let {
+                            StageWindowGhost(win.windowId, targetFrames[win.windowId] ?: win.frame, it, anchors[target], true)
+                        }
+                    }
+                outgoing + incoming
+            } else emptyList()
             val outcome = withContext(Dispatchers.IO) {
                 val stageApplied = mutableSetOf<Int>()
                 val minimized = mutableSetOf<Int>()
@@ -269,25 +309,29 @@ internal fun StageManagerHost(
         ui.stage.busy = true
         scope.launch {
             try {
-                restoreStageGroup(ui, groups, area, ::applyStageFrameWithRetry) {
+                restoreStageGroup(ui, groups, area) {
                     Toast.makeText(ctx, label("部分应用无法恢复，切换任务组后可重试", "Some apps could not be restored; switch groups to retry"), Toast.LENGTH_SHORT).show()
                 }
             } finally { ui.stage.busy = false }
         }
     }
 
-    LaunchedEffect(connected, ui.stageRequested, busy, scene, stageWorkArea, ui.stage.slotRestore, ui.stage.slotRevision) {
+    val holdFrames = ui.memory.holdFrames(ui, scene, WorkspaceMode.STAGE)
+    LaunchedEffect(connected, ui.stageRequested, busy, scene, stageWorkArea, ui.stage.slotRestore,
+        ui.stage.slotRevision, ui.stage.deferredPermit, holdFrames) {
         if (!connected) {
             if (!busy) { ui.stageRequested = false; ui.stage.ghosts = emptyList(); ui.stage.clearTransientRequests() }
             return@LaunchedEffect
         }
         if (busy || ui.stage.slotRevision != ProfileConfigStore.stateFlow.value.loadRevision) return@LaunchedEffect
-        if (ui.stage.catalogLaunch != null && (ui.stage.groups?.active?.deferred.isNullOrEmpty() || ui.stage.failedRestoreGroup == ui.stage.groups?.activeId)) return@LaunchedEffect
+        if (holdFrames && ui.stage.slotRestore == null) return@LaunchedEffect
+        if (ui.stage.catalogLaunch != null && ui.stage.deferredPermit == null) return@LaunchedEffect
         val current = ui.stage.groups
         val savedSlot = ui.stage.slotRestore
         if (ui.stageRequested && savedSlot != null) {
             val area = stageWorkArea ?: return@LaunchedEffect
-            val plan = StageSlotPolicy.prepare(savedSlot, BridgeClient.sceneFlow.value, area, current) { label("任务组 $it", "Group $it") }
+            val plan = StageSlotPolicy.prepare(savedSlot, BridgeClient.sceneFlow.value, area, current,
+                preserveDormant = true) { label("任务组 $it", "Group $it") }
             val oldLayouts = ui.stage.savedLayouts.toMap()
             val oldStamps = ui.stage.layoutStamps.toMap()
             val oldFailures = ui.stage.layoutFailures.toMap()
@@ -297,11 +341,11 @@ internal fun StageManagerHost(
             ui.stage.savedLayouts.clear()
             ui.stage.savedLayouts.putAll(plan.layouts)
             if (current == null) ui.stage.groups = plan.groups
-            transition(plan.groups, plan.groups.activeId, explicit = true, afterSuccess = {
-                ProfileConfigStore.finishStageTemplateRestore(ui.stage.slotRevision, true)
+            // Only Stage-parked members are eligible for restore. A template is not a request
+            // to wake a manually minimized or hibernated existing application.
+            transition(plan.groups, plan.groups.activeId, afterSuccess = {
                 ui.stage.slotRestore = null
             }, afterFailure = {
-                ProfileConfigStore.finishStageTemplateRestore(ui.stage.slotRevision, false)
                 ui.stage.savedLayouts.clear(); ui.stage.savedLayouts.putAll(oldLayouts)
                 ui.stage.layoutStamps.clear(); ui.stage.layoutStamps.putAll(oldStamps)
                 ui.stage.layoutFailures.clear(); ui.stage.layoutFailures.putAll(oldFailures)
@@ -333,9 +377,13 @@ internal fun StageManagerHost(
         } else if (!ui.stageRequested && current != null) {
             transition(current, current.activeId, disable = true)
         } else if (current != null) {
-            if (ui.stageRequested && current.active.deferred.isNotEmpty() && ui.stage.failedRestoreGroup != current.activeId) {
-                stageWorkArea?.let { materializeActive(current, it) }
-                return@LaunchedEffect
+            if (ui.stageRequested && ui.stage.deferredPermit == current.activeId) {
+                val area = stageWorkArea ?: return@LaunchedEffect
+                ui.stage.deferredPermit = null
+                if (current.active.deferred.any(WorkspaceSnapshotPolicy::launchable)) {
+                    materializeActive(current, area)
+                    return@LaunchedEffect
+                }
             }
             val existing = scene.windows.map { it.windowId }.toSet()
             val visible = scene.visibleWindows.map { it.windowId }.toSet()
@@ -540,8 +588,8 @@ internal fun StageManagerHost(
             ui.stage.slotRevision != ProfileConfigStore.stateFlow.value.loadRevision) return@LaunchedEffect
         val area = stageWorkArea ?: return@LaunchedEffect
         val current = ui.stage.groups ?: return@LaunchedEffect
-        // Restoring a saved group has priority over adding another app.
-        if (current.active.deferred.isNotEmpty() && ui.stage.failedRestoreGroup != current.activeId) return@LaunchedEffect
+        // Wait only for an explicit group request; merely having deferred entries is not permission.
+        if (ui.stage.deferredPermit == current.activeId) return@LaunchedEffect
         ui.stage.catalogLaunch = null
         if (current.activeId != catalogLaunch.groupId) { ui.stage.pendingSplit = null; return@LaunchedEffect }
         val entry = ui.allApps.firstOrNull { it.appKey == catalogLaunch.appKey } ?: return@LaunchedEffect
@@ -643,12 +691,17 @@ internal fun StageManagerHost(
         val focusId = switchRequest.focusId
         val targetId = switchRequest.groupId
         val current = ui.stage.groups ?: return@LaunchedEffect
-        if (targetId != current.activeId && current.groups.any { it.id == targetId }) {
+        ui.memory.unfreeze()
+        if (targetId == current.activeId && current.active.deferred.any(WorkspaceSnapshotPolicy::launchable)) {
+            ui.stage.failedRestoreGroup = null
+            ui.stage.deferredPermit = targetId
+        } else if (targetId != current.activeId && current.groups.any { it.id == targetId }) {
             ui.stage.splitAssist = null
             ui.stage.pendingSplit = null
             ui.stage.joinNextAppKey = null
             ui.stage.layoutFailures.remove(targetId)
             transition(current, targetId, explicit = true, afterSuccess = {
+                ui.stage.deferredPermit = targetId
                 if (focusId != null && current.groups.firstOrNull { it.id == targetId }?.windows?.contains(focusId) == true) {
                     BridgeClient.sendWindowActionAsync(focusId, BridgeProtocol.WinAction.FOCUS)
                 }

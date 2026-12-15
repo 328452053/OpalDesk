@@ -55,3 +55,9 @@ CarPlay 采用 opt-in JVM JAR + R8 DEX 构建，解决 AGP AndroidLibrarySourceS
 本轮 `--device` 最终退出码 0：Moonlight API2（3 个设置）、IPv6 API1（6 个设置）、CarPlay API2（1 个设置）均实际通过 Android ART 签名包预检和动态加载。Bridge 574 项（568 通过、6 跳过），Helper 813 项全部通过，无失败/错误；Native ENet、临时签名包、Helper Debug APK、核心隔离、目录式构建测试与 git diff --check 均通过。实验产物已随脚本清理；未安装 APK、未启用车机连接，未完成真实车机协议及性能验收。
 
 最终 Mac mini 构建成功：Bridge 574 个测试（568 通过，6 跳过），Helper 813 个全部通过，零错误失败；Moonlight DEX 604720 bytes。正式模式临时签名验证、Moonlight native ENet 测试、IPv6 打包和正式核心排除插件实现均通过；无生产签名或发布。新增实际 TCP/UDP loopback、过期会话回调、资源租约测试通过。真实安卓设备连接恢复，但未安装本轮 APK、未做硬件投屏性能或原厂车机验收。
+
+## 契约回归
+
+Helper 和 Daemon 通过 OfficialPluginVerifier.Id.matchesEntryApi 复核登记范围和实际入口版本。Helper 连接入口只接受当前连接版本。Daemon 继续支持登记范围内的历史签名版本。协议提供方在视频回调中只访问有效长度，非空 release 回调必须以原缓冲区调用一次，包含拒绝、发送异常与排空路径。close 可重复调用，awaitDrained 只有在该会话放完所持资源后才返回 true。
+
+编译 Bridge 后运行 python3 scripts/verify-architecture.py --classes bridge/build/classes/java/main 检查公开 ABI。签名快照仅用于检测契约变化，历史 DEX 的 ART 加载仍需设备验证。参见[架构与验证指南](../docs/DAEMON_ARCHITECTURE.md)。

@@ -293,28 +293,7 @@ public final class MouseRoutingPolicy {
      */
     public static boolean isAlphabeticHardwareKeyboardForIme(
             String name, int sources, int keyboardType, boolean isVirtual, boolean isExternal) {
-        if (isPhysicalAlphabeticKeyboard(name, sources, keyboardType, isVirtual, isExternal)) {
-            return true;
-        }
-        if (isVirtual) return false;
-        if ((sources & SOURCE_KEYBOARD) != SOURCE_KEYBOARD || keyboardType != KEYBOARD_TYPE_ALPHABETIC) {
-            return false;
-        }
-        if (name == null || name.isEmpty()) return false;
-        if (name.startsWith("OpalDesk Virtual")) return false;
-        String lower = name.toLowerCase(java.util.Locale.ROOT);
-        if (lower.contains("gpio")
-                || lower.contains("pwrkey")
-                || lower.contains("pon")
-                || lower.contains("kpd")
-                || lower.contains("headset")
-                || lower.contains("jack")
-                || lower.contains("hall")
-                || lower.contains("virtual")
-                || lower.contains("touch")) {
-            return false;
-        }
-        return lower.contains("keyboard") || lower.contains("kbd") || lower.contains("pogo");
+        return KeyboardImePolicy.isAlphabeticHardwareKeyboardForIme(name, sources, keyboardType, isVirtual, isExternal);
     }
 
     /**
@@ -410,7 +389,7 @@ public final class MouseRoutingPolicy {
                 hasPhysicalKeyboard,
                 remoteDesktopActive,
                 displayIsTrusted,
-                0 /* DEX_IME_DISPLAY_AUTO */,
+                InputContract.DEX_IME_DISPLAY_AUTO,
                 false);
     }
 
@@ -547,13 +526,20 @@ public final class MouseRoutingPolicy {
             int externalDisplayId,
             String displayUniqueId,
             int displayPhysicalPort) {
-        if (targetMode != 1 /* BridgeProtocol.MOUSE_TARGET_EXTERNAL */ || externalDisplayId <= 0) {
+        if (targetMode != InputContract.MOUSE_TARGET_EXTERNAL || externalDisplayId <= 0) {
             return false;
         }
         if (isVirtualCastDisplayUniqueId(displayUniqueId)) {
             return false;
         }
         return (displayUniqueId != null && !displayUniqueId.isEmpty()) || displayPhysicalPort >= 0;
+    }
+
+    /** Reconnect a selected physical external target only if no other desktop owns the mouse. */
+    public static boolean shouldAdoptAddedDisplay(int mode, int activeId, int newId, String uid, int port,
+            boolean localPinned, boolean remoteActive) {
+        return activeId <= 0 && !localPinned && !remoteActive
+                && shouldRoutePhysicalPeripheralsToDisplay(mode, newId, uid, port);
     }
 
     /**
@@ -573,7 +559,7 @@ public final class MouseRoutingPolicy {
         if (localDesktopPinned || remoteDesktopActive) {
             return true;
         }
-        return hasObservedExternalDisplay && mouseTargetMode == 0 /* BridgeProtocol.MOUSE_TARGET_LOCAL */;
+        return hasObservedExternalDisplay && mouseTargetMode == InputContract.MOUSE_TARGET_LOCAL;
     }
 
     /**
@@ -602,7 +588,7 @@ public final class MouseRoutingPolicy {
             boolean hasExternalTouchscreen,
             int dexImeDisplayMode) {
         if (!isPhysicalExternal) return false;
-        return dexImeDisplayMode != 2 /* DEX_IME_DISPLAY_FALLBACK_HOST */;
+        return dexImeDisplayMode != InputContract.DEX_IME_DISPLAY_FALLBACK_HOST;
     }
 
     /**
@@ -615,7 +601,7 @@ public final class MouseRoutingPolicy {
             boolean isPhysicalKeyEvent,
             boolean hasVdUniqueId) {
         if (!isPhysicalKeyEvent || !hasVdUniqueId) return false;
-        return inputBackendMode != 1; // BridgeProtocol.INPUT_BACKEND_SYSTEM
+        return inputBackendMode != InputContract.INPUT_BACKEND_SYSTEM;
     }
 
     /**
@@ -627,7 +613,7 @@ public final class MouseRoutingPolicy {
             boolean hasPhysicalKeyboard,
             boolean remoteDesktopActive) {
         return shouldRunFallbackImeProbe(
-                localImeActive, hasPhysicalKeyboard, remoteDesktopActive, 0 /* DEX_IME_DISPLAY_AUTO */);
+                localImeActive, hasPhysicalKeyboard, remoteDesktopActive, InputContract.DEX_IME_DISPLAY_AUTO);
     }
 
     /**
@@ -672,15 +658,8 @@ public final class MouseRoutingPolicy {
             int dexImeDisplayMode,
             boolean hasPhysicalExternalDisplay,
             boolean bridgeImeActive) {
-        return shouldRunFallbackImeProbe(
-                localImeActive,
-                hasPhysicalKeyboard,
-                remoteDesktopActive,
-                dexImeDisplayMode,
-                hasPhysicalExternalDisplay,
-                bridgeImeActive,
-                false,
-                -1 /* HARD_KBD_SOFT_IME_SYSTEM */);
+        return KeyboardImePolicy.shouldRunFallbackImeProbe(localImeActive, hasPhysicalKeyboard, remoteDesktopActive,
+                dexImeDisplayMode, hasPhysicalExternalDisplay, bridgeImeActive);
     }
 
     /**
@@ -702,16 +681,9 @@ public final class MouseRoutingPolicy {
             boolean bridgeImeActive,
             boolean lastTapWasTouch,
             int showImeWithHardKeyboardMode) {
-        return ImeDisplayPolicyResolver.shouldRunFallbackImeProbe(
-                localImeActive,
-                hasPhysicalKeyboard,
-                remoteDesktopActive,
-                dexImeDisplayMode,
-                hasPhysicalExternalDisplay,
-                bridgeImeActive,
-                lastTapWasTouch,
-                showImeWithHardKeyboardMode,
-                false);
+        return KeyboardImePolicy.shouldRunFallbackImeProbe(localImeActive, hasPhysicalKeyboard, remoteDesktopActive,
+                dexImeDisplayMode, hasPhysicalExternalDisplay, bridgeImeActive, lastTapWasTouch,
+                showImeWithHardKeyboardMode);
     }
 
     /**
@@ -724,14 +696,8 @@ public final class MouseRoutingPolicy {
             boolean hasPhysicalKeyboard,
             boolean hasExternalTouchscreen,
             int dexImeDisplayMode) {
-        return shouldBridgeHostImeWhenSystemInputShown(
-                remoteDesktopActive,
-                hasPhysicalExternalDisplay,
-                hasPhysicalKeyboard,
-                hasExternalTouchscreen,
-                dexImeDisplayMode,
-                false,
-                -1 /* HARD_KBD_SOFT_IME_SYSTEM */);
+        return KeyboardImePolicy.shouldBridgeHostImeWhenSystemInputShown(remoteDesktopActive, hasPhysicalExternalDisplay,
+                hasPhysicalKeyboard, hasExternalTouchscreen, dexImeDisplayMode);
     }
 
     public static boolean shouldBridgeHostImeWhenSystemInputShown(
@@ -742,10 +708,9 @@ public final class MouseRoutingPolicy {
             int dexImeDisplayMode,
             boolean lastTapWasTouch,
             int showImeWithHardKeyboardMode) {
-        // Only remote cast sessions summon the remote receiver's own IME when Display 0 has already
-        // shown a soft keyboard. Local DeX and wired external monitors rely on the host phone's
-        // native IME directly instead of stealing focus into an overlay/Presentation bridge.
-        return remoteDesktopActive;
+        return KeyboardImePolicy.shouldBridgeHostImeWhenSystemInputShown(remoteDesktopActive, hasPhysicalExternalDisplay,
+                hasPhysicalKeyboard, hasExternalTouchscreen, dexImeDisplayMode, lastTapWasTouch,
+                showImeWithHardKeyboardMode);
     }
 
     /**

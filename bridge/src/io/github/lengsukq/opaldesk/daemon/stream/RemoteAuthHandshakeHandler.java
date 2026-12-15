@@ -4,7 +4,6 @@ import android.net.LocalSocket;
 import android.os.SystemClock;
 
 import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil;
-import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
 import io.github.lengsukq.opaldesk.daemon.security.PairingApprovalCoordinator;
 import io.github.lengsukq.opaldesk.daemon.security.TrustStoreManager;
 import io.github.lengsukq.opaldesk.daemon.sink.DisplaySink;
@@ -130,7 +129,7 @@ final class RemoteAuthHandshakeHandler {
             final boolean usbReverse = usbSecret != null;
             final boolean publicIpv6 = !usbReverse && tlsAcceptor.isPublicClient(sock);
             boolean isUsbTetherLink = NetworkInterfaceClassifier.isUsbTetheringLocalAddress(sock.getLocalAddress());
-            if (!usbReverse && tlsAcceptor.getWifiBindScope() == BridgeProtocol.TLS_BIND_SCOPE_USB_TETHER_ONLY && !isUsbTetherLink) {
+            if (!usbReverse && tlsAcceptor.getWifiBindScope() == TlsBindScope.USB_TETHER_ONLY && !isUsbTetherLink) {
                 System.err.println("OPALDESK_USB_TETHER_REJECT_NON_USB local=" + sock.getLocalAddress());
                 ClientSession.closeTransportQuietly(sock);
                 return;
@@ -284,8 +283,8 @@ final class RemoteAuthHandshakeHandler {
         }
         RemoteStreamServer.WifiConfigStatus st = tlsAcceptor.configureWifi(
                 true, tlsAcceptor.getWifiPort(),
-                tlsAcceptor.getWifiBindScope() == BridgeProtocol.TLS_BIND_SCOPE_PUBLIC_IPV6
-                        ? BridgeProtocol.TLS_BIND_SCOPE_PUBLIC_IPV6 : BridgeProtocol.TLS_BIND_SCOPE_ALL);
+                tlsAcceptor.getWifiBindScope() == TlsBindScope.PUBLIC_IPV6
+                        ? TlsBindScope.PUBLIC_IPV6 : TlsBindScope.ALL);
         if (!st.enabled) {
             OpalCastProtocol.WifiUpgradeReadyMsg err = new OpalCastProtocol.WifiUpgradeReadyMsg(
                     false, "", st.port, st.certFingerprint, "", "Failed to start Wi-Fi TLS listener");

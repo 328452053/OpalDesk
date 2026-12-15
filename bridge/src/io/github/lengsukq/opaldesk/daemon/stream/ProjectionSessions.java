@@ -71,10 +71,18 @@ final class ProjectionSessions {
         if (e.scope != null) e.scope.refreshAudioScope();
         e.session.syncAudioUids();
     }
-    boolean disconnect(long timeoutMillis){
-        Entry e=active.get();if(e==null)return true;
-        e.session.close();
-        if(!e.session.awaitDrained(timeoutMillis))return false;
-        active.compareAndSet(e,null);return true;
+    boolean disconnect(long timeoutMillis) {
+        Entry entry = active.get();
+        if (entry == null) return true;
+        try {
+            entry.session.close();
+            if (!entry.session.awaitDrained(timeoutMillis)) return false;
+        } catch (RuntimeException | LinkageError failure) {
+            // The owner can retry or deliver its own drain callback. Never free it on error.
+            System.err.println("OPALDESK_PROJECTION_DRAIN_FAILED " + failure);
+            return false;
+        }
+        active.compareAndSet(entry, null);
+        return true;
     }
 }

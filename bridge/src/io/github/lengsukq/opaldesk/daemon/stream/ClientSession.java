@@ -78,7 +78,15 @@ final class ClientSession {
             Consumer<byte[]> cb = this.onRelease;
             if (cb != null) {
                 this.onRelease = null;
-                cb.accept(this.payload);
+                release(cb, payload);
+            }
+        }
+
+        static void release(Consumer<byte[]> cb, byte[] payload) {
+            try {
+                cb.accept(payload);
+            } catch (RuntimeException | LinkageError failure) {
+                System.err.println("OPALDESK_FRAME_RELEASE_FAILED " + failure);
             }
         }
     }
@@ -100,6 +108,7 @@ final class ClientSession {
     private final ArrayDeque<QueuedFrame> videoQueue = new ArrayDeque<>();
     private final ArrayDeque<QueuedFrame> bulkQueue = new ArrayDeque<>();
     private int queuedVideoFrames = 0;
+    private long droppedVideoFrames; // queueLock
     private int queuedAudioFrames = 0;
     private int softVideoWatermark = SOFT_CONGESTION_VIDEO_FRAMES;
     private int hardVideoWatermark = MAX_QUEUED_VIDEO_FRAMES;
@@ -281,7 +290,7 @@ final class ClientSession {
 
     void enqueue(int type, int flags, long timestampUs, byte[] payload, int payloadLength, Consumer<byte[]> onRelease) {
         if (closed.get()) {
-            if (onRelease != null && payload != null) onRelease.accept(payload);
+            if (onRelease != null && payload != null) QueuedFrame.release(onRelease, payload);
             return;
         }
         QueuedFrame qf = new QueuedFrame(type, flags, timestampUs, payload, payloadLength, onRelease);
@@ -323,6 +332,7 @@ final class ClientSession {
                     return;
                 }
                 if (awaitingKeyFrame) {
+                    droppedVideoFrames++;
                     // Self-heal if an earlier congestion IDR was coalesced/cooled-down or dropped by HW encoder:
                     // periodically request a sync frame without further crushing ABR bitrate.
                     if (nowMs - lastKeyFrameRequestMs >= AWAITING_KEYFRAME_RETRY_MS) {
@@ -330,6 +340,7 @@ final class ClientSession {
                         triggerIdrRetry = true;
                     }
                 } else if (queuedVideoFrames >= hardVideoWatermark) {
+                    droppedVideoFrames++;
                     dropAllQueuedVideoLocked(true);
                     awaitingKeyFrame = true;
                     lastKeyFrameRequestMs = nowMs;
@@ -405,6 +416,7 @@ final class ClientSession {
             QueuedFrame item = it.next();
             if (item.isVideo && (!keepKeyFrames || !item.isKeyFrame)) {
                 it.remove();
+                droppedVideoFrames++;
                 queuedVideoFrames = Math.max(0, queuedVideoFrames - 1);
                 item.releaseBufferOnce();
             }
@@ -519,7 +531,11 @@ final class ClientSession {
     void close(String reason) {
         if (!closed.compareAndSet(false, true)) return;
         closeReason = (reason != null) ? reason : "";
+        long drops;
+        int pending;
         synchronized (queueLock) {
+            drops = droppedVideoFrames;
+            pending = queuedVideoFrames;
             for (QueuedFrame item : priorityQueue) {
                 item.releaseBufferOnce();
             }
@@ -540,13 +556,15 @@ final class ClientSession {
         this.udpMediaChannel = null;
         closeTransportQuietly(udp);
         closeTransportQuietly(transport);
+        System.out.println("OPALDESK_REMOTE_QUEUE_END sid=" + sessionId
+                + " dropped=" + drops + " pending=" + pending);
     }
 
     static void closeTransportQuietly(Closeable c) {
         if (c == null) return;
         try {
             c.close();
-        } catch (IOException ignored) {
+        } catch (IOException | RuntimeException ignored) {
             // Expected during concurrent shutdown / peer disconnect.
         }
     }

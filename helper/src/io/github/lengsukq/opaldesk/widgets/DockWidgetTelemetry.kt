@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.github.lengsukq.opaldesk.BridgeClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -240,6 +241,9 @@ private class WidgetReader(private val app: Context) {
             } else null,
             rx = if (net) optionalWidgetMetric { TrafficStats.getTotalRxBytes() } ?: -1L else -1L,
             tx = if (net) optionalWidgetMetric { TrafficStats.getTotalTxBytes() } ?: -1L else -1L,
+            hardware = if (WidgetMetric.HARDWARE in metrics) {
+                HardwareReading.decode(BridgeClient.fetchDeviceHardwareJson())
+            } else HardwareReading(),
         )
     }
 }

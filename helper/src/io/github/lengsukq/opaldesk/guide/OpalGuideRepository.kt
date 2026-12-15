@@ -184,8 +184,8 @@ object OpalGuidePolicy {
                     OpalGuideItem(
                         badge = "触控注入",
                         accent = "amber",
-                        title = "如遇个别机型点击无响应",
-                        body = "部分 ROM 限制系统输入注入时，可在主控制台「设置 → 引擎配置」中将输入后端切换为「/dev/uhid 内核通道」，立即恢复多点触控与键鼠响应。",
+                        title = "如遇点击无响应",
+                        body = "请确认引擎已连接并优先使用自动输入模式。仅当系统允许访问 /dev/uhid 时，UHID 通道才可用；若仍无响应，请提交诊断日志。",
                         action = ACTION_OPEN_CONSOLE,
                         actionLabel = "引擎设置",
                     ),

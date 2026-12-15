@@ -16,7 +16,6 @@ import {
   TYPE_WINDOW_ACTION,
 } from './protocol.js';
 import {
-  clearStandaloneHistory,
   getStandalonePinPref,
   loadStandaloneHistory,
   MAX_STANDALONE_WINDOWS,
@@ -25,9 +24,6 @@ import {
   updateStandalonePinPref,
 } from './standalone_history.js';
 import {
-  STORAGE_STANDALONE_PREFS,
-  MIN_WIN_WIDTH,
-  MIN_WIN_HEIGHT,
   POPOUT_ASPECT_PRESETS,
   createStandalonePrefsStore,
   resolvePopoutLaunchGeometry,
@@ -53,12 +49,19 @@ import {
   renderLobbyHistoryBarView,
 } from './standalone_launcher_view.js';
 import { t } from './i18n.js';
-import { resolveWorkspaceHistoryTarget, historyMatchesDevice, captureWorkspaceFocus, restoreWorkspaceFocus } from './workspace_ui.js';
+import {
+  resolveWorkspaceHistoryTarget,
+  historyMatchesDevice,
+  captureWorkspaceFocus,
+  restoreWorkspaceFocus,
+} from './workspace_ui.js';
+import { StandaloneEvents } from './standalone_events.js';
 
 const $ = (id) => document.getElementById(id);
 
-export class OpalStandaloneController {
+export class OpalStandaloneController extends StandaloneEvents {
   constructor(app) {
+    super();
     this.app = app;
     this.desktop = app.desktop;
     this.prefsStore = createStandalonePrefsStore();
@@ -75,6 +78,7 @@ export class OpalStandaloneController {
     this.lobbyCatalogApps = [];
     this.lobbyCatalogWs = null;
     this.lobbyCatalogTimeout = null;
+    this.lobbyCatalogPing = null;
 
     this.pendingReloadRequest = null;
     this.currentWindowPinned = false;
@@ -89,103 +93,6 @@ export class OpalStandaloneController {
       : isUsb ? `usb:${this.app.selectedAdbSerial || 'default'}` : `${host}:${port}`;
     await this.refreshActiveWindows();
     return this.activeWindows.every(w => w.deviceKey === key);
-  }
-
-  bindEvents() {
-    $('closeAllStandaloneBtn')?.addEventListener('click', () => this.closeAllWindows());
-    $('clearStandaloneHistoryBtn')?.addEventListener('click', () => {
-      this.historyEntries = clearStandaloneHistory();
-      this.renderLobbyHistoryBar();
-      this.renderInCastHistoryStrip();
-      this.app.showToast(t('standalone.historyClearedToast'));
-    });
-
-    $('appsSortToggleBtn')?.addEventListener('click', () => {
-      this.inCastSortMode = this.inCastSortMode === 'recent' ? 'name' : 'recent';
-      if ($('appsSortToggleBtn')) {
-        $('appsSortToggleBtn').textContent = this.inCastSortMode === 'recent' ? t('standalone.sortRecent') : t('standalone.sortName');
-      }
-      this.renderInCastAppList();
-    });
-
-    // Lobby remote app picker modal
-    $('closeLobbyAppsModalBtn')?.addEventListener('click', () => this.closeLobbyAppPicker());
-    $('lobbyAppsSortBtn')?.addEventListener('click', () => {
-      this.lobbySortMode = this.lobbySortMode === 'recent' ? 'name' : 'recent';
-      if ($('lobbyAppsSortBtn')) {
-        $('lobbyAppsSortBtn').textContent = this.lobbySortMode === 'recent' ? t('standalone.sortRecent') : t('standalone.sortName');
-      }
-      this.renderLobbyAppPickerList();
-    });
-    $('lobbyAppSearchInput')?.addEventListener('input', () => this.renderLobbyAppPickerList());
-    $('lobbyAppsModalOverlay')?.addEventListener('click', (e) => {
-      if (e.target === $('lobbyAppsModalOverlay')) this.closeLobbyAppPicker();
-    });
-
-    // Secondary reload confirmation modal
-    $('reloadConfirmBtn')?.addEventListener('click', () => this.resolveReloadModal('reload'));
-    $('reloadFocusBtn')?.addEventListener('click', () => this.resolveReloadModal('focus'));
-    $('reloadCancelBtn')?.addEventListener('click', () => this.resolveReloadModal('cancel'));
-    $('reloadStandaloneModalOverlay')?.addEventListener('click', (e) => {
-      if (e.target === $('reloadStandaloneModalOverlay')) this.resolveReloadModal('cancel');
-    });
-
-    // Current window always-on-top toggle button
-    $('tbPinBtn')?.addEventListener('click', () => {
-      this.toggleCurrentWindowAlwaysOnTop();
-      this.app.bumpToolbarVisibility();
-      this.app.input.focusIme();
-    });
-
-    // Standalone popout preference controls (favorite, preset, compat mode, DPI)
-    $('tbPopoutFavoriteBtn')?.addEventListener('click', () => {
-      this.toggleCurrentStandaloneFavorite();
-      this.app.bumpToolbarVisibility();
-      this.app.input.focusIme();
-    });
-    $('tbPopoutPresetSelect')?.addEventListener('change', (e) => {
-      void this.applyCurrentStandalonePreset(e.target.value);
-      this.app.bumpToolbarVisibility();
-      this.app.input.focusIme();
-    });
-    $('tbPopoutCompatBtn')?.addEventListener('click', () => {
-      void this.toggleCurrentStandaloneCompat();
-      this.app.bumpToolbarVisibility();
-      this.app.input.focusIme();
-    });
-    $('tbPopoutDpiSelect')?.addEventListener('change', (e) => {
-      void this.applyCurrentStandaloneDpi(Number(e.target.value) || 0);
-      this.app.bumpToolbarVisibility();
-      this.app.input.focusIme();
-    });
-
-    // Remember user-resized standalone window geometry automatically
-    window.addEventListener('resize', () => {
-      if (this.app.sessionRole !== SESSION_ROLE_STANDALONE_APP || !this.app.standaloneAppPkg) return;
-      clearTimeout(this.windowSizeSaveTimer);
-      this.windowSizeSaveTimer = setTimeout(() => {
-        const w = Math.round(window.outerWidth || window.innerWidth || 0);
-        const h = Math.round(window.outerHeight || window.innerHeight || 0);
-        if (w >= MIN_WIN_WIDTH && h >= MIN_WIN_HEIGHT) {
-          this.prefsStore.updatePref(this.app.standaloneDeviceKey, this.getCurrentStandaloneAppKey(), {
-            customWidth: w,
-            customHeight: h,
-          });
-        }
-      }, 650);
-    });
-
-    // Cross-window localStorage sync (when standalone window updates pin/favorite/prefs or history)
-    window.addEventListener('storage', (ev) => {
-      if (ev.key === 'opaldesk-standalone-history-v1' || ev.key === STORAGE_STANDALONE_PREFS) {
-        this.historyEntries = loadStandaloneHistory();
-        this.renderLobbyHistoryBar();
-        this.renderInCastHistoryStrip();
-        if (!$('appsPopover')?.hidden) this.renderInCastAppList();
-        if (!$('lobbyAppsModalOverlay')?.hidden) this.renderLobbyAppPickerList();
-        this.syncStandaloneToolbarPrefsUi();
-      }
-    });
   }
 
   getCurrentStandaloneAppKey() {
@@ -733,7 +640,9 @@ export class OpalStandaloneController {
 
   async openLobbyAppPicker(target) {
     this.closeLobbyCatalogSocket();
-    this.lobbyCatalogTarget = { ...target };
+    // Each open gets its own identity, including a reopen of the same device.
+    const request = { ...target };
+    this.lobbyCatalogTarget = request;
     this.lobbyCatalogApps = [];
 
     if ($('lobbyAppsModalTitle')) {
@@ -747,20 +656,22 @@ export class OpalStandaloneController {
     }
     if ($('lobbyAppsModalOverlay')) $('lobbyAppsModalOverlay').hidden = false;
 
-    await this.refreshActiveWindows();
-    this.renderLobbyPickerHistoryStrip();
-
     try {
-      const resolved = await resolveAppCatalogWsUrl(this, target);
+      await this.refreshActiveWindows();
+      if (this.lobbyCatalogTarget !== request) return;
+      this.renderLobbyPickerHistoryStrip();
+      const resolved = await resolveAppCatalogWsUrl(this, request);
+      if (this.lobbyCatalogTarget !== request) return;
       if (!resolved) {
         this.closeLobbyAppPicker();
         return;
       }
       const authToken = resolved.isUsb
         ? ''
-        : (this.desktop.enabled && this.desktop.getTrustedToken(this.lobbyCatalogTarget?.certFingerprint)) || '';
+        : (this.desktop.enabled && this.desktop.getTrustedToken(request.certFingerprint)) || '';
       fetchAppCatalogOverWs(this, resolved.wsUrl, resolved.isUsb, authToken);
     } catch (err) {
+      if (this.lobbyCatalogTarget !== request) return;
       if ($('lobbyAppsStatusText')) {
         $('lobbyAppsStatusText').textContent = t('standalone.modalStatusFetchFail', { error: err?.message || err });
       }
@@ -821,6 +732,8 @@ export class OpalStandaloneController {
   }
 
   closeLobbyCatalogSocket() {
+    clearInterval(this.lobbyCatalogPing);
+    this.lobbyCatalogPing = null;
     clearTimeout(this.lobbyCatalogTimeout);
     this.lobbyCatalogTimeout = null;
     if (this.lobbyCatalogWs) {
@@ -834,6 +747,7 @@ export class OpalStandaloneController {
   }
 
   closeLobbyAppPicker() {
+    this.lobbyCatalogTarget = null;
     this.closeLobbyCatalogSocket();
     if ($('lobbyAppsModalOverlay')) $('lobbyAppsModalOverlay').hidden = true;
   }

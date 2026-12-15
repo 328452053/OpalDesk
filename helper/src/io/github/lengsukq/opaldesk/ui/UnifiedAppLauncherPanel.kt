@@ -26,7 +26,6 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.compositor.AppCatalogRepository
+import io.github.lengsukq.opaldesk.compositor.rememberCatalogAppIcon
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.protocol.AppProfileKey
 import java.text.Collator
@@ -325,14 +325,7 @@ fun UnifiedAppLauncherPanel(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     items(sortedItems, key = { it.appKey }, contentType = { "app_tile" }) { app ->
-                        var icon by remember(app.appKey) {
-                            mutableStateOf(AppCatalogRepository.getCachedIcon(app.pkg, app.userId))
-                        }
-                        LaunchedEffect(app.appKey) {
-                            if (icon == null) {
-                                icon = AppCatalogRepository.loadAppIconAsync(ctx, app.pkg, app.userId, app.profileType)
-                            }
-                        }
+                        val icon = rememberCatalogAppIcon(app.pkg, app.userId, app.profileType)
                         val highlighted = app.isPinnedDesktop || app.isPinnedDock
                         val tileBg = if (highlighted) OpalPalette.ChipFill else Color.Transparent
                         val dragController = LocalSpotlightDrag.current

@@ -7,24 +7,19 @@ import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 
-import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil;
+import io.github.lengsukq.opaldesk.daemon.util.Cleanup;
 import io.github.lengsukq.opaldesk.daemon.compositor.CompositorEngine;
 import io.github.lengsukq.opaldesk.daemon.compositor.WindowSession;
 import io.github.lengsukq.opaldesk.daemon.input.ImmsDumpInspector;
 import io.github.lengsukq.opaldesk.daemon.input.InputBindingEngine;
-import io.github.lengsukq.opaldesk.daemon.input.InputBindingRule;
-import io.github.lengsukq.opaldesk.daemon.input.MouseRoutingPolicy;
 import io.github.lengsukq.opaldesk.daemon.input.PerDisplayInputRouter;
-import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
+import io.github.lengsukq.opaldesk.daemon.input.InputContract;
 import io.github.lengsukq.opaldesk.daemon.platform.AndroidDisplayDriver;
 import io.github.lengsukq.opaldesk.daemon.platform.AndroidServices;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -41,25 +36,25 @@ import java.util.function.Predicate;
  */
 final class OpalCastInputAdapter {
     private static final long[] STANDALONE_IME_PROBE_DELAYS_MS = new long[]{140L, 340L, 600L};
-    private static final long[] STANDALONE_BACK_EXIT_DELAYS_MS = new long[]{260L, 580L};
+    static final long[] STANDALONE_BACK_EXIT_DELAYS_MS = new long[]{260L, 580L};
 
-    private final AndroidServices services;
-    private final CompositorEngine compositor;
-    private final AndroidDisplayDriver displayDriver;
-    private final PerDisplayInputRouter inputRouter;
+    final AndroidServices services;
+    final CompositorEngine compositor;
+    final AndroidDisplayDriver displayDriver;
+    final PerDisplayInputRouter inputRouter;
     private final InputBindingEngine inputBindingEngine;
-    private final RemoteStreamServer server;
-    private final RemoteMediaDevicesCoordinator mediaDevices;
-    private final Map<Integer, OpalCastCompositorBridge.ActiveRemoteSession> sessions;
-    private final IntSupplier desktopSessionIdSupplier;
+    final RemoteStreamServer server;
+    final RemoteMediaDevicesCoordinator mediaDevices;
+    final Map<Integer, ActiveRemoteSession> sessions;
+    final IntSupplier desktopSessionIdSupplier;
     private final BooleanSupplier localHostTextFieldFocusedSupplier;
     private final BooleanSupplier bridgeImeActiveSupplier;
-    private final ExecutorService worker;
-    private final ScheduledExecutorService probeScheduler;
-    private final Consumer<OpalCastCompositorBridge.ActiveRemoteSession> pushDeviceState;
-    private final Runnable notifyRemoteStateChanged;
-    private final BiConsumer<OpalCastCompositorBridge.ActiveRemoteSession, Integer> switchDesktopDisplayMode;
-    private final Predicate<String> helperInputActionDispatcher;
+    final ExecutorService worker;
+    final ScheduledExecutorService probeScheduler;
+    final Consumer<ActiveRemoteSession> pushDeviceState;
+    final Runnable notifyRemoteStateChanged;
+    final BiConsumer<ActiveRemoteSession, Integer> switchDesktopDisplayMode;
+    final Predicate<String> helperInputActionDispatcher;
 
     OpalCastInputAdapter(
             AndroidServices services,
@@ -69,14 +64,14 @@ final class OpalCastInputAdapter {
             InputBindingEngine inputBindingEngine,
             RemoteStreamServer server,
             RemoteMediaDevicesCoordinator mediaDevices,
-            Map<Integer, OpalCastCompositorBridge.ActiveRemoteSession> sessions,
+            Map<Integer, ActiveRemoteSession> sessions,
             IntSupplier desktopSessionIdSupplier,
             BooleanSupplier localHostTextFieldFocusedSupplier,
             BooleanSupplier bridgeImeActiveSupplier,
             ExecutorService worker,
-            Consumer<OpalCastCompositorBridge.ActiveRemoteSession> pushDeviceState,
+            Consumer<ActiveRemoteSession> pushDeviceState,
             Runnable notifyRemoteStateChanged,
-            BiConsumer<OpalCastCompositorBridge.ActiveRemoteSession, Integer> switchDesktopDisplayMode,
+            BiConsumer<ActiveRemoteSession, Integer> switchDesktopDisplayMode,
             Predicate<String> helperInputActionDispatcher) {
         this.services = services;
         this.compositor = compositor;
@@ -101,7 +96,7 @@ final class OpalCastInputAdapter {
         this.helperInputActionDispatcher = helperInputActionDispatcher != null ? helperInputActionDispatcher : action -> false;
     }
 
-    private void cancelProtocolMouseLocked(OpalCastCompositorBridge.ActiveRemoteSession s) {
+    void cancelProtocolMouseLocked(ActiveRemoteSession s) {
         if (s.mouseOwner == 0) return;
         if (s.directMouseHit != null) {
             inputRouter.cancelDirectRemotePrimary(s.directMouseHit, s.mouseDownTimeMs);
@@ -111,7 +106,7 @@ final class OpalCastInputAdapter {
         long now = SystemClock.uptimeMillis();
         MotionEvent.PointerProperties prop = new MotionEvent.PointerProperties();
         prop.id = 0;
-        boolean touchSwipe = s.mouseButtons == BridgeProtocol.TRACKPAD_TOUCH_SWIPE;
+        boolean touchSwipe = s.mouseButtons == InputContract.TRACKPAD_TOUCH_SWIPE;
         prop.toolType = touchSwipe ? MotionEvent.TOOL_TYPE_FINGER : MotionEvent.TOOL_TYPE_MOUSE;
         MotionEvent.PointerCoords coord = new MotionEvent.PointerCoords();
         coord.x = s.lastMouseX;
@@ -131,7 +126,7 @@ final class OpalCastInputAdapter {
         }
     }
 
-    private void injectHeldKey(OpalCastCompositorBridge.HeldKeyTarget held, int action, int metaState, int repeatCount) {
+    private void injectHeldKey(HeldKeyTarget held, int action, int metaState, int repeatCount) {
         if (held.windowId > 0 && compositor != null) {
             WindowSession original = compositor.getWindowSnapshot(held.windowId);
             if (!held.matchesWindow(original)) return;
@@ -156,7 +151,7 @@ final class OpalCastInputAdapter {
     private boolean routeBridgeImeEvent(int imeDisplayId, String pkg, boolean show, int hostType) {
         String cleanPkg = (pkg != null) ? pkg.trim() : "";
         if (imeDisplayId > 0) {
-            for (OpalCastCompositorBridge.ActiveRemoteSession s : sessions.values()) {
+            for (ActiveRemoteSession s : sessions.values()) {
                 if (s != null && !s.closed && s.standalone && s.displayId == imeDisplayId) {
                     server.sendImeRequest(s.sessionId, show, hostType);
                     return true;
@@ -165,7 +160,7 @@ final class OpalCastInputAdapter {
         } else if (!cleanPkg.isEmpty()) {
             // Android IMMS can transiently report imeDisplayId=0 during onShowInputRequested;
             // fall back to matching active standalone or focused/live desktop window package.
-            for (OpalCastCompositorBridge.ActiveRemoteSession s : sessions.values()) {
+            for (ActiveRemoteSession s : sessions.values()) {
                 if (s != null && !s.closed && s.standalone && cleanPkg.equals(s.appPackage)) {
                     server.sendImeRequest(s.sessionId, show, hostType);
                     return true;
@@ -173,7 +168,7 @@ final class OpalCastInputAdapter {
             }
         }
         int deskSid = desktopSessionIdSupplier.getAsInt();
-        OpalCastCompositorBridge.ActiveRemoteSession desk = (deskSid > 0) ? sessions.get(deskSid) : null;
+        ActiveRemoteSession desk = (deskSid > 0) ? sessions.get(deskSid) : null;
         if (desk != null && !desk.closed) {
             if (desk.isMirror()) {
                 // Mirror mode shares Display 0: route to remote IME only when Display 0 is blacked out
@@ -210,7 +205,7 @@ final class OpalCastInputAdapter {
         return false;
     }
 
-    private void scheduleStandaloneImeProbe(OpalCastCompositorBridge.ActiveRemoteSession s, long tapDownMs) {
+    private void scheduleStandaloneImeProbe(ActiveRemoteSession s, long tapDownMs) {
         if (s == null || !s.standalone || s.closed || s.displayId <= 0 || bridgeImeActiveSupplier.getAsBoolean()) return;
         final long gen = s.imeProbeGen.incrementAndGet();
         final int targetDisplayId = s.displayId;
@@ -227,7 +222,7 @@ final class OpalCastInputAdapter {
     }
 
     private void runStandaloneImeProbeOnce(
-            OpalCastCompositorBridge.ActiveRemoteSession s, long gen, int targetDisplayId, long tapDownMs) {
+            ActiveRemoteSession s, long gen, int targetDisplayId, long tapDownMs) {
         if (s.closed || s.imeProbeGen.get() != gen || s.displayId != targetDisplayId
                 || bridgeImeActiveSupplier.getAsBoolean()) {
             return;
@@ -256,137 +251,17 @@ final class OpalCastInputAdapter {
 
     boolean injectHostTrackpadEvent(
             int action, float x, float y, float hScroll, float vScroll, int buttonState, int expectedDisplayId, long airToken) {
-        int sid = desktopSessionIdSupplier.getAsInt();
-        OpalCastCompositorBridge.ActiveRemoteSession s = (sid > 0) ? sessions.get(sid) : null;
-        if (s == null) return false;
-        synchronized (s.inputStateLock) {
-            if (airToken != 0L || expectedDisplayId > 0) {
-                var geometry = s.readInputGeometry();
-                if (airToken <= 0L || expectedDisplayId <= 0 || s.closed || s.isMirror()
-                        || s.displayId != expectedDisplayId || geometry == null
-                        || !s.isInputGeometryCurrent(geometry)
-                        || geometry.displayId != expectedDisplayId
-                        || desktopSessionIdSupplier.getAsInt() != sid) return false;
-            }
-            return injectHostTrackpadLocked(s, action, x, y, hScroll, vScroll, buttonState, airToken);
-        }
+        return HostTrackpadInjection.injectHostTrackpadEvent(this, action, x, y, hScroll, vScroll, buttonState,
+                expectedDisplayId, airToken);
     }
 
-    private boolean injectHostTrackpadLocked(OpalCastCompositorBridge.ActiveRemoteSession s,
+    boolean injectHostTrackpadLocked(ActiveRemoteSession s,
             int action, float x, float y, float hScroll, float vScroll, int buttonState, long airToken) {
-        var geometry = s.readInputGeometry();
-        if (geometry == null || !Float.isFinite(x) || !Float.isFinite(y)) return false;
-        int masked = action & MotionEvent.ACTION_MASK;
-        final int owner = airToken != 0L ? 3 : 2;
-        boolean requestedSwipe = buttonState == BridgeProtocol.TRACKPAD_TOUCH_SWIPE;
-        if (requestedSwipe && (owner != 3 || (masked != MotionEvent.ACTION_DOWN && masked != MotionEvent.ACTION_MOVE
-                && masked != MotionEvent.ACTION_UP && masked != MotionEvent.ACTION_CANCEL))) return false;
-        if (s.mouseOwner != 0 && s.mouseOwner != owner) return false;
-        if (owner == 3 && s.mouseOwner == 3 && s.airMouseOwnerToken != airToken) return false;
-        if (owner == 3 && s.mouseOwner == 3 && requestedSwipe != (s.mouseButtons == BridgeProtocol.TRACKPAD_TOUCH_SWIPE)) return false;
-        if ((masked == MotionEvent.ACTION_MOVE || masked == MotionEvent.ACTION_UP
-                || masked == MotionEvent.ACTION_CANCEL) && s.mouseOwner != owner) return false;
-        if (s.mouseOwner == owner && (masked == MotionEvent.ACTION_CANCEL
-                || !PointerState.matchesMouseTarget(s, geometry))) {
-            if (s.mouseTargetDisplayId == geometry.displayId
-                    && java.util.Objects.equals(s.mouseTargetUniqueId, geometry.uniqueId)) cancelProtocolMouseLocked(s);
-            else clearMouseState(s);
-            return masked == MotionEvent.ACTION_CANCEL;
-        }
-        float cx = geometry.mapX(x);
-        float cy = geometry.mapY(y);
-        long now = SystemClock.uptimeMillis();
-        if (action == MotionEvent.ACTION_DOWN) {
-            if (s.mouseOwner != 0) return false;
-            if (requestedSwipe && !s.activeTouchPointers.isEmpty()) return false;
-            s.mouseOwner = owner;
-            s.airMouseOwnerToken = airToken;
-            s.mouseButtons = buttonState != 0 ? buttonState : MotionEvent.BUTTON_PRIMARY;
-            s.mouseDownTimeMs = now;
-            s.mouseTargetDisplayId = geometry.displayId;
-            s.mouseTargetUniqueId = geometry.uniqueId;
-            s.mouseTargetWidth = geometry.targetWidth;
-            s.mouseTargetHeight = geometry.targetHeight;
-        }
-        if (s.mouseOwner == owner) {
-            s.lastMouseX = cx;
-            s.lastMouseY = cy;
-        }
-        boolean isScroll = (masked == MotionEvent.ACTION_SCROLL);
-        boolean isHover = (masked == MotionEvent.ACTION_HOVER_MOVE || masked == MotionEvent.ACTION_HOVER_EXIT);
-        boolean touchSwipe = owner == 3 && s.mouseButtons == BridgeProtocol.TRACKPAD_TOUCH_SWIPE;
-
-        MotionEvent.PointerProperties[] props = new MotionEvent.PointerProperties[]{new MotionEvent.PointerProperties()};
-        props[0].id = 0;
-        props[0].toolType = touchSwipe ? MotionEvent.TOOL_TYPE_FINGER : MotionEvent.TOOL_TYPE_MOUSE;
-
-        if (isScroll && !inputRouter.isUsingUhid()) {
-            MotionEvent.PointerCoords hoverCoord = new MotionEvent.PointerCoords();
-            hoverCoord.x = cx;
-            hoverCoord.y = cy;
-            hoverCoord.pressure = 0f;
-            hoverCoord.size = 0f;
-            MotionEvent hoverPrime = MotionEvent.obtain(
-                    now, now, MotionEvent.ACTION_HOVER_MOVE,
-                    1, props, new MotionEvent.PointerCoords[]{hoverCoord},
-                    0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0);
-            try {
-                inputRouter.injectRawEventToDisplay(hoverPrime, geometry.displayId, geometry.uniqueId, geometry.targetWidth, geometry.targetHeight);
-            } finally {
-                hoverPrime.recycle();
-            }
-        }
-
-        MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[]{new MotionEvent.PointerCoords()};
-        coords[0].x = cx;
-        coords[0].y = cy;
-        coords[0].pressure = (isHover || isScroll || masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL) ? 0f : 1f;
-        coords[0].size = 0f;
-        if (isScroll) {
-            coords[0].setAxisValue(MotionEvent.AXIS_HSCROLL, hScroll);
-            coords[0].setAxisValue(MotionEvent.AXIS_VSCROLL, vScroll);
-        }
-
-        long downTime = (isHover || isScroll || s.mouseDownTimeMs <= 0L) ? now : s.mouseDownTimeMs;
-        int effButtons = (touchSwipe || isHover || isScroll || masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL) ? 0 : s.mouseButtons;
-        MotionEvent ev = MotionEvent.obtain(
-                downTime, now, action, 1, props, coords,
-                0, effButtons, 1f, 1f, 0, 0, touchSwipe ? InputDevice.SOURCE_TOUCHSCREEN : InputDevice.SOURCE_MOUSE, 0);
-        try {
-            int nativeButton = touchSwipe ? 0 : MouseRoutingPolicy.nativeContactButton(s.mouseButtons);
-            boolean nativeEdgeAccepted = false;
-            if (nativeButton != 0 && !inputRouter.isUsingUhid()) {
-                if (masked == MotionEvent.ACTION_DOWN) {
-                    inputRouter.injectNativeMouseSupplement(ev, geometry.displayId, geometry.uniqueId, geometry.targetWidth,
-                            geometry.targetHeight, MotionEvent.ACTION_HOVER_MOVE, 0, 0);
-                } else if (masked == MotionEvent.ACTION_UP) {
-                    nativeEdgeAccepted = inputRouter.injectNativeMouseSupplement(ev, geometry.displayId, geometry.uniqueId, geometry.targetWidth,
-                            geometry.targetHeight, MotionEvent.ACTION_BUTTON_RELEASE, nativeButton, 0);
-                }
-            }
-            boolean accepted = inputRouter.injectRawEventToDisplay(ev, geometry.displayId, geometry.uniqueId, geometry.targetWidth, geometry.targetHeight);
-            if (accepted && nativeButton != 0 && !inputRouter.isUsingUhid()) {
-                if (masked == MotionEvent.ACTION_DOWN) {
-                    nativeEdgeAccepted = inputRouter.injectNativeMouseSupplement(ev, geometry.displayId, geometry.uniqueId, geometry.targetWidth,
-                            geometry.targetHeight, MotionEvent.ACTION_BUTTON_PRESS, nativeButton, effButtons);
-                } else if (masked == MotionEvent.ACTION_UP) {
-                    inputRouter.injectNativeMouseSupplement(ev, geometry.displayId, geometry.uniqueId, geometry.targetWidth,
-                            geometry.targetHeight, MotionEvent.ACTION_HOVER_MOVE, 0, 0);
-                }
-            }
-            if (!touchSwipe && (masked == MotionEvent.ACTION_DOWN || masked == MotionEvent.ACTION_UP)) {
-                inputRouter.logRemoteMouseEdge(geometry.displayId, masked, downTime, accepted, nativeEdgeAccepted);
-            }
-            if (!accepted && masked == MotionEvent.ACTION_DOWN) clearMouseState(s);
-            if (!accepted && masked == MotionEvent.ACTION_UP) cancelProtocolMouseLocked(s);
-            return accepted;
-        } finally {
-            ev.recycle();
-            if (masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL) clearMouseState(s);
-        }
+        return HostTrackpadInjection.injectHostTrackpadLocked(this, s, action, x, y, hScroll, vScroll, buttonState,
+                airToken);
     }
 
-    private static void clearMouseState(OpalCastCompositorBridge.ActiveRemoteSession s) {
+    static void clearMouseState(ActiveRemoteSession s) {
         s.mouseOwner = 0;
         s.directMouseHit = null;
         s.directMouseCancelled = false;
@@ -396,14 +271,14 @@ final class OpalCastInputAdapter {
         s.mouseTargetDisplayId = -1;
     }
 
-    void handleMouseEvent(OpalCastCompositorBridge.ActiveRemoteSession s, OpalCastProtocol.MouseEventMsg msg) {
+    void handleMouseEvent(ActiveRemoteSession s, OpalCastProtocol.MouseEventMsg msg) {
         if (s == null || s.closed || s.companion || msg == null) return;
         synchronized (s.inputStateLock) {
             handleMouseEventLocked(s, msg);
         }
     }
 
-    private void handleMouseEventLocked(OpalCastCompositorBridge.ActiveRemoteSession s, OpalCastProtocol.MouseEventMsg msg) {
+    private void handleMouseEventLocked(ActiveRemoteSession s, OpalCastProtocol.MouseEventMsg msg) {
         io.github.lengsukq.opaldesk.input.DisplayGeometrySnapshot geometry = s.readInputGeometry();
         if (geometry == null) return;
         if (s.mouseOwner == 2 || s.mouseOwner == 3 || !Float.isFinite(msg.x) || !Float.isFinite(msg.y)) return;
@@ -567,20 +442,20 @@ final class OpalCastInputAdapter {
         }
     }
 
-    void handleTouchEvent(OpalCastCompositorBridge.ActiveRemoteSession s, OpalCastProtocol.TouchEventMsg msg) {
+    void handleTouchEvent(ActiveRemoteSession s, OpalCastProtocol.TouchEventMsg msg) {
         if (s == null || s.closed || s.companion || msg == null) return;
         synchronized (s.inputStateLock) {
             handleTouchEventLocked(s, msg);
         }
     }
 
-    private void handleTouchEventLocked(OpalCastCompositorBridge.ActiveRemoteSession s, OpalCastProtocol.TouchEventMsg msg) {
+    private void handleTouchEventLocked(ActiveRemoteSession s, OpalCastProtocol.TouchEventMsg msg) {
         if (s.directMouseHit != null && msg.action == OpalCastProtocol.TOUCH_DOWN) {
             inputRouter.cancelDirectRemotePrimary(s.directMouseHit, s.mouseDownTimeMs);
             s.directMouseCancelled = true;
         }
         // A token-owned phone swipe is a real touchscreen gesture, not a second mouse.
-        if (s.mouseOwner == 3 && s.mouseButtons == BridgeProtocol.TRACKPAD_TOUCH_SWIPE) return;
+        if (s.mouseOwner == 3 && s.mouseButtons == InputContract.TRACKPAD_TOUCH_SWIPE) return;
         io.github.lengsukq.opaldesk.input.DisplayGeometrySnapshot geometry = s.readInputGeometry();
         if (geometry == null) return;
         // Never pass a continuation from a rejected pointer transition to the backend.
@@ -646,148 +521,21 @@ final class OpalCastInputAdapter {
         }
     }
 
-    // Only button edges allocate this plan. Movement stays on the existing session hot path.
-    static final class ButtonEdge {
-        final int changed, next, motionAction;
-        private ButtonEdge(int changed, int next, int motionAction) {
-            this.changed = changed;
-            this.next = next;
-            this.motionAction = motionAction;
-        }
-        boolean isChord() { return motionAction == MotionEvent.ACTION_MOVE; }
-        static ButtonEdge of(int held, int reported, int actionButton, boolean down) {
-            int changed = actionButton;
-            // Reports describe one edge. Never adopt unrelated or intercepted buttons from the wire mask.
-            if (Integer.bitCount(changed) != 1) return null;
-            int next = down ? held | changed : held & ~changed;
-            if (next == held) return null;
-            return new ButtonEdge(changed, next, held == 0 ? MotionEvent.ACTION_DOWN :
-                    next == 0 ? MotionEvent.ACTION_UP : MotionEvent.ACTION_MOVE);
-        }
-    }
-
-    // Isolate bookkeeping from platform event construction so these transitions run on a plain JVM.
-    static final class PointerState {
-        static boolean matchesMouseTarget(OpalCastCompositorBridge.ActiveRemoteSession s,
-                io.github.lengsukq.opaldesk.input.DisplayGeometrySnapshot geometry) {
-            return geometry != null && s.mouseTargetDisplayId == geometry.displayId
-                    && java.util.Objects.equals(s.mouseTargetUniqueId, geometry.uniqueId)
-                    && s.mouseTargetWidth == geometry.targetWidth && s.mouseTargetHeight == geometry.targetHeight;
-        }
-        static int routedMouseButtons(int action, int buttons, boolean uhid) {
-            return uhid && action == MotionEvent.ACTION_MOVE && (buttons & MotionEvent.BUTTON_PRIMARY) != 0
-                    ? MotionEvent.BUTTON_PRIMARY : buttons;
-        }
-
-        // All topology checks run under the existing session lock. Compare IDs rather
-        // than array order: clients can send the same fingers in a different order.
-        static boolean matchesTouchContacts(OpalCastCompositorBridge.ActiveRemoteSession s, OpalCastProtocol.TouchEventMsg msg) {
-            int n = msg.pointers.length, active = s.activeTouchPointers.size();
-            if (n < 1 || n > 10 || s.touchCancelPending) return false;
-            int added = -1;
-            switch (msg.action) {
-                case OpalCastProtocol.TOUCH_DOWN: return n == 1 && active == 0;
-                case OpalCastProtocol.TOUCH_UP: if (n != 1 || active != 1) return false; break;
-                case OpalCastProtocol.TOUCH_MOVE: if (active != n) return false; break;
-                case OpalCastProtocol.TOUCH_POINTER_DOWN:
-                    if (active == 0 || n != active + 1 || msg.actionIndex < 0 || msg.actionIndex >= n) return false;
-                    added = msg.actionIndex; break;
-                case OpalCastProtocol.TOUCH_POINTER_UP:
-                    if (n < 2 || n != active || msg.actionIndex < 0 || msg.actionIndex >= n) return false;
-                    break;
-                default: return false;
-            }
-            long seen = 0;
-            for (int i = 0; i < n; i++) {
-                int id = msg.pointers[i].pointerId;
-                if ((i != added) != s.activeTouchPointers.containsKey(id)) return false;
-                long bit = 1L << id;
-                if ((seen & bit) != 0) {
-                    // Non-dense wire IDs may hash to the same bit; compare them exactly.
-                    for (int j = 0; j < i; j++) if (msg.pointers[j].pointerId == id) return false;
-                }
-                seen |= bit;
-            }
-            return true;
-        }
-
-        static boolean recoveryBoundary(int action) {
-            return action == OpalCastProtocol.TOUCH_DOWN || action == OpalCastProtocol.TOUCH_UP
-                    || action == OpalCastProtocol.TOUCH_CANCEL;
-        }
-
-        static boolean resumeAfterCancellation(OpalCastCompositorBridge.ActiveRemoteSession s, int action,
-                io.github.lengsukq.opaldesk.input.DisplayGeometrySnapshot geometry, BooleanSupplier send) {
-            if (!recoveryBoundary(action) || geometry.displayId != s.touchTargetDisplayId
-                    || !java.util.Objects.equals(geometry.uniqueId, s.touchTargetUniqueId)) return false;
-            return cancelOwnedTouch(s, send, false) && action == OpalCastProtocol.TOUCH_DOWN;
-        }
-
-        static void recordPoint(OpalCastCompositorBridge.ActiveRemoteSession s, OpalCastProtocol.TouchEventMsg msg,
-                int i, float x, float y) {
-            if (msg.action != OpalCastProtocol.TOUCH_POINTER_UP || i != msg.actionIndex) {
-                s.activeTouchPointers.put(msg.pointers[i].pointerId, new float[]{x, y});
-            }
-        }
-
-        static boolean cancelOwnedTouch(OpalCastCompositorBridge.ActiveRemoteSession s, BooleanSupplier send, boolean teardown) {
-            boolean accepted = s.activeTouchPointers.isEmpty();
-            try {
-                if (!accepted) accepted = send.getAsBoolean();
-                return accepted;
-            } catch (RuntimeException unavailable) {
-                return false;
-            } finally {
-                if (accepted || teardown) {
-                    s.activeTouchPointers.clear();
-                    s.touchDownTimeMs = 0L;
-                    s.touchTargetDisplayId = -1;
-                    s.touchCancelPending = false;
-                } else {
-                    s.touchCancelPending = true;
-                }
-            }
-        }
-
-        // Called under the existing per-session lock, only after the selected backend returns.
-        // Preserve the complete last accepted snapshot on rejection, including coordinates
-        // for any contact the peer already removed from its next packet.
-        static boolean updateTouchOwnership(OpalCastCompositorBridge.ActiveRemoteSession s, int action,
-                io.github.lengsukq.opaldesk.input.DisplayGeometrySnapshot geometry, long now, boolean accepted) {
-            if (!accepted) {
-                if (action != OpalCastProtocol.TOUCH_MOVE && !s.activeTouchPointers.isEmpty()) s.touchCancelPending = true;
-                return false;
-            }
-            s.activeTouchPointers.clear();
-            if (action == OpalCastProtocol.TOUCH_UP || action == OpalCastProtocol.TOUCH_CANCEL) {
-                s.touchTargetDisplayId = -1;
-                s.touchDownTimeMs = 0L;
-                return false;
-            }
-            if (action == OpalCastProtocol.TOUCH_DOWN) s.touchDownTimeMs = now;
-            s.touchTargetDisplayId = geometry.displayId;
-            s.touchTargetUniqueId = geometry.uniqueId;
-            s.touchTargetWidth = geometry.targetWidth;
-            s.touchTargetHeight = geometry.targetHeight;
-            return true;
-        }
-    }
-
-    void handleKeyEvent(OpalCastCompositorBridge.ActiveRemoteSession s, OpalCastProtocol.KeyEventMsg msg) {
+    void handleKeyEvent(ActiveRemoteSession s, OpalCastProtocol.KeyEventMsg msg) {
         if (s == null || s.closed || s.companion || msg == null) return;
         synchronized (s.inputStateLock) {
             handleKeyEventLocked(s, msg);
         }
     }
 
-    private void handleKeyEventLocked(OpalCastCompositorBridge.ActiveRemoteSession s, OpalCastProtocol.KeyEventMsg msg) {
+    private void handleKeyEventLocked(ActiveRemoteSession s, OpalCastProtocol.KeyEventMsg msg) {
         io.github.lengsukq.opaldesk.input.DisplayGeometrySnapshot geometry = s.readInputGeometry();
         if (geometry == null) return;
         int targetDisplayId = geometry.displayId;
         s.lastKeyMetaState = msg.metaState;
         int action = (msg.action == OpalCastProtocol.KEY_DOWN) ? KeyEvent.ACTION_DOWN : KeyEvent.ACTION_UP;
 
-        OpalCastCompositorBridge.HeldKeyTarget held = s.getHeldKeyTarget(msg.androidKeyCode);
+        HeldKeyTarget held = s.getHeldKeyTarget(msg.androidKeyCode);
         if (held == null && inputBindingEngine != null) {
             InputBindingEngine.MatchResult match =
                     inputBindingEngine.onKeyEvent(s.bindingHeldState, action, msg.androidKeyCode, msg.metaState, msg.repeatCount);
@@ -812,7 +560,7 @@ final class OpalCastInputAdapter {
                 && !isWorkstationShortcut(msg.androidKeyCode, msg.metaState)) {
             WindowSession focused = compositor.getFocusedLiveWindow();
             if (focused != null) {
-                OpalCastCompositorBridge.HeldKeyTarget target = new OpalCastCompositorBridge.HeldKeyTarget(
+                HeldKeyTarget target = new HeldKeyTarget(
                         msg.androidKeyCode, focused.windowId, focused.displayId, focused.vdUniqueId,
                         focused.contentWidth, focused.contentHeight, focused.taskId);
                 boolean accepted = inputRouter.injectWindowKey(
@@ -831,7 +579,7 @@ final class OpalCastInputAdapter {
                 targetDisplayId, targetUid, targetW, targetH,
                 action, msg.androidKeyCode, msg.metaState, msg.repeatCount, false);
         if (accepted) {
-            s.rememberHeldKeyTarget(new OpalCastCompositorBridge.HeldKeyTarget(
+            s.rememberHeldKeyTarget(new HeldKeyTarget(
                     msg.androidKeyCode, -1, targetDisplayId, targetUid, targetW, targetH, -1));
         }
     }
@@ -841,43 +589,39 @@ final class OpalCastInputAdapter {
      * by {@code s} so disconnects and DeX↔Mirror transitions never leave stuck input state on any
      * target display (including {@code OpalWin-*} windows).
      */
-    void releaseSessionHeldInput(OpalCastCompositorBridge.ActiveRemoteSession s, boolean clearGlobalBindings) {
+    void releaseSessionHeldInput(ActiveRemoteSession s, boolean clearGlobalBindings) {
         if (s == null || s.companion) return;
         synchronized (s.inputStateLock) {
             releaseSessionHeldInputLocked(s, clearGlobalBindings);
         }
     }
 
-    private void releaseSessionHeldInputLocked(OpalCastCompositorBridge.ActiveRemoteSession s, boolean clearGlobalBindings) {
-        List<OpalCastCompositorBridge.HeldKeyTarget> keysToRelease;
+    private void releaseSessionHeldInputLocked(ActiveRemoteSession s, boolean clearGlobalBindings) {
+        List<HeldKeyTarget> keysToRelease;
         int heldButtons;
         float mouseX, mouseY;
         long mouseDownTs;
         int mouseDispId, mouseW, mouseH;
         String mouseUid;
 
-        synchronized (s.inputStateLock) {
-            keysToRelease = new ArrayList<>(s.heldKeys.values());
-            s.heldKeys.clear();
-            s.lastKeyMetaState = 0;
-
-            heldButtons = s.mouseButtons;
-            mouseX = s.lastMouseX;
-            mouseY = s.lastMouseY;
-            mouseDownTs = s.mouseDownTimeMs;
-            mouseDispId = s.mouseTargetDisplayId;
-            mouseUid = s.mouseTargetUniqueId;
-            mouseW = s.mouseTargetWidth;
-            mouseH = s.mouseTargetHeight;
-            if (s.directMouseHit != null) {
-                inputRouter.cancelDirectRemotePrimary(s.directMouseHit, s.mouseDownTimeMs);
-                heldButtons = 0;
-            }
-            clearMouseState(s);
-
+        keysToRelease = new ArrayList<>(s.heldKeys.values());
+        s.heldKeys.clear();
+        s.lastKeyMetaState = 0;
+        heldButtons = s.mouseButtons;
+        mouseX = s.lastMouseX;
+        mouseY = s.lastMouseY;
+        mouseDownTs = s.mouseDownTimeMs;
+        mouseDispId = s.mouseTargetDisplayId;
+        mouseUid = s.mouseTargetUniqueId;
+        mouseW = s.mouseTargetWidth;
+        mouseH = s.mouseTargetHeight;
+        if (s.directMouseHit != null) {
+            Cleanup.run("direct mouse", () -> inputRouter.cancelDirectRemotePrimary(s.directMouseHit, s.mouseDownTimeMs));
+            heldButtons = 0;
         }
+        clearMouseState(s);
 
-        for (OpalCastCompositorBridge.HeldKeyTarget held : keysToRelease) {
+        for (HeldKeyTarget held : keysToRelease) {
             try {
                 injectHeldKey(held, KeyEvent.ACTION_UP, 0, 0);
             } catch (RuntimeException ignored) {
@@ -886,7 +630,7 @@ final class OpalCastInputAdapter {
 
         long now = SystemClock.uptimeMillis();
         if (heldButtons != 0 && mouseDispId >= 0) {
-            boolean touchSwipe = heldButtons == BridgeProtocol.TRACKPAD_TOUCH_SWIPE;
+            boolean touchSwipe = heldButtons == InputContract.TRACKPAD_TOUCH_SWIPE;
             MotionEvent.PointerProperties[] props = new MotionEvent.PointerProperties[]{new MotionEvent.PointerProperties()};
             props[0].id = 0;
             props[0].toolType = touchSwipe ? MotionEvent.TOOL_TYPE_FINGER : MotionEvent.TOOL_TYPE_MOUSE;
@@ -906,8 +650,8 @@ final class OpalCastInputAdapter {
             }
         }
 
-        PointerState.cancelOwnedTouch(s, () -> sendOwnedTouchCancel(s), true);
-        s.directTouch.finish(inputRouter);
+        Cleanup.run("touch", () -> PointerState.cancelOwnedTouch(s, () -> sendOwnedTouchCancel(s), true));
+        Cleanup.run("direct touch", () -> s.directTouch.finish(inputRouter));
 
         if (clearGlobalBindings) {
             inputRouter.releaseAllHeldKeys();
@@ -919,7 +663,7 @@ final class OpalCastInputAdapter {
     }
 
     // The enclosing per-session lock pins the contact snapshot until dispatch returns.
-    private boolean sendOwnedTouchCancel(OpalCastCompositorBridge.ActiveRemoteSession s) {
+    private boolean sendOwnedTouchCancel(ActiveRemoteSession s) {
         if (s.directTouch.isDirect()) {
             s.directTouch.finish(inputRouter);
             return true;
@@ -950,186 +694,19 @@ final class OpalCastInputAdapter {
     }
 
     boolean executeInputBindingAction(
-            String actionId, OpalCastCompositorBridge.ActiveRemoteSession sourceSession) {
-        if (actionId == null || actionId.trim().isEmpty()) return false;
-        String act = actionId.trim().toLowerCase(Locale.ROOT);
-        OpalCastCompositorBridge.ActiveRemoteSession s = sourceSession;
-        if (s == null) {
-            int deskSid = desktopSessionIdSupplier.getAsInt();
-            s = (deskSid > 0) ? sessions.get(deskSid) : null;
-        }
-        switch (act) {
-            case InputBindingRule.ACTION_BACK:
-                if (s != null && !s.closed && (s.isMirror() || s.standalone)) {
-                    injectKeyClick(s.inputTargetDisplayId(), s.inputTargetUniqueId(),
-                            s.inputTargetWidth(), s.inputTargetHeight(), KeyEvent.KEYCODE_BACK);
-                    return true;
-                }
-                WindowSession focusedBack = compositor.getFocusedLiveWindow();
-                if (focusedBack != null && inputRouter.sendBackToWindow(focusedBack)) {
-                    compositor.notifyBackSent(focusedBack.windowId);
-                    return true;
-                }
-                if (s != null && !s.closed && s.inputTargetDisplayId() >= 0) {
-                    injectKeyClick(s.inputTargetDisplayId(), s.inputTargetUniqueId(),
-                            s.inputTargetWidth(), s.inputTargetHeight(), KeyEvent.KEYCODE_BACK);
-                    return true;
-                }
-                return false;
-            case InputBindingRule.ACTION_TOGGLE_MAXIMIZE: {
-                WindowSession focused = compositor.getFocusedLiveWindow();
-                return focused != null && compositor.performWindowAction(
-                        focused.windowId, BridgeProtocol.WIN_ACTION_TOGGLE_MAXIMIZE, null);
-            }
-            case InputBindingRule.ACTION_TOGGLE_FULLSCREEN: {
-                WindowSession focused = compositor.getFocusedLiveWindow();
-                return focused != null && compositor.performWindowAction(
-                        focused.windowId, BridgeProtocol.WIN_ACTION_TOGGLE_FULLSCREEN, null);
-            }
-            case InputBindingRule.ACTION_SNAP_LEFT:
-                return compositor.snapFocusedWindow(true);
-            case InputBindingRule.ACTION_SNAP_RIGHT:
-                return compositor.snapFocusedWindow(false);
-            case InputBindingRule.ACTION_TILE_2_SPLIT:
-                return compositor.applyQuickSplitTwo();
-            case InputBindingRule.ACTION_CLOSE_WINDOW: {
-                WindowSession focused = compositor.getFocusedLiveWindow();
-                if (focused == null) return false;
-                inputRouter.releaseAllHeldKeys();
-                return compositor.performWindowAction(
-                        focused.windowId, BridgeProtocol.WIN_ACTION_CLOSE, null);
-            }
-            case InputBindingRule.ACTION_MINIMIZE_WINDOW: {
-                WindowSession focused = compositor.getFocusedLiveWindow();
-                if (focused == null) return false;
-                inputRouter.releaseAllHeldKeys();
-                return compositor.performWindowAction(
-                        focused.windowId, BridgeProtocol.WIN_ACTION_MINIMIZE, null);
-            }
-            case InputBindingRule.ACTION_SWITCH_WINDOW:
-                inputRouter.releaseAllHeldKeys();
-                return compositor.switchNextWindow();
-            case InputBindingRule.ACTION_SPOTLIGHT:
-                if (helperInputActionDispatcher.test(InputBindingRule.ACTION_SPOTLIGHT)) {
-                    return true;
-                }
-                if (s != null && !s.closed && s.inputTargetDisplayId() >= 0) {
-                    injectKeyClick(s.inputTargetDisplayId(), s.inputTargetUniqueId(),
-                            s.inputTargetWidth(), s.inputTargetHeight(), KeyEvent.KEYCODE_SEARCH);
-                    return true;
-                }
-                return false;
-            default:
-                return false;
-        }
+            String actionId, ActiveRemoteSession sourceSession) {
+        return CastSystemActions.executeInputBindingAction(this, actionId, sourceSession);
     }
 
     static boolean isWorkstationShortcut(int keyCode, int metaState) {
-        boolean alt = (metaState & (KeyEvent.META_ALT_ON | KeyEvent.META_ALT_LEFT_ON | KeyEvent.META_ALT_RIGHT_ON)) != 0;
-        boolean ctrl = (metaState & (KeyEvent.META_CTRL_ON | KeyEvent.META_CTRL_LEFT_ON | KeyEvent.META_CTRL_RIGHT_ON)) != 0;
-        if (alt && (keyCode == KeyEvent.KEYCODE_TAB || keyCode == KeyEvent.KEYCODE_2
-                || keyCode == KeyEvent.KEYCODE_3 || keyCode == KeyEvent.KEYCODE_4
-                || keyCode == KeyEvent.KEYCODE_G)) {
-            return true;
-        }
-        return ctrl && keyCode == KeyEvent.KEYCODE_W;
+        return CastSystemActions.isWorkstationShortcut(keyCode, metaState);
     }
 
-    void handleSystemAction(int sessionId, OpalCastCompositorBridge.ActiveRemoteSession s, OpalCastProtocol.SystemActionMsg msg) {
-        if (s == null || msg == null) return;
-        if (s.companion) {
-            if (msg.action == OpalCastProtocol.SYS_DISCONNECT) {
-                server.disconnectSession(sessionId, "client_system_disconnect");
-            }
-            return;
-        }
-        switch (msg.action) {
-            case OpalCastProtocol.SYS_BACK:
-                if (s.isMirror()) {
-                    injectKeyClick(Display.DEFAULT_DISPLAY, s.mirrorTargetUniqueId,
-                            s.inputTargetWidth(), s.inputTargetHeight(), KeyEvent.KEYCODE_BACK);
-                } else if (!s.standalone) {
-                    WindowSession focused = compositor.getFocusedLiveWindow();
-                    if (focused != null && inputRouter.sendBackToWindow(focused)) {
-                        compositor.notifyBackSent(focused.windowId);
-                    }
-                } else {
-                    injectKeyClick(s.displayId, s.vdUniqueId, s.width, s.height, KeyEvent.KEYCODE_BACK);
-                    final int checkDisplayId = s.displayId;
-                    final String checkPkg = s.appPackage;
-                    final int checkUserId = s.appUserId;
-                    for (long delayMs : STANDALONE_BACK_EXIT_DELAYS_MS) {
-                        try {
-                            probeScheduler.schedule(() -> {
-                                if (s.closed || s.displayId != checkDisplayId) return;
-                                int visibleTid = displayDriver.findTopVisibleTaskIdOnDisplay(
-                                        checkDisplayId, checkPkg, checkUserId);
-                                if (visibleTid <= 0) {
-                                    System.out.println("OPALDESK_STANDALONE_BACK_EXITED sid=" + sessionId
-                                            + " pkg=" + checkPkg + " user=" + checkUserId);
-                                    server.disconnectSession(sessionId, "app_exited");
-                                }
-                            }, delayMs, TimeUnit.MILLISECONDS);
-                        } catch (RuntimeException ignored) {
-                            break;
-                        }
-                    }
-                }
-                break;
-            case OpalCastProtocol.SYS_HOME:
-                if (msg.arg == OpalCastProtocol.SYS_HOME_EXIT_FULLSCREEN_ONLY) {
-                    if (!s.closed && !s.isMirror() && !s.standalone
-                            && desktopSessionIdSupplier.getAsInt() == sessionId) {
-                        compositor.exitFullscreenIfActive();
-                    }
-                    break;
-                }
-                if (s.isMirror()) {
-                    injectKeyClick(Display.DEFAULT_DISPLAY, s.mirrorTargetUniqueId,
-                            s.inputTargetWidth(), s.inputTargetHeight(), KeyEvent.KEYCODE_HOME);
-                } else if (!s.standalone) {
-                    if (!compositor.exitFullscreenIfActive()) {
-                        compositor.minimizeAllWindows();
-                    }
-                }
-                break;
-            case OpalCastProtocol.SYS_RECENTS:
-                if (s.isMirror()) {
-                    injectKeyClick(Display.DEFAULT_DISPLAY, s.mirrorTargetUniqueId,
-                            s.inputTargetWidth(), s.inputTargetHeight(), KeyEvent.KEYCODE_APP_SWITCH);
-                }
-                break;
-            case OpalCastProtocol.SYS_TOGGLE_DISPLAY_MODE:
-                if (!s.standalone) {
-                    s.mediaQueue.submit(worker, () -> switchDesktopDisplayMode.accept(s,
-                            DisplayGeometryUtil.resolveTargetDisplayMode(s.displayMode, msg.arg)));
-                }
-                break;
-            case OpalCastProtocol.SYS_TOGGLE_BLACKOUT:
-                if (!s.standalone) {
-                    boolean powerOn = (msg.arg == 0);
-                    services.setPrimaryPhysicalDisplayPower(powerOn);
-                    pushDeviceState.accept(s);
-                    notifyRemoteStateChanged.run();
-                }
-                break;
-            case OpalCastProtocol.SYS_SET_AUDIO_ENABLED:
-                s.audioRequested = (msg.arg != 0);
-                System.out.println("OPALDESK_REMOTE_AUDIO_REQUEST sid=" + sessionId + " enabled=" + s.audioRequested);
-                worker.execute(() -> {
-                    mediaDevices.reconcileAudioOwner();
-                    pushDeviceState.accept(s);
-                });
-                break;
-            case OpalCastProtocol.SYS_DISCONNECT:
-                server.disconnectSession(sessionId, "client_system_disconnect");
-                break;
-            default:
-                break;
-        }
+    void handleSystemAction(int sessionId, ActiveRemoteSession s, OpalCastProtocol.SystemActionMsg msg) {
+        CastSystemActions.handleSystemAction(this, sessionId, s, msg);
     }
 
-    private void injectKeyClick(int displayId, String uniqueId, int width, int height, int keyCode) {
+    void injectKeyClick(int displayId, String uniqueId, int width, int height, int keyCode) {
         inputRouter.injectRawKeyToDisplay(displayId, uniqueId, width, height, KeyEvent.ACTION_DOWN, keyCode, 0);
         inputRouter.injectRawKeyToDisplay(displayId, uniqueId, width, height, KeyEvent.ACTION_UP, keyCode, 0);
     }

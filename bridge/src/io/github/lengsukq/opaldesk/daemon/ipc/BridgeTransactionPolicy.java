@@ -62,6 +62,7 @@ enum BridgeTransactionPolicy {
             case TX_INJECT_WINDOW_MOTION:
             case TX_INJECT_NATIVE_WINDOW_MOTION:
             case TX_INJECT_NATIVE_WINDOW_KEY:
+            case TX_WORKSPACE_REPLAY:
             case TX_REMOTE_INPUT_HIT_MAP:
                 return WINDOW;
             case TX_GET_TRUSTED_PEERS:
@@ -132,6 +133,8 @@ enum BridgeTransactionPolicy {
             case TX_GET_SYSTEM_IME_STATE:
             case TX_NOTIFY_BRIDGE_IME_EVENT:
             case TX_GET_SECONDARY_USER_APPS:
+            case TX_GET_WINDOW_LAYER_FPS:
+            case TX_GET_DEVICE_HARDWARE:
             case TX_GET_INPUT_BINDINGS:
             case TX_SET_INPUT_BINDINGS:
             case TX_INPUT_BINDING_CAPTURE:

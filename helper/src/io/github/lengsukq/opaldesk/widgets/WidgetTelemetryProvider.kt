@@ -14,10 +14,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Each surface opts in only to the metrics it actually renders. */
-internal enum class WidgetMetric { BATTERY, MEMORY, LOAD, NETWORK, STORAGE, CLOCK }
+internal enum class WidgetMetric { BATTERY, MEMORY, LOAD, NETWORK, STORAGE, CLOCK, HARDWARE }
 
 internal enum class WidgetFeed(vararg metrics: WidgetMetric) {
     PERFORMANCE(WidgetMetric.BATTERY, WidgetMetric.MEMORY, WidgetMetric.LOAD),
+    HARDWARE(WidgetMetric.HARDWARE),
     STATUS(WidgetMetric.BATTERY, WidgetMetric.LOAD, WidgetMetric.CLOCK),
     BATTERY(WidgetMetric.BATTERY),
     NETWORK(WidgetMetric.NETWORK),
@@ -40,7 +41,38 @@ internal data class WidgetReading(
     val cpu: CpuTicks? = null,
     val rx: Long = -1,
     val tx: Long = -1,
+    val hardware: HardwareReading = HardwareReading(),
 )
+
+internal data class HardwareReading(
+    val cpuMhz: List<Int?> = emptyList(),
+    val gpuMhz: Int? = null,
+    val cpuC: Float? = null,
+    val gpuC: Float? = null,
+    val ddrC: Float? = null,
+    val cameraC: Float? = null,
+) {
+    companion object {
+        fun decode(raw: String?): HardwareReading {
+            if (raw.isNullOrEmpty()) return HardwareReading()
+            return runCatching {
+                val json = org.json.JSONObject(raw)
+                val cpu = json.optJSONArray("cpuMhz")
+                fun freq(value: Int) = value.takeIf { it in 1..20_000 }
+                fun temp(key: String) = json.optDouble(key).toFloat().takeIf {
+                    it.isFinite() && it in -30f..160f
+                }
+                HardwareReading(
+                    cpuMhz = List((cpu?.length() ?: 0).coerceAtMost(32)) { i ->
+                        freq(cpu?.optInt(i, -1) ?: -1)
+                    },
+                    gpuMhz = freq(json.optInt("gpuMhz", -1)),
+                    cpuC = temp("cpuC"), gpuC = temp("gpuC"), ddrC = temp("ddrC"), cameraC = temp("cameraC"),
+                )
+            }.getOrDefault(HardwareReading())
+        }
+    }
+}
 
 internal fun WidgetReading.onDisplay(hz: Float?): WidgetReading {
     val rate = hz?.takeIf { it.isFinite() && it > 0f }?.let { kotlin.math.round(it).toInt() } ?: 0

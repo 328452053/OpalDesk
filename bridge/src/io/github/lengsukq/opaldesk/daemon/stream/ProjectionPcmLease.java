@@ -1,6 +1,6 @@
 package io.github.lengsukq.opaldesk.daemon.stream;
 
-import io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionResources.PcmCapture;
+import io.github.lengsukq.opaldesk.daemon.audio.AudioCaptureControl;
 import io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionResources.RoutedPcmCapture;
 import java.util.Collection;
 import java.util.List;
@@ -12,13 +12,13 @@ import java.util.function.Supplier;
 /** A lease is bounded both by the admission policy and the current host grant.
  * Permission checks and UID selection occur on start / window changes, never per sample. */
 final class ProjectionPcmLease implements RoutedPcmCapture {
-    private final PcmCapture delegate;
+    private final AudioCaptureControl delegate;
     private final BooleanSupplier deviceAudioAllowed;
     private final Supplier<? extends Collection<Integer>> allowedUids;
     private boolean revoked, started, fullDevice;
     private Collection<Integer> requested = List.of();
 
-    ProjectionPcmLease(PcmCapture delegate, BooleanSupplier deviceAudioAllowed,
+    ProjectionPcmLease(AudioCaptureControl delegate, BooleanSupplier deviceAudioAllowed,
                        Supplier<? extends Collection<Integer>> allowedUids) {
         this.delegate = Objects.requireNonNull(delegate);
         this.deviceAudioAllowed = Objects.requireNonNull(deviceAudioAllowed);

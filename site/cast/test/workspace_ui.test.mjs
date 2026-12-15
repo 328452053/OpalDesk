@@ -1,3 +1,4 @@
+import { castDialogs } from '../js/cast_dialogs.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { matchesWorkspaceQuery, nextDirectionalIndex, ownsLocalWorkspaceInput, syncWorkspaceModals, verifiedWorkspaceFingerprint, workspaceModalClose, workspaceRouteKey } from '../js/workspace_ui.js';
@@ -32,7 +33,7 @@ test('file preview closes independently above its parent file manager', () => {
   const ids = [...workspaceModalClose.keys()];
   assert.ok(ids.indexOf('fmPreviewOverlay') > ids.indexOf('fileManagerOverlay'));
   assert.equal(workspaceModalClose.get('fmPreviewOverlay'), 'fmPreviewCloseBtn');
-  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8') + castDialogs;
   for (const [dialog, close] of workspaceModalClose) {
     assert.ok(html.includes(`id="${dialog}"`) && html.includes(`id="${close}"`));
   }

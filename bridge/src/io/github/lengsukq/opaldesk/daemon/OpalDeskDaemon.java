@@ -16,7 +16,6 @@ import io.github.lengsukq.opaldesk.daemon.compositor.WindowSession;
 import io.github.lengsukq.opaldesk.daemon.input.DexImeManager;
 import io.github.lengsukq.opaldesk.daemon.input.ExternalMouseRouter;
 import io.github.lengsukq.opaldesk.daemon.input.ImeDisplayPolicyResolver;
-import io.github.lengsukq.opaldesk.daemon.input.ImmsDumpInspector;
 import io.github.lengsukq.opaldesk.daemon.input.MouseRoutingPolicy;
 import io.github.lengsukq.opaldesk.daemon.input.PerDisplayInputRouter;
 import io.github.lengsukq.opaldesk.daemon.ipc.BridgeBinderService;
@@ -34,10 +33,7 @@ import io.github.lengsukq.opaldesk.daemon.video.AospVirtualCameraHost;
 import io.github.lengsukq.opaldesk.daemon.video.RootCameraBridge;
 
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.lang.reflect.Method;
-import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -69,24 +65,46 @@ public final class OpalDeskDaemon implements Runnable {
         }
     }
 
+    private void registerAppCatalogReceiver() {
+        IntentFilter filter = new IntentFilter();
+        filter.addAction(Intent.ACTION_PACKAGE_ADDED);
+        filter.addAction(Intent.ACTION_PACKAGE_REMOVED);
+        filter.addAction(Intent.ACTION_PACKAGE_REPLACED);
+        filter.addAction(Intent.ACTION_PACKAGE_CHANGED);
+        filter.addDataScheme("package");
+        BroadcastReceiver receiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context c, Intent i) {
+                if (i != null && !config.shuttingDown) {
+                    remoteBridge.onAppCatalogChanged(i.getData() == null ? null : i.getData().getSchemeSpecificPart());
+                }
+            }
+        };
+        // Protected package broadcasts; no new externally callable Binder endpoint.
+        if (!registerReceiverOnContext(services.context, receiver, filter)
+                && !registerReceiverOnContext(services.systemContext, receiver, filter)) {
+            System.err.println("OPALDESK_APP_CATALOG_OBSERVER_UNAVAILABLE");
+        }
+    }
+
     private final AndroidServices services;
-    private final DaemonConfig config;
+    final DaemonConfig config;
     private final Handler mainHandler;
     private final ExecutorService bgExec;
-    private final HelperClientBridge helperBridge;
+    final HelperClientBridge helperBridge;
     private final AndroidDisplayDriver displayDriver;
-    private final PerDisplayInputRouter inputRouter;
-    private final ExternalMouseRouter mouseRouter;
+    final PerDisplayInputRouter inputRouter;
+    final ExternalMouseRouter mouseRouter;
     private final io.github.lengsukq.opaldesk.daemon.input.BetaPeripheralRouter betaPeripheralRouter;
     private final DexImeManager imeManager;
     private final VirtualDisplayPool vdPool;
-    private final CompositorEngine compositor;
-    private final OpalCastCompositorBridge remoteBridge;
+    final CompositorEngine compositor;
+    final OpalCastCompositorBridge remoteBridge;
     private final TaskStackObserver taskStackObserver;
 
     private final AtomicBoolean shutdownDone = new AtomicBoolean(false);
-    private final ImeFallbackProbes imeProbes;
-    private final AtomicInteger lastHandledImmsShowSeq = new AtomicInteger(-1);
+    final ImeFallbackProbes imeProbes;
+    final AtomicInteger lastHandledImmsShowSeq = new AtomicInteger(-1);
     private volatile boolean explicitControlShutdown = false;
     private volatile long lastNeedBinderRxMs = 0L;
 
@@ -214,7 +232,7 @@ public final class OpalDeskDaemon implements Runnable {
                             && (remoteBridge.hasActiveDesktopSession() || hasReadyPhysicalDesktop()
                                 || (!remoteBridge.hasAnyActiveSession()
                                     && DesktopOwnership.INSTANCE.mayLaunchPhysical())),
-                    new io.github.lengsukq.opaldesk.daemon.platform.HostScreenBlackOverlay(services, helperBridge));
+                    new io.github.lengsukq.opaldesk.daemon.platform.HostScreenBlackOverlay(services, helperBridge::requestHostBlackout));
             services.setHostScreenPowerChangeListener(screenOff -> {
                 helperBridge.pushRemoteStateChanged();
                 bgExec.execute(() -> {
@@ -277,12 +295,15 @@ public final class OpalDeskDaemon implements Runnable {
                 services.iActivityTaskManager,
                 mainHandler,
                 () -> bgExec.execute(() -> {
+                    displayDriver.reconcileTaskInsetLocations();
                     compositor.reconcileWithSystemTasks();
                     remoteBridge.refreshHostTopAppIfChanged();
                 }),
                 requests -> {
                     if (config.isFollowAppOrientation() && compositor.getWindowCount() > 0) {
                         bgExec.execute(() -> taskApi.dispatchAppOrientations(requests, compositor));
+                    } else if (!requests.isEmpty()) {
+                        System.out.println("OPALDESK_DISPLAY_DIAG orientation_skipped reason=policy_or_no_window requests=" + requests);
                     }
                 });
 
@@ -459,6 +480,7 @@ public final class OpalDeskDaemon implements Runnable {
         }
 
         registerNeedBinderReceiver();
+        registerAppCatalogReceiver();
         Runtime.getRuntime().addShutdownHook(new Thread(this::performShutdownCleanup, "OpalShutdownHook"));
 
         String injectorKind = (services != null && services.systemInputInjector != null)
@@ -519,8 +541,11 @@ public final class OpalDeskDaemon implements Runnable {
                     }
                 });
             }
-            if (compositor.getWindowCount() > 0 && (tick % TASK_RECONCILE_EVERY_N_TICKS == 0)) {
-                bgExec.execute(compositor::reconcileWithSystemTasks);
+            if (tick % TASK_RECONCILE_EVERY_N_TICKS == 0) {
+                bgExec.execute(() -> {
+                    displayDriver.reconcileTaskInsetLocations();
+                    if (compositor.getWindowCount() > 0) compositor.reconcileWithSystemTasks();
+                });
             }
             if (remoteBridge.hasDesktopOrCompanionSession()) {
                 bgExec.execute(remoteBridge::refreshHostTopAppIfChanged);
@@ -601,105 +626,11 @@ public final class OpalDeskDaemon implements Runnable {
     }
 
     private void scheduleImeFallbackProbe(int windowId, int displayId, long tapDownUptimeMs, boolean isTouch) {
-        boolean hasPhysKbd = mouseRouter != null && mouseRouter.hasPhysicalKeyboard();
-        boolean hasPhysicalExt = mouseRouter != null && mouseRouter.hasPhysicalExternalDisplay();
-        boolean remoteDesktop = remoteBridge != null && remoteBridge.hasActiveDesktopSession();
-        boolean lockedSystemIme = ImeDisplayPolicyResolver.hasLockedSystemIme(config);
-        if (config.shuttingDown || windowId <= 0 || displayId <= 0
-                || !ImeDisplayPolicyResolver.shouldRunFallbackImeProbe(
-                        inputRouter.isLocalImeActive(),
-                        hasPhysKbd,
-                        remoteDesktop,
-                        config.getDexImeDisplayMode(),
-                        hasPhysicalExt,
-                        false, // Actual bridge IME lookup runs on the worker, never on tap delivery.
-                        isTouch,
-                        config.getShowImeWithHardKeyboard(),
-                        lockedSystemIme)) {
-            return;
-        }
-        imeProbes.schedule(gen -> runImeFallbackProbe(gen, windowId, displayId, tapDownUptimeMs, isTouch));
+        ImeFallbackProbe.scheduleImeFallbackProbe(this, windowId, displayId, tapDownUptimeMs, isTouch);
     }
 
-    private void runImeFallbackProbe(long gen, int windowId, int displayId, long tapDownUptimeMs, boolean isTouch) {
-        boolean hasPhysKbd = mouseRouter != null && mouseRouter.hasPhysicalKeyboard();
-        boolean hasExtTouch = mouseRouter != null && mouseRouter.hasExternalTouchscreen();
-        boolean hasPhysicalExt = mouseRouter != null && mouseRouter.hasPhysicalExternalDisplay();
-        boolean remoteDesktopActive = remoteBridge != null && remoteBridge.hasActiveDesktopSession();
-        boolean lockedSystemIme = ImeDisplayPolicyResolver.hasLockedSystemIme(config);
-        int dexMode = config.getDexImeDisplayMode();
-        int hardKbdSoftMode = config.getShowImeWithHardKeyboard();
-        if (config.shuttingDown || !imeProbes.isCurrent(gen)
-                || !ImeDisplayPolicyResolver.shouldRunFallbackImeProbe(
-                        inputRouter.isLocalImeActive(),
-                        hasPhysKbd,
-                        remoteDesktopActive,
-                        dexMode,
-                        hasPhysicalExt,
-                        false, // Already checked by ImeFallbackProbes.
-                        isTouch,
-                        hardKbdSoftMode,
-                        lockedSystemIme)) {
-            return;
-        }
-        WindowSession ws = compositor.getWindowSnapshot(windowId);
-        if (ws == null || !ws.isLive() || !ws.focused || ws.displayId != displayId) return;
-
-        ImmsDumpInspector.Snapshot snap = AndroidServices.inspectInputMethodService(displayId);
-        if (snap == null || !imeProbes.isCurrent(gen)) return;
-
-        long nowUptime = SystemClock.uptimeMillis();
-        if (remoteDesktopActive) {
-            // While casting desktop to a remote receiver (e.g. Phone -> Tablet), always summon the
-            // receiver's soft keyboard — even if Android 16 opened a fallback IME on the sender phone!
-            if (ImmsDumpInspector.shouldTriggerRemoteCastIme(
-                    snap, displayId, lastHandledImmsShowSeq.get(), tapDownUptimeMs, nowUptime)) {
-                if (!imeProbes.finish(gen)) return;
-                lastHandledImmsShowSeq.set(snap.latestShowSeq);
-                int rawType = snap.effectiveInputType(displayId);
-                int hostType = ImmsDumpInspector.sanitizeHostInputType(rawType);
-                System.out.println("OPALDESK_REMOTE_IME_FORWARD win=" + windowId
-                        + " display=" + displayId
-                        + " seq=" + snap.latestShowSeq
-                        + " inputShown=" + snap.inputShown
-                        + " hostType=0x" + Integer.toHexString(hostType));
-                remoteBridge.sendDesktopImeRequest(true, hostType);
-            }
-            return;
-        }
-
-        boolean bridgeOverShown = MouseRoutingPolicy.shouldBridgeHostImeWhenSystemInputShown(
-                false, hasPhysicalExt, hasPhysKbd, hasExtTouch, dexMode, isTouch, hardKbdSoftMode);
-        if (snap.inputShown && !bridgeOverShown) {
-            // Native cross-display fallback IME opened cleanly on Display 0 (e.g. local DeX or
-            // non-touch external monitor in AUTO/FALLBACK_HOST mode) — do not interfere.
-            if (!imeProbes.finish(gen)) return;
-            if (snap.latestShowSeq > lastHandledImmsShowSeq.get()) {
-                lastHandledImmsShowSeq.set(snap.latestShowSeq);
-            }
-            return;
-        }
-
-        boolean shouldTrigger = bridgeOverShown
-                ? ImmsDumpInspector.shouldTriggerRemoteCastIme(
-                        snap, displayId, lastHandledImmsShowSeq.get(), tapDownUptimeMs, nowUptime)
-                : ImmsDumpInspector.shouldTriggerHostImeBridge(
-                        snap, displayId, lastHandledImmsShowSeq.get(), tapDownUptimeMs, nowUptime);
-        if (shouldTrigger && imeProbes.finish(gen)) {
-            lastHandledImmsShowSeq.set(snap.latestShowSeq);
-            int rawType = snap.effectiveInputType(displayId);
-            int hostType = ImmsDumpInspector.sanitizeHostInputType(rawType);
-            System.out.println("OPALDESK_IME_AUTO_BRIDGE win=" + windowId
-                    + " display=" + displayId
-                    + " seq=" + snap.latestShowSeq
-                    + " reason=" + snap.latestShowReason
-                    + " inputShown=" + snap.inputShown
-                    + " extBridge=" + bridgeOverShown
-                    + " isTouch=" + isTouch
-                    + " rawType=0x" + Integer.toHexString(rawType)
-                    + " hostType=0x" + Integer.toHexString(hostType));
-            helperBridge.pushImeRequest(windowId, true, hostType);
-        }
+    void runImeFallbackProbe(long gen, int windowId, int displayId, long tapDownUptimeMs, boolean isTouch) {
+        ImeFallbackProbe.runImeFallbackProbe(this, gen, windowId, displayId, tapDownUptimeMs, isTouch);
     }
 
     private void performShutdownCleanup() {
@@ -787,74 +718,31 @@ public final class OpalDeskDaemon implements Runnable {
         }
     }
 
-    private static void registerReceiverOnContext(Context ctx, BroadcastReceiver rx, IntentFilter flt) {
-        if (ctx == null) return;
+    private static boolean registerReceiverOnContext(Context ctx, BroadcastReceiver rx, IntentFilter flt) {
+        if (ctx == null) return false;
         try {
             if (Build.VERSION.SDK_INT >= 33) ctx.registerReceiver(rx, flt, Context.RECEIVER_EXPORTED);
             else ctx.registerReceiver(rx, flt);
+            return true;
         } catch (RuntimeException ignored) {
+            return false;
         }
     }
 
     @SuppressWarnings("deprecation")
     private static void dropRootFailClosed(String[] args) {
-        int initUid = android.os.Process.myUid();
-        int osUid = -1;
-        try { osUid = android.system.Os.getuid(); } catch (RuntimeException ignored) {}
-        if (initUid != 0 && osUid != 0) return;
-        try {
-            dropSupplementaryGroupsQuietly();
-            android.system.Os.setgid(2000);
-            android.system.Os.setuid(2000);
-            int curUid = android.system.Os.getuid(), curEuid = android.system.Os.geteuid();
-            int curGid = android.system.Os.getgid(), curEgid = android.system.Os.getegid();
-            if (android.os.Process.myUid() != 2000 || curUid != 2000 || curEuid != 2000 || curGid != 2000 || curEgid != 2000) {
-                System.err.println("OPALDESK_FATAL_DROP_ROOT_INCOMPLETE uid=" + curUid + " gid=" + curGid);
-                System.exit(1);
-                return;
-            }
-            if (!writeSeLinuxCurrentContext("/proc/thread-self/attr/current")) {
-                writeSeLinuxCurrentContext("/proc/self/attr/current");
-            }
-            System.out.println("OPALDESK_ROOT_DROPPED_TO_SHELL uid=2000 gid=2000");
-            // app_process/ART and framework singletons can cache the UID present at
-            // process initialization (notably AttributionSource on vendor ROMs).
-            // Re-exec only after the verified irreversible privilege drop, so all
-            // framework/Binder state is initialized as shell from the beginning.
-            // exec preserves the process PID, environment and supplementary groups.
-            String[] originalArgs = args == null ? new String[0] : args;
-            String[] argv = new String[originalArgs.length + 3];
-            argv[0] = "/system/bin/app_process";
-            argv[1] = "/data/local/tmp";
-            argv[2] = OpalDeskDaemon.class.getName();
-            System.arraycopy(originalArgs, 0, argv, 3, originalArgs.length);
-            String[] envp = System.getenv().entrySet().stream()
-                    .map(e -> e.getKey() + "=" + e.getValue())
-                    .toArray(String[]::new);
-            System.out.println("OPALDESK_SHELL_IDENTITY_REEXEC uid=2000");
-            android.system.Os.execve(argv[0], argv, envp);
-            // execve never returns on success. Do not fall back to a stale VM.
-            throw new IllegalStateException("shell identity re-exec returned");
-        } catch (Throwable t) {
-            System.err.println("OPALDESK_FATAL_DROP_ROOT_FAILED: " + t);
-            System.exit(1);
-        }
+        DaemonPrivileges.dropRootFailClosed(args);
     }
 
-    private static boolean writeSeLinuxCurrentContext(String attrPath) {
-        try (FileOutputStream out = new FileOutputStream(attrPath)) {
-            out.write("u:r:shell:s0\0".getBytes(StandardCharsets.US_ASCII));
-            return true;
-        } catch (IOException ignored) {
-            return false;
-        }
+    static boolean writeSeLinuxCurrentContext(String attrPath) {
+        return DaemonPrivileges.writeSeLinuxCurrentContext(attrPath);
     }
 
     // Standard AOSP adbd/shell non-privileged supplementary groups (strictly excludes uid 0 / system 1000).
     // Preserving AID_INET (3003), AID_UHID (3011), and AID_INPUT (1004) is required on
     // CONFIG_ANDROID_PARANOID_NETWORK kernels so Wi-Fi TLS/UDP listeners, /dev/uhid, and wake evdev
     // work seamlessly after dropping from uid=0 to uid=2000.
-    private static final int[][] SHELL_DROP_GROUP_CANDIDATES = new int[][]{
+    static final int[][] SHELL_DROP_GROUP_CANDIDATES = new int[][]{
             {2000, 1004, 1007, 1011, 1015, 1028, 3001, 3002, 3003, 3006, 3009, 3011},
             {2000, 1004, 3003, 3011},
             {2000, 3003, 3011},
@@ -862,50 +750,16 @@ public final class OpalDeskDaemon implements Runnable {
             {2000}
     };
 
-    private static void dropSupplementaryGroupsQuietly() {
-        try {
-            Object osObj = Class.forName("libcore.io.Libcore").getField("os").get(null);
-            if (osObj == null) return;
-            for (Method m : osObj.getClass().getMethods()) {
-                if ("setgroups".equals(m.getName()) && m.getParameterCount() == 1 && m.getParameterTypes()[0] == int[].class) {
-                    for (int[] groups : SHELL_DROP_GROUP_CANDIDATES) {
-                        try {
-                            m.invoke(osObj, (Object) groups);
-                            return;
-                        } catch (ReflectiveOperationException | RuntimeException ignored) {
-                        }
-                    }
-                    return;
-                }
-            }
-        } catch (ReflectiveOperationException | RuntimeException ignored) {
-        }
+    static void dropSupplementaryGroupsQuietly() {
+        DaemonPrivileges.dropSupplementaryGroupsQuietly();
     }
 
     private static boolean probeUhidReadWrite() {
-        try {
-            return android.system.Os.access("/dev/uhid",
-                    android.system.OsConstants.R_OK | android.system.OsConstants.W_OK);
-        } catch (Throwable ignored) {
-            java.io.File f = new java.io.File("/dev/uhid");
-            return f.canRead() && f.canWrite();
-        }
+        return DaemonPrivileges.probeUhidReadWrite();
     }
 
-    private static String readSeLinuxContextQuietly() {
-        try (java.io.FileInputStream in = new java.io.FileInputStream("/proc/self/attr/current")) {
-            byte[] buf = new byte[128];
-            int n = in.read(buf);
-            if (n <= 0) return "unknown";
-            int end = 0;
-            while (end < n && buf[end] != 0 && buf[end] != '\n' && buf[end] != '\r') {
-                end++;
-            }
-            String s = new String(buf, 0, end, StandardCharsets.US_ASCII).trim();
-            return s.isEmpty() ? "unknown" : s;
-        } catch (IOException | RuntimeException e) {
-            return "unknown";
-        }
+    static String readSeLinuxContextQuietly() {
+        return DaemonPrivileges.readSeLinuxContextQuietly();
     }
 
     private static void installUncaughtExceptionHandler() {

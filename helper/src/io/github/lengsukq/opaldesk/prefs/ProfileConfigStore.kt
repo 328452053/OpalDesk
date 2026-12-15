@@ -44,6 +44,7 @@ data class SavedLayoutWindow(
     val userId: Int = 0,
     val geometryInstanceSlot: Int = 0,
     val independentTask: Boolean = false,
+    val hibernated: Boolean = false,
 ) {
     val geometryMemoryKey: String get() = io.github.lengsukq.opaldesk.protocol.AppProfileKey.format(pkg, userId) +
         (if (geometryInstanceSlot > 0) "#w$geometryInstanceSlot" else "")
@@ -100,6 +101,7 @@ data class WorkspaceProfileConfig(
     val savedLayout: List<SavedLayoutWindow> = emptyList(),
     val stageWorkspace: SavedStageWorkspace? = null,
     val displayPreferences: SlotDisplayPreferences = SlotDisplayPreferences(),
+    val startupMode: WorkspaceLaunchMode = WorkspaceLaunchMode.DESKTOP,
 ) {
     val isLocalOnlySlot: Boolean
         get() = id == 0
@@ -252,6 +254,19 @@ object ProfileConfigStore {
             val updated = cur.workingConfig.copy(displayPreferences = transform(cur.workingConfig.displayPreferences).normalized())
             val slots = cur.slots.map { slot -> if (slot.id == cur.activeSlotId) slot.copy(displayPreferences = updated.displayPreferences) else slot }
             persistSlotsLocked(ctx, cur.copy(slots = slots, workingConfig = updated))
+            updated
+        }
+    }
+
+    /** A startup preference is per-slot and immediately saved, without committing unrelated tweaks. */
+    fun persistSlotStartupMode(ctx: Context?, slotId: Int, mode: WorkspaceLaunchMode): WorkspaceProfileConfig {
+        hydrate(ctx)
+        return synchronized(lock) {
+            val cur = _stateFlow.value
+            val target = cur.slots.firstOrNull { it.id == slotId } ?: return@synchronized cur.workingConfig
+            val updated = target.copy(startupMode = mode)
+            val working = if (slotId == cur.activeSlotId) cur.workingConfig.copy(startupMode = mode) else cur.workingConfig
+            persistSlotsLocked(ctx, cur.copy(slots = cur.slots.map { if (it.id == slotId) updated else it }, workingConfig = working))
             updated
         }
     }
@@ -669,6 +684,7 @@ object ProfileConfigStore {
         customSlotName: String? = null,
         bindTargetKey: String? = null,
         stageSnapshot: SavedStageWorkspace? = null,
+        workspaceMode: WorkspaceLaunchMode? = null,
     ): WorkspaceProfileConfig {
         hydrate(ctx)
         val clamped = targetSlotId.coerceIn(0, SLOT_COUNT - 1)
@@ -679,12 +695,18 @@ object ProfileConfigStore {
             val resolvedName = customSlotName?.trim()?.take(24)?.takeIf { it.isNotEmpty() } ?: existingTarget.name
 
             val stage = stageSnapshot ?: cur.workingConfig.stageWorkspace
-            val nextStage = StageWorkspaceCodec.forSave(stage, existingTarget.stageWorkspace, saveCurrentLayout)
+            // A named mode owns its own snapshot only. Legacy callers retain their v4 behavior.
+            val nextStage = when (workspaceMode) {
+                WorkspaceLaunchMode.DESKTOP, WorkspaceLaunchMode.MULTITASK -> existingTarget.stageWorkspace
+                else -> StageWorkspaceCodec.forSave(stage, existingTarget.stageWorkspace, saveCurrentLayout)
+            }
             val mergedBounds = LinkedHashMap(cur.workingConfig.appWindowBounds)
-            val nextLayout: List<SavedLayoutWindow> = if (stage?.enabled == true) {
-                // Stage frames must not overwrite ordinary saved bounds.
+            val saveDesktop = workspaceMode?.let { it == WorkspaceLaunchMode.DESKTOP } ?: (stage?.enabled != true)
+            val nextLayout: List<SavedLayoutWindow> = if (!saveDesktop) {
+                // Neither Stage nor Multitask working frames are ordinary DeX geometry.
                 existingTarget.savedLayout
-            } else if (saveCurrentLayout && scene != null && scene.windows.isNotEmpty()) {
+            } else if (saveCurrentLayout && scene != null && scene.windows.isNotEmpty() &&
+                scene.windows.none { it.stageFrame || it.stageParked || it.multitaskFrame == true }) {
                 ProfileConfigCodec.captureSceneLayoutWindows(scene).onEach { entry ->
                     mergedBounds[entry.geometryMemoryKey] = SavedAppWindowBounds(
                         leftRatio = entry.leftRatio,
@@ -694,7 +716,7 @@ object ProfileConfigStore {
                         presentation = entry.presentation,
                     )
                 }
-            } else if (!saveCurrentLayout) {
+            } else if (!saveCurrentLayout || workspaceMode != null) {
                 existingTarget.savedLayout
             } else {
                 cur.workingConfig.savedLayout
@@ -715,6 +737,7 @@ object ProfileConfigStore {
                 appWindowBounds = mergedBounds,
                 savedLayout = nextLayout,
                 stageWorkspace = nextStage,
+                startupMode = existingTarget.startupMode,
             )
             val nextSlots = cur.slots.map { p ->
                 when {

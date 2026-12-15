@@ -130,12 +130,20 @@ internal fun DexAppearanceSettingsSection(
                 filled = profileState.hasUnsavedChanges,
                 enabled = !uiState.stage.busy,
                 onClick = {
+                    val mode = io.github.lengsukq.opaldesk.prefs.WorkspaceLaunchMode.valueOf(uiState.workMode.name)
+                    val settled = uiState.memory.settled() &&
+                        io.github.lengsukq.opaldesk.compositor.WorkspaceSnapshotPolicy.stable(scene, mode)
+                    val desktop = scene.takeIf {
+                        settled && !uiState.stageRequested && !uiState.multitaskRequested && it.windows.isNotEmpty()
+                    }
+                    val stage = if (settled) io.github.lengsukq.opaldesk.compositor.captureStageSlot(uiState, scene, ctx) else null
                     ProfileConfigStore.saveWorkingToSlot(
                         ctx = ctx,
                         targetSlotId = profileState.activeSlotId,
-                        scene = scene,
-                        saveCurrentLayout = true,
-                        stageSnapshot = io.github.lengsukq.opaldesk.compositor.captureStageSlot(uiState, scene, ctx),
+                        scene = desktop,
+                        saveCurrentLayout = desktop != null || stage != null,
+                        stageSnapshot = stage,
+                        workspaceMode = mode,
                     )
                     Toast.makeText(
                         ctx,
@@ -145,24 +153,24 @@ internal fun DexAppearanceSettingsSection(
                 },
             )
         }
-        val savedStage = activeSlot.stageWorkspace
-        if (savedStage?.enabled == true) {
-            OpalText(if (isZh) "工作台 · 已保存 \${savedStage.groups.size} 个任务组 / \${savedStage.windowCount} 个应用"
-                else "Stage · \${savedStage.groups.size} saved groups / \${savedStage.windowCount} apps",
-                color = OpalPalette.TextSecondary, fontSize = 12.sp)
-        }
-        OpalSwitchRow(
-            modifier = Modifier.settingSearchHighlight(SettingId.AUTO_RESTORE),
-            title = stringResource(R.string.slot_auto_restore_title),
-            subtitle = stringResource(R.string.slot_auto_restore_sub),
-            checked = profileState.workingConfig.autoRestoreLayout,
-            onCheckedChange = { ProfileConfigStore.setWorkingAutoRestoreLayout(it) },
+        OpalText(SettingId.STARTUP_MODE.title(isZh), modifier = Modifier.settingSearchHighlight(SettingId.STARTUP_MODE),
+            fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
+        val modes = io.github.lengsukq.opaldesk.prefs.WorkspaceLaunchMode.entries
+        OpalSegmentedRow(
+            options = if (isZh) listOf("DeX 桌面", "台前调度", "多任务") else listOf("DeX", "Stage", "Multitask"),
+            selectedIndex = modes.indexOf(activeSlot.startupMode).coerceAtLeast(0),
+            onSelect = { index -> modes.getOrNull(index)?.let {
+                ProfileConfigStore.persistSlotStartupMode(ctx, activeSlot.id, it)
+            } },
         )
-        if (!savedStage?.groups.isNullOrEmpty()) {
-            OpalButton(label = if (isZh) "恢复已保存的工作台" else "Restore saved Stage",
-                compact = true, enabled = !uiState.stage.busy, filled = false,
-                onClick = { ProfileConfigStore.requestStageRestore(activeSlot.id) })
-        }
+        OpalText(if (isZh) "保存到当前插槽，下次启动时生效；快捷入口可临时选择其他模式。"
+            else "Saved to this slot for the next launch. A quick entry can override it once.",
+            fontSize = 11.sp, color = OpalPalette.TextSecondary)
+        io.github.lengsukq.opaldesk.ui.WorkspaceMemoryButton(
+            slot = activeSlot,
+            initialMode = io.github.lengsukq.opaldesk.prefs.WorkspaceLaunchMode.valueOf(uiState.workMode.name),
+            modifier = Modifier.settingSearchHighlight(SettingId.AUTO_RESTORE),
+        )
         OpalSwitchRow(
             modifier = Modifier.settingSearchHighlight(SettingId.AUTO_MATCH),
             title = SettingId.AUTO_MATCH.title(isZh),
@@ -695,10 +703,10 @@ internal fun DexDisplayCastSettingsSection(bridge: BridgeClient, isZh: Boolean) 
             DexSettingsActionRow(
                 settingId = SettingId.HOST_SCREEN_POWER,
                 title = SettingId.HOST_SCREEN_POWER.title(isZh),
-                subtitle = if (status.hostScreenOff) (if (isZh) "已息屏（可用音量键唤醒）" else "Off (volume keys to wake)") else "",
+                subtitle = if (status.hostScreenOff) ctx.getString(io.github.lengsukq.opaldesk.hostScreenStateLabel(status)) else "",
                 actionLabel = if (status.hostScreenOff) (if (isZh) "点亮" else "Wake") else (if (isZh) "息屏" else "Off"),
                 accent = if (status.hostScreenOff) OpalPalette.AccentEmerald else OpalPalette.AccentAmber,
-                onClick = { bridge.setHostScreenPowerAsync(screenOn = status.hostScreenOff) },
+                onClick = { io.github.lengsukq.opaldesk.ui.toggleHostScreenPowerWithToast(ctx, screenOn = status.hostScreenOff) },
             )
         }
         OpalSwitchRow(

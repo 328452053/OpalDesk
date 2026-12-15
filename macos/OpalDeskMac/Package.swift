@@ -51,6 +51,11 @@ let package = Package(
             name: "OpalDeskCoreTests",
             dependencies: ["OpalDeskCore"],
             path: "Tests/OpalDeskCoreTests"
+        ),
+        .testTarget(
+            name: "OpalDeskMacTests",
+            dependencies: ["OpalDeskCore", "OpalDeskMac"],
+            path: "Tests/OpalDeskMacTests"
         )
     ],
     swiftLanguageModes: [.v6]

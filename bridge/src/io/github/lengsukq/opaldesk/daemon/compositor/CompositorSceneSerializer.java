@@ -1,8 +1,7 @@
 package io.github.lengsukq.opaldesk.daemon.compositor;
 
 import io.github.lengsukq.opaldesk.daemon.DaemonConfig;
-import io.github.lengsukq.opaldesk.daemon.ipc.BridgeProtocol;
-import io.github.lengsukq.opaldesk.daemon.stream.SimpleJson;
+import io.github.lengsukq.opaldesk.daemon.util.SimpleJson;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -51,7 +50,7 @@ final class CompositorSceneSerializer {
 
     static String getFullscreenWindowTitle(Collection<WindowSession> sessions) {
         for (WindowSession ws : sessions) {
-            if (ws.isMinimized() || !BridgeProtocol.PRES_FULLSCREEN.equals(ws.presentation)) continue;
+            if (ws.isMinimized() || !WindowContract.PRES_FULLSCREEN.equals(ws.presentation)) continue;
             if (ws.title != null && !ws.title.isEmpty()) return ws.title;
             if (ws.pkg != null && !ws.pkg.isEmpty()) return ws.pkg;
             return "Fullscreen";

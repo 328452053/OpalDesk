@@ -1,6 +1,6 @@
 package io.github.lengsukq.opaldesk.daemon.platform;
 
-import io.github.lengsukq.opaldesk.daemon.stream.SimpleJson;
+import io.github.lengsukq.opaldesk.daemon.util.SimpleJson;
 import io.github.lengsukq.opaldesk.daemon.util.ShellCommand;
 
 import org.junit.Test;

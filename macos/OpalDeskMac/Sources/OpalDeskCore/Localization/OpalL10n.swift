@@ -126,14 +126,15 @@ public enum OpalL10n {
     public static func text(_ key: String, language: AppLanguage? = nil) -> String {
         let resolved = resolveLanguage(preference: language ?? currentPreference)
         let bundle = localizationBundle(for: resolved)
+        let table = key.hasPrefix("files.") || key.hasPrefix("app.") ? "Session" : nil
         let missingSentinel = "__OPAL_L10N_MISSING__"
-        let value = bundle.localizedString(forKey: key, value: missingSentinel, table: nil)
+        let value = bundle.localizedString(forKey: key, value: missingSentinel, table: table)
         if value != missingSentinel {
             return value
         }
         if resolved != .en {
             let fallbackBundle = localizationBundle(for: .en)
-            let fallbackValue = fallbackBundle.localizedString(forKey: key, value: missingSentinel, table: nil)
+            let fallbackValue = fallbackBundle.localizedString(forKey: key, value: missingSentinel, table: table)
             if fallbackValue != missingSentinel {
                 return fallbackValue
             }

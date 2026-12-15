@@ -1,6 +1,5 @@
 package io.github.lengsukq.opaldesk.daemon.audio;
 
-import io.github.lengsukq.opaldesk.daemon.stream.OpalCastProtocol;
 
 import org.junit.Test;
 
@@ -21,7 +20,7 @@ public class AudioStreamCapturerLockOrderTest {
 
         AudioStreamCapturer capturer = new AudioStreamCapturer(null, new AudioStreamCapturer.AudioListener() {
             @Override
-            public void onAudioConfig(OpalCastProtocol.AudioConfig config, long timestampUs) {}
+            public void onAudioConfig(int sampleRate, int channels, byte[] asc, long timestampUs) {}
 
             @Override
             public void onAudioFrame(byte[] aacAu, long timestampUs) {}
