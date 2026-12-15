@@ -76,7 +76,7 @@ export default Object.freeze({
 
   'cast.modeWifi': 'LAN Wireless (WSS)',
   'cast.modeUsb': 'USB Local Forward (No Cert)',
-  'cast.mdnsTitle': 'Online LAN Devices (mDNS Discovery)',
+  'cast.mdnsTitle': 'Nearby LAN Devices (mDNS Discovery)',
   'cast.mdnsRefresh': 'Rescan',
   'cast.mdnsScanning': 'Scanning for _opaldesk._tcp devices on LAN… Enable "Interconnect → Wireless Share" on your phone.',
   'cast.mdnsFingerprint': 'FP {fp}',

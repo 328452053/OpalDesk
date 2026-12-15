@@ -73,21 +73,25 @@ export function renderNotificationsList({
   onInvokeAction,
   onPopoutApp,
   onReply,
+  elements = null,
+  emptyText = '',
 }) {
-  const list = $('companionNotifList');
-  const countEl = $('companionNotifCount');
+  const list = elements ? elements.list : $('companionNotifList');
+  const countEl = elements ? elements.count : $('companionNotifCount');
+  const clear = elements ? elements.clear : $('companionClearNotifsBtn');
   if (!list) return;
   if (countEl) countEl.textContent = String(items.length);
-  if ($('companionClearNotifsBtn')) $('companionClearNotifsBtn').hidden = items.length === 0;
+  if (clear) clear.hidden = items.length === 0;
 
   list.textContent = '';
   if (!items.length) {
-    list.appendChild(createEl('div', 'hint-text', t('companion.notifEmpty')));
+    list.appendChild(createEl('div', 'hint-text', emptyText || t('companion.notifEmpty')));
     return;
   }
 
   for (const item of items.slice(0, 20)) {
     const card = createEl('div', 'companion-notif-item');
+    if (elements) card.dataset.notificationKey = item.key;
     const head = createEl('div', 'companion-notif-head');
     head.append(
       createEl('span', 'companion-notif-app', [item.sourceLabel, item.appLabel || item.pkg].filter(Boolean).join(' · ')),

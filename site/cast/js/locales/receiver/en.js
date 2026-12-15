@@ -1,4 +1,6 @@
 export default Object.freeze({
+  'companion.castOnly': 'Casting only',
+  'companion.otherOnline': 'Selected device offline · Other devices online: {count}',
   'stage.hiddenExitRemoteFs': 'Exit app fullscreen',
   'stage.hiddenExitLocalFs': 'Exit this screen’s fullscreen',
   'cast.toolbarVisibleLabel': 'Show cast toolbar',

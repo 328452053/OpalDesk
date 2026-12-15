@@ -7,6 +7,7 @@ import { probeHttpsHealth } from './activation_client.js';
 import { formatEndpointAuthority, castInputPort } from './endpoint.js';
 import { OpalFileBrowserClient } from './file_browser_client.js';
 import { acquireMediaTarget, mediaTargetKey } from './cast_target_gate.js';
+import { DesktopHeartbeat } from './desktop_heartbeat.js';
 import { createReversePairing, drawReverseQr } from './reverse_pairing.js';
 import {
   computeAdaptiveAutoBitrateStep,
@@ -388,6 +389,7 @@ export async function openCastWebSocket(app, wsUrl, host, port, isUsb, audioOver
     } catch {
       return;
     }
+    app.desktopHeartbeat?.received();
     app.handleDownlinkFrame(frame);
   };
 
@@ -672,6 +674,7 @@ export function teardownCastSocket(app) {
   app.input.setEnabled(false);
   clearInterval(app.pingTimer);
   app.pingTimer = null;
+  app.desktopHeartbeat = null;
   clearTimeout(app.toolbarFadeTimer);
   clearTimeout(app.revealHoverTimer);
   app.revealHoverTimer = null;
@@ -690,19 +693,37 @@ export function teardownCastSocket(app) {
   }
 }
 
+const CAST_PING_INTERVAL_MS = 3000;
+
 export function startHeartbeat(app) {
   clearInterval(app.pingTimer);
-  app.pingTimer = setInterval(() => {
-    if (!app.authenticated) return;
+  const socket = app.ws;
+  const watch = app.desktop?.enabled && app.sessionRole === SESSION_ROLE_DESKTOP
+    ? new DesktopHeartbeat(CAST_PING_INTERVAL_MS) : null;
+  app.desktopHeartbeat = watch;
+  const ping = () => {
     const id = app.pingIdSeq++;
     app.pingSentMap.set(id, performance.now());
     if (app.pingSentMap.size > 16) {
       const firstKey = app.pingSentMap.keys().next().value;
       app.pingSentMap.delete(firstKey);
     }
-    app.sendOpalFrame(TYPE_PING, 0, encodePingPong(id));
+    return app.sendOpalFrame(TYPE_PING, 0, encodePingPong(id));
+  };
+  app.pingTimer = setInterval(() => {
+    if (!app.authenticated) return;
+    if (!watch) ping();
+    else {
+      if (app.ws !== socket || app.desktopHeartbeat !== watch) return;
+      if (!watch.probe(socket, ping)) {
+        app.diagnostics?.log('W', 'Transport', 'Desktop heartbeat lost');
+        // A dead local tunnel is not a user request to stop the remote desktop.
+        disconnectCast(app, t('cast.errDisconnected'), { notifyHost: false });
+        return;
+      }
+    }
     evaluateAutoAdaptiveBitrate(app);
-  }, 3000);
+  }, CAST_PING_INTERVAL_MS);
 }
 
 export function evaluateAutoAdaptiveBitrate(app) {

@@ -76,7 +76,7 @@ export default Object.freeze({
 
   'cast.modeWifi': '局域网无线 (WSS)',
   'cast.modeUsb': 'USB 本地转发 (免证书)',
-  'cast.mdnsTitle': '局域网在线设备 (mDNS 自动发现)',
+  'cast.mdnsTitle': '局域网附近设备 (mDNS 自动发现)',
   'cast.mdnsRefresh': '刷新扫描',
   'cast.mdnsScanning': '正在扫描局域网 _opaldesk._tcp 设备… 请在手机端开启「跨设备互联 → 无线共享」。',
   'cast.mdnsFingerprint': '指纹 {fp}',

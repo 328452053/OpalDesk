@@ -251,6 +251,7 @@ export const castDialogs = String.raw`
         <strong data-i18n="companion.dialerTitle">Quick Dialer</strong>
         <button id="closeDialerModalBtn" type="button" class="mini-btn" data-i18n="common.close">Close</button>
       </div>
+      <p id="dialerDeviceScope" class="hint-text" hidden></p>
       <div class="dialer-input-row">
         <input id="dialerNumberInput" type="tel" class="dialer-input mono" data-i18n-placeholder="companion.dialerPlaceholder" placeholder="Enter number or tap keypad" autocomplete="off" />
         <button id="dialerBackspaceBtn" type="button" class="mini-btn" data-i18n-title="companion.dialerBackspaceTitle" title="Backspace">⌫</button>

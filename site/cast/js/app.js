@@ -434,7 +434,10 @@ class OpalCastWebApp extends CastAppEvents {
     if ($('usbTetherBetaCheck')) $('usbTetherBetaCheck').checked = this.usbTetherBetaEnabled;
     syncDesktopUsbTetherUi(this);
     renderDesktopMdnsDevices(this, this.desktop.mdnsDevices);
-    this.desktop.startDiscoveryPolling((devices) => renderDesktopMdnsDevices(this, devices));
+    this.desktop.startDiscoveryPolling(devices => {
+      renderDesktopMdnsDevices(this, devices);
+      this.companion.onDesktopDiscovery();
+    });
   }
 
   syncResizePresetUi() {

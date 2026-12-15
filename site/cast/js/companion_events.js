@@ -1,4 +1,6 @@
 import { parseCastPort } from './endpoint.js';
+import { desktopPresence } from './desktop_companion.js';
+import { DesktopHeartbeat } from './desktop_heartbeat.js';
 import { saveDeviceRecord } from './cast_storage.js';
 import {
   TYPE_AUTH_RESULT,
@@ -52,8 +54,25 @@ const $ = (id) => document.getElementById(id);
 
 const NOTIF_BURST_WINDOW_MS = 1500;
 const NOTIF_BURST_MAX = 3;
+const PING_INTERVAL_MS = 12_000;
 
 export class CompanionEvents {
+  startCompanionHeartbeat(entry) {
+    clearInterval(entry.pingTimer);
+    const { generation, ws } = entry;
+    const watch = this.desktop.enabled ? new DesktopHeartbeat(PING_INTERVAL_MS) : null;
+    entry.heartbeat = watch;
+    const ping = () => this.sendEntryFrame(entry, TYPE_PING, 0, encodePingPong(entry.pingSeq++));
+    entry.pingTimer = setInterval(() => {
+      if (!this.pool.contains(entry) || generation !== entry.generation || entry.ws !== ws) return;
+      if (!watch) { ping(); return; }
+      if (!watch.probe(ws, ping)) {
+        this.app.diagnostics?.log('W', 'Companion', 'Heartbeat lost');
+        this.closeEntry(entry, 'offline', { retry: true });
+      }
+    }, PING_INTERVAL_MS);
+  }
+
   handleCompanionSocketFrame(frame, entry) {
     if (!this.pool.contains(entry)) return;
     if (frame.type === TYPE_AUTH_RESULT) {
@@ -86,7 +105,7 @@ export class CompanionEvents {
       entry.scopedClipboard = null;
       entry.notificationRoute = ++this.notificationRouteSequence;
       entry.hostOffers = new Map();
-      entry.scopedStatus = null; entry.scopedMedia = null;
+      entry.scopedStatus = null; entry.scopedMedia = null; entry.scopedCall = null;
       entry.connecting = false;
       entry.state = 'online';
       entry.retryCount = 0;
@@ -109,13 +128,15 @@ export class CompanionEvents {
       this.sendEntryFrame(entry, TYPE_NOTIFICATION_ACTION, 0, encodeNotificationAction({ op: 'sync' }));
       this.sendEntryFrame(entry, TYPE_NOTIFICATION_ACTION, 0, encodeNotificationAction({ op: 'share_ready' }));
       this.sendEntryFrame(entry, TYPE_NOTIFICATION_ACTION, 0, encodeNotificationAction({ op: 'device_status' }));
-      clearInterval(entry.pingTimer);
-      entry.pingTimer = setInterval(() => this.sendEntryFrame(entry, TYPE_PING, 0, encodePingPong(entry.pingSeq++)), 12_000);
+      this.startCompanionHeartbeat(entry);
       this.renderCompanionHub();
       this._syncTrayStatus();
       return;
     }
     if (!entry.authenticated) return;
+    // A PONG or data frame proves this exact socket is live, even for a
+    // background peer that isn't selected or while another device casts.
+    entry.heartbeat?.received();
     if (entry.fileClient?.handleFrame(frame)) return;
     if (frame.type === TYPE_NOTIFICATION_EVENT) {
       // Control acknowledgements are never added to the notification timeline.
@@ -163,6 +184,11 @@ export class CompanionEvents {
       if (entry === this.selectedEntry && !this.app.authenticated) this.handleMediaStateFrame(frame.payload);
       else this.renderCompanionHub();
       return;
+    }
+    // Dashboard capabilities stay on their receiving Companion connection.
+    if (this.desktop.enabled && frame.type === TYPE_CALL_STATE) {
+      try { entry.scopedCall = decodeCallState(frame.payload); } catch { return; }
+      if (entry !== this.selectedEntry || this.app.authenticated) this.deviceDashboard?.render();
     }
     // Calls retain one explicitly selected owner.
     if (entry !== this.selectedEntry || this.app.authenticated) return;
@@ -217,8 +243,8 @@ export class CompanionEvents {
     };
   }
 
-  openScopedClipboard() {
-    const route = this.scopedClipboardRoute();
+  openScopedClipboard(entry = this.selectedEntry) {
+    const route = this.scopedClipboardRoute(entry);
     if (!route) { this.app.showToast(t('fm.notConnectedBanner')); return; }
     const dialog = $('companionClipboardDialog');
     if (!dialog) return;
@@ -507,18 +533,24 @@ export class CompanionEvents {
 
   // ==================== T9 QUICK DIALER ====================
 
-  openDialerModal() {
-    if (!this.hasControlChannel()) {
+  openDialerModal(scope = null) {
+    if (!(scope ? scope.isOnline() : this.hasControlChannel())) {
       this.app.showToast(t('companion.dialerNeedConnect'));
       return;
     }
     if ($('dialerModalOverlay')) {
+      if (scope || this.dialerScope) $('dialerNumberInput').value = '';
+      this.dialerScope = scope;
+      const label = $('dialerDeviceScope');
+      if (label) { label.hidden = !scope; label.textContent = scope?.label || ''; }
       $('dialerModalOverlay').hidden = false;
       $('dialerNumberInput')?.focus();
     }
   }
 
   closeDialerModal() {
+    if (this.dialerScope && $('dialerNumberInput')) $('dialerNumberInput').value = '';
+    this.dialerScope = null;
     if ($('dialerModalOverlay')) $('dialerModalOverlay').hidden = true;
   }
 
@@ -528,7 +560,13 @@ export class CompanionEvents {
       this.app.showToast(t('companion.dialerNeedNumber'));
       return;
     }
-    this.sendControlFrame(TYPE_CALL_ACTION, 0, encodeCallAction({ op: 'dial', number: num }));
+    if (this.dialerScope) {
+      if (!this.dialerScope.send(num)) {
+        this.closeDialerModal();
+        this.app.showToast(t('companion.dialerNeedConnect'));
+        return;
+      }
+    } else this.sendControlFrame(TYPE_CALL_ACTION, 0, encodeCallAction({ op: 'dial', number: num }));
     this.app.showToast(t('companion.dialerSentToast', { number: num }));
     this.closeDialerModal();
   }
@@ -625,6 +663,7 @@ export class CompanionEvents {
     if (this.app.fileBrowser?.syncDeviceWindows) this.app.fileBrowser.syncDeviceWindows(this.fileRoutes());
     const card = $('companionHubCard');
     if (!card) return;
+    const presence = this.desktop.enabled ? desktopPresence(this) : null;
     const online = this.hasControlChannel();
     const connecting = overrideState === 'connecting' || Boolean(this.selectedEntry?.connecting);
     const selector = $('companionDeviceSelect');
@@ -634,9 +673,11 @@ export class CompanionEvents {
       selector.replaceChildren(...entries.map(entry => {
         const option = document.createElement('option');
         option.value = entry.key;
-        option.textContent = (entry.target.deviceName || entry.target.host) + ' · ' +
-          t(entry.state === 'online' ? 'companion.deviceOnline' : entry.state === 'connecting' ?
-            'companion.deviceConnecting' : 'companion.deviceOffline');
+        const live = presence ? presence.live.includes(entry) : entry.state === 'online';
+        const casting = presence?.castPin && presence.castPin === entry.target.certFingerprint?.toLowerCase();
+        const label = live ? 'companion.deviceOnline' : entry.connecting ? 'companion.deviceConnecting' :
+          casting ? 'companion.castOnly' : 'companion.deviceOffline';
+        option.textContent = (entry.target.deviceName || entry.target.host) + ' · ' + t(label);
         return option;
       }));
       selector.value = this.selectedEntry?.key || '';
@@ -644,16 +685,19 @@ export class CompanionEvents {
 
     const statusPill = $('companionStatusPill');
     if (statusPill) {
-      if (this.app.authenticated) {
+      if (presence?.casting ?? this.app.authenticated) {
         statusPill.textContent = t('companion.statusCasting', { name: this.activePeerName });
         statusPill.className = 'status-pill ok';
       } else if (this.isCompanionOnline) {
         const batt = this.peerDeviceState?.batteryPct >= 0 ? ` · ${this.peerDeviceState.batteryPct}%` : '';
-        statusPill.textContent = t('companion.statusOnline', { name: this.activePeerName, batt });
+        statusPill.textContent = t('companion.statusOnline', { name: presence?.name ?? this.activePeerName, batt });
         statusPill.className = 'status-pill ok';
       } else if (connecting) {
         statusPill.textContent = t('companion.statusConnecting');
         statusPill.className = 'status-pill warn';
+      } else if (presence?.live.length) {
+        statusPill.textContent = t('companion.otherOnline', { count: presence.live.length });
+        statusPill.className = 'status-pill';
       } else {
         statusPill.textContent = t('companion.statusIdle');
         statusPill.className = 'status-pill';
@@ -662,11 +706,14 @@ export class CompanionEvents {
 
     if ($('companionConnectBtn')) $('companionConnectBtn').hidden = false;
     if ($('companionDisconnectBtn')) $('companionDisconnectBtn').hidden = !this.selectedEntry;
-    const anyOnline = online || this.pool.list().some(entry => this.isOnline(entry));
+    const anyOnline = presence?.connected ?? (online || this.pool.list().some(entry => this.isOnline(entry)));
     if ($('companionBody')) $('companionBody').hidden = !anyOnline;
-    for (const id of ['companionFilesBtn', 'companionStorageBtn', 'companionApkBtn', 'companionDialerBtn']) {
-      if ($(id)) $(id).disabled = !online;
+    this.deviceDashboard?.render();
+    const filesAvailable = presence ? Boolean(this.getFileRoute(true)) : online;
+    for (const id of ['companionFilesBtn', 'companionStorageBtn', 'companionApkBtn']) {
+      if ($(id)) $(id).disabled = !filesAvailable;
     }
+    if ($('companionDialerBtn')) $('companionDialerBtn').disabled = !online;
     if ($('companionClipboardOwner')) $('companionClipboardOwner').textContent = online ?
       (this.app.authenticated ? t('companion.clipboardOwner', { name: this.activePeerName }) : t('companion.clipboardManual')) : '';
     if ($('companionClipboardBtn')) $('companionClipboardBtn').disabled = !this.isOnline(this.selectedEntry);
@@ -720,9 +767,10 @@ export class CompanionEvents {
 
   _syncTrayStatus() {
     if (!this.desktop.enabled || this.app.sessionRole === 'standalone_app') return;
+    const presence = desktopPresence(this);
     void this.desktop.updateTrayStatus({
-      connected: this.hasControlChannel(),
-      deviceName: this.activePeerName,
+      connected: presence.connected,
+      deviceName: presence.name,
       unreadCount: this.aggregateNotifications().length,
       callActive: Boolean(this.callState?.isActive),
     });
