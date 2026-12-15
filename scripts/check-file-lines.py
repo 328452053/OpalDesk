@@ -55,9 +55,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         default=default_root,
         help="Repository root directory to scan (default: parent of scripts/).",
     )
+    parser.add_argument("--warn-lines", type=int, help="Optional non-blocking early warning threshold.")
     args = parser.parse_args(argv)
     if not 1 <= args.max_lines <= MAX_LINES:
         parser.error("--max-lines must be between 1 and 799")
+    if args.warn_lines is not None and not 1 <= args.warn_lines <= args.max_lines:
+        parser.error("--warn-lines must be between 1 and --max-lines")
     return args
 
 
@@ -70,6 +73,10 @@ def main(argv: list[str] | None = None) -> int:
     if not files:
         raise SystemExit("No sources found")
     oversized = {path: count for count, path in files if count > max_lines}
+    if args.warn_lines is not None:
+        for count, path in sorted(files, key=lambda item: item[1]):
+            if args.warn_lines <= count <= max_lines:
+                print(f"WARNING: {path}: {count} lines (approaching {max_lines})")
     for path, count in sorted(oversized.items()):
         print(f"{path}: {count} exceeds {max_lines}")
     print(f"{len(files)} source files, {len(oversized)} violations, limit {max_lines}")

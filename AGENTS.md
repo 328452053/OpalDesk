@@ -76,6 +76,8 @@ OpalDesk (`io.github.lengsukq.opaldesk`) is a **100% OEM-agnostic, Rootless-Firs
 
 ## 4. Build, Test & Live Device Deployment Commands
 
+**Local Clean Code Gate:** On each new clone, run `sh scripts/install-git-hooks.sh` (Python 3.9+ and Git Bash on Windows). The versioned pre-commit hook checks the exact staged tree (including the 799-line limit, warnings from 700 lines, architecture and staged diff whitespace); pre-push runs the full CI gate against the outgoing commit trees, not the dirty worktree. The GitHub workflow calls the same `python3 scripts/clean-code-gate.py full` entry point. Resolve failures before committing or pushing; never bypass the hooks with `--no-verify` or weaken the limits/baselines just to pass. Split oversized modules by responsibility. Run `python3 scripts/clean-code-gate.py quick` for an early working-tree check. Existing custom hooks must be integrated rather than overwritten. These checks do not build or publish a release.
+
 **Preview release gate:** Revision builds (`r<N>`) are local-only by default. Building a Release APK does not authorize publishing it. Do not create/push release tags, GitHub releases (including prereleases), trigger release CI, or upload to Google Drive without explicit authorization for that channel. Do not automatically commit/push source code on a local-build-only request. Build only the requested product and report its verified local artifact path. See `.agents/skills/opaldesk-release-upload/SKILL.md`.
 
 ```bash

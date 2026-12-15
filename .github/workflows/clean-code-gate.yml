@@ -22,11 +22,4 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - run: python3 scripts/check-file-lines.py
-      - run: python3 scripts/test-file-lines.py
-      - run: python3 scripts/verify-architecture.py
-      - run: python3 scripts/verify-opalcast-wire.py
-      - run: python3 scripts/plugin-policy.py
-      - run: python3 scripts/test-build-plugins.py
-      - run: python3 scripts/test-release-isolation.py
-      - run: python3 scripts/test-cast-soak.py
+      - run: python3 scripts/clean-code-gate.py full
