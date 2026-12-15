@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk.protocol
 
+import io.github.lengsukq.opaldesk.net.CastPort
+import io.github.lengsukq.opaldesk.net.Ipv6PairingLink
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,12 +49,17 @@ data class DaemonStatus(
     val hostBlackoutMode: HostBlackoutMode = HostBlackoutMode.UNKNOWN,
 ) {
     val restartRequired: Boolean get() = connected && versionState == DaemonVersionState.RESTART_REQUIRED
+    /** A connected legacy daemon can report its status, but cannot service workspace commands. */
+    val engineReady: Boolean get() = connected && !restartRequired
     val injectBackendLabel: String
         get() = when {
             !connected -> "未连接"
             injectStatus == BridgeProtocol.InputBackend.STATUS_UHID -> "Linux /dev/uhid 内核虚拟外设"
             injectStatus == BridgeProtocol.InputBackend.STATUS_SYSTEM -> "AOSP InputManager 系统直通"
-            else -> "输入受限（建议切换至 UHID）"
+            injectStatus != BridgeProtocol.InputBackend.STATUS_BLOCKED -> "输入状态未知"
+            inputBackendMode == BridgeProtocol.InputBackend.SYSTEM -> "系统输入受限，请检查输入授权"
+            inputBackendMode == BridgeProtocol.InputBackend.UHID -> "UHID 输入受限，请检查设备访问和显示关联权限"
+            else -> "输入受限，请检查系统输入及 UHID 显示关联权限"
         }
 
     val privilegeSummary: String
@@ -85,7 +92,7 @@ data class RemoteStreamStatus(
     val fpsX100: Int = 0,
     val bitrateKbps: Int = 0,
     val wifiEnabled: Boolean = false,
-    val wifiPort: Int = 19878,
+    val wifiPort: Int = CastPort.DEFAULT,
     val certFingerprint: String = "",
     val activeSessionPermanent: Boolean = false,
     val trustedCount: Int = 0,
@@ -105,10 +112,16 @@ data class RemoteStreamStatus(
         get() = connected || moonlightEnabled || moonlightActive
     val hasActiveDesktopCast: Boolean
         get() = connected && desktopDisplayId > 0
+    // The daemon permits unprivileged listener ports only. A connect target is validated separately.
+    val nextListenerPort: Int get() = wifiPort.takeIf { it in 1024..65535 } ?: CastPort.DEFAULT
     val isUsbTetherOnlyMode: Boolean
         get() = wifiEnabled && tlsBindScope == BridgeProtocol.TlsBindScope.USB_TETHER_ONLY
     val isLanShareActive: Boolean
         get() = wifiEnabled && (tlsBindScope == BridgeProtocol.TlsBindScope.ALL || isPublicIpv6Enabled)
+    val lanEndpoint: String
+        get() = if (isLanShareActive && lanIp.isNotBlank() && wifiPort in 1..65535) {
+            Ipv6PairingLink.formatEndpoint(lanIp, wifiPort)
+        } else ""
     val isPublicIpv6Enabled: Boolean
         get() = wifiEnabled && tlsBindScope == BridgeProtocol.TlsBindScope.PUBLIC_IPV6
     val hasUsbTetherInterface: Boolean

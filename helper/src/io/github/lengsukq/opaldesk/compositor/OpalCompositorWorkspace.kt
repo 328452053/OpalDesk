@@ -87,6 +87,14 @@ internal fun OpalCompositorWorkspace(
     val spotlightTogglePulse by WorkstationKeyDispatcher.spotlightTogglePulseFlow.collectAsState()
 
     val ui = remember { WorkspaceUiState(WorkstationKeyDispatcher.spotlightTogglePulseFlow.value) }
+    val currentMode = ui.workMode.takeIf { ui.workspaceModeResolved }
+    LaunchedEffect(renderGrant, currentMode) {
+        if (renderGrant != null && currentMode != null) {
+            io.github.lengsukq.opaldesk.DesktopSessionCoordinator.reportWorkspaceMode(
+                renderGrant, io.github.lengsukq.opaldesk.prefs.WorkspaceLaunchMode.valueOf(currentMode.name),
+            )
+        }
+    }
     DisposableEffect(ui, ui.workMode) {
         if (ui.workMode != WorkspaceMode.DESKTOP) WorkspaceStageInputRouter.attach(ui)
         onDispose { WorkspaceStageInputRouter.detach(ui) }
@@ -256,9 +264,23 @@ internal fun OpalCompositorWorkspace(
             }
         }
 
-        DisposableEffect(ui.showSpotlight, spotlightController) {
-            if (ui.showSpotlight) {
-                val keyHandler: (android.view.KeyEvent) -> Boolean = { ev -> spotlightController.handleKeyEvent(ev) }
+        // The host normally forwards physical arrows to the focused virtual display
+        // before Compose. Claim only divider shortcuts while its own tools are open.
+        val splitKeys = ui.multitask.splitKeyHandler.takeIf { ui.multitask.splitToolsOpen }
+        val movingApp = ui.multitask.interacting
+        DisposableEffect(ui.showSpotlight, spotlightController, splitKeys, movingApp) {
+            if (ui.showSpotlight || splitKeys != null || movingApp) {
+                val keyHandler: (android.view.KeyEvent) -> Boolean = { ev ->
+                    when {
+                        ui.showSpotlight -> spotlightController.handleKeyEvent(ev)
+                        ev.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE -> {
+                            if (ev.action == android.view.KeyEvent.ACTION_DOWN && ev.repeatCount == 0)
+                                ui.dismissAnyOpenOverlay()
+                            true
+                        }
+                        else -> splitKeys?.invoke(ev) == true
+                    }
+                }
                 WorkstationKeyDispatcher.setActiveSpotlightKeyHandler(keyHandler)
                 onDispose {
                     WorkstationKeyDispatcher.clearActiveSpotlightKeyHandler(keyHandler)

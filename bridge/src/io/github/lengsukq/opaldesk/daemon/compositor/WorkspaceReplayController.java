@@ -1,14 +1,14 @@
 package io.github.lengsukq.opaldesk.daemon.compositor;
 
-import io.github.lengsukq.opaldesk.daemon.DaemonConfig.PackagePolicy;
-import io.github.lengsukq.opaldesk.daemon.WindowSnapGeometry;
+import io.github.lengsukq.opaldesk.daemon.config.DaemonConfig.PackagePolicy;
+import io.github.lengsukq.opaldesk.daemon.geometry.WindowSnapGeometry;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
-import static io.github.lengsukq.opaldesk.daemon.compositor.WindowContract.*;
+import static io.github.lengsukq.opaldesk.daemon.contract.WindowContract.*;
 
 /**
  * A single renderer may replay one automatic batch. All mutable state is under the scene lock.
@@ -127,7 +127,7 @@ public final class WorkspaceReplayController {
                 batch = new Batch(engine, generation, ticket, width, height, dpi);
             }
             int id = WindowSurfaceLifecycle.allocateLocked(engine, pkg, cls, user, left, top, right, bottom,
-                    independent, false, slot, System.currentTimeMillis(), new Reservation(batch, presentation));
+                    independent, false, slot, System.currentTimeMillis(), new Reservation(batch, presentation), null);
             if (id > 0) {
                 batch.members.add(id);
                 batch.created.add(id);

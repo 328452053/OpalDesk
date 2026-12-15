@@ -18,7 +18,6 @@ import io.github.lengsukq.opaldesk.DesktopSessionCoordinator
 import io.github.lengsukq.opaldesk.MainActivity
 import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.cast.OpalPeerCastMutex
-import io.github.lengsukq.opaldesk.cast.OpalPeerDiscovery
 import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
 import io.github.lengsukq.opaldesk.prefs.OpalLocalePolicy
 import java.util.concurrent.Executors
@@ -87,7 +86,8 @@ abstract class BaseOpalTileService : TileService() {
             QuickEntryPolicy.QuickTileVisualState.INACTIVE -> Tile.STATE_INACTIVE
             QuickEntryPolicy.QuickTileVisualState.UNAVAILABLE -> Tile.STATE_UNAVAILABLE
         }
-        tile.subtitle = computeLocalizedSubtitle(spec)
+        tile.subtitle = if (spec == QuickEntryPolicy.reactivateTile) getString(R.string.engine_upgrade_reactivate)
+            else computeLocalizedSubtitle(spec)
         runCatching { tile.updateTile() }
     }
 
@@ -126,6 +126,19 @@ abstract class BaseOpalTileService : TileService() {
         }
     }
 
+    final override fun onClick() {
+        super.onClick()
+        BridgeService.sUserStopping = false
+        BridgeClient.bindAppContext(applicationContext)
+        if (BridgeClient.statusFlow.value.restartRequired) {
+            openActivationConsole()
+            return
+        }
+        performTileAction()
+    }
+
+    protected abstract fun performTileAction()
+
     protected fun openActivationConsole() {
         launchAndCollapse(
             MainActivity.createLaunchIntent(
@@ -161,10 +174,7 @@ abstract class WorkspaceEntryTileService : BaseOpalTileService() {
         }
     }
 
-    override fun onClick() {
-        super.onClick()
-        BridgeService.sUserStopping = false
-        BridgeClient.bindAppContext(applicationContext)
+    override fun performTileAction() {
         BridgeService.ensureStarted(applicationContext)
 
         val status = BridgeClient.statusFlow.value
@@ -220,10 +230,7 @@ class HostScreenOffTileService : BaseOpalTileService() {
         }
     }
 
-    override fun onClick() {
-        super.onClick()
-        BridgeService.sUserStopping = false
-        BridgeClient.bindAppContext(applicationContext)
+    override fun performTileAction() {
         val curStatus = BridgeClient.statusFlow.value
         if (!curStatus.connected || !BridgeClient.isBinderAliveFast()) {
             showToast(getString(R.string.toast_activate_engine_first))
@@ -240,7 +247,7 @@ class HostScreenOffTileService : BaseOpalTileService() {
     }
 }
 
-/** Quick Settings Tile: Toggle LAN TLS Wireless Share service (port 19878). */
+/** Quick Settings Tile: Toggle the current LAN TLS listener without replacing its port. */
 class WifiShareTileService : BaseOpalTileService() {
     override fun computeTileSpec(): QuickEntryPolicy.QuickTileSpec =
         QuickEntryPolicy.resolveWifiShareTileState(
@@ -257,18 +264,11 @@ class WifiShareTileService : BaseOpalTileService() {
             !status.connected -> getString(R.string.tile_engine_inactive_sub)
             receiving -> getString(R.string.tile_wifi_receiving_sub)
             !remote.wifiEnabled -> getString(R.string.common_disabled)
-            remote.lanIp.isNotEmpty() -> {
-                val port = if (remote.wifiPort > 0) remote.wifiPort else 19878
-                "${remote.lanIp}:$port"
-            }
-            else -> getString(R.string.common_enabled)
+            else -> remote.lanEndpoint.ifEmpty { getString(R.string.common_enabled) }
         }
     }
 
-    override fun onClick() {
-        super.onClick()
-        BridgeService.sUserStopping = false
-        BridgeClient.bindAppContext(applicationContext)
+    override fun performTileAction() {
         val curStatus = BridgeClient.statusFlow.value
         if (!curStatus.connected || !BridgeClient.isBinderAliveFast()) {
             showToast(getString(R.string.toast_activate_engine_first))
@@ -277,6 +277,10 @@ class WifiShareTileService : BaseOpalTileService() {
         }
 
         val toggleAction = Runnable {
+            if (BridgeClient.statusFlow.value.restartRequired) {
+                openActivationConsole()
+                return@Runnable
+            }
             val role = OpalPeerCastMutex.roleFlow.value
             val enable = !BridgeClient.remoteStatusFlow.value.wifiEnabled
             if (enable) {
@@ -288,20 +292,13 @@ class WifiShareTileService : BaseOpalTileService() {
                 }
             }
             OpalLogStore.i("Tile", "WifiShareTileService -> setWifiStreamEnabled($enable)")
-            BridgeClient.setWifiStreamEnabledAsync(enable, 19878) {
+            BridgeClient.setWifiStreamEnabledAsync(enable) {
                 val latest = BridgeClient.remoteStatusFlow.value
-                OpalPeerDiscovery.syncAdvertise(
-                    applicationContext,
-                    latest.wifiEnabled,
-                    latest.wifiPort,
-                    latest.certFingerprint,
-                )
                 renderFromFlows()
                 requestAllTilesUpdate(applicationContext)
                 val msg = if (latest.wifiEnabled) {
-                    val port = if (latest.wifiPort > 0) latest.wifiPort else 19878
-                    if (latest.lanIp.isNotEmpty()) {
-                        getString(R.string.tile_wifi_on_addr_toast, latest.lanIp, port)
+                    if (latest.lanEndpoint.isNotEmpty()) {
+                        getString(R.string.tile_wifi_on_addr_toast, latest.lanEndpoint)
                     } else {
                         getString(R.string.tile_wifi_on_toast)
                     }

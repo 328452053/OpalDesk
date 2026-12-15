@@ -21,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import io.github.lengsukq.opaldesk.BridgeClient
+import io.github.lengsukq.opaldesk.restoreHostScreenAsync
 import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.external.ExternalTrackpadPolicy
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
@@ -186,7 +187,7 @@ internal fun WorkspaceAutoBlackoutEffect(
     DisposableEffect(Unit) {
         onDispose {
             if (triggeredAutoBlackout) {
-                BridgeClient.setHostScreenPowerAsync(true)
+                BridgeClient.restoreHostScreenAsync()
             }
         }
     }
@@ -199,6 +200,7 @@ internal fun WorkspaceAutoBlackoutEffect(
 internal fun launchSystemSettingsInDex(
     ctx: Context,
     scope: CoroutineScope,
+    ui: WorkspaceUiState,
     daemonConnected: Boolean,
     action: String,
 ) {
@@ -236,6 +238,10 @@ internal fun launchSystemSettingsInDex(
         return
     }
     val (pkg, cls) = resolved
+    if (ui.stageRequested && BridgeClient.sceneFlow.value.windows.none { it.pkg == pkg && it.userId == 0 }) {
+        StageLaunchPolicy.enqueue(ui, InstalledAppEntry(pkg, cls, pkg))
+        return
+    }
     scope.launch(Dispatchers.IO) {
         val winId = BridgeClient.openWindow(pkg, cls)
         if (winId <= 0) {

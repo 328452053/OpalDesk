@@ -109,6 +109,7 @@ class DesktopActivity : ComponentActivity() {
     private var mouseRoot: HardwareMouseDetectingFrameLayout? = null
     private var desktopComposeView: ComposeView? = null
     private var ownsDesktopSession = false
+    private var launchStart = 0L
     private var imeVisible by mutableStateOf(false)
     private var localOverlayNeedsFocus by mutableStateOf(false)
     private var activeImeController: io.github.lengsukq.opaldesk.ui.NativeImeHostController? = null
@@ -121,16 +122,21 @@ class DesktopActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        acceptWorkspaceLaunch(intent, fresh = savedInstanceState == null)
         OpalLogStore.init(applicationContext)
         val currentDisplayId = display?.displayId
             ?: Display.DEFAULT_DISPLAY
         OpalLogStore.i("Desktop", "DesktopActivity.onCreate displayId=$currentDisplayId")
+        val fresh = intent?.takeIf { savedInstanceState == null &&
+            (it.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0 }
+        launchStart = DesktopSessionCoordinator.arriveAtDesktop(DesktopStartTarget.LOCAL, fresh)
+        if (launchStart < 0L) { finish(); return }
+        acceptWorkspaceLaunch(fresh)
         if (currentDisplayId > Display.DEFAULT_DISPLAY) {
+            DesktopSessionCoordinator.finishDesktopStart(DesktopStartTarget.LOCAL, launchStart)
             val extIntent = Intent(this, ExternalDesktopActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 putExtra("targetDisplayId", currentDisplayId)
-                intent?.getStringExtra(EXTRA_WORKSPACE_MODE)?.let { putExtra(EXTRA_WORKSPACE_MODE, it) }
+                fresh?.getStringExtra(EXTRA_WORKSPACE_MODE)?.let { putExtra(EXTRA_WORKSPACE_MODE, it) }
             }
             DisplayLaunchHelper.launchOnDisplay(this, extIntent, currentDisplayId)
             finish()
@@ -150,6 +156,13 @@ class DesktopActivity : ComponentActivity() {
     }
 
     private fun initializeDesktop() {
+        if (!DesktopSessionCoordinator.isDesktopStartCurrent(DesktopStartTarget.LOCAL, launchStart)) { finish(); return }
+        // A stale Binder is reachable, but the IPC gate rejects every session claim.
+        if (BridgeClient.statusFlow.value.restartRequired) {
+            startActivity(MainActivity.createLaunchIntent(this, bypassAutoEnterDex = true, openActivation = true))
+            finish()
+            return
+        }
         if (DesktopSessionCoordinator.resumeLocalFallback(this)) {
             finish()
             return
@@ -160,6 +173,7 @@ class DesktopActivity : ComponentActivity() {
             return
         }
         ownsDesktopSession = true
+        DesktopSessionCoordinator.finishDesktopStart(DesktopStartTarget.LOCAL, launchStart)
         applyOrientationPreference(intent)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -361,7 +375,7 @@ class DesktopActivity : ComponentActivity() {
             finish()
             return
         }
-        acceptWorkspaceLaunch(intent)
+        // Reopening an active desktop is not a new mode launch, including mode-specific tiles.
         applyOrientationPreference(intent)
     }
 
@@ -445,6 +459,7 @@ class DesktopActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        DesktopSessionCoordinator.finishDesktopStart(DesktopStartTarget.LOCAL, launchStart)
         if (!ownsDesktopSession) {
             super.onDestroy()
             return

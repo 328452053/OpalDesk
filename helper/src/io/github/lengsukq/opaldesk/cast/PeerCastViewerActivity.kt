@@ -9,6 +9,7 @@ import android.provider.Settings
 import android.view.KeyEvent
 import android.view.WindowManager
 import android.widget.Toast
+import io.github.lengsukq.opaldesk.net.CastPort
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
@@ -66,7 +67,7 @@ class PeerCastViewerActivity : ComponentActivity() {
     private var targetHost: String = ""
     private var usbAdbFingerprint = ""
     private var usbAdbSecret = ""
-    private var targetPort: Int = 19878
+    private var targetPort: Int = CastPort.DEFAULT
     private var targetLabel: String = ""
     private var initialDisplayMode: Int = OpalCastPeerClient.DISPLAY_MODE_DEX
     private var reqWidth: Int = 1920
@@ -88,6 +89,7 @@ class PeerCastViewerActivity : ComponentActivity() {
     private var lowFpsMode by mutableStateOf(false)
     private var toolbarInteractTick by mutableIntStateOf(0)
     private var toolbarDragging by mutableStateOf(false)
+    private val toolbarHit = PeerToolbarHit()
     internal var micEnabled by mutableStateOf(false)
     internal var cameraEnabled by mutableStateOf(false)
     internal var cameraFacing by mutableStateOf("front")
@@ -144,7 +146,12 @@ class PeerCastViewerActivity : ComponentActivity() {
             finish()
             return
         }
-        val port = intent.getIntExtra(EXTRA_PORT, 19878).coerceIn(1, 65535)
+        val port = if (intent.hasExtra(EXTRA_PORT)) intent.getIntExtra(EXTRA_PORT, 0) else CastPort.DEFAULT
+        if (port !in 1..65535) {
+            Toast.makeText(this, R.string.cast_invalid_port, Toast.LENGTH_SHORT).show()
+            finish()
+            return
+        }
         val label = intent.getStringExtra(EXTRA_LABEL).orEmpty().ifBlank { host }
         val initMode = intent.getIntExtra(EXTRA_INITIAL_DISPLAY_MODE, OpalCastPeerClient.DISPLAY_MODE_DEX)
         targetHost = host
@@ -219,8 +226,8 @@ class PeerCastViewerActivity : ComponentActivity() {
             OpalTheme {
                 val imeController = rememberNativeImeHostController()
                 activeImeController = imeController
-                LaunchedEffect(connected, toolbarExpanded, toolbarInteractTick, showAppPicker, toolbarDragging) {
-                    if (connected && toolbarExpanded && !showAppPicker && !toolbarDragging) {
+                LaunchedEffect(connected, toolbarExpanded, toolbarInteractTick, showAppPicker, toolbarDragging, toolbarHit.focused) {
+                    if (connected && toolbarExpanded && !showAppPicker && !toolbarDragging && !toolbarHit.focused) {
                         kotlinx.coroutines.delay(if (toolbarInteractTick == 0) 2_200L else 5_000L)
                         toolbarExpanded = false
                     }
@@ -259,6 +266,7 @@ class PeerCastViewerActivity : ComponentActivity() {
                         videoW = videoW,
                         videoH = videoH,
                         toolbarExpanded = toolbarExpanded,
+                        toolbarHit = toolbarHit,
                         isMirrorMode = (displayMode == OpalCastPeerClient.DISPLAY_MODE_MIRROR),
                         remoteBlackout = remoteBlackout,
                         remoteFullscreenTitle = remoteFullscreenTitle,
@@ -540,7 +548,7 @@ class PeerCastViewerActivity : ComponentActivity() {
                     runOnUiThread {
                         val enteredFullscreen = remoteFullscreenTitle.isEmpty() && windowTitle.isNotEmpty()
                         remoteFullscreenTitle = windowTitle
-                        if (enteredFullscreen && connected && !showAppPicker) {
+                        if (enteredFullscreen && connected && !showAppPicker && !toolbarDragging) {
                             toolbarInteractTick = 0
                             toolbarExpanded = true
                         }
@@ -663,6 +671,15 @@ class PeerCastViewerActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (toolbarHit.focused && !showAppPicker && !imeVisible && activeImeController?.isHardwareImeFocused != true &&
+            !event.isAltPressed && !event.isCtrlPressed && !event.isMetaPressed && PeerToolbarHit.navigationKey(event.keyCode)
+        ) {
+            if (event.keyCode == KeyEvent.KEYCODE_ESCAPE) {
+                if (event.action == KeyEvent.ACTION_UP && toolbarExpanded) toolbarExpanded = false
+                return true
+            }
+            return super.dispatchKeyEvent(event)
+        }
         if (event.action == KeyEvent.ACTION_DOWN && !showAppPicker) {
             if (event.keyCode == KeyEvent.KEYCODE_ESCAPE &&
                 activeImeController?.isHardwareImeFocused == true && !imeVisible
@@ -690,6 +707,7 @@ class PeerCastViewerActivity : ComponentActivity() {
     }
 
     override fun onGenericMotionEvent(event: android.view.MotionEvent): Boolean {
+        if (toolbarDragging || toolbarHit.contains(event.x, event.y)) return true
         if (dispatchPeerCastGenericMotion(
                 event = event,
                 connected = connected,

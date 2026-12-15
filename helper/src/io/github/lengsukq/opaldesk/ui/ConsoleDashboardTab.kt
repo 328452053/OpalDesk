@@ -46,6 +46,7 @@ import io.github.lengsukq.opaldesk.external.ExternalTrackpadBridge
 import io.github.lengsukq.opaldesk.external.WirelessDisplayHelper
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
+import io.github.lengsukq.opaldesk.prefs.homeWorkspaceLaunchModes
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import io.github.lengsukq.opaldesk.protocol.CompositorScene
 import io.github.lengsukq.opaldesk.protocol.DaemonStatus
@@ -66,7 +67,7 @@ fun ConsoleDashboardTab(
     needsLocalNetworkPerm: Boolean = false,
     onRequestLocalNetworkPerm: () -> Unit = {},
     onEnterLocalDesktop: () -> Unit,
-    onEnterWorkspaceMode: (String) -> Unit,
+    onChooseWorkspaceMode: () -> Unit,
     onEnterLandscapeMirrorDesktop: () -> Unit = onEnterLocalDesktop,
     onOpenRemoteTrackpad: () -> Unit,
     onOpenExternalOrTrackpad: (Int) -> Unit,
@@ -84,6 +85,8 @@ fun ConsoleDashboardTab(
     val ctx = LocalContext.current
     val extSession by ExternalTrackpadBridge.sessionFlow.collectAsState()
     val profileState by ProfileConfigStore.stateFlow.collectAsState()
+    val homeModes by homeWorkspaceLaunchModes.bySlot.collectAsState()
+    val modeLock = observeDesktopStartupModeLock()
     val localTarget = remember { ProfileConfigStore.resolveDisplayTarget(isExternalMonitor = false, remoteConnected = false) }
     val startupSlot = if (profileState.autoMatchTargetSlot)
         profileState.slots.firstOrNull { it.id == ProfileConfigStore.resolveSlotIdForTarget(localTarget, profileState) }
@@ -133,7 +136,7 @@ fun ConsoleDashboardTab(
     }
 
     fun toggleWifiShare() {
-        if (!status.connected) {
+        if (!status.engineReady) {
             onOpenActivation()
             return
         }
@@ -147,10 +150,9 @@ fun ConsoleDashboardTab(
             }
         }
         wifiBusy = true
-        BridgeClient.setWifiStreamEnabledAsync(enable, DEFAULT_OPAL_CAST_PORT, BridgeProtocol.TlsBindScope.ALL) {
+        BridgeClient.setWifiStreamEnabledAsync(enable, bindScope = BridgeProtocol.TlsBindScope.ALL) {
             wifiBusy = false
             val latest = BridgeClient.remoteStatusFlow.value
-            OpalPeerDiscovery.syncAdvertise(ctx, latest.isLanShareActive, latest.wifiPort, latest.certFingerprint)
             if (latest.wifiEnabled) castModeTab = 1
         }
     }
@@ -160,16 +162,18 @@ fun ConsoleDashboardTab(
             physicalExtActive, status.restartRequired)
         HostSessionHero(
             stage = stage, status = status, remote = remote, extDisplay = extDisplay,
-            localEntryAllowed = localEntryAllowed, startupSlot = startupSlot,
+            localEntryAllowed = localEntryAllowed, defaultMode = startupSlot.startupMode,
+            selectedMode = homeModes[profileState.activeSlotId], modeLock = modeLock,
             wireless = extSession.isWirelessDisplay, displaySummary = activeExtSummary,
             windowCount = scene.windows.size, nav = navController, onActivation = onOpenActivation,
-            onEnter = onEnterLocalDesktop, onEnterWorkspaceMode = onEnterWorkspaceMode, onRemoteTrackpad = onOpenRemoteTrackpad,
+            onEnter = onEnterLocalDesktop,
+            onSelectMode = { mode ->
+                if (homeWorkspaceLaunchModes.choose(profileState.activeSlotId, mode)) onChooseWorkspaceMode()
+            },
+            onRemoteTrackpad = onOpenRemoteTrackpad,
             onPhysicalTrackpad = { onOpenExternalOrTrackpad(activeExtDisplayId) },
             onProject = { extDisplay?.let { onOpenExternalOrTrackpad(it.displayId) } },
             onDisconnect = { BridgeClient.disconnectRemoteStreamAsync() },
-            onShowDesktop = {
-                scene.visibleWindows.forEach { BridgeClient.sendWindowActionAsync(it.windowId, BridgeProtocol.WinAction.MINIMIZE) }
-            },
         )
 
         if (!status.connected) {
@@ -223,13 +227,14 @@ fun ConsoleDashboardTab(
                 )
             },
             second = { tileModifier ->
-                val sharingOn = status.connected && remote.isLanShareActive && !peerRole.isReceiving
-                val usbOnlyOn = usbTetherEnabled && status.connected && remote.isUsbTetherOnlyMode && !peerRole.isReceiving
+                val sharingOn = status.engineReady && remote.isLanShareActive && !peerRole.isReceiving
+                val usbOnlyOn = usbTetherEnabled && status.engineReady && remote.isUsbTetherOnlyMode && !peerRole.isReceiving
                 DashboardBentoTile(
                     title = stringResource(R.string.dash_tile_wireless_share),
                     subtitle = when {
+                        status.restartRequired -> stringResource(R.string.engine_upgrade_reactivate)
                         peerRole.isReceiving -> stringResource(R.string.dash_tile_receiving_sub)
-                        sharingOn -> if (remote.lanIp.isNotEmpty()) "${remote.lanIp}:${if (remote.wifiPort > 0) remote.wifiPort else DEFAULT_OPAL_CAST_PORT}" else stringResource(R.string.dash_tile_share_on_sub)
+                        sharingOn -> remote.lanEndpoint.ifEmpty { stringResource(R.string.dash_tile_share_on_sub) }
                         usbOnlyOn -> stringResource(R.string.dash_tile_usb_only_sub)
                         else -> stringResource(R.string.dash_tile_share_idle_sub)
                     },

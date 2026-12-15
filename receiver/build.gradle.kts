@@ -128,6 +128,9 @@ android {
         buildConfigField("String", "RECEIVER_CERT_SHA256", "\"$receiverCertSha256\"")
         buildConfigField("String", "SENTRY_DSN", receiverConfigString(resolveReceiverFeedbackConfig("sentryDsn", "opaldesk.sentry.dsn", "OPALDESK_SENTRY_DSN", "SENTRY_DSN")))
         buildConfigField("String", "SENTRY_TUNNEL_URL", receiverConfigString(resolveReceiverFeedbackConfig("sentryTunnelUrl", "opaldesk.sentry.tunnelUrl", "OPALDESK_SENTRY_TUNNEL_URL", "SENTRY_TUNNEL_URL")))
+        buildConfigField("String", "FEEDBACK_STATUS_URL", receiverConfigString(
+            resolveReceiverFeedbackConfig("feedbackStatusUrl", "opaldesk.feedback.statusUrl", "OPALDESK_FEEDBACK_STATUS_URL", "FEEDBACK_STATUS_URL"),
+        ))
         buildConfigField("String", "OPAL_BUILD_BATCH", receiverConfigString(providers.gradleProperty("opalBuildBatch").orNull.orEmpty()))
         buildConfigField("int", "OPALCAST_PROTOCOL_VERSION", (rootProject.extra["opalCastProtocolVersion"] as Int).toString())
     }
@@ -142,6 +145,8 @@ android {
             kotlin.directories.clear()
             kotlin.directories.add("src")
             kotlin.directories.add("../shared/feedback/src")
+            kotlin.directories.add("../shared/network/src")
+            kotlin.directories.add("../shared/window/src")
             res.directories.clear()
             res.directories.add("res")
             assets.directories.clear()

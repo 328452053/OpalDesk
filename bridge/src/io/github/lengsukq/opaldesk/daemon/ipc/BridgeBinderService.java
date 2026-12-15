@@ -9,7 +9,7 @@ import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
 import android.view.Surface;
 
-import io.github.lengsukq.opaldesk.daemon.DaemonConfig;
+import io.github.lengsukq.opaldesk.daemon.config.DaemonConfig;
 import io.github.lengsukq.opaldesk.daemon.compositor.CompositorEngine;
 import io.github.lengsukq.opaldesk.daemon.compositor.DesktopOwnership;
 import io.github.lengsukq.opaldesk.daemon.compositor.WindowSession;
@@ -141,9 +141,9 @@ public final class BridgeBinderService extends Binder {
                     String unique = data.readString();
                     int width = data.readInt(), height = data.readInt();
                     String presentation = data.readString();
-                    var frame = new io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil.IntRect(data.readInt(), data.readInt(), data.readInt(), data.readInt());
-                    var surface = new io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil.IntRect(data.readInt(), data.readInt(), data.readInt(), data.readInt());
-                    var safe = new io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil.IntRect(data.readInt(), data.readInt(), data.readInt(), data.readInt());
+                    var frame = new io.github.lengsukq.opaldesk.daemon.geometry.DisplayGeometryUtil.IntRect(data.readInt(), data.readInt(), data.readInt(), data.readInt());
+                    var surface = new io.github.lengsukq.opaldesk.daemon.geometry.DisplayGeometryUtil.IntRect(data.readInt(), data.readInt(), data.readInt(), data.readInt());
+                    var safe = new io.github.lengsukq.opaldesk.daemon.geometry.DisplayGeometryUtil.IntRect(data.readInt(), data.readInt(), data.readInt(), data.readInt());
                     int targetZ = data.readInt();
                     int count = data.readInt();
                     if (count < 0 || count > 64 || data.dataAvail() < count * 28 + 8) {
@@ -151,13 +151,13 @@ public final class BridgeBinderService extends Binder {
                         if (reply != null) reply.writeInt(0);
                         return true;
                     }
-                    var blockers = new java.util.HashMap<Integer, io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil.IntRect>();
+                    var blockers = new java.util.HashMap<Integer, io.github.lengsukq.opaldesk.daemon.geometry.DisplayGeometryUtil.IntRect>();
                     var orders = new java.util.HashMap<Integer, Integer>();
                     var occluders = new java.util.HashSet<Integer>();
                     orders.put(wid, targetZ);
                     for (int i = 0; i < count; i++) {
                         int id = data.readInt();
-                        blockers.put(id, new io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil.IntRect(data.readInt(), data.readInt(), data.readInt(), data.readInt()));
+                        blockers.put(id, new io.github.lengsukq.opaldesk.daemon.geometry.DisplayGeometryUtil.IntRect(data.readInt(), data.readInt(), data.readInt(), data.readInt()));
                         orders.put(id, data.readInt());
                         if (data.readInt() != 0) occluders.add(id);
                     }
@@ -324,21 +324,32 @@ public final class BridgeBinderService extends Binder {
                 }
                 return true;
             }
+            case BridgeProtocol.TX_OPEN_STAGE_WINDOW:
             case BridgeProtocol.TX_RESTORE_WINDOW_INSTANCE:
             case BridgeProtocol.TX_OPEN_INDEPENDENT_WINDOW:
             case BridgeProtocol.TX_OPEN_WINDOW: {
                 String pkg = data.readString();
                 String cls = data.readString();
                 boolean restoring = code == BridgeProtocol.TX_RESTORE_WINDOW_INSTANCE;
-                if (data.dataAvail() != (restoring ? 28 : 20)) return false;
+                boolean stage = code == BridgeProtocol.TX_OPEN_STAGE_WINDOW;
+                if (data.dataAvail() != (restoring ? 28 : stage ? 24 : 20)) return false;
                 int left = data.readInt();
                 int top = data.readInt();
                 int right = data.readInt();
                 int bottom = data.readInt();
-                int userId = Math.max(0, data.readInt());
-                int winId = restoring ? compositor.restoreWindowInstance(pkg, cls, userId, left, top, right, bottom,
-                        data.readInt(), data.readInt() != 0)
-                        : compositor.openOrFocusWindow(pkg, cls, userId, left, top, right, bottom, code == BridgeProtocol.TX_OPEN_INDEPENDENT_WINDOW);
+                int userId = data.readInt();
+                int winId;
+                if (stage) {
+                    int independent = data.readInt();
+                    if (independent != 0 && independent != 1) return false;
+                    winId = compositor.openStageWindow(pkg, cls, userId, left, top, right, bottom, independent == 1);
+                } else if (restoring) {
+                    winId = compositor.restoreWindowInstance(pkg, cls, Math.max(0, userId), left, top, right, bottom,
+                            data.readInt(), data.readInt() != 0);
+                } else {
+                    winId = compositor.openOrFocusWindow(pkg, cls, Math.max(0, userId), left, top, right, bottom,
+                            code == BridgeProtocol.TX_OPEN_INDEPENDENT_WINDOW);
+                }
                 if (reply != null) reply.writeInt(winId);
                 return true;
             }

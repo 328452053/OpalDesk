@@ -34,7 +34,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.lengsukq.opaldesk.adb.ShizukuBootstrap
 import io.github.lengsukq.opaldesk.cast.OpalPeerCastMutex
-import io.github.lengsukq.opaldesk.cast.OpalPeerDiscovery
 import io.github.lengsukq.opaldesk.cast.RemoteAppPickerModal
 import io.github.lengsukq.opaldesk.external.ExternalDisplayTransport
 import io.github.lengsukq.opaldesk.external.ExternalTrackpadBridge
@@ -91,9 +90,10 @@ internal fun OpalConsoleScreen(
     spotlightController: OpalSpotlightController,
     onSetShowSpotlight: (Boolean) -> Unit,
     onDisarmAutoEnterDex: () -> Unit,
+    isAutoEnterDexArmedNow: () -> Boolean,
     onRequestLocalNetworkPerm: () -> Unit,
     onEnterDesktop: () -> Unit,
-    onEnterWorkspaceMode: (String) -> Unit,
+    onEnterHomeDesktop: () -> Unit,
     onEnterLandscapeMirrorDesktop: () -> Unit,
     onOpenRemoteTrackpad: () -> Unit,
     onProjectExternalOrTrackpad: (Int) -> Unit,
@@ -195,7 +195,7 @@ internal fun OpalConsoleScreen(
                 isColdLaunch = true,
                 launchedFromDesktop = false,
                 bypassAutoEnter = false,
-                userManuallyCancelled = !autoEnterDexArmed,
+                userManuallyCancelled = !isAutoEnterDexArmedNow(),
                 userStopping = BridgeService.sUserStopping,
                 engineConnected = status.connected,
                 remoteCastConnected = freshRemote.connected || freshRemote.moonlightActive,
@@ -257,8 +257,7 @@ internal fun OpalConsoleScreen(
                 ) {
                     OpalConsoleHeader(
                         selectedTab = selectedTab,
-                        connected = status.connected,
-                        rootEnhanced = status.rootEnhanced,
+                        status = status,
                         availableReleaseTag = availableReleaseTag,
                         readyToInstallUpdate = updateState is AppUpdateManager.UpdateState.ReadyToInstall,
                         onOpenActivation = {
@@ -276,6 +275,9 @@ internal fun OpalConsoleScreen(
                         },
                     )
 
+                    if (selectedTab == 0) {
+                        io.github.lengsukq.opaldesk.ui.FeedbackUnreadBanner(onDisarmAutoEnterDex)
+                    }
                     if (canGoBack) {
                         val zh = ctx.resources.configuration.locales[0].language == "zh"
                         io.github.lengsukq.opaldesk.ui.SettingsLink(
@@ -298,19 +300,22 @@ internal fun OpalConsoleScreen(
                             onRequestLocalNetworkPerm = onRequestLocalNetworkPerm,
                             onEnterLocalDesktop = {
                                 onDisarmAutoEnterDex()
-                                onEnterDesktop()
+                                onEnterHomeDesktop()
                             },
-                            onEnterWorkspaceMode = { mode ->
-                                onDisarmAutoEnterDex()
-                                onEnterWorkspaceMode(mode)
-                            },
+                            onChooseWorkspaceMode = onDisarmAutoEnterDex,
                             onEnterLandscapeMirrorDesktop = {
                                 onDisarmAutoEnterDex()
                                 onEnterLandscapeMirrorDesktop()
                             },
                             onOpenRemoteTrackpad = onOpenRemoteTrackpad,
-                            onOpenExternalOrTrackpad = onProjectExternalOrTrackpad,
-                            onProjectSpecificDisplay = onProjectSpecificDisplay,
+                            onOpenExternalOrTrackpad = { displayId ->
+                                onDisarmAutoEnterDex()
+                                onProjectExternalOrTrackpad(displayId)
+                            },
+                            onProjectSpecificDisplay = { displayId, transport, preferPresentation ->
+                                onDisarmAutoEnterDex()
+                                onProjectSpecificDisplay(displayId, transport, preferPresentation)
+                            },
                             onConnectPeerCast = onConnectPeerCast,
                             onOpenFloatingAppPicker = { host, port, label ->
                                 val check = OpalPeerCastMutex.validateStartReceiving(
@@ -590,12 +595,12 @@ internal fun OpalConsoleScreen(
                     } else {
                         when (chosen.id) {
                             ConsoleSpotlightActionIds.ENTER_DEX -> {
-                                if (status.connected) onEnterDesktop() else showActivationModal = true
+                                if (status.engineReady) onEnterDesktop() else showActivationModal = true
                             }
                             ConsoleSpotlightActionIds.OPEN_TRACKPAD -> onOpenRemoteTrackpad()
                             ConsoleSpotlightActionIds.OPEN_ACTIVATION -> showActivationModal = true
                             ConsoleSpotlightActionIds.TOGGLE_WIFI_SHARE -> {
-                                if (!status.connected) {
+                                if (!status.engineReady) {
                                     showActivationModal = true
                                 } else {
                                     val enable = !remote.isLanShareActive
@@ -608,12 +613,6 @@ internal fun OpalConsoleScreen(
                                     }
                                     BridgeClient.setWifiStreamEnabledAsync(enable, 19878, BridgeProtocol.TlsBindScope.ALL) {
                                         val latest = BridgeClient.remoteStatusFlow.value
-                                        OpalPeerDiscovery.syncAdvertise(
-                                            ctx,
-                                            latest.isLanShareActive,
-                                            latest.wifiPort,
-                                            latest.certFingerprint,
-                                        )
                                         Toast.makeText(
                                             ctx,
                                             ctx.getString(if (latest.isLanShareActive) R.string.toast_lan_share_on else R.string.toast_lan_share_off),
@@ -640,7 +639,7 @@ internal fun OpalConsoleScreen(
                                 navController.jumpToSection(3, ConsoleSectionKeys.DIAGNOSTICS_LOGS)
                             }
                             ConsoleSpotlightActionIds.TOGGLE_SCREEN_OFF -> {
-                                if (status.connected) {
+                                if (status.engineReady) {
                                     toggleHostScreenPowerWithToast(ctx, screenOn = status.hostScreenOff)
                                 } else {
                                     showActivationModal = true
