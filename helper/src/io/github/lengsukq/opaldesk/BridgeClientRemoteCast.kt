@@ -512,10 +512,12 @@ internal fun BridgeClient.injectRemoteTrackpadOnewayImpl(
     }
 }
 
-internal fun BridgeClient.syncNotificationsAsyncImpl(json: String) {
+internal fun BridgeClient.syncNotificationsAsyncImpl(json: String, current: () -> Boolean) {
     if (json.isBlank()) return
+    // Do not transfer queued data to a different daemon after a Binder reconnect.
+    val svc = currentBinderFast() ?: return
     companionSyncExec.execute {
-        val svc = getService() ?: return@execute
+        if (svc !== currentBinderFast() || !current()) return@execute
         transact(
             svc,
             BridgeProtocol.Tx.SYNC_NOTIFICATIONS,

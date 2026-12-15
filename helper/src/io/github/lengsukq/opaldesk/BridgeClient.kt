@@ -426,7 +426,7 @@ object BridgeClient {
         buttonState: Int = 0,
     ) = injectRemoteTrackpadOnewayImpl(action, x, y, hScroll, vScroll, buttonState)
 
-    fun syncNotificationsAsync(json: String) = syncNotificationsAsyncImpl(json)
+    fun syncNotificationsAsync(json: String, current: () -> Boolean) = syncNotificationsAsyncImpl(json, current)
     fun syncMediaStateAsync(json: String) = syncMediaStateAsyncImpl(json)
     fun syncCallStateAsync(callStateJson: String) = syncCallStateAsyncImpl(callStateJson)
     fun triggerHotspotSync(clientId: String, nonceHex: String, hmacHex: String): String =

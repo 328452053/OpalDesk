@@ -115,7 +115,12 @@ internal fun OpalCompositorWorkspace(
             androidx.compose.runtime.withFrameNanos { }
             val displayId = hostView.display?.takeIf { it.isValid }?.displayId ?: -1
             io.github.lengsukq.opaldesk.DesktopSessionCoordinator.reportRendererReady(renderGrant, displayId) {
-                if (attempt == ui.memory.ackAttempt) ui.memory.readyGrant = renderGrant
+                if (attempt == ui.memory.ackAttempt) {
+                    ui.memory.readyGrant = renderGrant
+                    io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.desktopReady(ctx, renderGrant.owner) {
+                        io.github.lengsukq.opaldesk.DesktopSessionCoordinator.isCurrent(renderGrant)
+                    }
+                }
             }
         }
     }

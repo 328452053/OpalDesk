@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.R
-import io.github.lengsukq.opaldesk.notifications.OpalNotificationStore
+import io.github.lengsukq.opaldesk.ui.NotificationAccessControls
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
@@ -43,9 +43,6 @@ import java.util.Locale
 
 @Composable
 internal fun DexAudioSettingsSection(isZh: Boolean) {
-    val ctx = LocalContext.current
-    val notifAccessGranted by OpalNotificationStore.accessGrantedFlow.collectAsState()
-
     DexSettingsGroupCard(
         settingId = SettingId.AUDIO_OUTPUT,
         title = SettingId.AUDIO_OUTPUT.title(isZh),
@@ -58,53 +55,8 @@ internal fun DexAudioSettingsSection(isZh: Boolean) {
         settingId = SettingId.NOTIFICATION_ACCESS,
         title = SettingId.NOTIFICATION_ACCESS.title(isZh),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                OpalStatusBadge(
-                    label = if (notifAccessGranted) {
-                        if (isZh) "通知使用权已授权" else "Notification Access Granted"
-                    } else {
-                        if (isZh) "未授予通知使用权" else "Notification Access Needed"
-                    },
-                    color = if (notifAccessGranted) OpalPalette.AccentEmerald else OpalPalette.AccentAmber,
-                )
-                OpalText(
-                    text = if (notifAccessGranted) {
-                        if (isZh) "媒体播放控制与跨设备通知同步已正常工作" else "Media session controls and notification sync are active"
-                    } else {
-                        if (isZh) "点击右侧按钮前往系统设置勾选 OpalDesk" else "Tap to grant Notification Access for OpalDesk in system settings"
-                    },
-                    fontSize = 11.5.sp,
-                    color = OpalPalette.TextSecondary,
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            Column(
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                horizontalAlignment = Alignment.End,
-            ) {
-                OpalButton(
-                    label = if (notifAccessGranted) (if (isZh) "管理权限" else "Manage") else (if (isZh) "一键授权" else "Grant Now"),
-                    compact = true,
-                    filled = !notifAccessGranted,
-                    accent = if (notifAccessGranted) OpalPalette.AccentEmerald else OpalPalette.AccentBlue,
-                    onClick = { OpalNotificationStore.openNotificationAccessSettings(ctx) },
-                )
-                OpalButton(
-                    label = if (isZh) "刷新状态" else "Refresh",
-                    compact = true,
-                    filled = false,
-                    accent = OpalPalette.AccentCyan,
-                    onClick = { OpalNotificationStore.refreshAccessState(ctx) },
-                )
-            }
-        }
+        NotificationAccessControls(showTitle = false)
     }
-
 }
 
 @Composable

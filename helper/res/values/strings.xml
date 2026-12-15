@@ -453,7 +453,9 @@
     <string name="settings_update_badge_downloading">Downloading</string>
     <string name="settings_update_badge_checking">Checking</string>
     <string name="settings_notif_title">DeX &amp; Notification Sync</string>
-    <string name="settings_notif_sub_granted">Notification access granted · Messages &amp; OTPs sync live to DeX &amp; peers</string>
+    <string name="settings_notif_sub_granted">Access granted · Listener connected. Other devices must connect and subscribe to notifications.</string>
+    <string name="settings_notif_sub_connecting">Access granted · Connecting to the notification service…</string>
+    <string name="settings_notif_sub_disconnected">Access granted · Listener disconnected. Retry here without changing system settings.</string>
     <string name="settings_notif_sub_denied">Grant notification access to sync messages and OTPs to DeX &amp; peers</string>
     <string name="settings_notif_manage">Manage</string>
     <string name="settings_notif_enable">Enable</string>

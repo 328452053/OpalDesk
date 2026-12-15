@@ -29,7 +29,7 @@ class OpalNotificationListenerService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
-        OpalNotificationStore.bindService(this)
+        if (!OpalNotificationStore.bindService(this)) return
         syncActiveNotifications()
         OpalMediaSessionMonitor.start(this)
     }
@@ -37,25 +37,19 @@ class OpalNotificationListenerService : NotificationListenerService() {
     override fun onListenerDisconnected() {
         replyTargets.clear()
         actionTargets.clear()
-        if (OpalNotificationStore.unbindService(this, "callback")) {
-            OpalMediaSessionMonitor.stop()
-            OpalCallControlBridge.clearCallNotifications(applicationContext)
-        }
+        OpalNotificationStore.unbindService(this, "callback")
         super.onListenerDisconnected()
     }
 
     override fun onDestroy() {
         replyTargets.clear()
         actionTargets.clear()
-        if (OpalNotificationStore.unbindService(this, "destroy")) {
-            OpalMediaSessionMonitor.stop()
-            OpalCallControlBridge.clearCallNotifications(applicationContext)
-        }
+        OpalNotificationStore.unbindService(this, "destroy")
         super.onDestroy()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        if (sbn == null) return
+        if (sbn == null || !OpalNotificationStore.accepts(this)) return
         observeCallNotificationPosted(sbn)
         val notif = sbn.notification
         if (notif != null && (
@@ -71,18 +65,24 @@ class OpalNotificationListenerService : NotificationListenerService() {
             actionTargets.remove(sbn.key)
             return
         }
-        OpalNotificationStore.onPosted(item, showBanner = true)
+        OpalNotificationStore.publishIfCurrent(this) {
+            OpalNotificationStore.onPosted(item, showBanner = true)
+        }
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        if (!OpalNotificationStore.accepts(this)) return
         val key = sbn?.key ?: return
         replyTargets.remove(key)
         actionTargets.remove(key)
-        OpalCallControlBridge.onCallNotificationRemoved(applicationContext, key)
-        OpalNotificationStore.onRemoved(key)
+        OpalNotificationStore.publishIfCurrent(this) {
+            OpalCallControlBridge.onCallNotificationRemoved(applicationContext, key)
+            OpalNotificationStore.onRemoved(key)
+        }
     }
 
     fun syncActiveNotifications() {
+        if (!OpalNotificationStore.accepts(this)) return
         val active = runCatching { activeNotifications }
             .onFailure { OpalLogStore.w("Notifications", "snapshot_failed type=${it.javaClass.simpleName}") }
             .getOrNull() ?: return
@@ -98,13 +98,13 @@ class OpalNotificationListenerService : NotificationListenerService() {
             }
             item
         }
-        if (!sawCallNotification) {
-            OpalCallControlBridge.clearCallNotifications(applicationContext)
+        OpalNotificationStore.publishIfCurrent(this) {
+            if (!sawCallNotification) OpalCallControlBridge.clearCallNotifications(applicationContext)
+            replyTargets.keys.retainAll(seenKeys)
+            actionTargets.keys.retainAll(seenKeys)
+            OpalNotificationStore.updateAll(items)
+            OpalLogStore.i("Notifications", "snapshot_synced active=${active.size} accepted=${items.size} filtered=${active.size - items.size}")
         }
-        replyTargets.keys.retainAll(seenKeys)
-        actionTargets.keys.retainAll(seenKeys)
-        OpalNotificationStore.updateAll(items)
-        OpalLogStore.i("Notifications", "snapshot_synced active=${active.size} accepted=${items.size} filtered=${active.size - items.size}")
     }
 
     fun cancelNotificationSafely(key: String) {

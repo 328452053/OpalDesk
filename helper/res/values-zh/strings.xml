@@ -453,7 +453,9 @@
     <string name="settings_update_badge_downloading">下载中</string>
     <string name="settings_update_badge_checking">检查中</string>
     <string name="settings_notif_title">DeX 与跨端通知同步</string>
-    <string name="settings_notif_sub_granted">已授权通知使用权 · 手机消息与验证码实时同步到 DeX 与跨端设备</string>
+    <string name="settings_notif_sub_granted">已授权，通知监听已连接。其他设备需连接并订阅通知。</string>
+    <string name="settings_notif_sub_connecting">已授权，正在连接通知服务…</string>
+    <string name="settings_notif_sub_disconnected">已授权，通知服务未连接。可直接重试，无需切换系统权限。</string>
     <string name="settings_notif_sub_denied">开启通知使用权后，可在 DeX 桌面与关联设备实时接收并打开消息</string>
     <string name="settings_notif_manage">管理权限</string>
     <string name="settings_notif_enable">去开启</string>
