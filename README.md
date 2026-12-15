@@ -4,6 +4,8 @@
 
 > [3D 产品舞台](https://lengsukq.github.io/OpalDesk/) · [真机画廊与交互式布局示意](https://lengsukq.github.io/OpalDesk/overview.html) · [Web 接收端与局域网激活](https://lengsukq.github.io/OpalDesk/cast/) · [下载 Releases](https://github.com/lengsukq/OpalDesk/releases/latest) · [更新日志](CHANGELOG.md)
 
+> **求职 / Open to work** · 杭州或远程 / Hangzhou or remote · AI 应用、Agent、全栈开发 / AI apps, agents & full-stack · [个人介绍与作品 / About & work](https://blog.lengsu.top/about)
+
 OpalDesk 是面向 Android 手机、平板和外接屏的桌面工作站。它在标准全屏应用任务与独立 VirtualDisplay 上管理窗口，由 OpalDesk 客户端绘制窗口边框、Dock、工作区和任务视图。项目优先使用 Shizuku/Sui、Wireless Debugging 或 ADB 启动 shell 守护进程，不要求常规使用 Root，也不依赖厂商私有 Freeform 窗口模式。
 
 ## 把 Android 设备变成真正的桌面工作站
