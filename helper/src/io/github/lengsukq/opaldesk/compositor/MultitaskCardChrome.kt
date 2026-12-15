@@ -1,17 +1,29 @@
 package io.github.lengsukq.opaldesk.compositor
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
@@ -29,11 +41,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.R
-import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
+import io.github.lengsukq.opaldesk.protocol.WindowRect
 import io.github.lengsukq.opaldesk.protocol.CompositorWindow
 import io.github.lengsukq.opaldesk.ui.*
 
-/** No duplicate Surface or GPU copy. Only the primary's title and the secondary cards accept drags. */
+/** Main apps keep the entire input surface; only preview tiles and toolbar icons own drags. */
 @Composable
 internal fun MultitaskCardChrome(
     ui: WorkspaceUiState, layout: MultitaskLayout, window: CompositorWindow, title: String, secondary: Boolean,
@@ -41,15 +53,24 @@ internal fun MultitaskCardChrome(
     val id = window.windowId
     val state = ui.multitask
     val drag = state.drag
-    val hovered = drag?.target == id
-    fun command(action: Int) {
+    val slot = layout.slots[id] ?: return
+    val target = drag?.target == id
+    val source = drag?.source == id
+    if (!secondary) {
+        if (layout.slots.size > 1 || target || source) {
+            Box(Modifier.fillMaxSize().paneFeedback(layout, slot,
+                focused = layout.mainIds.size > 1 && layout.split == null && window.focused,
+                emphasized = false, target = target, source = source))
+        }
+        return
+    }
+    fun activate() {
         val target = BridgeClient.sceneFlow.value.windows.firstOrNull {
             it.windowId == id && it.appKey == window.appKey && !it.isMinimized
         } ?: return
         if (!ui.multitaskRequested || state.interacting || state.launchInProgress) return
         ui.dexSettingsFocused = false
-        if (action == BridgeProtocol.WinAction.FOCUS) WorkspaceWindowActions.focus(ui, target)
-        else BridgeClient.sendWindowActionAsync(id, action)
+        WorkspaceWindowActions.focus(ui, target)
     }
     val label = stringResource(R.string.multitask_activate, title)
     val earlier = stringResource(R.string.multitask_earlier)
@@ -60,34 +81,102 @@ internal fun MultitaskCardChrome(
         state.order = state.order.toMutableList().apply { removeAt(index); add(index + delta, id) }
         return true
     }
-    val source = rememberMultitaskSource(ui, layout, id)
-    // Both primary apps own every content pixel. Their icons, including the two
-    // divider grips, are separate drag targets. Previews own the whole surface.
-    if (!secondary) {
-        if (layout.hasMultipleMains && layout.split == null) Box(Modifier.fillMaxSize()) {
-            Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(if (window.focused) 1.dp else .5.dp)
-                .background(if (window.focused) OpalPalette.AccentBlue.copy(alpha = .65f) else OpalPalette.DividerColor))
-        }
-        if (hovered || drag?.source == id) Box(Modifier.fillMaxSize()
-            .border(2.dp, OpalPalette.AccentBlue))
-        return
-    }
-    Box(Modifier.fillMaxSize().then(source)
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val focused by interaction.collectIsFocusedAsState()
+    val pressed by interaction.collectIsPressedAsState()
+    val emphasized = drag == null && (hovered || focused || pressed)
+    Box(Modifier.fillMaxSize().then(rememberMultitaskSource(ui, layout, id))
+        .pointerHoverIcon(PointerIcon.Hand)
+        .paneFeedback(layout, slot, false, emphasized, target, source)
         .semantics {
             contentDescription = label
             customActions = buildList {
                 if (index > layout.mainIds.size) add(CustomAccessibilityAction(earlier) { move(-1) })
                 if (index < layout.order.lastIndex) add(CustomAccessibilityAction(later) { move(1) })
             }
-        }.clickable(onClickLabel = label) { command(BridgeProtocol.WinAction.FOCUS) }) {
-        // A hairline is a boundary, not a margin. Avoid covering the application with header controls.
-        Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(0.5.dp).background(OpalPalette.DividerColor))
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(0.5.dp).background(OpalPalette.DividerColor))
-        if (hovered || drag?.source == id) Box(Modifier.fillMaxSize()
-            .background(if (hovered) OpalPalette.AccentBlue.copy(alpha = .16f) else Color.Black.copy(alpha = .12f))
-            .border(2.dp, OpalPalette.AccentBlue))
+        }.clickable(interactionSource = interaction, indication = null, onClickLabel = label, onClick = ::activate)) {
+        PreviewIdentity(slot, window)
     }
+}
 
+/** The viewport is never scaled or cropped to fit a badge. Use existing letterboxing first;
+ * leave dense, edge-to-edge thumbnails untouched when a badge would obscure details. */
+internal data class MultitaskPreviewMark(val iconDp: Float, val alignment: Alignment) {
+    companion object {
+        const val INSET = 4
+        const val RIM = 2
+
+        fun resolve(width: Int, height: Int, sourceW: Int, sourceH: Int, density: Float): MultitaskPreviewMark? {
+            val short = minOf(width, height) / density
+            if (short < 60f || !short.isFinite() || sourceW <= 0 || sourceH <= 0) return null
+            val icon = (short * .16f).coerceIn(14f, 23f)
+            val space = (icon + 2 * (RIM + INSET)) * density
+            val (w, h) = MultitaskLayoutPolicy.contentFit(sourceW, sourceH, width, height)
+            val placement = when {
+                (height - h) / 2 >= space -> Alignment.BottomCenter
+                (width - w) / 2 >= space -> Alignment.CenterStart
+                short >= 92f -> Alignment.BottomStart
+                else -> return null
+            }
+            return MultitaskPreviewMark(icon, placement)
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.PreviewIdentity(slot: WindowRect, window: CompositorWindow) {
+    // Passive previews already have their own fallback icon or sleep indicator.
+    if (!window.isLive || !window.taskVerified) return
+    val density = LocalDensity.current.density
+    val mark = remember(slot, window.contentWidth, window.contentHeight, density) {
+        MultitaskPreviewMark.resolve(slot.width, slot.height, window.contentWidth, window.contentHeight, density)
+    } ?: return
+    val shape = RoundedCornerShape((mark.iconDp * .25f + MultitaskPreviewMark.RIM).dp)
+    val fill = if (LocalDesktopChromeAppearance.current.glass > 0) OpalPalette.GlassSurface
+        else OpalPalette.BgElevated
+    Box(Modifier.align(mark.alignment).padding(MultitaskPreviewMark.INSET.dp)
+        .background(fill, shape).border(.75.dp, OpalPalette.BorderSubtle, shape)
+        .padding(MultitaskPreviewMark.RIM.dp)) {
+        MultitaskIcon(window.pkg, window.userId, window.profileType, mark.iconDp.dp)
+    }
+}
+
+/** All seams are painted once, including the bottom of custom multi-row main panes.
+ * Feedback is draw-only: no clipping of the application or changes in pointer coordinates. */
+@Composable
+private fun Modifier.paneFeedback(
+    layout: MultitaskLayout, slot: WindowRect, focused: Boolean, emphasized: Boolean,
+    target: Boolean, source: Boolean,
+): Modifier {
+    val tint = OpalPalette.AccentBlue
+    val seam = OpalPalette.BorderSubtle
+    val motion = LocalDesktopChromeAppearance.current
+    val reveal = animateFloatAsState(if (emphasized || target || source) 1f else 0f,
+        DesktopMotionStyle.FOCUS.spec(motion), label = "multitaskPane")
+    return drawBehind {
+        val edge = .6.dp.toPx().coerceAtLeast(1f)
+        if (slot.right < layout.toolbar.right) {
+            drawRect(seam, Offset(size.width - edge, 0f), Size(edge, size.height))
+        }
+        if (slot.bottom < layout.canvasBottom && slot.bottom != layout.toolbar.top) {
+            drawRect(seam, Offset(0f, size.height - edge), Size(size.width, edge))
+        }
+        if (focused) {
+            val length = minOf(size.width * .25f, 48.dp.toPx())
+            drawRoundRect(tint, Offset((size.width - length) / 2f, 0f), Size(length, 2.dp.toPx()),
+                CornerRadius(1.dp.toPx()))
+        }
+        val amount = reveal.value
+        if (amount > 0f) {
+            val color = if (source) Color.Black else tint
+            drawRect(color.copy(alpha = amount * if (target || source) .13f else .045f))
+            val stroke = if (target) 2.5.dp.toPx() else 1.5.dp.toPx()
+            val radius = CornerRadius(minOf(12.dp.toPx(), size.minDimension * .10f))
+            val box = Size((size.width - stroke).coerceAtLeast(0f), (size.height - stroke).coerceAtLeast(0f))
+            drawRoundRect(tint.copy(alpha = amount), Offset(stroke / 2, stroke / 2), box, radius, style = Stroke(stroke))
+        }
+    }
 }
 
 @Composable
@@ -100,7 +189,7 @@ internal fun MultitaskIcon(pkg: String, userId: Int, profile: String, size: Dp) 
 
 @Composable
 internal fun MultitaskButton(glyph: ChromeGlyph, label: String, size: Dp = MultitaskToolbar.TILE_DP.dp, onClick: () -> Unit) {
-    Box(Modifier.size(size).clip(OpalShapes.control).semantics { contentDescription = label }
+    Box(Modifier.size(size).clip(OpalShapes.control).pointerHoverIcon(PointerIcon.Hand).semantics { contentDescription = label }
         .desktopMotionClick(onClick = onClick), contentAlignment = Alignment.Center) {
         OpalGlyphIcon(glyph, tint = if (glyph == ChromeGlyph.CLOSE) OpalPalette.AccentDanger else OpalPalette.TextPrimary,
             size = MultitaskToolbar.GLYPH_DP.dp)
@@ -194,7 +283,7 @@ internal fun MultitaskDragBadge(ui: WorkspaceUiState, layout: MultitaskLayout, w
             scaleX = 1f - p * .14f
             scaleY = scaleX
             alpha = 1f - p
-        }.liquidGlassSurface(OpalShapes.capsule, elevation = 12.dp)
+        }.desktopMenuGlass(OpalShapes.capsule, elevation = 12.dp, overWindow = true)
             .padding(start = 8.dp, end = 14.dp, top = 7.dp, bottom = 7.dp),
         horizontalArrangement = Arrangement.spacedBy(7.dp),
         verticalAlignment = Alignment.CenterVertically,

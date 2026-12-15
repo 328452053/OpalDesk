@@ -131,6 +131,17 @@ internal sealed interface MultitaskDrop {
 }
 
 internal object MultitaskLayoutPolicy {
+    const val WIDE_TOOLBAR_DP = 600f
+    const val TOOLBAR_ROW_DP = 48f
+    const val TOOLBAR_STACK_DP = 88f
+    // Preserve the original phone/tablet cutoff for automatic rails: reclaim the
+    // thinner toolbar for content, not extra rows of previews on a landscape phone.
+    private const val AUTO_GRID_MIN_WORKSPACE_DP = 408f
+
+    // Never change the native pane height when an app starts, a page appears or focus moves.
+    fun toolbarHeightDp(widthDp: Float, heightDp: Float): Float =
+        if (widthDp >= WIDE_TOOLBAR_DP || heightDp < 290f) TOOLBAR_ROW_DP else TOOLBAR_STACK_DP
+
     /** Whole source is visible at all times; preserve proportions, never take a center crop. */
     fun contentFit(sourceWidth: Int, sourceHeight: Int, slotWidth: Int, slotHeight: Int): Pair<Int, Int> {
         val w = slotWidth.coerceAtLeast(1)
@@ -237,7 +248,7 @@ internal object MultitaskLayoutPolicy {
         val availableHeight = canvasH - top
         if (availableHeight < 3) return null
         // One contiguous docked workspace: the toolbar and panes share exact pixel boundaries.
-        val barHeight = minOf(px(if (availableHeight / density < 290f) 48f else 88f), availableHeight / 2)
+        val barHeight = minOf(px(toolbarHeightDp(canvasW / density, availableHeight / density)), availableHeight / 2)
         val bar = WindowRect(0, top, canvasW, top + barHeight)
         val body = WindowRect(0, bar.bottom, canvasW, canvasH)
         if (requestedPreset.isStacked && custom == null) {
@@ -268,7 +279,7 @@ internal object MultitaskLayoutPolicy {
         val grid = custom?.takeIf { it.isValid() }
         if (grid != null || preset.isTwin ||
             (requestedPreset in setOf(MultitaskPreset.AUTO, MultitaskPreset.LEFT, MultitaskPreset.RIGHT) &&
-                body.width >= px(600f) && body.height >= px(320f))) {
+                body.width >= px(600f) && availableHeight >= px(AUTO_GRID_MIN_WORKSPACE_DP))) {
             return MultitaskGridPlanner.plan(bar, body, density, order, requestedPage, focusedMainId, preset, grid)
         }
         val horizontal = preset == MultitaskPreset.TOP

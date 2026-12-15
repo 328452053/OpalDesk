@@ -3,6 +3,7 @@ package io.github.lengsukq.opaldesk.compositor
 import android.content.Context
 import android.view.KeyEvent
 import android.widget.Toast
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -51,7 +52,7 @@ internal fun BoxScope.MultitaskSplitBar(
         launcher.place(null, upper, lower.windowId)
         return true
     }
-    Box(Modifier.multitaskSlot(layout.toolbar).background(OpalPalette.WindowCanvasBg)
+    Box(Modifier.multitaskSlot(layout.toolbar).multitaskBarGlass()
         .pointerInput(Unit) { detectTapGestures {} }) {
         Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
             if (wide >= 480.dp)
@@ -59,25 +60,16 @@ internal fun BoxScope.MultitaskSplitBar(
                     ui.multitaskRequested = false
                 }
             MultitaskButton(ChromeGlyph.APPS_GRID, stringResource(R.string.taskbar_hidden_dock_apps)) { ui.toggleAppPicker() }
-            if (wide >= 360.dp) MultitaskButton(ChromeGlyph.STAGE_MANAGER, stringResource(R.string.multitask_layouts), onClick = picker)
+            if (wide >= 360.dp) MultitaskLayoutButton(layout, onClick = picker)
         }
-        Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.align(Alignment.Center).multitaskControlBank(), verticalAlignment = Alignment.CenterVertically) {
             if (lower != null) PaneGrip(ui, layout, upper, true, ::exchange)
             SplitHandle(ui, layout, roomy = wide >= 280.dp,
                 exchange = if (lower == null) null else ::exchange)
             if (lower != null) PaneGrip(ui, layout, lower, false, ::exchange)
         }
         Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
-            if (layout.pages > 1 && wide >= 360.dp) {
-                val page = stringResource(R.string.multitask_page, layout.page + 1, layout.pages)
-                Box(Modifier.size(MultitaskToolbar.PAGE_DP.dp, MultitaskToolbar.TILE_DP.dp).clip(OpalShapes.control)
-                    .semantics { contentDescription = page }.desktopMotionClick {
-                        state.page = (layout.page + 1) % layout.pages
-                    }, contentAlignment = Alignment.Center) {
-                    OpalText("${layout.page + 1}/${layout.pages} ›", color = OpalPalette.AccentBlue,
-                        fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                }
-            }
+            if (layout.pages > 1 && wide >= 360.dp) MultitaskPageButton(ui, layout)
             MultitaskButton(if (open) ChromeGlyph.CHEVRON_UP else ChromeGlyph.CHEVRON_DOWN,
                 stringResource(R.string.multitask_split_tools), onClick = ui::toggleSplitTools)
         }
@@ -95,16 +87,19 @@ private fun PaneGrip(
     val active = layout.primary == window.windowId
     val launcher = rememberMultitaskLauncher(ui)
     val drag = rememberMultitaskSource(ui, layout, window.windowId)
-    Box(Modifier.size(MultitaskToolbar.TILE_DP.dp).clip(OpalShapes.control)
-        .then(if (active) Modifier.background(OpalPalette.ChipActiveFill) else Modifier)
+    Box(Modifier.size(MultitaskToolbar.TILE_DP.dp).clip(OpalShapes.capsule)
+        .then(if (active) Modifier.background(OpalPalette.ChipActiveFill, OpalShapes.capsule) else Modifier)
         .pointerHoverIcon(PointerIcon.Hand).then(drag)
         .semantics {
             contentDescription = description
             selected = active
             customActions = listOf(CustomAccessibilityAction(swap, exchange))
         }.desktopMotionClick { launcher.place(null, window) }, contentAlignment = Alignment.Center) {
-        MultitaskIcon(window.pkg, window.userId, window.profileType, MultitaskToolbar.ICON_DP.dp)
-        Box(Modifier.align(if (upper) Alignment.TopCenter else Alignment.BottomCenter)) {
+        Box(Modifier.offset(y = if (upper) 3.dp else (-3).dp)) {
+            MultitaskIcon(window.pkg, window.userId, window.profileType, MultitaskToolbar.ICON_DP.dp)
+        }
+        Box(Modifier.align(if (upper) Alignment.TopCenter else Alignment.BottomCenter)
+            .padding(vertical = 1.dp)) {
             OpalGlyphIcon(if (upper) ChromeGlyph.CHEVRON_UP else ChromeGlyph.CHEVRON_DOWN,
                 tint = if (active) OpalPalette.AccentBlue else OpalPalette.TextSecondary, size = 10.dp)
         }
@@ -237,7 +232,11 @@ private fun SplitHandle(
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
             if (state.splitToolsOpen) OpalText("${split.percent}%", color = tint,
                 fontWeight = FontWeight.SemiBold, fontSize = 11.sp, maxLines = 1)
-            Box(Modifier.size(if (roomy) 36.dp else 28.dp, 4.dp).background(tint, OpalShapes.capsule))
+            val stretch = animateFloatAsState(if (active) 1.20f else 1f,
+                DesktopMotionStyle.FOCUS.spec(LocalDesktopChromeAppearance.current), label = "splitGrip")
+            Box(Modifier.size(if (roomy) 34.dp else 26.dp, 4.dp)
+                .graphicsLayer { scaleX = stretch.value }
+                .background(tint, OpalShapes.capsule))
         }
     }
 }
@@ -248,18 +247,30 @@ private fun BoxScope.SplitGuide(drag: MultitaskSplitDrag) {
     val layout = drag.layout
     val split = requireNotNull(layout.split)
     val ink = OpalPalette.AccentBlue
+    val edge = OpalPalette.WindowCanvasBg
     val percent by remember(drag) { derivedStateOf { (drag.height * 100f / split.extent).roundToInt() } }
     Canvas(Modifier.matchParentSize()) {
         val y = (layout.workspaceTop + drag.height).toFloat()
         val original = layout.toolbar.top.toFloat()
-        drawRect(ink.copy(alpha = .17f), Offset(0f, minOf(original, y)), Size(size.width, kotlin.math.abs(y - original)))
-        drawRect(ink.copy(alpha = .82f), Offset(0f, y), Size(size.width, layout.toolbar.height.toFloat()))
-        drawLine(ink, Offset(0f, y), Offset(size.width, y), strokeWidth = 2.dp.toPx())
+        val end = y + layout.toolbar.height
+        val travel = kotlin.math.abs(y - original)
+        val start = if (y < original) y else original + layout.toolbar.height
+        drawRect(ink.copy(alpha = .09f), Offset(0f, start), Size(size.width, travel))
+        // Mark both edges of the future strip, not a solid block obscuring two apps.
+        drawRect(ink.copy(alpha = .15f), Offset(0f, y), Size(size.width, layout.toolbar.height.toFloat()))
+        fun mark(at: Float) {
+            drawLine(edge, Offset(0f, at), Offset(size.width, at), strokeWidth = 3.dp.toPx())
+            drawLine(ink, Offset(0f, at), Offset(size.width, at), strokeWidth = 1.5.dp.toPx())
+        }
+        mark(y)
+        mark(end)
     }
     Box(Modifier.align(Alignment.TopCenter).graphicsLayer {
-        translationY = layout.workspaceTop + drag.height + (layout.toolbar.height - size.height) / 2f
-    }.clip(OpalShapes.capsule).background(OpalPalette.WindowCanvasBg).padding(horizontal = 12.dp, vertical = 5.dp)) {
-        OpalText(stringResource(R.string.multitask_split_ratio, percent), color = ink,
+        // Keep the readout above the finger, even when snapping or resizing upward.
+        translationY = (layout.workspaceTop + drag.height - size.height - 10.dp.toPx())
+            .coerceAtLeast(layout.workspaceTop.toFloat())
+    }.clip(OpalShapes.capsule).background(edge).padding(horizontal = 12.dp, vertical = 5.dp)) {
+        OpalText(stringResource(R.string.multitask_split_ratio, percent), color = OpalPalette.TextPrimary,
             fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
     }
 }

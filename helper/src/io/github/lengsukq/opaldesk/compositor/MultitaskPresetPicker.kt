@@ -1,6 +1,5 @@
 package io.github.lengsukq.opaldesk.compositor
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -13,9 +12,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.*
@@ -79,6 +75,9 @@ internal fun MultitaskPresetPicker(
         BoxWithConstraints(Modifier.fillMaxSize().imePadding().padding(16.dp),
             contentAlignment = Alignment.Center) {
             val limit = maxHeight
+            val largeText = LocalDensity.current.fontScale > 1.3f
+            val columns = if (maxWidth >= 500.dp && !largeText) 2 else 1
+            val stackEditActions = maxWidth < 300.dp || largeText
             Column(Modifier.widthIn(max = 548.dp).fillMaxWidth().heightIn(max = limit)
                 .onPreviewKeyEvent {
                     if (it.key == Key.Escape && it.type == KeyEventType.KeyUp) { back(); true } else false
@@ -123,34 +122,44 @@ internal fun MultitaskPresetPicker(
                             fontSize = 11.sp, color = OpalPalette.TextSecondary)
                     } else {
                         PresetAction(label("＋ 新建布局预设", "+ New layout preset"), active = true,
-                            enabled = book.layouts.size < 12) {
+                            enabled = book.layouts.size < MultitaskLayoutBook.MAX_LAYOUTS) {
                             draft = LayoutDraft(null, "", MultitaskGrid.fromKey(ui.multitask.requestedKey) ?: MultitaskGrid())
                         }
                         if (book.layouts.isNotEmpty())
                             OpalText(label("我的预设 · 当前槽位", "My presets · current slot"), fontSize = 12.sp, color = OpalPalette.TextSecondary)
                         for (custom in book.layouts) key(custom.id) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                PresetAction(custom.name, Modifier.weight(1f), active = book.selected == custom.id) {
+                            val choice: @Composable (Modifier) -> Unit = { modifier ->
+                                MultitaskPresetChoice(custom.name, book.selected == custom.id, modifier, grid = custom.grid) {
                                     if (persist(book.copy(selected = custom.id))) onDismiss()
                                 }
-                                PresetAction(label("编辑", "Edit")) { draft = LayoutDraft(custom.id, custom.name, custom.grid) }
-                                PresetAction(label("删除", "Delete")) { deleting = custom }
+                            }
+                            if (stackEditActions) choice(Modifier.fillMaxWidth())
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                if (!stackEditActions) choice(Modifier.weight(1f))
+                                val action = if (stackEditActions) Modifier.weight(1f) else Modifier
+                                PresetAction(label("编辑", "Edit"), action) { draft = LayoutDraft(custom.id, custom.name, custom.grid) }
+                                PresetAction(label("删除", "Delete"), action) { deleting = custom }
                             }
                         }
                         OpalText(label("内置布局", "Built-in layouts"), fontSize = 12.sp, color = OpalPalette.TextSecondary)
                         if (MultitaskPreset.STACKED in availablePresets)
                             OpalText(stringResource(R.string.multitask_split_hint), fontSize = 12.sp,
                                 color = OpalPalette.TextSecondary)
-                        for ((preset, resource) in presetLabels) {
-                            if (preset !in availablePresets) continue
-                            val selected = ui.multitask.requestedKey == preset.name
-                            Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(OpalShapes.compact)
-                                .background(if (selected) OpalPalette.ChipActiveFill else OpalPalette.GlassSurface)
-                                .semantics { this.selected = selected }.clickable(role = Role.RadioButton) {
-                                    if (persist(book.copy(selected = preset.name))) onDismiss()
-                                }.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                MultitaskPresetDiagram(preset, selected)
-                                OpalText(stringResource(resource), Modifier.padding(start = 9.dp), fontSize = 13.sp)
+                        // Group before filtering: a missing dual rail must not shift all the following
+                        // left/right pairs into unrelated rows on smaller tablets.
+                        val builtins = presetLabels.keys
+                        val groups = listOf(builtins.take(1)) + builtins.drop(1).chunked(2)
+                        val rows = groups.flatMap { group -> group.filter { it in availablePresets }.chunked(columns) }
+                        for (presets in rows) {
+                            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                for (preset in presets) key(preset) {
+                                    MultitaskPresetChoice(stringResource(presetLabels.getValue(preset)),
+                                        ui.multitask.requestedKey == preset.name, Modifier.weight(1f).fillMaxHeight(), preset) {
+                                        if (persist(book.copy(selected = preset.name))) onDismiss()
+                                    }
+                                }
                             }
                         }
                         PresetAction(label("恢复自动布局", "Restore automatic layout")) {
@@ -191,23 +200,9 @@ private fun LayoutGridEditor(
                 input()
             }
         })
-    val mainColor = OpalPalette.AccentBlue
-    val railColor = OpalPalette.TextSecondary
-    Canvas(Modifier.fillMaxWidth().height(104.dp).clip(OpalShapes.compact)
-        .background(OpalPalette.WindowCanvasBg).padding(8.dp)) {
-        val plan = planned ?: return@Canvas
-        val height = (plan.canvasBottom - plan.toolbar.bottom).coerceAtLeast(1)
-        val scale = minOf(size.width / plan.toolbar.width.coerceAtLeast(1), size.height / height)
-        val dx = (size.width - plan.toolbar.width * scale) / 2f
-        val dy = (size.height - height * scale) / 2f
-        plan.slots.forEach { (id, rect) ->
-            val inset = 1.dp.toPx()
-            drawRoundRect(if (id in plan.mainIds) mainColor.copy(alpha = .72f) else railColor.copy(alpha = .45f),
-                topLeft = Offset(dx + rect.left * scale + inset, dy + (rect.top - plan.toolbar.bottom) * scale + inset),
-                size = Size((rect.width * scale - 2 * inset).coerceAtLeast(0f), (rect.height * scale - 2 * inset).coerceAtLeast(0f)),
-                cornerRadius = CornerRadius(3.dp.toPx()))
-        }
-    }
+    if (planned != null) MultitaskDiagram(planned, Modifier.fillMaxWidth().height(104.dp)
+        .clip(OpalShapes.control).background(OpalPalette.WindowCanvasBg).padding(8.dp),
+        OpalPalette.AccentBlue, keepAspect = true)
     OpalText(label("此屏幕：主区 ${planned?.mainCapacity ?: 0} 格 · 预览栏 ${planned?.railCapacity ?: 0} 格",
         "On this screen: ${planned?.mainCapacity ?: 0} main · ${planned?.railCapacity ?: 0} preview"),
         fontSize = 12.sp, color = OpalPalette.TextSecondary)
