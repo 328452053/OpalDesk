@@ -86,7 +86,7 @@ private fun PaneGrip(
     val swap = stringResource(R.string.multitask_split_exchange)
     val active = layout.primary == window.windowId
     val launcher = rememberMultitaskLauncher(ui)
-    val drag = rememberMultitaskSource(ui, layout, window.windowId)
+    val drag = rememberMultitaskSource(ui, layout, window, launcher)
     Box(Modifier.size(MultitaskToolbar.TILE_DP.dp).clip(OpalShapes.capsule)
         .then(if (active) Modifier.background(OpalPalette.ChipActiveFill, OpalShapes.capsule) else Modifier)
         .pointerHoverIcon(PointerIcon.Hand).then(drag)

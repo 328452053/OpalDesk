@@ -21,11 +21,18 @@ import kotlinx.coroutines.withContext
 /** The pointer is read by the proxy's draw layer only. Cards observe target changes, not every MOVE. */
 @Stable
 internal class MultitaskDrag(val layout: MultitaskLayout, val source: Int, private val start: Offset,
-    val app: InstalledAppEntry? = null) {
+    val app: InstalledAppEntry? = null, val window: CompositorWindow? = null,
+    val close: MultitaskCloseDrop? = null,
+) {
     private fun targetAt(point: Offset) = if (app == null) layout.dropTarget(source, point) else layout.launchTarget(point)
     var point by mutableStateOf(start)
         private set
-    var target by mutableStateOf(targetAt(start))
+    // If the capsule appears beneath the starting pointer, require an exit and
+    // re-entry before arming it. A short drag near the bottom is never a surprise close.
+    private var enteredFromOutside = close?.contains(start) == false
+    var target by mutableStateOf(if (close?.contains(start) == true) null else targetAt(start))
+        private set
+    var closeHovered by mutableStateOf(false)
         private set
     var committed = false
         private set
@@ -33,10 +40,19 @@ internal class MultitaskDrag(val layout: MultitaskLayout, val source: Int, priva
     fun move(next: Offset) {
         if (!next.x.isFinite() || !next.y.isFinite()) {
             target = null
+            closeHovered = false
             return
         }
         point = next
-        target = targetAt(next)
+        val inClose = close?.contains(next) == true
+        if (!inClose) enteredFromOutside = true
+        closeHovered = inClose && enteredFromOutside
+        target = if (inClose) null else targetAt(next)
+    }
+
+    fun releaseClose(): MultitaskCloseDrop? {
+        if (!closeHovered || committed) return null
+        return close?.also { committed = true }
     }
 
     fun release(): MultitaskDrop? {
@@ -45,7 +61,7 @@ internal class MultitaskDrag(val layout: MultitaskLayout, val source: Int, priva
     }
 
     fun releaseLaunch(): Int? {
-        if (app == null || committed) return null
+        if (app == null || committed || closeHovered) return null
         return target?.also { committed = true }
     }
 
@@ -214,7 +230,9 @@ internal fun rememberMultitaskLayout(
             state.lastMainFocus = layout.primary
         }
         if (capacity <= 1 || requested?.id == scene.focusedWindow?.windowId) state.pendingMainTarget = null
-        if (state.drag?.layout != layout) state.drag = null
+        val drag = state.drag
+        if (drag != null && (drag.layout != layout ||
+                drag.close?.isCurrent(state.modeGeneration, profile, scene) == false)) state.drag = null
         if (state.splitDrag?.layout != layout) state.splitDrag = null
         if (layout?.split == null) state.splitToolsOpen = false
     }

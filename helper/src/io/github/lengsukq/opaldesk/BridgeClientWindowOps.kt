@@ -213,13 +213,18 @@ internal fun BridgeClient.resizeWindowDisplayOnewayImpl(windowId: Int, contentW:
     }
 }
 
-internal fun BridgeClient.sendWindowActionAsyncImpl(windowId: Int, action: Int) {
-    val grant = DesktopSessionCoordinator.commandGrant() ?: return
+internal fun BridgeClient.sendWindowActionAsyncImpl(
+    windowId: Int, action: Int,
+    grant: DesktopRenderGrant? = DesktopSessionCoordinator.commandGrant(),
+    stillTargets: (CompositorScene) -> Boolean = { true },
+) {
+    if (grant == null || !DesktopSessionCoordinator.isCurrent(grant) || !stillTargets(sceneFlow.value)) return
+    fun submit() = stillTargets(sceneFlow.value) && performWindowActionSync(windowId, action, grant)
     val onMain = android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
     if (onMain && action == BridgeProtocol.WinAction.CLOSE) {
         if (io.github.lengsukq.opaldesk.compositor.WindowCloseMotion.begin(setOf(windowId)) { onFailure ->
                 ioExec.execute {
-                    val success = performWindowActionSync(windowId, action, grant)
+                    val success = submit()
                     if (!success) onFailure()
                     refreshSceneSnapshot()
                 }
@@ -230,9 +235,7 @@ internal fun BridgeClient.sendWindowActionAsyncImpl(windowId: Int, action: Int) 
             io.github.lengsukq.opaldesk.compositor.WindowExitMotionRegistry.capture(it, action)
         }
     }
-    ioExec.execute {
-        performWindowActionSync(windowId, action, grant)
-    }
+    ioExec.execute { submit() }
 }
 
 /** Blocking IPC for ordered workspace transactions; callers must dispatch off the UI thread. */

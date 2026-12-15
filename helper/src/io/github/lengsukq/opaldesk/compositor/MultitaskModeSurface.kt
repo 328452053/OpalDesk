@@ -125,6 +125,8 @@ internal fun MultitaskModeSurface(
                 OpalGlyphIcon(ChromeGlyph.APPS_GRID, OpalPalette.AccentBlue, 24.dp)
             }
         }
+        val drag = ui.multitask.drag?.takeIf { it.layout == layout }
+        drag?.close?.takeIf { it.window.currentIn(scene) }?.let { MultitaskCloseTarget(it, drag.closeHovered) }
         MultitaskDragBadge(ui, layout, byId)
     }
 }

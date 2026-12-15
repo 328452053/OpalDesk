@@ -13,6 +13,9 @@
     <string name="multitask_drag">Drag to a window</string>
     <string name="multitask_swap">Release to swap</string>
     <string name="multitask_move">Release to reorder</string>
+    <string name="multitask_drag_window">Drag window</string>
+    <string name="multitask_close_drop">Drag here to close</string>
+    <string name="multitask_close_release">Release to close</string>
     <string name="multitask_layouts">Layouts</string>
     <string name="multitask_layout_auto">Automatic</string>
     <string name="multitask_layout_left">Left previews</string>

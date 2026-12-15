@@ -5,7 +5,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -25,10 +24,6 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.PointerInputChange
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -86,7 +81,7 @@ internal fun MultitaskCardChrome(
     val focused by interaction.collectIsFocusedAsState()
     val pressed by interaction.collectIsPressedAsState()
     val emphasized = drag == null && (hovered || focused || pressed)
-    Box(Modifier.fillMaxSize().then(rememberMultitaskSource(ui, layout, id))
+    Box(Modifier.fillMaxSize().then(rememberMultitaskSource(ui, layout, window))
         .pointerHoverIcon(PointerIcon.Hand)
         .paneFeedback(layout, slot, false, emphasized, target, source)
         .semantics {
@@ -196,53 +191,6 @@ internal fun MultitaskButton(glyph: ChromeGlyph, label: String, size: Dp = Multi
     }
 }
 
-@Composable
-internal fun rememberMultitaskSource(ui: WorkspaceUiState, layout: MultitaskLayout, source: Int): Modifier {
-    val geometry = LocalWindowVisualGeometry.current
-    var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    val state = ui.multitask
-    return Modifier.onGloballyPositioned { coordinates = it }.pointerInput(layout, source) {
-        fun canvas(point: Offset): Offset? = coordinates?.takeIf { it.isAttached }?.let {
-            it.localToRoot(point) - (geometry?.canvasOrigin ?: Offset.Zero)
-        }
-        fun finish(commit: Boolean) {
-            val drag = state.drag?.takeIf { it.source == source && it.layout == layout } ?: return
-            state.drag = null
-            if (!commit || !ui.multitaskRequested) return
-            val latest = BridgeClient.sceneFlow.value
-            if (latest.visibleWindows.any { it.isFullscreen } ||
-                state.order != layout.order || layout.reconcile(latest, state.lastMainFocus) != layout.order) return
-            when (val result = drag.release()) {
-                is MultitaskDrop.Reorder -> state.order = result.order
-                is MultitaskDrop.Activate -> latest.visibleWindows.firstOrNull { it.windowId == result.id }?.let {
-                    state.pendingMainTarget = result.takeIf { it.mainIndex != null }
-                    WorkspaceWindowActions.focus(ui, it)
-                }
-                null -> Unit
-            }
-        }
-        fun start(point: Offset) {
-            if (layout.slots.size > 1 && !state.interacting && !state.launchInProgress) canvas(point)?.let {
-                ui.dexSettingsFocused = false
-                state.drag = MultitaskDrag(layout, source, it)
-            }
-        }
-        fun move(change: PointerInputChange) {
-            val drag = state.drag
-            if (drag?.source == source) {
-                change.consume()
-                val next = canvas(change.position)
-                if (next == null) state.drag = null else drag.move(next)
-            }
-        }
-        try {
-            detectDragGestures(
-                onDragStart = ::start, onDragCancel = { finish(false) }, onDragEnd = { finish(true) }
-            ) { change, _ -> move(change) }
-        } finally { finish(false) }
-    }
-}
-
 /** Finger-following glass badge. Never reads a bitmap or remeasures the app on MOVE. */
 @Composable
 internal fun MultitaskDragBadge(ui: WorkspaceUiState, layout: MultitaskLayout, windows: Map<Int, CompositorWindow>) {
@@ -267,8 +215,9 @@ internal fun MultitaskDragBadge(ui: WorkspaceUiState, layout: MultitaskLayout, w
     val window = windows[item.source]
     if (app == null && window == null) return
     val target = item.target
+    val closing = item.closeHovered
     val hint = when {
-        target == null -> R.string.multitask_drag
+        target == null -> if (item.close == null) R.string.multitask_drag else R.string.multitask_drag_window
         app != null -> R.string.multitask_launch_drop
         layout.isMain(target) || layout.isMain(item.source) -> R.string.multitask_swap
         else -> R.string.multitask_move
@@ -277,20 +226,21 @@ internal fun MultitaskDragBadge(ui: WorkspaceUiState, layout: MultitaskLayout, w
     Row(
         Modifier.graphicsLayer {
             val p = if (drag == null) progress.value else 0f
-            val origin = item.badgeOrigin(size.width, size.height, 52.dp.toPx(), p)
+            val lift = if (closing) 72.dp else 52.dp
+            val origin = item.badgeOrigin(size.width, size.height, lift.toPx(), p)
             translationX = origin.x
             translationY = origin.y
             scaleX = 1f - p * .14f
             scaleY = scaleX
             alpha = 1f - p
         }.desktopMenuGlass(OpalShapes.capsule, elevation = 12.dp, overWindow = true)
-            .padding(start = 8.dp, end = 14.dp, top = 7.dp, bottom = 7.dp),
+            .padding(start = 8.dp, end = if (closing) 8.dp else 14.dp, top = 7.dp, bottom = 7.dp),
         horizontalArrangement = Arrangement.spacedBy(7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (app != null) MultitaskIcon(app.pkg, app.userId, app.profileType, 30.dp)
         else if (window != null) MultitaskIcon(window.pkg, window.userId, window.profileType, 30.dp)
-        OpalText(stringResource(hint), color = tone, fontSize = 12.sp,
+        if (!closing) OpalText(stringResource(hint), color = tone, fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }

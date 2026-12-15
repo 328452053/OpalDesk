@@ -1,14 +1,27 @@
 package io.github.lengsukq.opaldesk.compositor
 
 import android.content.Context
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.isTertiaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.DesktopRenderGrant
 import io.github.lengsukq.opaldesk.DesktopSessionCoordinator
 import io.github.lengsukq.opaldesk.performWindowActionSync
+import io.github.lengsukq.opaldesk.sendWindowActionAsyncImpl
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
@@ -36,6 +49,55 @@ internal class MultitaskLauncher(
     private val grant: DesktopRenderGrant?,
 ) {
     private val state get() = ui.multitask
+
+    private fun canDrop(layout: MultitaskLayout): Boolean =
+        ui.multitaskRequested && state.currentLayout == layout && !state.launchInProgress &&
+            !ui.memory.busy && !ui.memory.switching && !ui.memory.exiting &&
+            grant != null && DesktopSessionCoordinator.isCurrent(grant)
+
+    fun beginDrag(
+        layout: MultitaskLayout, point: Offset, density: Float,
+        window: CompositorWindow?, app: InstalledAppEntry? = null, exactWindow: Boolean = true,
+    ): MultitaskDrag? {
+        if (!canDrop(layout) || state.interacting || !point.x.isFinite() || !point.y.isFinite()) return null
+        val source = window?.windowId?.takeIf { it in layout.slots }
+        if (source == null && app == null) return null
+        val profile = ProfileConfigStore.stateFlow.value
+        val scene = BridgeClient.sceneFlow.value
+        // An app-picker icon for multiple instances is not an unambiguous close command.
+        val task = window?.takeIf { exactWindow }?.let(MultitaskCloseWindow::forWindow)?.takeIf { it.currentIn(scene) }
+        val close = task?.let {
+            MultitaskCloseDrop.zone(layout, density)?.let { bounds ->
+                MultitaskCloseDrop(task, bounds, state.modeGeneration, profile.activeSlotId, profile.loadRevision)
+            }
+        }
+        ui.dexSettingsFocused = false
+        return MultitaskDrag(layout, source ?: -1, point, app.takeIf { source == null }, window, close)
+            .also { state.drag = it }
+    }
+
+    /** Null is cancellation, not the last hovered destination. Both sources use the actual UP location. */
+    fun finishDrag(drag: MultitaskDrag, release: Offset?) {
+        if (state.drag !== drag) return
+        state.drag = null
+        if (release == null || !canDrop(drag.layout)) return
+        val latest = BridgeClient.sceneFlow.value
+        val layout = drag.layout
+        if (latest.visibleWindows.any { it.isFullscreen } || state.order != layout.order ||
+            layout.reconcile(latest, state.lastMainFocus) != layout.order) return
+        drag.move(release)
+        val profile = ProfileConfigStore.stateFlow.value
+        drag.releaseClose()?.let { drop ->
+            if (drop.isCurrent(state.modeGeneration, profile, latest)) {
+                ui.dismissAllPopovers()
+                BridgeClient.sendWindowActionAsyncImpl(drop.window.id, BridgeProtocol.WinAction.CLOSE, grant,
+                    stillTargets = drop.window::currentIn)
+            }
+            return
+        }
+        if (drag.app != null) drag.releaseLaunch()?.let { place(drag.app, drag.window, it) }
+        else apply(drag.release())
+    }
 
     fun place(app: InstalledAppEntry?, window: CompositorWindow?, target: Int? = null) {
         val layout = state.currentLayout ?: return
@@ -133,7 +195,6 @@ internal class MultitaskLauncher(
 
 private class Lift {
     var drag: MultitaskDrag? = null
-    var window: CompositorWindow? = null
 }
 
 /** Source-independent gesture relay. Only the badge's GPU layer follows raw pointer movement. */
@@ -141,45 +202,91 @@ private class Lift {
 internal fun rememberMultitaskDragController(
     ui: WorkspaceUiState, launcher: MultitaskLauncher, fixed: CompositorWindow? = null, origin: () -> Offset,
 ): SpotlightDragController {
-    val controller = remember(ui, fixed?.windowId, fixed?.appKey) { SpotlightDragController(holdForContext = true) }
+    val controller = remember(ui, launcher, fixed?.windowId, fixed?.appKey) { SpotlightDragController(holdForContext = true) }
     val lift = remember(controller) { Lift() }
     val state = ui.multitask
-    fun finish(commit: Boolean, position: Offset = Offset.Zero) {
+    val density = LocalDensity.current.density
+    fun finish(point: Offset?) {
         val drag = lift.drag ?: return
-        val win = lift.window
         lift.drag = null
-        lift.window = null
-        if (state.drag !== drag) return
-        state.drag = null
-        if (!commit || drag.layout != state.currentLayout || !ui.multitaskRequested) return
-        drag.move(position - origin())
-        val target = if (drag.app != null) drag.releaseLaunch()
-            else drag.target?.also { drag.release() }
-        if (target != null) launcher.place(drag.app, win, target)
+        launcher.finishDrag(drag, point?.minus(origin()))
     }
     SideEffect {
         controller.onStart = start@{ item ->
             val layout = state.currentLayout ?: return@start
-            if (state.interacting || state.launchInProgress || !ui.multitaskRequested) return@start
-            val win = fixed ?: BridgeClient.sceneFlow.value.windows.lastOrNull { it.appKey == item.appKey }
+            val candidates = BridgeClient.sceneFlow.value.windows.filter { it.appKey == item.appKey }
+            val window = if (fixed == null) candidates.lastOrNull()
+                else candidates.firstOrNull { it.windowId == fixed.windowId } ?: return@start
             val entry = ui.allApps.firstOrNull { it.appKey == item.appKey }
-                ?: win?.let { InstalledAppEntry(it.pkg, "", item.title, it.userId, it.profileType) } ?: return@start
-            val source = win?.windowId?.takeIf { it in layout.slots }
-            lift.window = win
-            val drag = MultitaskDrag(layout, source ?: -1, item.start - origin(), entry.takeIf { source == null })
-            lift.drag = drag
-            state.drag = drag
+                ?: window?.let { InstalledAppEntry(it.pkg, "", item.title, it.userId, it.profileType) } ?: return@start
+            val unambiguous = if (fixed == null) candidates.size == 1 else
+                MultitaskCloseWindow.forWindow(fixed)?.currentIn(BridgeClient.sceneFlow.value) == true
+            lift.drag = launcher.beginDrag(layout, item.start - origin(), density, window, entry,
+                exactWindow = unambiguous)
         }
         controller.onMove = { point ->
             lift.drag?.takeIf { state.drag === it }?.move(point - origin())
         }
-        controller.onDrop = { finish(true, it.position) }
-        controller.onCancel = { finish(false) }
+        controller.onDrop = { finish(it.position) }
+        controller.onCancel = { finish(null) }
     }
     DisposableEffect(controller) {
         onDispose { controller.cancel() }
     }
     return controller
+}
+
+/** Only an actual move lifts a pane. Preserve click and Android scroll behavior until slop. */
+@Composable
+internal fun rememberMultitaskSource(
+    ui: WorkspaceUiState, layout: MultitaskLayout, window: CompositorWindow,
+    launcher: MultitaskLauncher = rememberMultitaskLauncher(ui),
+): Modifier {
+    val geometry = LocalWindowVisualGeometry.current
+    val latestWindow by rememberUpdatedState(window)
+    var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    return Modifier.onGloballyPositioned { coordinates = it }
+        .pointerInput(layout, window.windowId, window.appKey, launcher, geometry) {
+            fun canvas(point: Offset): Offset? = coordinates?.takeIf { it.isAttached }
+                ?.let { it.localToRoot(point) - (geometry?.canvasOrigin ?: Offset.Zero) }
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val mouse = down.type == PointerType.Mouse
+                val buttons = currentEvent.buttons
+                if (currentEvent.changes.size != 1 || mouse &&
+                    (!buttons.isPrimaryPressed || buttons.isSecondaryPressed || buttons.isTertiaryPressed)) return@awaitEachGesture
+                val start = canvas(down.position) ?: return@awaitEachGesture
+                val slop = if (mouse) viewConfiguration.touchSlop * .5f else viewConfiguration.touchSlop
+                var drag: MultitaskDrag? = null
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.singleOrNull() ?: break
+                        if (change.id != down.id || change.isConsumed || event.type == PointerEventType.Scroll ||
+                            mouse && (event.buttons.isSecondaryPressed || event.buttons.isTertiaryPressed)) break
+                        val point = canvas(change.position) ?: break
+                        if (!change.pressed) {
+                            if (event.type == PointerEventType.Release) drag?.let {
+                                change.consume()
+                                launcher.finishDrag(it, point)
+                            }
+                            break
+                        }
+                        if (drag == null && (point - start).getDistance() > slop) {
+                            drag = launcher.beginDrag(layout, start, density, latestWindow) ?: break
+                        }
+                        val owner = drag
+                        if (owner != null) {
+                            if (ui.multitask.drag !== owner) break
+                            change.consume()
+                            owner.move(point)
+                        } else if (awaitPointerEvent(PointerEventPass.Final).changes.any { it.isConsumed }) break
+                    }
+                } finally {
+                    drag?.let { launcher.finishDrag(it, null) }
+                }
+            }
+        }
 }
 
 @Composable
