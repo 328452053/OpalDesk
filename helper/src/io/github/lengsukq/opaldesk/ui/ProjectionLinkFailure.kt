@@ -6,6 +6,7 @@ private val RFCOMM_STATUS = Regex(
 
 /** Old plugins use "iap2" and "authentication" for several phases, not just credential errors. */
 internal fun projectionLinkFailureMessage(code: String, zh: Boolean): String? {
+    vehicleBluetoothFailureMessage(code, zh)?.let { return it }
     fun text(cn: String, en: String) = if (zh) cn else en
     if (code.startsWith("iccoa_rejected_")) {
         val result = code.removePrefix("iccoa_rejected_").toIntOrNull()
@@ -36,8 +37,6 @@ internal fun projectionLinkFailureMessage(code: String, zh: Boolean): String? {
             "CarPlay connection incomplete. Check Bluetooth pairing and wireless CarPlay mode.")
         "ble_connect_timeout" -> text("蓝牙连接超时。请在车机打开 ICCOA 配对页，核对设备名称，优先选择带 ICCOA 标记的车机。",
             "Bluetooth timed out. Open ICCOA pairing, check the receiver name and look for an ICCOA label.")
-        "ble_offer_timeout" -> text("等待车机发送网络信息超时。请重开配对页；若反复超时，可在插件设置开启「写入车机蓝牙通知配置（CCCD）」后重连。",
-            "No network details received. Reopen pairing. If this repeats, enable CCCD in plugin settings and retry.")
         "iccoa_bind" -> text("无法在车机网络上建立本地通道。请关闭其他投屏连接后重试。",
             "Could not bind a local channel. Close other projection sessions and retry.")
         "iccoa_connect" -> text("无法连接车机服务。请确认手机已连接车机网络，车机已开启 ICCOA。",

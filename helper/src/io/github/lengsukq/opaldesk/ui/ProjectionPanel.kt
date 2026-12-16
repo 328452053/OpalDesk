@@ -31,8 +31,7 @@ internal fun ProjectionPanel(id:Id,version:Long,zh:Boolean) {
             val reason = projectionLinkFailureMessage(status.detail, zh) ?: when(status.detail) {
                 "bluetooth" -> text("请开启蓝牙并允许附近设备权限。","Enable Bluetooth and allow nearby devices.")
                 "ble_scan", "timeout_SCANNING" -> text("请打开车机互联配对页，确认蓝牙已开启后重新查找。","Open the receiver pairing page, enable Bluetooth and scan again.")
-                "not_carlink" -> text("未找到 Carlink 服务，请确认车机已进入 ICCOA 配对模式。","No Carlink service. Enable ICCOA pairing on the receiver.")
-                "ble_connect", "ble_link", "timeout_JOINING" -> text("连接中断或超时，请检查车机配对模式和系统网络请求。","Link failed or timed out. Check pairing mode and network prompts.")
+                "ble_connect", "timeout_JOINING" -> text("连接中断或超时，请检查车机配对模式和系统网络请求。","Link failed or timed out. Check pairing mode and network prompts.")
                 "usb_mismatch" -> text("检测到 USB 配件，但没有唯一匹配的 ICCOA CarLink 配件。请在车机切换互联模式。","USB accessory detected. Switch the receiver to ICCOA CarLink mode.")
                 "usb_permission", "usb_timeout" -> text("未获得 USB 访问授权，请重新插线并允许访问。","Reconnect the cable and allow USB access.")
                 "usb_open", "usb_accessory", "usb_mux" -> text("USB 数据通道建立失败。请检查数据线和车机互联端口。","USB data channel failed. Check the cable and receiver port.")

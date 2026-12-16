@@ -38,6 +38,7 @@ class IccoaConnector : ProjectionConnector {
     private val client = UUID.fromString("2abcc850-9935-4f8a-ba84-123456789101")
     private val server = UUID.fromString("2abcc850-9935-4f8a-ba84-123456789102")
     private val fragments = ByteArrayOutputStream()
+    private val bleDiagnostics = CarlinkBleDiagnostics()
     private val step = java.util.concurrent.atomic.AtomicLong()
     private var scanner:BluetoothLeScanner? = null
     @Volatile private var phase = State.CLOSED
@@ -151,7 +152,7 @@ class IccoaConnector : ProjectionConnector {
         override fun onConnectionStateChange(g:BluetoothGatt,status:Int,newState:Int) = guarded("ble_link") {
             if (g !== gatt || received.get()) return@guarded
             if (status != 0 || newState == BluetoothProfile.STATE_DISCONNECTED) {
-                setup.linkFailed("ble_link_" + status)
+                setup.linkFailed("ble_link_" + diagnosticGattStatus(status))
             } else if (newState == BluetoothProfile.STATE_CONNECTED) {
                 setup.connected { g.requestMtu(512) }
             }
@@ -161,12 +162,13 @@ class IccoaConnector : ProjectionConnector {
         }
         override fun onServicesDiscovered(g:BluetoothGatt,status:Int) = guarded("not_carlink") {
             if (g !== gatt || !setup.servicesReady()) return@guarded
-            check(status == 0)
-            val svc = checkNotNull(g.getService(CARLINK_SERVICE))
-            checkNotNull(svc.getCharacteristic(client))
-            val reply = checkNotNull(svc.getCharacteristic(server))
+            if (status != BluetoothGatt.GATT_SUCCESS) return@guarded fail("ble_service_status_${diagnosticGattStatus(status)}")
+            val svc = g.getService(CARLINK_SERVICE) ?: return@guarded fail("ble_service_missing")
+            if (svc.getCharacteristic(client) == null) return@guarded fail("ble_client_missing")
+            val reply = svc.getCharacteristic(server) ?: return@guarded fail("ble_reply_missing")
             if (!g.setCharacteristicNotification(reply, true)) return@guarded fail("ble_notify_local")
             val descriptor = reply.getDescriptor(UUID.fromString("00002902-0000-1000-8000-00805f9b34fb"))
+            bleDiagnostics.subscription(writeCccd, descriptor != null)
             setup.notificationsEnabled(writeCccd, descriptor, { cccd ->
                 guarded("ble_subscribe") { subscribe(g, reply, cccd) }
             }, ::readyToPair)
@@ -175,22 +177,25 @@ class IccoaConnector : ProjectionConnector {
         private fun subscribe(g: BluetoothGatt, reply: BluetoothGattCharacteristic, cccd: BluetoothGattDescriptor) {
             val value = if (reply.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0)
                 BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE else BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
-            if (Build.VERSION.SDK_INT >= 33) check(g.writeDescriptor(cccd, value) == BluetoothStatusCodes.SUCCESS)
-            else {
+            val status = if (Build.VERSION.SDK_INT >= 33) g.writeDescriptor(cccd, value) else {
                 cccd.value = value
-                check(g.writeDescriptor(cccd))
+                if (g.writeDescriptor(cccd)) BluetoothGatt.GATT_SUCCESS else null
             }
+            if (status != BluetoothGatt.GATT_SUCCESS) fail("ble_cccd_request_${diagnosticGattStatus(status)}")
         }
         override fun onDescriptorWrite(g: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) =
             guarded("ble_subscribe") {
                 if (g !== gatt || descriptor.characteristic.uuid != server) return@guarded
                 if (setup.subscribed()) {
-                    check(status == BluetoothGatt.GATT_SUCCESS)
+                    if (status != BluetoothGatt.GATT_SUCCESS) return@guarded fail("ble_cccd_callback_${diagnosticGattStatus(status)}")
+                    bleDiagnostics.subscriptionConfirmed()
                     readyToPair()
                 }
             }
         override fun onCharacteristicWrite(g:BluetoothGatt,c:BluetoothGattCharacteristic,status:Int) {
-            if (g === gatt && status != 0 && !received.get()) fail("ble_write")
+            if (g !== gatt || received.get()) return
+            if (status != BluetoothGatt.GATT_SUCCESS) fail("ble_write_callback_${diagnosticGattStatus(status)}")
+            else if (c.uuid == client) bleDiagnostics.writeCallbackSucceeded()
         }
         @Deprecated("API 30–32")
         override fun onCharacteristicChanged(g:BluetoothGatt,c:BluetoothGattCharacteristic) {
@@ -223,21 +228,26 @@ class IccoaConnector : ProjectionConnector {
         val mode = when {
             c.properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0 -> BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
             c.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0 -> BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
-            else -> return fail("ble_write")
+            else -> return fail("ble_write_unsupported")
         }
-        if (Build.VERSION.SDK_INT >= 33) check(device.writeCharacteristic(c,bytes,mode) == BluetoothStatusCodes.SUCCESS)
-        else {
-            c.writeType = mode
-            c.value = bytes
-            check(device.writeCharacteristic(c))
+        bleDiagnostics.requestWrite(mode == BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT)
+        guarded("ble_write") {
+            val status = if (Build.VERSION.SDK_INT >= 33) device.writeCharacteristic(c,bytes,mode) else {
+                c.writeType = mode
+                c.value = bytes
+                if (device.writeCharacteristic(c)) BluetoothGatt.GATT_SUCCESS else null
+            }
+            if (status != BluetoothGatt.GATT_SUCCESS) fail("ble_write_request_${diagnosticGattStatus(status)}")
         }
     }
     @Synchronized private fun receive(bytes:ByteArray) = guarded("wifi_offer") {
         if (received.get() || !submitted.get()) return@guarded
+        bleDiagnostics.fragmentReceived()
         require(fragments.size()+bytes.size <= 4096)
         fragments.write(bytes)
         if (!bytes.decodeToString().trimEnd().endsWith("}")) return@guarded
         val offer = WirelessOffer(JSONObject(fragments.toString("UTF-8")))
+        bleDiagnostics.offerParsed()
         fragments.reset()
         received.set(true)
         state(State.JOINING,"Wi-Fi",60)
@@ -323,7 +333,7 @@ class IccoaConnector : ProjectionConnector {
             output.flush()
         }
     }
-    private fun fail(stage:String) = finish(State.FAILED,stage)
+    private fun fail(stage:String) = finish(State.FAILED,bleDiagnostics.failureCode(stage))
     override fun close() = finish(State.CLOSED,"")
     private fun finish(result:State,detail:String) {
         if (!closed.compareAndSet(false,true)) return

@@ -115,7 +115,8 @@ class CarPlayConnector : ProjectionConnector {
             workers.execute {
                 if (closed.get()) return@execute
                 try { work() }
-                catch (failure:AccessoryIdentityException) { fail(failure.reason) }
+                catch (failure:Iap2LinkFailure) { fail(failure.code) }
+                catch (failure:AccessoryIdentityException) { fail(accessoryFailureCode(failure) ?: stage) }
                 catch (_:Exception) { fail(stage) }
                 catch (_:LinkageError) { fail("plugin_api") }
             }

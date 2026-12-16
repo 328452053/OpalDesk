@@ -253,7 +253,7 @@ class ProjectionConnectionService : Service() {
             if (state == State.FAILED || state == State.CLOSED) finish(state,detail)
             else main.post {
                 if (!closed.get()) {
-                    val stage = detail.takeIf { it in setOf("GATT", "Wi-Fi", "USB", "RFCOMM", "iAP2", "AirPlay") }.orEmpty()
+                    val stage = projectionStageForLog(detail)
                     OpalLogStore.i("Projection", "${id.value} state=$state stage=$stage")
                     if (state == State.STREAMING) streamed = true
                     val limit = if (id == Id.CARPLAY && state == State.PAIRING && detail.startsWith("trust:")) 160 else 80
@@ -269,7 +269,9 @@ class ProjectionConnectionService : Service() {
             if (!closed.compareAndSet(false,true)) return
             main.post {
                 val code = detail.takeIf { state == State.FAILED && it.matches(Regex("[a-zA-Z_][a-zA-Z_0-9]{0,47}")) }.orEmpty()
-                OpalLogStore.i("Projection", "${id.value} end=$state code=$code devices=${status.value.devices.size}")
+                val last = status.value.takeIf { current === this && it.id == id }
+                val stage = projectionStageForLog(last?.detail.orEmpty())
+                OpalLogStore.i("Projection", "${id.value} end=$state code=$code last=${last?.state ?: State.CLOSED} stage=$stage devices=${last?.devices?.size ?: 0}")
                 scope.cancel()
                 main.removeCallbacksAndMessages(null)
                 direct?.close()
@@ -293,6 +295,13 @@ class ProjectionConnectionService : Service() {
             }
         }
     }
+}
+
+/** Pairing details can carry a private trust token. Export only known transport stages. */
+internal fun projectionStageForLog(detail: String): String = when (detail) {
+    "GATT", "Wi-Fi", "USB", "RFCOMM", "iAP2", "AirPlay" -> detail
+    "GATT · 2/2" -> "GATT-retry"
+    else -> ""
 }
 
 /** Only a transport loss after a live desktop can trigger unattended recovery. */

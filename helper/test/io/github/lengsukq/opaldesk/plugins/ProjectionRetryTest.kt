@@ -17,6 +17,14 @@ class ProjectionRetryTest {
         }
     }
 
+    @Test fun endLoggingKeepsOnlyKnownTransportStages() {
+        assertEquals("GATT-retry", projectionStageForLog("GATT · 2/2"))
+        assertEquals("iAP2", projectionStageForLog("iAP2"))
+        assertEquals("", projectionStageForLog("trust:private:certificate:aa:bb"))
+        assertEquals("", projectionStageForLog("GATT_AA_BB_CC_DD_EE_FF"))
+        assertEquals("", projectionStageForLog("GATT 123456"))
+    }
+
     @Test fun retriesAreBoundedAndRequireSuccessfulStreaming() {
         for (reason in listOf("network_lost","control_closed","link_lost","usb_mux")) {
             assertTrue(retryAllowed(true,0,State.FAILED,reason))
