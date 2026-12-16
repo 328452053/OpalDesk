@@ -627,6 +627,7 @@ class OpalCastPeerClient(
                 put("sessionRole", sessionRole)
                 if (localUdp != null && localUdp.localPort > 0) {
                     put("udpMediaPort", localUdp.localPort)
+                    put("udpFrameAck", true)
                     put("udpFecPct", OpalCastUdpReceiver.DEFAULT_FEC_PCT)
                 }
                 if (appPackage.isNotEmpty()) put("appPackage", appPackage)
@@ -716,6 +717,7 @@ class OpalCastPeerClient(
                                 onVideoFrame = { p, l, f, ts -> mediaDecoder.handleVideoFrame(p, l, f, ts) },
                                 onAudioFrame = { p, ts -> mediaDecoder.enqueueAudioFrame(p, ts) },
                                 onVideoFrameGap = { mediaDecoder.onFrameGapDetected() },
+                                sendFeedback = { flags, data -> enqueue(TYPE_PING, flags, data) },
                             )
                             udpReceiver = rx
                             rx.start()
@@ -735,12 +737,19 @@ class OpalCastPeerClient(
             TYPE_CAMERA_STATE -> frameCodec.dispatchCameraState(frame.payload, listener)
             TYPE_VIDEO_CONFIG -> {
                 if (frame.payload.size >= 11) av1FallbackRetry.acknowledge(frame.payload[0].toInt() and 0xFF)
+                udpReceiver?.video?.beforeConfig()
                 mediaDecoder.handleVideoConfig(frame.payload)
             }
-            TYPE_VIDEO_FRAME -> mediaDecoder.handleVideoFrame(frame.payload, frame.length, frame.flags, frame.timestampUs)
+            TYPE_VIDEO_FRAME -> {
+                udpReceiver?.video?.reliable(frame.payload, frame.length, frame.flags, frame.timestampUs)
+                    ?: mediaDecoder.handleVideoFrame(frame.payload, frame.length, frame.flags, frame.timestampUs)
+            }
             TYPE_AUDIO_CONFIG -> mediaDecoder.handleAudioConfig(frame.payload)
             TYPE_AUDIO_FRAME -> mediaDecoder.enqueueAudioFrame(frame.payload, frame.timestampUs)
-            TYPE_PONG -> lastRxActivityMs.set(safeUptimeMillis())
+            TYPE_PONG -> {
+                lastRxActivityMs.set(safeUptimeMillis())
+                udpReceiver?.video?.onPong(frame.flags, frame.payload)
+            }
         }
     }
 

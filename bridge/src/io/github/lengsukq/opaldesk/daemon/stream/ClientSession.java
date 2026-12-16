@@ -52,7 +52,7 @@ final class ClientSession {
         return Math.max(Math.max(MAX_QUEUED_VIDEO_FRAMES, soft + 6), Math.min(28, scaled));
     }
 
-    private static final class QueuedFrame {
+    static final class QueuedFrame {
         final int type;
         final int flags;
         final long timestampUs;
@@ -123,6 +123,7 @@ final class ClientSession {
     private volatile boolean desktopExitPending;
     private volatile boolean companionEventsSubscribed = false;
     private volatile OpalCastUdpMediaChannel udpMediaChannel;
+    private volatile UdpVideoLease videoLease;
     private boolean tcpVideoStickyUntilKeyFrame = false;
     volatile String closeReason = "";
     private Thread senderThread;
@@ -238,7 +239,19 @@ final class ClientSession {
     }
 
     void attachUdpMediaChannel(OpalCastUdpMediaChannel channel) {
+        attachUdpMediaChannel(channel, false);
+    }
+
+    boolean acceptUdpFeedback(int flags, long value) {
+        UdpVideoLease lease = videoLease;
+        return lease != null && lease.acceptFeedback(flags, value);
+    }
+
+    void attachUdpMediaChannel(OpalCastUdpMediaChannel channel, boolean feedback) {
         this.udpMediaChannel = channel;
+        videoLease = channel != null && feedback ? new UdpVideoLease(
+                channel, frameWriter, monotonicClockMs,
+                () -> { if (listener != null) listener.onRequestIdr(sessionId); }) : null;
         if (channel != null && closed.get()) {
             closeTransportQuietly(channel);
         }
@@ -476,13 +489,16 @@ final class ClientSession {
         }
         try {
             while (!closed.get()) {
+                UdpVideoLease lease = videoLease;
+                if (lease != null) lease.tick();
                 QueuedFrame next;
                 boolean fromBulk = false;
                 boolean shouldFlush;
                 boolean isDesktopExit;
                 synchronized (queueLock) {
-                    while (!closed.get() && priorityQueue.isEmpty() && videoQueue.isEmpty() && bulkQueue.isEmpty()) {
+                    if (!closed.get() && priorityQueue.isEmpty() && videoQueue.isEmpty() && bulkQueue.isEmpty()) {
                         queueLock.wait(250L);
+                        continue;
                     }
                     if (closed.get()) break;
                     // Always drain audio & control frames ahead of queued video frames so large HEVC
@@ -520,11 +536,16 @@ final class ClientSession {
                             || next.type == OpalCastProtocol.TYPE_PONG;
                 }
                 try {
+                    if (lease != null && (next.type == OpalCastProtocol.TYPE_VIDEO_CONFIG || next.isVideo)) {
+                        lease.send(next);
+                        continue;
+                    }
                     if (next.type == OpalCastProtocol.TYPE_VIDEO_CONFIG || next.isKeyFrame) {
                         tcpVideoStickyUntilKeyFrame = false;
                     }
                     OpalCastUdpMediaChannel udp = this.udpMediaChannel;
-                    boolean allowUdp = next.isAudio || (next.isVideo && !tcpVideoStickyUntilKeyFrame);
+                    boolean allowUdp = (next.isAudio && (lease == null || lease.streaming()))
+                            || (next.isVideo && !tcpVideoStickyUntilKeyFrame);
                     boolean sentOverUdp = allowUdp
                             && udp != null
                             && udp.trySendMediaFrame(

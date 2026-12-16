@@ -161,6 +161,7 @@ public final class OpalCastSessionPayloads {
         public final boolean permanent;
         public final int udpMediaPort;
         public final int udpSessionId;
+        public boolean udpFrameAck;
         public final String udpKeyBase64;
         public final int udpFecPct;
 
@@ -196,6 +197,7 @@ public final class OpalCastSessionPayloads {
                 .put("deviceName", msg.deviceName)
                 .put("certFingerprint", msg.certFingerprint);
         if (msg.udpMediaPort > 0) {
+            if (msg.udpFrameAck) builder.put("udpFrameAck", true);
             builder.put("udpMediaPort", msg.udpMediaPort)
                     .put("udpSessionId", msg.udpSessionId)
                     .put("udpKeyBase64", msg.udpKeyBase64)
@@ -334,6 +336,7 @@ public final class OpalCastSessionPayloads {
         public final String clientId;
         public final String preferredCodec;
         public boolean av1FallbackHevc;
+        public boolean udpFrameAck;
         public final int width;
         public final int height;
         public final int dpi;
@@ -438,6 +441,7 @@ public final class OpalCastSessionPayloads {
                     obj.getInt("appUserId", 0),
                     obj.getInt("udpMediaPort", 0),
                     obj.getInt("udpFecPct", OpalCastUdpMediaChannel.DEFAULT_FEC_PCT));
+            hello.udpFrameAck = obj.getBoolean("udpFrameAck", false);
             hello.av1FallbackHevc = obj.getBoolean("av1FallbackHevc", false);
             return hello;
         } catch (RuntimeException t) {

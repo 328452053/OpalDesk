@@ -166,6 +166,11 @@ public final class OpalCastUdpMediaChannel implements Closeable {
         return peerAddress != null && !closed.get();
     }
 
+    // Reserve a sequence without encrypting anything. Old datagrams cannot cross this config boundary.
+    int reserveVideoFence() { return videoFrameSeqCounter.incrementAndGet(); }
+
+    int lastVideoSequence() { return videoFrameSeqCounter.get(); }
+
     public boolean isReadyForMedia() {
         return !closed.get() && peerAddress != null;
     }

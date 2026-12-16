@@ -44,6 +44,7 @@ final class RemoteUplinkFrameDispatcher {
         switch (f.type) {
             case OpalCastProtocol.TYPE_PING: {
                 long pingId = OpalCastProtocol.decodePingPong(f.payload);
+                if (session.acceptUdpFeedback(f.flags, pingId)) break;
                 session.enqueue(
                         OpalCastProtocol.TYPE_PONG,
                         0,

@@ -627,6 +627,7 @@ class OpalCastClient(
                 if (sessionRole == SESSION_ROLE_COMPANION) put("companionEvents", false)
                 if (localUdp != null && localUdp.localPort > 0) {
                     put("udpMediaPort", localUdp.localPort)
+                    put("udpFrameAck", true)
                     put("udpFecPct", OpalCastUdpReceiver.DEFAULT_FEC_PCT)
                 }
                 if (appPackage.isNotEmpty()) put("appPackage", appPackage)
@@ -734,6 +735,7 @@ class OpalCastClient(
                                 onVideoFrame = { p, l, f, ts -> mediaDecoder.handleVideoFrame(p, l, f, ts) },
                                 onAudioFrame = { p, ts -> mediaDecoder.enqueueAudioFrame(p, ts) },
                                 onVideoFrameGap = { mediaDecoder.onFrameGapDetected() },
+                                sendFeedback = { flags, data -> enqueue(OpalCastWireCodec.TYPE_PING, flags, data) },
                             )
                             udpReceiver = rx
                             rx.start()
@@ -767,12 +769,19 @@ class OpalCastClient(
             OpalCastWireCodec.TYPE_CAMERA_STATE -> OpalCastWireCodec.routeCameraState(frame.payload, listener)
             OpalCastWireCodec.TYPE_VIDEO_CONFIG -> if (isMediaSession) {
                 if (frame.payload.size >= 11) av1FallbackRetry.acknowledge(frame.payload[0].toInt() and 0xFF)
+                udpReceiver?.video?.beforeConfig()
                 mediaDecoder.handleVideoConfig(frame.payload)
             }
-            OpalCastWireCodec.TYPE_VIDEO_FRAME -> if (isMediaSession) mediaDecoder.handleVideoFrame(frame.payload, frame.length, frame.flags, frame.timestampUs)
+            OpalCastWireCodec.TYPE_VIDEO_FRAME -> if (isMediaSession) {
+                udpReceiver?.video?.reliable(frame.payload, frame.length, frame.flags, frame.timestampUs)
+                    ?: mediaDecoder.handleVideoFrame(frame.payload, frame.length, frame.flags, frame.timestampUs)
+            }
             OpalCastWireCodec.TYPE_AUDIO_CONFIG -> if (isMediaSession) mediaDecoder.handleAudioConfig(frame.payload)
             OpalCastWireCodec.TYPE_AUDIO_FRAME -> if (isMediaSession) mediaDecoder.enqueueAudioFrame(frame.payload, frame.timestampUs)
-            OpalCastWireCodec.TYPE_PONG -> lastRxActivityMs.set(safeUptimeMillis())
+            OpalCastWireCodec.TYPE_PONG -> {
+                lastRxActivityMs.set(safeUptimeMillis())
+                udpReceiver?.video?.onPong(frame.flags, frame.payload)
+            }
         }
     }
 

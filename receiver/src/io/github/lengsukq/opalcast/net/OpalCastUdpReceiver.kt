@@ -1,6 +1,7 @@
 package io.github.lengsukq.opalcast.net
 
 import android.net.Network
+import io.github.lengsukq.opaldesk.net.UdpVideoFeedback
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
@@ -43,7 +44,8 @@ internal class OpalCastUdpReceiver(
     private val aesKey: ByteArray,
     private val onVideoFrame: (payload: ByteArray, length: Int, flags: Int, tsUs: Long) -> Unit,
     private val onAudioFrame: (payload: ByteArray, tsUs: Long) -> Unit,
-    private val onVideoFrameGap: () -> Unit = {},
+    onVideoFrameGap: () -> Unit = {},
+    sendFeedback: (Int, ByteArray) -> Unit = { _, _ -> },
 ) {
     companion object {
         private const val TAG = "OpalCastUdpRx"
@@ -251,7 +253,7 @@ internal class OpalCastUdpReceiver(
     private val decryptKeySpec = if (aesKey.size == 16) SecretKeySpec(aesKey, "AES") else null
     private var rxCipher: Cipher? = null
     private var rxThread: Thread? = null
-    private var lastDeliveredVideoSeq = -1
+    val video = UdpVideoFeedback(sessionId, sendFeedback, onVideoFrameGap, onVideoFrame)
     private var lastDeliveredAudioSeq = -1
 
     fun start() {
@@ -333,7 +335,7 @@ internal class OpalCastUdpReceiver(
         val parityShards = buf[16].toInt() and 0xFF
         val payloadLen = ((buf[17].toInt() and 0xFF) shl 8) or (buf[18].toInt() and 0xFF)
         if (dataShards <= 0 || shardIdx >= dataShards + parityShards || HEADER_BYTES + payloadLen > len) return
-        if (mediaType == MEDIA_VIDEO && lastDeliveredVideoSeq >= 0 && frameSeq <= lastDeliveredVideoSeq) return
+        if (mediaType == MEDIA_VIDEO && !video.canReceive(frameSeq)) return
         if (mediaType == MEDIA_AUDIO && lastDeliveredAudioSeq >= 0 && frameSeq <= lastDeliveredAudioSeq) return
 
         val targetBuckets = if (mediaType == MEDIA_VIDEO) videoBuckets else audioBuckets
@@ -343,6 +345,7 @@ internal class OpalCastUdpReceiver(
             if (targetBuckets.size >= maxPending) evictStaleBuckets(targetBuckets, now, forceOne = true)
             FrameBucket(frameSeq, mediaType, flags and FLAG_PARITY.inv(), dataShards, parityShards, now)
         }
+        if (dataShards != bucket.dataShards || parityShards != bucket.parityShards) return
         if (!bucket.shards.containsKey(shardIdx)) {
             bucket.shards[shardIdx] = buf.copyOfRange(HEADER_BYTES, HEADER_BYTES + payloadLen)
             if (payloadLen > bucket.maxShardLen) bucket.maxShardLen = payloadLen
@@ -358,16 +361,7 @@ internal class OpalCastUdpReceiver(
             val plain = decryptFrameFast(frameSeq, mediaType, cipherBytes) ?: return
             val (tsUs, mediaFlags, raw) = extractPlaintextFrame(plain) ?: return
             if (mediaType == MEDIA_VIDEO) {
-                val isKeyFrame = (mediaFlags and FLAG_KEYFRAME) != 0
-                val hasGap = lastDeliveredVideoSeq >= 0 && frameSeq > lastDeliveredVideoSeq + 1
-                lastDeliveredVideoSeq = frameSeq
-                if (hasGap && !isKeyFrame) {
-                    // An intermediate video frame was lost beyond FEC recovery: never feed a
-                    // broken P-frame chain to MediaCodec; force an IDR refresh instead.
-                    onVideoFrameGap()
-                } else {
-                    onVideoFrame(raw, raw.size, mediaFlags, tsUs)
-                }
+                video.authenticated(frameSeq, mediaFlags, raw, tsUs, now)
             } else {
                 lastDeliveredAudioSeq = frameSeq
                 onAudioFrame(raw, tsUs)

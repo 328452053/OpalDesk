@@ -373,7 +373,7 @@ final class RemoteAuthHandshakeHandler {
         }
         OpalCastUdpMediaChannel udpChannel = publicIpv6 ? null
                 : maybeCreateUdpMediaChannel(sinkType, isAdbLocalSocket, hello);
-        current.attachUdpMediaChannel(udpChannel);
+        current.attachUdpMediaChannel(udpChannel, hello.udpFrameAck);
         // Only acknowledge success after the registry has rechecked and reserved the slot.
         sessionRunner.run(current, hello, frameTransport, admission -> {
             if (admission != RemoteSessionRegistry.Admission.ACCEPTED) {
@@ -388,6 +388,7 @@ final class RemoteAuthHandshakeHandler {
                             udpChannel.getKeyBase64(), udpChannel.getFecPct())
                     : new OpalCastProtocol.AuthResultMsg(
                             true, issuedToken, authMsg, deviceName, tlsAcceptor.getCertFingerprint(), permanentTokenFlag);
+            okMsg.udpFrameAck = udpChannel != null && hello.udpFrameAck;
             writeAuthResultImmediate(frameTransport, okMsg);
             clearTimeout.clear();
         });
@@ -401,10 +402,20 @@ final class RemoteAuthHandshakeHandler {
                 hello.bitrateKbps, hello.width, hello.height, fps, preferHevc, maxKbps);
     }
 
+    static boolean acceptsUdpOffer(int sinkType, OpalCastProtocol.HelloMsg hello) {
+        if (hello == null || hello.isAppCatalog() || hello.isCompanion()) return false;
+        if (hello.udpMediaPort > 0) return true;
+        // Network.framework binds only after AUTH_RESULT supplies the peer port.
+        // Zero alone is never an offer. A punch AND a TLS fence echo are still required.
+        return hello.udpFrameAck && sinkType == DisplaySink.SINK_REMOTE_WIFI
+                && "macos".equals(hello.clientPlatform) && "wifi_tls".equals(hello.transportHint)
+                && OpalCastProtocol.SESSION_ROLE_DESKTOP.equals(hello.sessionRole);
+    }
+
     private static OpalCastUdpMediaChannel maybeCreateUdpMediaChannel(
             int sinkType, boolean isAdbLocalSocket, OpalCastProtocol.HelloMsg hello) {
         if (isAdbLocalSocket || !DisplaySink.isTlsNetworkSink(sinkType)) return null;
-        if (hello == null || hello.udpMediaPort <= 0 || hello.isAppCatalog() || hello.isCompanion()) return null;
+        if (!acceptsUdpOffer(sinkType, hello)) return null;
         int sendBuf = Math.max(
                 OpalCastUdpMediaChannel.MIN_UDP_SEND_BUF_BYTES,
                 DisplayGeometryUtil.isWiredSinkType(sinkType)
