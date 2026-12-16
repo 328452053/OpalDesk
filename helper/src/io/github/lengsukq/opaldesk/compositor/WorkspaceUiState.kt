@@ -42,6 +42,8 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
 
     internal var consumedLaunchRequest by mutableStateOf<Long?>(null)
 
+    internal var workspaceModeRevision = 0L
+        private set
     internal var workspaceModeResolved by mutableStateOf(false)
         private set
 
@@ -49,6 +51,7 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
         workspaceModeResolved = true
         if (next == workMode) return
         memory.changingMode()
+        workspaceModeRevision++
         if (multitaskRequested) multitask.leaveMode()
         dismissAllPopovers()
         exposeMotion.clear()

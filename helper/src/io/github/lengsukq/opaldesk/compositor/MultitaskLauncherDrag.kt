@@ -99,31 +99,31 @@ internal class MultitaskLauncher(
         else apply(drag.release())
     }
 
-    fun place(app: InstalledAppEntry?, window: CompositorWindow?, target: Int? = null) {
-        val layout = state.currentLayout ?: return
+    fun place(app: InstalledAppEntry?, window: CompositorWindow?, target: Int? = null): Boolean {
+        val layout = state.currentLayout ?: return false
         if (!ui.multitaskRequested || state.interacting || state.launchInProgress || ui.memory.busy || grant == null ||
-            !DesktopSessionCoordinator.isCurrent(grant)) return
+            !DesktopSessionCoordinator.isCurrent(grant)) return false
         val before = BridgeClient.sceneFlow.value
         if (before.visibleWindows.any { it.isFullscreen } || state.order != layout.order ||
-            layout.reconcile(before, state.lastMainFocus) != layout.order) return
+            layout.reconcile(before, state.lastMainFocus) != layout.order) return false
         if (target != null && target !in layout.slots &&
             !(target == 0 && layout.order.isEmpty()) &&
-            !(target == MultitaskLayout.NEW_RAIL_TARGET && (layout.newAppRail != null || layout.hasRail))) return
-        val key = window?.appKey ?: app?.appKey ?: return
+            !(target == MultitaskLayout.NEW_RAIL_TARGET && (layout.newAppRail != null || layout.hasRail))) return false
+        val key = window?.appKey ?: app?.appKey ?: return false
         val existing = if (window == null) before.windows.lastOrNull { it.appKey == key }
-            else before.windows.firstOrNull { it.windowId == window.windowId && it.appKey == key } ?: return
+            else before.windows.firstOrNull { it.windowId == window.windowId && it.appKey == key } ?: return false
         ui.dismissAllPopovers()
         ui.dexSettingsFocused = false
         if (existing != null && existing.windowId in layout.order) {
             if (target == null || target == existing.windowId) WorkspaceWindowActions.focus(ui, existing)
             else apply(layout.placeExisting(existing.windowId, target))
-            return
+            return true
         }
         if (existing != null && target == null) {
             WorkspaceWindowActions.focus(ui, existing)
-            return
+            return true
         }
-        if (existing == null && app == null) return
+        if (existing == null && app == null) return false
         val oldMain = before.focusedWindow
         val toRail = oldMain != null && layout.isRailDestination(target)
         val slot = ProfileConfigStore.stateFlow.value
@@ -152,7 +152,7 @@ internal class MultitaskLauncher(
                     state.modeGeneration != modeGeneration || preset != state.requestedKey ||
                     currentSlot.activeSlotId != slot.activeSlotId || currentSlot.loadRevision != slot.loadRevision ||
                     opened.focusedWindow?.windowId != id || opened.focusedWindow?.appKey != key) return@launch
-                if (toRail && oldMain != null && target != null && opened.visibleWindows.any {
+                if (toRail && target != null && opened.visibleWindows.any {
                         it.windowId == oldMain.windowId && it.appKey == oldMain.appKey
                     }) {
                     // Opening an Android task grants it focus. Restore only the same previously
@@ -178,6 +178,7 @@ internal class MultitaskLauncher(
                 }
             }
         }
+        return true
     }
 
     private fun apply(result: MultitaskDrop?) {

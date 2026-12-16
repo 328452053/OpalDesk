@@ -33,6 +33,7 @@ object BridgeProtocol {
     const val PROVIDER_METHOD_CALL_ACTION = "callAction"
     const val PROVIDER_METHOD_INPUT_ACTION = "inputAction"
     const val PROVIDER_METHOD_HOST_BLACKOUT = "hostBlackout"
+    const val PROVIDER_METHOD_WORKSPACE_QUICK = "workspaceQuick"
 
     const val EXTRA_CALLBACK_BINDER = "cb"
     const val EXTRA_PROC_TOKEN = "proc"

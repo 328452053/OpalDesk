@@ -64,7 +64,13 @@ internal fun WorkspaceMemoryCoordinator(ui: WorkspaceUiState, profile: ProfileSt
         WorkspaceMemoryActions.requests.filterNotNull().collect { request ->
             if (request.slotId != owner.slot || request.generation != owner.grant.generation ||
                 !memory.current(owner) || !WorkspaceMemoryActions.consume(request.id)) return@collect
-            memory.restore(ctx, owner, request.snapshot.mode, latestDensity, request.snapshot, false)
+            if ((request.expectedMode != null && memory.mode != request.expectedMode) ||
+                (request.expectedRevision != null && owner.revision != request.expectedRevision)) {
+                request.completion?.invoke(false)
+                return@collect
+            }
+            memory.restore(ctx, owner, request.snapshot.mode, latestDensity, request.snapshot, false,
+                onCompletion = request.completion)
         }
     }
     if (binding != null) {
@@ -88,7 +94,7 @@ internal fun WorkspaceMemoryCoordinator(ui: WorkspaceUiState, profile: ProfileSt
 
 private suspend fun WorkspaceMemorySession.restore(ctx: Context, owner: WorkspaceBinding,
     requested: WorkspaceLaunchMode, density: Float, manual: WorkspaceSnapshot?, allowAuto: Boolean,
-    explicitMode: Boolean = false) {
+    explicitMode: Boolean = false, onCompletion: ((Boolean) -> Unit)? = null) {
     val token = ++operation
     val start = epoch
     val requestedKey = WorkspaceMemoryKey(owner.slot, requested)
@@ -200,6 +206,7 @@ private suspend fun WorkspaceMemorySession.restore(ctx: Context, owner: Workspac
     } catch (e: Exception) {
         io.github.lengsukq.opaldesk.diagnostics.OpalLogStore.i("Replay", "restore stopped: " + e.javaClass.simpleName)
     } finally {
+        val confirmed = complete && active()
         lease?.let(WorkspaceReplay::cancel)
         if (operation == token) {
             activeLease = null
@@ -214,6 +221,7 @@ private suspend fun WorkspaceMemorySession.restore(ctx: Context, owner: Workspac
             ProfileConfigStore.finishStageTemplateRestore(owner.revision, complete)
             busy = false
         }
+        onCompletion?.invoke(confirmed)
     }
 }
 

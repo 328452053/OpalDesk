@@ -46,6 +46,8 @@ class BridgeProvider : ContentProvider() {
             BridgeProtocol.PROVIDER_METHOD_CALL_ACTION -> handleCallAction(extras)
             BridgeProtocol.PROVIDER_METHOD_INPUT_ACTION -> handleInputAction(extras)
             BridgeProtocol.PROVIDER_METHOD_HOST_BLACKOUT -> HostBlackoutSession.handle(extras)
+            BridgeProtocol.PROVIDER_METHOD_WORKSPACE_QUICK ->
+                io.github.lengsukq.opaldesk.compositor.WorkspaceQuickActions.onDaemon(extras)
             else -> Bundle()
         }
     }

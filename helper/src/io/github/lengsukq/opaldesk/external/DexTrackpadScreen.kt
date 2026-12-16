@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -133,6 +134,9 @@ internal fun DexTrackpadScreen(
     fun updatePrefs(next: TrackpadControlPreferences) { prefs = next; store.write(next) }
 
     val sessionKey = airMouseSessionKey ?: externalDisplayId
+    val quickAccess by io.github.lengsukq.opaldesk.compositor.WorkspaceQuickActions.access.collectAsState()
+    val quickTarget = quickAccess?.takeIf { it.displayId == externalDisplayId }
+    var quickOpen by remember(sessionKey) { mutableStateOf<io.github.lengsukq.opaldesk.compositor.WorkspaceQuickAccess?>(null) }
     val owners = remember(sessionKey) { TrackpadButtonOwners() }
     var held by remember(sessionKey) { mutableStateOf(false) }
     var lockHeld by remember(sessionKey) { mutableStateOf(false) }
@@ -179,7 +183,10 @@ internal fun DexTrackpadScreen(
         val cancelOld = onCancelTrackpad
         val endOld = onTouchSwipeEnd
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) cleanup()
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                quickOpen = null
+                cleanup()
+            }
         }
         lifecycle.addObserver(observer)
         onDispose {
@@ -191,6 +198,16 @@ internal fun DexTrackpadScreen(
         }
     }
     LaunchedEffect(ready) { if (!ready) cleanup() }
+    LaunchedEffect(quickTarget, ready) { if (!ready || quickOpen != quickTarget) quickOpen = null }
+    fun openQuick() {
+        if (!ready || quickTarget == null) return
+        cleanup()
+        imeVisible = false
+        quickOpen = quickTarget
+    }
+    quickOpen?.takeIf { ready && it == quickTarget }?.let {
+        PhoneWorkspaceQuickPanel(it, monitorSummary.substringBefore(" · "), onDismiss = { quickOpen = null })
+    }
     LaunchedEffect(canSwipe) { if (!canSwipe && swipeActive) cleanup() }
     LaunchedEffect(imeVisible, settingsOpen, mode, dimmed) {
         latestIme(imeVisible && !settingsOpen && mode == TrackpadMode.TOUCHPAD && !dimmed)
@@ -207,11 +224,11 @@ internal fun DexTrackpadScreen(
     BackHandler(enabled = settingsOpen || dimmed) {
         if (settingsOpen) settingsOpen = false else if (dimmed) leaveDim()
     }
-    val airTarget = remember(mode, sessionKey, settingsOpen) {
-        if (mode == TrackpadMode.AIR && !settingsOpen) createAirMouseTarget?.invoke() else null
+    val airTarget = remember(mode, sessionKey, settingsOpen, quickOpen) {
+        if (mode == TrackpadMode.AIR && !settingsOpen && quickOpen == null) createAirMouseTarget?.invoke() else null
     }
-    LaunchedEffect(mode, settingsOpen, airTarget) {
-        if (mode == TrackpadMode.AIR && !settingsOpen && airTarget == null) {
+    LaunchedEffect(mode, settingsOpen, airTarget, quickOpen) {
+        if (mode == TrackpadMode.AIR && !settingsOpen && quickOpen == null && airTarget == null) {
             mode = TrackpadMode.TOUCHPAD
             Toast.makeText(ctx, R.string.air_mouse_disconnected, Toast.LENGTH_SHORT).show()
         }
@@ -382,6 +399,7 @@ internal fun DexTrackpadScreen(
                                 rightClick = prefs.airRightClick, hapticEnabled = prefs.airHaptic,
                                 onBackAction = onSecondaryAction)
                         }
+                        if (quickTarget != null && ready) TrackpadQuickButton(Modifier.fillMaxWidth(), ::openQuick)
                     } else if (landscape) {
                         Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             surface(Modifier.weight(1.7f).fillMaxHeight(), false)
@@ -395,6 +413,7 @@ internal fun DexTrackpadScreen(
                                     if (prefs.trackpadRightClick && onMouseSecondary != null) OpalButton(stringResource(R.string.trackpad_back_action), modifier = Modifier.weight(1f),
                                         filled = false, compact = true, onClick = { if (ready && !held && !swipeActive) onSecondaryAction() })
                                 }
+                                if (quickTarget != null && ready) TrackpadQuickButton(Modifier.fillMaxWidth(), ::openQuick)
                                 keyboard()
                             }
                         }
@@ -406,6 +425,7 @@ internal fun DexTrackpadScreen(
                             OpalButton(stringResource(if (imeVisible) R.string.trackpad_hide_ime else R.string.trackpad_show_ime),
                                 modifier = Modifier.weight(1f), compact = true, filled = imeVisible,
                                 onClick = { imeVisible = !imeVisible })
+                            if (quickTarget != null && ready) TrackpadQuickButton(Modifier.weight(1f), ::openQuick)
                             if (prefs.trackpadRightClick && onMouseSecondary != null) OpalButton(stringResource(R.string.trackpad_back_action), modifier = Modifier.weight(1f),
                                 compact = true, filled = false, onClick = { if (ready && !held && !swipeActive) onSecondaryAction() })
                         }
@@ -414,6 +434,12 @@ internal fun DexTrackpadScreen(
             }
         }
     }
+}
+
+@Composable
+private fun TrackpadQuickButton(modifier: Modifier, onClick: () -> Unit) {
+    OpalButton(stringResource(R.string.workspace_quick_entry), modifier = modifier.heightIn(min = 44.dp),
+        compact = true, filled = false, onClick = onClick)
 }
 
 @Composable

@@ -575,6 +575,8 @@ private fun BoxWithConstraintsScope.WorkspaceCanvasContent(
         target = currentTarget.key.takeIf { launchTargetReady && status.connected },
         local = !isExternalMonitor && !remote.connected && !remote.moonlightActive,
         canvasW = canvasW, canvasH = canvasH, density = density.density)
+    WorkspaceQuickBinding(ui, canControlPhoneTrackpad && launchTargetReady && status.connected && !status.restartRequired,
+        remote.desktopDisplayId.takeIf { remote.hasActiveDesktopCast } ?: extSession.displayId, remote.hasActiveDesktopCast)
 
     // Sync physical canvas dimensions, effective DPI & dynamic top/bottom insets with daemon compositor
     val geometryGrant = LocalDesktopRenderGrant.current

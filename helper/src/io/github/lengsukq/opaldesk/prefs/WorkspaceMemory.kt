@@ -151,7 +151,9 @@ internal data class WorkspaceMemoryState(
 /** Only the active renderer accepts a manual request. Never persist or replay one after reattachment. */
 internal data class LiveWorkspace(val slotId: Int, val generation: Long, val snapshot: WorkspaceSnapshot,
     val protectedDraft: Boolean = false)
-internal data class WorkspaceRestoreRequest(val id: Long, val slotId: Int, val snapshot: WorkspaceSnapshot, val generation: Long)
+internal data class WorkspaceRestoreRequest(val id: Long, val slotId: Int, val snapshot: WorkspaceSnapshot,
+    val generation: Long, val expectedMode: WorkspaceLaunchMode?, val expectedRevision: Long?,
+    val completion: ((Boolean) -> Unit)?)
 
 internal object WorkspaceMemoryActions {
     private var sequence = 0L
@@ -179,11 +181,14 @@ internal object WorkspaceMemoryActions {
         _live.value = null
     }
 
-    @Synchronized fun request(slotId: Int, snapshot: WorkspaceSnapshot, expectedGeneration: Long? = null): Boolean {
+    @Synchronized fun request(slotId: Int, snapshot: WorkspaceSnapshot, expectedGeneration: Long? = null,
+        expectedMode: WorkspaceLaunchMode? = null, expectedRevision: Long? = null,
+        completion: ((Boolean) -> Unit)? = null): Boolean {
         val owner = _active.value ?: return false
         if (slotId != owner.first || _requests.value != null ||
             expectedGeneration != null && expectedGeneration != owner.second) return false
-        _requests.value = WorkspaceRestoreRequest(++sequence, slotId, snapshot.checked() ?: return false, owner.second)
+        _requests.value = WorkspaceRestoreRequest(++sequence, slotId, snapshot.checked() ?: return false, owner.second,
+            expectedMode, expectedRevision, completion)
         return true
     }
 
