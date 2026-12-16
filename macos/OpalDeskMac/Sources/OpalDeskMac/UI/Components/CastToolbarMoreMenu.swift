@@ -16,8 +16,8 @@ struct CastToolbarMoreMenu<Actions: View>: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .frame(width: CastToolbarLayout.controlSize, height: CastToolbarLayout.controlSize)
-        .help(OpalL10n.text("cast.toolbar.more"))
-        .accessibilityLabel(OpalL10n.text("cast.toolbar.more"))
+        .help(OpalL10n.text("cast.edge.toolbar_more"))
+        .accessibilityLabel(OpalL10n.text("cast.edge.toolbar_more"))
         .accessibilityIdentifier("cast.toolbar.more")
     }
 }

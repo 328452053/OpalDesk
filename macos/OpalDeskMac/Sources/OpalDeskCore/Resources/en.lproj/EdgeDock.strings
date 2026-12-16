@@ -11,10 +11,10 @@
 "cast.edge.exit_local_fullscreen" = "Exit Window Fullscreen";
 
 /* Compact cast toolbar */
-"cast.toolbar.more" = "More cast controls";
-"cast.toolbar.device" = "Device";
-"cast.toolbar.display" = "Display";
-"cast.toolbar.capture" = "Audio & Capture";
-"cast.toolbar.screenshot" = "Capture Screenshot";
-"cast.toolbar.connected" = "Connected";
-"cast.toolbar.connecting" = "Connecting";
+"cast.edge.toolbar_more" = "More cast controls";
+"cast.edge.toolbar_device" = "Device";
+"cast.edge.toolbar_display" = "Display";
+"cast.edge.toolbar_capture" = "Audio & Capture";
+"cast.edge.toolbar_screenshot" = "Capture Screenshot";
+"cast.edge.toolbar_connected" = "Connected";
+"cast.edge.toolbar_connecting" = "Connecting";

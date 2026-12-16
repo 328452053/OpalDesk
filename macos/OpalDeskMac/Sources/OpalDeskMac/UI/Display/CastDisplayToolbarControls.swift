@@ -92,7 +92,7 @@ struct CastDisplayToolbarControls: View {
 
     @ViewBuilder
     private func deviceIdentity(_ name: String, maxWidth: CGFloat) -> some View {
-        let status = OpalL10n.text(model.isAuthenticated ? "cast.toolbar.connected" : "cast.toolbar.connecting")
+        let status = OpalL10n.text(model.isAuthenticated ? "cast.edge.toolbar_connected" : "cast.edge.toolbar_connecting")
         let label = "\(name) · \(status)"
         if canDockWindow {
             deviceBadge(name, maxWidth: maxWidth)
@@ -143,7 +143,7 @@ struct CastDisplayToolbarControls: View {
             Divider()
         }
 
-        Section(OpalL10n.text("cast.toolbar.device")) {
+        Section(OpalL10n.text("cast.edge.toolbar_device")) {
             action("hub.dashboard.title", icon: "macbook.and.iphone", run: openDevices)
             if model.isAnyChannelConnected {
                 action("menu.phone_files_ellipsis", icon: "folder", run: openFiles)
@@ -156,8 +156,8 @@ struct CastDisplayToolbarControls: View {
         }
 
         if model.isAuthenticated {
-            Section(OpalL10n.text("cast.toolbar.display")) { displayActions }
-            Section(OpalL10n.text("cast.toolbar.capture")) { captureActions }
+            Section(OpalL10n.text("cast.edge.toolbar_display")) { displayActions }
+            Section(OpalL10n.text("cast.edge.toolbar_capture")) { captureActions }
         }
 
         if model.activeConnection != nil || model.isAuthenticated || model.isConnectingFlow {
@@ -204,7 +204,7 @@ struct CastDisplayToolbarControls: View {
         action(model.isCameraEnabled ? "display.cam.off_help" : "display.cam.on_help",
                icon: model.isCameraEnabled ? "video.slash" : "video", run: model.toggleCamera)
         if hasFrame {
-            action("cast.toolbar.screenshot", icon: "camera", run: model.captureMainWindowScreenshot)
+            action("cast.edge.toolbar_screenshot", icon: "camera", run: model.captureMainWindowScreenshot)
         }
         if hasFrame || model.isMainWindowRecording {
             action(model.isMainWindowRecording ? "display.rec.stop_a11y" : "display.rec.start_a11y",

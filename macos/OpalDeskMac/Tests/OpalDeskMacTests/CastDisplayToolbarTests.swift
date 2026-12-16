@@ -59,6 +59,15 @@ struct CastDisplayToolbarTests {
         #expect(more.fittingSize == CGSize(width: CastToolbarLayout.controlSize, height: CastToolbarLayout.controlSize))
     }
 
+    @Test func overflowStringsResolveInEnglishAndSimplifiedChinese() {
+        let keys = ["more", "device", "display", "capture", "screenshot", "connected", "connecting"]
+        for key in keys.map({ "cast.edge.toolbar_" + $0 }) {
+            #expect(OpalL10n.text(key, language: .en) != key)
+            #expect(OpalL10n.text(key, language: .zhHans) != key)
+            #expect(OpalL10n.text(key, language: .zhHans) != OpalL10n.text(key, language: .en))
+        }
+    }
+
     private func controlsWidth(in canvasWidth: CGFloat) -> CGFloat {
         CastToolbarLayout.controlsWidth(in: canvasWidth - 2 * CastToolbarLayout.edgeMargin, canCollapse: true)
     }
