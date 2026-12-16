@@ -52,7 +52,15 @@ import kotlinx.coroutines.withContext
 
 /** Shows official plugins and explicit preview build capabilities. */
 @Composable
-internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navController: ConsoleNavigationController? = null) {
+internal fun OfficialPluginsSection(
+    connected: Boolean,
+    isZh: Boolean,
+    navController: ConsoleNavigationController? = null,
+    onOpenMoonlightLab: (() -> Unit)? = null,
+) {
+    val openMoonlightLab = onOpenMoonlightLab ?: navController?.let { controller ->
+        { controller.jumpToSection(2, ConsoleSectionKeys.LABS_MOONLIGHT) }
+    }
     val ctx = LocalContext.current
     val onPrimaryDisplay = LocalView.current.display?.displayId == Display.DEFAULT_DISPLAY
     val hasResultOwner = LocalActivityResultRegistryOwner.current != null
@@ -420,11 +428,11 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
                         }
                         if (plugin.id == "moonlight" && connected) {
                             OpalText(text = if (isZh) {
-                                if (version > 0 || bundled) "请进入下方 Moonlight 设置并启用服务；普通无线投屏不提供 Moonlight 自动发现。"
-                                else "使用 Moonlight 前请先安装插件，再启用 Moonlight 服务。"
+                                if (version > 0 || bundled) "在实验室启用 Moonlight；连接与配对仍在本页管理。"
+                                else "使用 Moonlight 前请先安装插件，再从实验室启用服务。"
                             } else {
-                                if (version > 0 || bundled) "Enable Moonlight below; regular Wi-Fi casting does not advertise Moonlight."
-                                else "Install the plugin before enabling the Moonlight service."
+                                if (version > 0 || bundled) "Enable Moonlight in Labs; manage connections and pairing here."
+                                else "Install the plugin before enabling the Moonlight service in Labs."
                             }, fontSize = 11.5.sp, color = OpalPalette.TextSecondary)
                         }
                         if (connected && (version > 0 || bundled)) {
@@ -443,7 +451,7 @@ internal fun OfficialPluginsSection(connected: Boolean, isZh: Boolean, navContro
                                 if (plugin != sessionPlugin && plugin.key.connector != null && onPhone && (busy != plugin.id || inUse)) {
                                     ProjectionPanel(plugin.key, version, isZh)
                                 }
-                                RegisteredPluginSettings(plugin.id, version, bundled, connected, isZh)
+                                RegisteredPluginSettings(plugin.id, version, bundled, connected, isZh, openMoonlightLab)
                             }
                         }
                         if (confirmRemove == plugin.id && connected && supported && (version > 0 || version == -2L)) {

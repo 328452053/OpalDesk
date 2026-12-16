@@ -6,11 +6,13 @@ import org.junit.Test
 class CastUiPolicyTest {
     @Test fun settingsAreFilteredByControl() {
         fun matches(query: String) = CastSetting.entries.filter { it.matches(query) }
-        assertEquals(listOf(CastSetting.CODEC), matches("  硬解 AV1 "))
+        assertEquals(listOf(CastSetting.AV1), matches("  硬解 AV1 "))
+        assertEquals(listOf(CastSetting.USB), matches("USB 网络共享"))
+        assertEquals(listOf(CastSetting.LABS), matches("实验室"))
         assertEquals(listOf(CastSetting.BITRATE), matches("quality Mbps"))
         assertEquals(listOf(CastSetting.TRUST), matches("安全 信任"))
         assertEquals(listOf(CastSetting.LANGUAGE), matches("English"))
-        assertEquals(CastSetting.entries.toList(), matches(""))
+        assertEquals(CastSetting.entries.filterNot { it == CastSetting.AV1 || it == CastSetting.USB }, matches(""))
         assertTrue(matches("not-a-setting").isEmpty())
     }
 

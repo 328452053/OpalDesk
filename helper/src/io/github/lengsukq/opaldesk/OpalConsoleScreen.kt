@@ -51,6 +51,7 @@ import io.github.lengsukq.opaldesk.ui.ConsoleEngineSettingsTab
 import io.github.lengsukq.opaldesk.ui.ConsoleFeatureGuideModal
 import io.github.lengsukq.opaldesk.ui.ConsoleLogsTab
 import io.github.lengsukq.opaldesk.ui.ConsoleSectionKeys
+import io.github.lengsukq.opaldesk.ui.ConsoleSettingsPage
 import io.github.lengsukq.opaldesk.ui.HostConsoleBackdrop
 import io.github.lengsukq.opaldesk.ui.OpalConsoleBottomBar
 import io.github.lengsukq.opaldesk.ui.OpalConsoleHeader
@@ -219,6 +220,7 @@ internal fun OpalConsoleScreen(
     val searchList = androidx.compose.foundation.lazy.rememberLazyListState()
     var returnToSearch by remember(pendingFocusPulse) { mutableStateOf(false) }
     val inSettingsDetail = selectedTab == 2 && navController.settingsPage != null
+    val isLabsPage = inSettingsDetail && navController.settingsPage == ConsoleSettingsPage.LABS
     val canGoBack = inSettingsDetail || navController.returnToSettings || returnToSearch
     fun navigateUp() {
         if (returnToSearch) {
@@ -267,6 +269,9 @@ internal fun OpalConsoleScreen(
                             spotlightController.resetSelection()
                             onSetShowSpotlight(true)
                         },
+                        settingsDetailTitle = if (isLabsPage) ConsoleSettingsPage.LABS.title(
+                            ctx.resources.configuration.locales[0].language == "zh",
+                        ) else null,
                     )
 
                     if (selectedTab == 0) {
@@ -278,7 +283,7 @@ internal fun OpalConsoleScreen(
                             io.github.lengsukq.opaldesk.ui.ChromeGlyph.BACK,
                             if (returnToSearch) { if (zh) "返回搜索结果" else "Back to results" }
                             else if (zh) "返回设置" else "Back to settings",
-                            navController.settingsPage?.takeIf { inSettingsDetail }?.title(zh).orEmpty(),
+                            navController.settingsPage?.takeIf { inSettingsDetail && !isLabsPage }?.title(zh).orEmpty(),
                             ::navigateUp,
                         )
                     }

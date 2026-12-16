@@ -29,7 +29,11 @@ import io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.GlobalTarget
 import io.github.lengsukq.opaldesk.ui.DexImeCatalog
 import io.github.lengsukq.opaldesk.ui.DexImeOption
 import io.github.lengsukq.opaldesk.ui.OpalButton
-import io.github.lengsukq.opaldesk.ui.OpalGlassSlider
+import androidx.compose.ui.res.stringResource
+import io.github.lengsukq.opaldesk.R
+import io.github.lengsukq.opaldesk.ui.ChromeGlyph
+import io.github.lengsukq.opaldesk.ui.SettingsLink
+import io.github.lengsukq.opaldesk.ui.observePeripheralRouting
 import io.github.lengsukq.opaldesk.ui.OpalPalette
 import io.github.lengsukq.opaldesk.ui.OpalSegmentedRow
 import io.github.lengsukq.opaldesk.ui.OpalStatusBadge
@@ -61,6 +65,7 @@ internal fun DexInputImeSettingsSection(
     bridge: BridgeClient,
     isZh: Boolean,
     onOpenKeyBindings: () -> Unit,
+    onOpenExperiment: (SettingId) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -224,86 +229,16 @@ internal fun DexInputImeSettingsSection(
             checked = desktopTheme.desktopGestures,
             onCheckedChange = { enabled -> io.github.lengsukq.opaldesk.prefs.DesktopThemePrefs.update(ctx) { it.copy(desktopGestures = enabled) } })
         DexSettingsDivider()
-        OpalSwitchRow(
-            modifier = Modifier.settingSearchHighlight(SettingId.EXTERNAL_GESTURES),
-            title = SettingId.EXTERNAL_GESTURES.title(isZh),
-            subtitle = if (isZh) "默认关闭。左右边缘内滑返回，底部上滑回桌面，上滑停留打开任务总览，底部横滑切换窗口。"
-                else "Off by default. Swipe in to go back, up for desktop, hold for overview, sideways to switch windows.",
-            checked = desktopTheme.externalNavigationGestures,
-            onCheckedChange = { enabled -> io.github.lengsukq.opaldesk.prefs.DesktopThemePrefs.update(ctx) { it.copy(externalNavigationGestures = enabled) } },
-        )
-        if (desktopTheme.externalNavigationGestures) {
-            var edgeDraft by remember { mutableStateOf<Float?>(null) }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                OpalText(text = if (isZh) "边缘触发宽度" else "Edge Gesture Width", fontSize = 12.5.sp)
-                Spacer(Modifier.weight(1f))
-                OpalText(text = "${(edgeDraft ?: desktopTheme.externalNavigationEdgeDp.toFloat()).toInt()} dp",
-                    fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
-            }
-            OpalGlassSlider(
-                value = desktopTheme.externalNavigationEdgeDp.toFloat(),
-                valueRange = 4f..24f,
-                onDraft = { edgeDraft = it },
-                onCommit = { width -> io.github.lengsukq.opaldesk.prefs.DesktopThemePrefs.update(ctx) {
-                    it.copy(externalNavigationEdgeDp = kotlin.math.round(width).toInt())
-                } },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OpalText(text = if (isZh) "宽度越小，留白越少，但更难从边缘触发。默认 8 dp；顶部不额外留白。"
-                else "Narrower rails save space but are harder to trigger. Default 8 dp; no extra top margin.",
-                fontSize = 11.5.sp, color = OpalPalette.TextSecondary)
-            OpalButton(label = if (isZh) "恢复默认宽度" else "Reset Width", compact = true, filled = false,
-                onClick = { io.github.lengsukq.opaldesk.prefs.DesktopThemePrefs.update(ctx) { it.copy(externalNavigationEdgeDp = 8) } })
-            OpalSwitchRow(
-                title = if (isZh) "四指下滑退出全屏" else "Four-finger Swipe Down to Exit Fullscreen",
-                subtitle = if (isZh) "仅在全屏窗口内生效，恢复原窗口，不关闭应用。可能与应用自己的四指手势冲突，默认关闭。"
-                    else "Only in fullscreen; restores the window without closing the app. May conflict with app four-finger gestures. Off by default.",
-                checked = desktopTheme.externalFourFingerExit,
-                onCheckedChange = { enabled -> io.github.lengsukq.opaldesk.prefs.DesktopThemePrefs.update(ctx) { it.copy(externalFourFingerExit = enabled) } },
-            )
-        }
+        SettingsLink(ChromeGlyph.CONTROL_CENTER, stringResource(R.string.labs_link_to),
+            stringResource(R.string.labs_gestures)) { onOpenExperiment(SettingId.EXTERNAL_GESTURES) }
     }
 
     DexSettingsGroupCard(settingId = SettingId.EXTERNAL_INPUT, title = SettingId.EXTERNAL_INPUT.title(isZh)) {
-        val betaPeripheral by io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.state.collectAsState()
         val daemonStatus by bridge.statusFlow.collectAsState()
-        LaunchedEffect(daemonStatus.connected, betaPeripheral.enabled, betaPeripheral.transitioning, betaPeripheral.recovery) {
-            if (daemonStatus.connected) {
-                io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.refreshStatus()
-                while (betaPeripheral.enabled || betaPeripheral.transitioning > 0 || betaPeripheral.recovery > 0) {
-                    kotlinx.coroutines.delay(1500L)
-                    io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.refreshStatus()
-                }
-            }
-        }
+        val betaPeripheral = observePeripheralRouting(daemonStatus.connected)
         GlobalPeripheralBindingRow(betaPeripheral, daemonStatus.connected, isZh)
-        OpalSwitchRow(
-            modifier = Modifier.settingSearchHighlight(SettingId.PERIPHERAL_ROUTING),
-            title = SettingId.PERIPHERAL_ROUTING.title(isZh),
-            subtitle = when {
-                betaPeripheral.global -> if (isZh) "全局绑定已启用；关闭后可使用本实验功能。" else "Turn off global binding to use this experiment."
-                betaPeripheral.recovery > 0 -> if (isZh) "存在未确认恢复的外设关联，请重启引擎或重新开关实验功能" else "Unverified restoration; restart the engine or retry the experiment."
-                betaPeripheral.failed -> if (isZh) "系统未能完成绑定或恢复，请检查系统支持或重启引擎" else "Binding or restoration failed. Check system support or restart the engine."
-                betaPeripheral.transitioning > 0 -> if (isZh) "正在切换或解除关联 · 已验证 ${betaPeripheral.bound} 个" else "Changing associations · ${betaPeripheral.bound} verified"
-                betaPeripheral.enabled -> if (isZh) "已验证锁定 ${betaPeripheral.bound} 个 · 失败或待重试 ${betaPeripheral.unsupported} 个" else "${betaPeripheral.bound} verified · ${betaPeripheral.unsupported} failed or retrying"
-                else -> if (isZh) "由系统识别外设并尝试原生绑定；退出 DeX 时解除关联，重启引擎后默认关闭"
-                    else "Let Android identify peripherals and try native associations. Released on DeX exit; off after restart."
-            },
-            checked = betaPeripheral.enabled && !betaPeripheral.global,
-            enabled = daemonStatus.connected && !betaPeripheral.pending && !betaPeripheral.global,
-            onCheckedChange = { io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.setEnabled(it) },
-        )
-        if (betaPeripheral.enabled && !betaPeripheral.global) {
-            val targets = if (isZh) listOf("本机 / 系统默认", "外接桌面") else listOf("Host / System", "External")
-            OpalText(text = if (isZh) "数位笔目标屏" else "Pen Target", fontSize = 12.5.sp)
-            OpalSegmentedRow(options = targets, selectedIndex = if (betaPeripheral.penExternal) 1 else 0,
-                onSelect = { if (!betaPeripheral.pending) io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.setRouting(it == 1, betaPeripheral.touchExternal) })
-            OpalText(text = if (isZh) "触控屏目标屏" else "Touchscreen Target", fontSize = 12.5.sp)
-            OpalSegmentedRow(options = targets, selectedIndex = if (betaPeripheral.touchExternal) 1 else 0,
-                onSelect = { if (!betaPeripheral.pending) io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.setRouting(betaPeripheral.penExternal, it == 1) })
-            OpalText(text = if (isZh) "键盘沿用原有路由，手柄跟随焦点；同一复合 HID 接口无法拆分，优先使用数位笔目标屏。"
-                else "Keyboard routing is unchanged; gamepads follow focus. A composite HID interface uses one target, prioritizing the pen.", fontSize = 11.5.sp, color = OpalPalette.TextSecondary)
-        }
+        SettingsLink(ChromeGlyph.CONTROL_CENTER, stringResource(R.string.labs_link_to),
+            stringResource(R.string.labs_peripheral)) { onOpenExperiment(SettingId.PERIPHERAL_ROUTING) }
         var showInputDiagnostics by remember { mutableStateOf(false) }
         DexSettingsActionRow(
             settingId = SettingId.PERIPHERAL_DIAG,
@@ -519,7 +454,7 @@ private fun GlobalPeripheralBindingRow(
         state.failed -> if (zh) "无法切换绑定，请检查引擎版本和系统支持。" else "Could not change bindings. Check engine version and system support."
         !connected -> if (zh) "连接引擎后可使用，仅适用于有线外接桌面。" else "Connect the engine to use this on a wired desktop."
         !state.globalSupported -> if (zh) "当前引擎不支持，请重新激活以更新引擎。" else "Reactivate OpalDesk to update the engine."
-        state.enabled && !state.global -> if (zh) "请先关闭原生外设路由（Beta）。" else "Turn off Native Peripheral Routing (Beta) first."
+        state.enabled && !state.global -> if (zh) "请先在实验室关闭原生外设路由。" else "Turn off Native Peripheral Routing in Labs first."
         state.global && state.transitioning > 0 -> if (zh) "正在切换 · 已验证 ${state.bound} 个" else "Switching · ${state.bound} verified"
         state.global && state.globalTarget == GlobalTarget.WAITING -> if (zh) "等待有线外接桌面；退出桌面后自动解除绑定。" else "Waiting for a wired desktop. Exiting the desktop releases bindings."
         state.global && state.globalTarget == GlobalTarget.SYSTEM_CONFLICT -> if (zh) "已验证 ${state.bound} 个 · 有外设无法验证或已由系统绑定" else "${state.bound} verified · Some devices are unverified or already bound"

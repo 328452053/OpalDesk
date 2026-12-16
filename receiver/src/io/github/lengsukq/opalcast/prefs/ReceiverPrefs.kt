@@ -17,6 +17,7 @@ object ReceiverPrefs {
     private const val KEY_THEME_MODE = "theme_mode"
     private const val KEY_LANGUAGE_PREF = "language_pref"
     private const val KEY_VIDEO_CODEC = "video_codec_pref"
+    private const val KEY_LAST_STABLE_CODEC = "video_codec_before_av1"
     private const val KEY_PREFERRED_BITRATE_KBPS = "preferred_bitrate_kbps"
     private const val KEY_USB_TETHER_BETA = "usb_tether_beta"
     private const val KEY_CLIENT_ID = "receiver_client_id"
@@ -60,8 +61,31 @@ object ReceiverPrefs {
         ReceiverPolicy.normalizeCodecPreference(prefs(ctx).getInt(KEY_VIDEO_CODEC, ReceiverPolicy.CODEC_PREF_AUTO))
 
     fun setVideoCodecPref(ctx: Context, pref: Int) {
-        prefs(ctx).edit().putInt(KEY_VIDEO_CODEC, ReceiverPolicy.normalizeCodecPreference(pref)).apply()
+        val current = getVideoCodecPref(ctx)
+        val next = ReceiverPolicy.normalizeCodecPreference(pref)
+        if (next == current) return
+        val edit = prefs(ctx).edit().putInt(KEY_VIDEO_CODEC, next)
+        if (next == ReceiverPolicy.CODEC_PREF_AV1) edit.putInt(KEY_LAST_STABLE_CODEC, current)
+        edit.apply()
     }
+
+    internal fun isAv1ExperimentEnabled(ctx: Context): Boolean = getVideoCodecPref(ctx) == ReceiverPolicy.CODEC_PREF_AV1
+
+    internal fun setAv1ExperimentEnabled(ctx: Context, enabled: Boolean) {
+        if (enabled) setVideoCodecPref(ctx, ReceiverPolicy.CODEC_PREF_AV1)
+        else if (isAv1ExperimentEnabled(ctx)) setVideoCodecPref(ctx, stableCodecBeforeAv1(prefs(ctx)))
+    }
+
+    internal fun resetLabExperiments(ctx: Context) {
+        val sp = prefs(ctx)
+        val edit = sp.edit().putBoolean(KEY_USB_TETHER_BETA, false)
+        if (isAv1ExperimentEnabled(ctx)) edit.putInt(KEY_VIDEO_CODEC, stableCodecBeforeAv1(sp))
+        edit.apply()
+    }
+
+    private fun stableCodecBeforeAv1(prefs: SharedPreferences): Int =
+        ReceiverPolicy.normalizeCodecPreference(prefs.getInt(KEY_LAST_STABLE_CODEC, ReceiverPolicy.CODEC_PREF_AUTO))
+            .takeUnless { it == ReceiverPolicy.CODEC_PREF_AV1 } ?: ReceiverPolicy.CODEC_PREF_AUTO
 
     fun normalizeBitrateKbps(raw: Int): Int =
         if (raw <= 0) 0 else BITRATE_PRESETS_KBPS.firstOrNull { it == raw } ?: raw.coerceIn(2_500, 100_000)

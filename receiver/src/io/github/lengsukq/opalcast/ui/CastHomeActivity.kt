@@ -222,6 +222,10 @@ class CastHomeActivity : Activity() {
     @Deprecated("Activity result retained for Android 5 compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_CAST_LABS) {
+            if (resultCode == RESULT_OK) rebuildUi()
+            return
+        }
         if (requestCode != REQ_IPV6_QR || resultCode != RESULT_OK) return
         val link = Ipv6PairingLink.parse(data?.getStringExtra(Ipv6QrScanActivity.EXTRA_RESULT))
         if (link == null || Ipv6PairingLink.isLocalNumericAddress(link.host)) {
@@ -283,7 +287,8 @@ class CastHomeActivity : Activity() {
         val hevc = if (hw.hasHardwareHevc) "✓" else "✗"
         val av1 = if (hw.hasHardwareAv1) "✓" else "✗"
         codecStatusText.text = getString(R.string.home_codec_status_fmt, eff, avc, hevc, av1) +
-            if (resources.configuration.locale.language == "zh") "\n推荐自动选择，下次投屏生效。" else "\nAuto recommended. Applies next session."
+            if (ReceiverPrefs.isAv1ExperimentEnabled(this)) "\n" + getString(R.string.labs_av1_selected)
+            else if (resources.configuration.locale.language == "zh") "\n推荐自动选择，下次投屏生效。" else "\nAuto recommended. Applies next session."
     }
 
     internal fun renderActiveFloatingBanner() {

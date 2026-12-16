@@ -148,8 +148,6 @@
     <string name="home_theme_system">跟随系统</string>
     <string name="home_theme_light">浅色</string>
     <string name="home_theme_dark">深色</string>
-    <string name="home_usb_toggle_title">USB 网络共享有线直连 (Beta)</string>
-    <string name="home_usb_toggle_subtitle">开启后自动探测 USB-C 共享网卡并绑定高码率通道</string>
     <string name="home_footer_cert_fmt">OpalCast v%1$s · 独立密钥 %2$s</string>
     <string name="home_clear_trusted">清除已信任主机</string>
     <string name="home_clear_trusted_done_fmt">已清除 %1$d 台主机免确认授权</string>

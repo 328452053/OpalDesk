@@ -534,7 +534,8 @@ internal fun CastHomeActivity.buildContent() {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
     }
     videoCard.addView(codecStatusText)
-    val codecSelector = buildCodecSelectorRow(pal)
+    val codecSelector = if (ReceiverPrefs.isAv1ExperimentEnabled(this)) buildCastLabsLink(pal, CastLabTarget.AV1)
+        else buildCodecSelectorRow(pal)
     videoCard.addView(codecSelector, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
         topMargin = dp(8)
     })
@@ -613,45 +614,6 @@ internal fun CastHomeActivity.buildContent() {
         elevation = dp(4).toFloat()
         setPadding(dp(16), dp(14), dp(16), dp(14))
     }
-    val usbToggleRow = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        minimumHeight = dp(48)
-        setPadding(dp(4), dp(8), dp(4), dp(8))
-    }
-    val usbLabelCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    usbLabelCol.addView(TextView(this).apply {
-        text = getString(R.string.home_usb_toggle_title)
-        setTextColor(pal.inkPrimary)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-    })
-    usbLabelCol.addView(TextView(this).apply {
-        text = getString(R.string.home_usb_toggle_subtitle)
-        setTextColor(pal.inkMuted)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-    })
-    val usbOn = ReceiverPrefs.isUsbTetherEnabled(this)
-    usbToggleRow.addView(usbLabelCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(8) })
-    usbToggleRow.addView(android.widget.Switch(this).apply {
-        showText = false
-        isChecked = usbOn
-        contentDescription = getString(R.string.home_usb_toggle_title)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            thumbTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
-            trackTintList = android.content.res.ColorStateList(
-                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(pal.accent, pal.borderStrong),
-            )
-        }
-        minHeight = dp(48)
-        setOnCheckedChangeListener { _, checked ->
-            ReceiverPrefs.setUsbTetherEnabled(this@buildContent, checked)
-            rebuildUi()
-        }
-    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-    securityCard.addView(usbToggleRow)
-
     val footerRow = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -704,6 +666,12 @@ internal fun CastHomeActivity.buildContent() {
     settingsColumn.addView(securityCard, tightCardMargins())
     settingsColumn.addView(appearanceSectionTitle, cardMargins())
     settingsColumn.addView(appearanceCard, tightCardMargins())
+    val labs = buildCastLabsLink(pal, CastLabTarget.OVERVIEW)
+    val usbInLabs = buildCastLabsLink(pal, CastLabTarget.USB)
+    val av1InLabs = buildCastLabsLink(pal, CastLabTarget.AV1)
+    settingsColumn.addView(labs, cardMargins())
+    settingsColumn.addView(usbInLabs, cardMargins())
+    settingsColumn.addView(av1InLabs, cardMargins())
     settingsColumn.addView(aboutSectionTitle, cardMargins())
     settingsColumn.addView(aboutCard, tightCardMargins())
 
@@ -720,13 +688,15 @@ internal fun CastHomeActivity.buildContent() {
         CastSetting.THEME to listOf(themeLabel, themeSelector),
         CastSetting.TOOLBAR to listOf(toolbarToggle, toolbarHint),
         CastSetting.LANGUAGE to listOf(languageLabel, languageSelector),
-        CastSetting.USB to listOf(usbToggleRow),
+        CastSetting.LABS to listOf(labs),
+        CastSetting.USB to listOf(usbInLabs),
+        CastSetting.AV1 to listOf(av1InLabs),
         CastSetting.TRUST to listOf(footerRow),
         CastSetting.ABOUT to listOf(aboutCard),
     )
     val groups = listOf(
         Triple(videoSectionTitle, videoCard, listOf(CastSetting.CODEC, CastSetting.BITRATE)),
-        Triple(securitySectionTitle, securityCard, listOf(CastSetting.USB, CastSetting.TRUST)),
+        Triple(securitySectionTitle, securityCard, listOf(CastSetting.TRUST)),
         Triple(appearanceSectionTitle, appearanceCard, listOf(CastSetting.THEME, CastSetting.LANGUAGE, CastSetting.TOOLBAR)),
         Triple(aboutSectionTitle, aboutCard, listOf(CastSetting.ABOUT)),
     )

@@ -16,7 +16,10 @@ import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import io.github.lengsukq.opaldesk.ui.CastAudioQualitySetting
-import io.github.lengsukq.opaldesk.ui.PeerAv1Setting
+import androidx.compose.ui.res.stringResource
+import io.github.lengsukq.opaldesk.R
+import io.github.lengsukq.opaldesk.ui.ChromeGlyph
+import io.github.lengsukq.opaldesk.ui.SettingsLink
 import io.github.lengsukq.opaldesk.ui.CastBlackoutModeSetting
 import io.github.lengsukq.opaldesk.ui.OpalPalette
 import io.github.lengsukq.opaldesk.ui.OpalSegmentedRow
@@ -25,7 +28,7 @@ import io.github.lengsukq.opaldesk.ui.OpalText
 import kotlin.math.roundToInt
 
 @Composable
-internal fun DexDisplayCastSettingsSection(bridge: BridgeClient, isZh: Boolean) {
+internal fun DexDisplayCastSettingsSection(bridge: BridgeClient, isZh: Boolean, onOpenLabs: () -> Unit) {
     val ctx = LocalContext.current
     val status by bridge.statusFlow.collectAsState()
     val remoteStatus by bridge.remoteStatusFlow.collectAsState()
@@ -186,7 +189,8 @@ internal fun DexDisplayCastSettingsSection(bridge: BridgeClient, isZh: Boolean) 
             onSelect = { idx -> AppPrefs.setCastBitrateKbps(ctx, bitratePresets[idx]) },
         )
         Column(Modifier.settingSearchHighlight(SettingId.CAST_AUDIO_QUALITY)) { CastAudioQualitySetting() }
-        PeerAv1Setting()
+        SettingsLink(ChromeGlyph.CONTROL_CENTER, stringResource(R.string.labs_link_to),
+            stringResource(R.string.labs_av1), onClick = onOpenLabs)
     }
 
     DexSettingsGroupCard(

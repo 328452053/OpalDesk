@@ -298,6 +298,7 @@ internal fun DexSettingsOverlay(
                         onOpenKeyBindings = onOpenKeyBindings,
                         onOpenFaq = onOpenFaq,
                         onOpenBarIcons = ::openBarIcons,
+                        onSelectSetting = ::selectResult,
                         onUploadLogs = onUploadLogs,
                         onDismiss = onDismiss,
                     )
@@ -543,6 +544,7 @@ private fun DexSettingsCategoryContent(
     onOpenKeyBindings: () -> Unit,
     onOpenFaq: () -> Unit,
     onOpenBarIcons: () -> Unit,
+    onSelectSetting: (SettingId) -> Unit,
     onUploadLogs: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -559,18 +561,20 @@ private fun DexSettingsCategoryContent(
         DexSettingsCategory.ABOUT -> DexAboutSettingsSection()
         DexSettingsCategory.PLUGINS -> {
             val status by bridge.statusFlow.collectAsState()
-            io.github.lengsukq.opaldesk.ui.OfficialPluginsSection(status.connected, isZh)
+            io.github.lengsukq.opaldesk.ui.OfficialPluginsSection(status.connected, isZh,
+                onOpenMoonlightLab = { onSelectSetting(SettingId.MOONLIGHT) })
         }
+        DexSettingsCategory.LABS -> DexLabsSettingsSection(bridge, isZh, onSelectSetting)
         DexSettingsCategory.DOCK -> DexDockSettingsSection(uiState, isZh)
         DexSettingsCategory.DISPLAY_CAST -> DexDisplayCastSettingsSection(
-            bridge = bridge,
-            isZh = isZh,
+            bridge = bridge, isZh = isZh, onOpenLabs = { onSelectSetting(SettingId.PREFER_AV1) },
         )
         DexSettingsCategory.AUDIO -> DexAudioSettingsSection(isZh)
         DexSettingsCategory.INPUT_IME -> DexInputImeSettingsSection(
             bridge = bridge,
             isZh = isZh,
             onOpenKeyBindings = onOpenKeyBindings,
+            onOpenExperiment = onSelectSetting,
             onDismiss = onDismiss,
         )
         DexSettingsCategory.WINDOWS -> DexWindowsSettingsSection(

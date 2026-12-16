@@ -38,7 +38,7 @@ internal object DexSettingsPersonalizationPolicy {
     val defaultCategories = listOf(
         DexSettingsCategory.APPEARANCE, DexSettingsCategory.THEME, DexSettingsCategory.DOCK,
         DexSettingsCategory.WINDOWS, DexSettingsCategory.DISPLAY_CAST, DexSettingsCategory.INPUT_IME,
-        DexSettingsCategory.AUDIO, DexSettingsCategory.PLUGINS, DexSettingsCategory.SYSTEM_DIAG,
+        DexSettingsCategory.AUDIO, DexSettingsCategory.LABS, DexSettingsCategory.PLUGINS, DexSettingsCategory.SYSTEM_DIAG,
         DexSettingsCategory.ABOUT,
     )
     val defaultShortcuts = listOf(SettingId.DISPLAY, SettingId.DOCK_EDGE, SettingId.KEY_BINDINGS)
@@ -54,7 +54,7 @@ internal object DexSettingsPersonalizationPolicy {
         SettingId.AUTO_RESTORE, SettingId.KEEP_LAYOUT, SettingId.CURRENT_MODE, SettingId.STAGE_RAIL,
         SettingId.BAR_APPEARANCE, SettingId.TOP_VISIBLE, SettingId.DOCK_VISIBLE, SettingId.ORB,
         SettingId.BLACKOUT_MODE, SettingId.WIRED_ROTATION, SettingId.GLOBAL_PERIPHERAL_BINDING,
-        SettingId.MOUSE_INPUT, SettingId.INPUT_BACKEND, SettingId.WINDOW_QUOTA,
+        SettingId.MOUSE_INPUT, SettingId.INPUT_BACKEND, SettingId.WINDOW_QUOTA, SettingId.LABS_OVERVIEW,
     )
 
     fun decode(categoryNames: String?, shortcutNames: String?): DexSettingsPersonalization {
@@ -64,7 +64,10 @@ internal object DexSettingsPersonalizationPolicy {
         val shortcuts = if (shortcutNames == null) defaultShortcuts else shortcutNames.split(',')
             .mapNotNull(idsByName::get).map { it.anchor }.filter { it in pinnable }
             .distinct().take(MAX_SHORTCUTS)
-        return DexSettingsPersonalization((stored + defaultCategories + DexSettingsCategory.entries).distinct(), shortcuts)
+        // Insert new pages in the standard group for users who only changed their shortcuts.
+        val order = if (stored == defaultCategories.filter { it in stored }) defaultCategories
+            else (stored + defaultCategories).distinct()
+        return DexSettingsPersonalization(order, shortcuts)
     }
 
     fun availableToPin(personalization: DexSettingsPersonalization, query: String, connected: Boolean): List<SettingId> {

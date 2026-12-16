@@ -29,8 +29,8 @@ class DesktopPersonalizationPolicyTest {
         assertEquals(DexSettingsCategory.APPEARANCE, DexSettingsSearchIndex.search("打开应用自动进入 DeX 模式").single().category)
         assertTrue(DexSettingsSearchIndex.search("启动时自动恢复布局").isEmpty())
         assertTrue(DexSettingsSearchIndex.search("连接外接屏自动进入 DeX").isEmpty())
-        assertEquals(DexSettingsCategory.INPUT_IME, DexSettingsSearchIndex.search("原生外设路由").single().category)
-        assertEquals(DexSettingsCategory.INPUT_IME, DexSettingsSearchIndex.search("外接屏导航手势").single().category)
+        assertEquals(DexSettingsCategory.LABS, DexSettingsSearchIndex.search("原生外设路由").single().category)
+        assertEquals(DexSettingsCategory.LABS, DexSettingsSearchIndex.search("外接屏导航手势").single().category)
     }
 
     @Test fun scaleIsBoundedAndNonFiniteValuesFallBack() {

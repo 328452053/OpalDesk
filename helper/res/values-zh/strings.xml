@@ -8,8 +8,6 @@
     <string name="host_share_confirm">向所选设备发送 %1$d 个文件的接收邀请？单文件最大 512 MiB。</string>
     <string name="host_share_preparing">正在准备 %1$d/%2$d…</string>
     <string name="host_share_result">已发出 %1$d/%2$d 个邀请，等待接收端确认。</string>
-    <string name="peer_av1_beta">优先 AV1 接收（内测）</string>
-    <string name="peer_av1_beta_desc">需要两端支持硬件编解码，下次连接生效。</string>
     <string name="usb_adb_forward_title">连接 USB ADB 设备</string>
     <string name="usb_adb_forward_empty">未发现 USB ADB 设备，请检查 OTG 数据线及 USB 调试。</string>
     <string name="usb_adb_title">USB ADB 有线直连（测试版）</string>
@@ -535,11 +533,6 @@
     <string name="settings_cam_toast_no_root">未获得 Root 增强权限，无法开启摄像头映射（请先使用 Root 模式激活引擎）</string>
     <string name="settings_cam_toast_on">已开启 Root 摄像头映射</string>
     <string name="settings_cam_toast_off">已关闭 Root 摄像头映射</string>
-    <string name="settings_usb_beta_title">实验性 USB 网络共享 (Beta)</string>
-    <string name="settings_usb_beta_sub">免 USB 调试数据线直连投屏通道（默认关闭）</string>
-    <string name="settings_usb_beta_on">Beta · 已开启</string>
-    <string name="settings_usb_beta_switch_title">启用 USB 网络共享自动识别与隔离监听</string>
-    <string name="settings_usb_beta_switch_sub">开启后在「跨设备互联」展示 USB 网络共享直连通道（免 USB 调试 / 免 ADB），支持手机仅 USB 网卡隔离监听，以及 Windows / macOS / Android 平板自动识别。</string>
     <string name="settings_backend_system">系统直通</string>
     <string name="settings_engine_lowlevel_title">引擎底层：输入路由与虚拟屏配额</string>
     <string name="settings_engine_lowlevel_sub">触摸输入回退策略、活跃虚拟屏并发上限与进程控制</string>

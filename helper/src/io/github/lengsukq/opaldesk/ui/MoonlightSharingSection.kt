@@ -14,6 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import io.github.lengsukq.opaldesk.R
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.BridgeClient
@@ -28,7 +30,13 @@ import kotlinx.coroutines.withContext
 
 /** The Android device sends only. This entry is hidden in non-preview distributions. */
 @Composable
-internal fun MoonlightSharingSection(connected:Boolean,isZh:Boolean,showDiagnostics:Boolean=true){
+internal fun MoonlightSharingSection(
+    connected: Boolean,
+    isZh: Boolean,
+    showDiagnostics: Boolean = true,
+    serviceControl: Boolean = false,
+    onOpenRelated: (() -> Unit)? = null,
+) {
     val ctx=LocalContext.current
     val onPhone=LocalView.current.display?.displayId==Display.DEFAULT_DISPLAY
     val scope=rememberCoroutineScope()
@@ -42,12 +50,6 @@ internal fun MoonlightSharingSection(connected:Boolean,isZh:Boolean,showDiagnost
             if(!busy)state=latest
             delay(if(latest.enabled)1000 else 3000)
         }
-    }
-    if(!state.available){
-        OpalText(text=if(isZh)"Moonlight 服务暂不可用，请确认插件已安装、引擎已连接；必要时重启引擎。"
-            else "Moonlight unavailable. Confirm the plugin is installed and engine connected; restart the engine if needed.",
-            fontSize=12.sp,color=OpalPalette.TextMuted)
-        return
     }
     fun command(op:Int,id:String="",pin:String=""){
         if(busy)return
@@ -69,17 +71,36 @@ internal fun MoonlightSharingSection(connected:Boolean,isZh:Boolean,showDiagnost
             }finally{busy=false}
         }
     }
+    if (serviceControl) {
+        OpalSwitchRow(
+            title = stringResource(R.string.labs_moonlight),
+            subtitle = stringResource(R.string.labs_moonlight_hint),
+            checked = state.enabled,
+            enabled = connected && state.available && onPhone && !busy && (!role.isReceiving || state.enabled),
+            onCheckedChange = { enabled ->
+                if (!enabled || !OpalPeerCastMutex.isReceivingActive) command(if (enabled) 1 else 2)
+            },
+        )
+        when {
+            !connected -> LabNote(R.string.labs_peripheral_offline)
+            !state.available -> LabNote(R.string.labs_moonlight_unavailable)
+            !onPhone -> LabNote(R.string.labs_moonlight_phone)
+            role.isReceiving && !state.enabled -> LabNote(R.string.labs_moonlight_busy)
+        }
+        onOpenRelated?.let {
+            SettingsLink(ChromeGlyph.APPS_GRID, stringResource(R.string.labs_moonlight_manage), onClick = it)
+        }
+        return
+    }
+
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
         .background(OpalPalette.ChipFill).padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-        OpalSwitchRow(title=if(isZh)"Moonlight 投屏（实验性）" else "Moonlight streaming (experimental)",
-            subtitle=if(isZh)"将本机 DeX 桌面发送到 Moonlight 客户端，仅限局域网" else "Send this DeX desktop to Moonlight clients on the LAN",
-            checked=state.enabled,enabled=connected&&onPhone&&!busy&&(!role.isReceiving||state.enabled),
-            onCheckedChange={enabled->if(!enabled||!OpalPeerCastMutex.isReceivingActive)command(if(enabled)1 else 2)})
-        if(!state.enabled)OpalText(text=if(isZh)"普通无线投屏不会启动 Moonlight 服务，请在此处单独启用。"
-            else "Regular Wi-Fi casting does not start Moonlight. Enable it here separately.",
-            fontSize=11.sp,color=OpalPalette.TextMuted)
-        if(!onPhone)OpalText(text=if(isZh)"请在手机主屏启用服务及批准配对。" else "Enable and approve pairing on the phone screen.",
-            fontSize=11.sp,color=OpalPalette.TextMuted)
+        onOpenRelated?.let {
+            SettingsLink(ChromeGlyph.CONTROL_CENTER, stringResource(R.string.labs_link_to),
+                stringResource(R.string.labs_moonlight), onClick = it)
+        }
+        if (!state.available) LabNote(R.string.labs_moonlight_unavailable)
+        if (!onPhone) LabNote(R.string.labs_moonlight_phone)
         if(state.enabled){
             OpalText(text=if(state.playing){if(isZh)"投屏已连接" else "Streaming"}else if(state.active){
                 if(isZh)"正在建立桌面会话" else "Starting desktop session"

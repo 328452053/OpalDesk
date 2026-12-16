@@ -32,10 +32,14 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 /** Host-owned renderer registry. New official panels register here, not in navigation pages. */
-private val panelRenderers: Map<String, @Composable (Boolean, Boolean, Map<String,String>) -> Unit> = mapOf(
-    "moonlight.streaming" to { connected, zh, values -> MoonlightSharingSection(connected, zh, values["show_diagnostics"] != "false") },
-    "ipv6.public_access" to { connected, zh, _ -> PublicIpv6PluginPanel(connected, zh) },
-    "ipv6.ddns" to { _, zh, _ ->
+private typealias PluginPanel = @Composable (Boolean, Boolean, Map<String, String>, (() -> Unit)?) -> Unit
+
+private val panelRenderers: Map<String, PluginPanel> = mapOf(
+    "moonlight.streaming" to { connected, zh, values, openLabs ->
+        MoonlightSharingSection(connected, zh, showDiagnostics = values["show_diagnostics"] != "false", onOpenRelated = openLabs)
+    },
+    "ipv6.public_access" to { connected, zh, _, _ -> PublicIpv6PluginPanel(connected, zh) },
+    "ipv6.ddns" to { _, zh, _, _ ->
         val remote by BridgeClient.remoteStatusFlow.collectAsState()
         if (remote.isPublicIpv6Enabled && LocalView.current.display?.displayId == Display.DEFAULT_DISPLAY)
             DdnsSettingsCard(LocalContext.current, remote)
@@ -45,7 +49,10 @@ private val panelRenderers: Map<String, @Composable (Boolean, Boolean, Map<Strin
 )
 
 @Composable
-internal fun RegisteredPluginSettings(id: String, version: Long, bundled: Boolean, connected: Boolean, isZh: Boolean) {
+internal fun RegisteredPluginSettings(
+    id: String, version: Long, bundled: Boolean, connected: Boolean, isZh: Boolean,
+    onOpenMoonlightLab: (() -> Unit)?,
+) {
     val onPhone = LocalView.current.display?.displayId == Display.DEFAULT_DISPLAY
     val scope = rememberCoroutineScope()
     var saving by remember(id,version,connected) { mutableStateOf(false) }
@@ -114,7 +121,7 @@ internal fun RegisteredPluginSettings(id: String, version: Long, bundled: Boolea
                         }
                     }
                     val renderer = panelRenderers["$id.${option.id}"]
-                    if (renderer != null) renderer(connected, isZh, values)
+                    if (renderer != null) renderer(connected, isZh, values, onOpenMoonlightLab)
                     else OpalText(text = if (isZh) "当前版本不支持此设置" else "Unsupported setting", fontSize = 11.5.sp, color = OpalPalette.TextMuted)
                 } else GenericPluginOption(option, isZh, connected && onPhone && !saving) { change(option, it) }
             }

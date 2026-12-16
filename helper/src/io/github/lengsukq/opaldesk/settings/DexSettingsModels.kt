@@ -16,6 +16,7 @@ enum class DexSettingsCategory {
     SYSTEM_DIAG,
     PLUGINS,
     ABOUT,
+    LABS,
 }
 
 enum class DexSettingsLayoutMode {
@@ -165,6 +166,16 @@ object DexSettingsCatalog {
             ),
             badgeColor = Color(0xFF64748B),
             glyph = ChromeGlyph.CONSOLE,
+        ),
+        DexSettingsCategoryMeta(
+            category = DexSettingsCategory.LABS,
+            titleZh = "实验室",
+            titleEn = "Labs",
+            subtitleZh = "投屏、解码与有线桌面实验",
+            subtitleEn = "Casting, decoding & wired desktop experiments",
+            keywords = listOf("Beta", "实验", "内测", "USB 网络共享", "AV1", "Moonlight", "latency", "低延迟"),
+            badgeColor = Color(0xFFB56830),
+            glyph = ChromeGlyph.CONTROL_CENTER,
         ),
         DexSettingsCategoryMeta(
             category = DexSettingsCategory.ABOUT,

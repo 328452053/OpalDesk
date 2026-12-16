@@ -396,7 +396,12 @@ private fun InterconnectConnectTab(
 
     Spacer(Modifier.height(9.dp))
     CastBitrateSelectorRow()
-    PeerAv1Setting()
+    if (navController != null) {
+        SettingsLink(ChromeGlyph.CONTROL_CENTER, stringResource(R.string.labs_link_to),
+            stringResource(R.string.labs_cast_link_hint)) {
+            navController.openSettingsLink(2, ConsoleSectionKeys.LABS)
+        }
+    }
 
     Spacer(Modifier.height(9.dp))
     ManualPeerConnectCollapsible(

@@ -112,11 +112,14 @@ fun OpalConsoleHeader(
     onOpenUpdate: () -> Unit,
     onOpenSearch: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    settingsDetailTitle: String? = null,
 ) {
     val (title, subtitle) = when (selectedTab) {
         0 -> stringResource(R.string.app_name) to stringResource(R.string.nav_header_workstation_subtitle)
         1 -> stringResource(R.string.nav_header_display_title) to stringResource(R.string.nav_header_display_subtitle)
-        2 -> stringResource(R.string.nav_header_settings_title) to stringResource(R.string.nav_header_settings_subtitle)
+        2 -> if (settingsDetailTitle == null) {
+            stringResource(R.string.nav_header_settings_title) to stringResource(R.string.nav_header_settings_subtitle)
+        } else settingsDetailTitle to ""
         4 -> stringResource(R.string.nav_header_plugins_title) to stringResource(R.string.nav_header_plugins_subtitle)
         else -> stringResource(R.string.nav_header_logs_title) to stringResource(R.string.nav_header_logs_subtitle)
     }
@@ -126,7 +129,7 @@ fun OpalConsoleHeader(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 OpalText(title, modifier = Modifier.semantics { heading() }, fontSize = 32.sp, lineHeight = 38.sp,
                     fontWeight = FontWeight.Bold)
-                OpalText(subtitle, fontSize = 14.sp, lineHeight = 19.sp, color = OpalPalette.TextSecondary)
+                if (subtitle.isNotBlank()) OpalText(subtitle, fontSize = 14.sp, lineHeight = 19.sp, color = OpalPalette.TextSecondary)
             }
             if (onOpenSearch != null) ConsoleHeaderSearchButton(onClick = onOpenSearch)
         }

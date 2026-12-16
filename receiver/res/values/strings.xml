@@ -148,8 +148,6 @@
     <string name="home_theme_system">Follow System</string>
     <string name="home_theme_light">Light</string>
     <string name="home_theme_dark">Dark</string>
-    <string name="home_usb_toggle_title">USB Tethering Direct Link (Beta)</string>
-    <string name="home_usb_toggle_subtitle">Auto-probe USB-C tether interface for high-bitrate streaming</string>
     <string name="home_footer_cert_fmt">OpalCast v%1$s · Key %2$s</string>
     <string name="home_clear_trusted">Clear Trusted</string>
     <string name="home_clear_trusted_done_fmt">Cleared %1$d trusted host(s)</string>

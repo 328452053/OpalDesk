@@ -32,7 +32,6 @@ import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.cast.BleNearbyService
-import io.github.lengsukq.opaldesk.cast.UsbTetherPeerDetector
 import io.github.lengsukq.opaldesk.notifications.OpalCallControlBridge
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.prefs.OpalLocalePolicy
@@ -70,7 +69,6 @@ fun ConsoleEngineSettingsTab(
     val remoteCameraEnabled by AppPrefs.remoteCameraEnabledFlow.collectAsState()
     val audioRouteMode by AppPrefs.audioRouteModeFlow.collectAsState()
     val forcePhoneSpeaker by AppPrefs.forcePhoneSpeakerFlow.collectAsState()
-    val usbTetherEnabled by AppPrefs.usbTetherCastEnabledFlow.collectAsState()
     val callControlEnabled by AppPrefs.callControlSyncEnabledFlow.collectAsState()
     val bleNearbyEnabled by AppPrefs.bleNearbyEnabledFlow.collectAsState()
     val bleRuntime by BleNearbyService.stateFlow.collectAsState()
@@ -184,8 +182,6 @@ fun ConsoleEngineSettingsTab(
                     if (splitAudioOn) text("按应用分流", "Per-app routing") else text("声音、麦克风、相机", "Sound, microphone, camera")) { open(Page.MEDIA) }
                 SettingsLink(ChromeGlyph.NOTIFICATIONS, Page.COMPANION.title(zh),
                     if (notifAccessGranted) text("已授权通知访问", "Notification access granted") else text("未授权通知访问", "Notification access off")) { open(Page.COMPANION) }
-                SettingsLink(ChromeGlyph.CONTROL_CENTER, Page.CONNECT.title(zh),
-                    if (usbTetherEnabled) text("已开启", "On") else text("已关闭", "Off")) { open(Page.CONNECT) }
             }
             ConsoleSectionTitle(text("个性化", "Personalization"))
             MacGlassSectionCard(contentPadding = PaddingValues(6.dp)) {
@@ -194,6 +190,7 @@ fun ConsoleEngineSettingsTab(
             }
             ConsoleSectionTitle(text("系统", "System"))
             MacGlassSectionCard(contentPadding = PaddingValues(6.dp)) {
+                SettingsLink(ChromeGlyph.CONTROL_CENTER, Page.LABS.title(zh), stringResource(R.string.labs_link_hint)) { open(Page.LABS) }
                 SettingsLink(ChromeGlyph.CONSOLE, Page.ADVANCED.title(zh)) { open(Page.ADVANCED) }
                 SettingsLink(ChromeGlyph.RELOAD, Page.MAINTENANCE.title(zh)) { open(Page.MAINTENANCE) }
                 SettingsLink(ChromeGlyph.HOME_HOUSE, Page.ABOUT.title(zh), currentVersion) { open(Page.ABOUT) }
@@ -296,33 +293,9 @@ fun ConsoleEngineSettingsTab(
                 navController = navController,
             )
         }
-        if (page == Page.CONNECT) {
-            OpalCollapsibleSectionCard(
-                title = stringResource(R.string.settings_usb_beta_title),
-                subtitle = stringResource(R.string.settings_usb_beta_sub),
-                sectionKey = Keys.USB_TETHER_BETA,
-                controller = navController,
-                summaryText = stringResource(if (usbTetherEnabled) R.string.settings_usb_beta_on else R.string.common_disabled),
-                summaryAccent = if (usbTetherEnabled) OpalPalette.AccentCyan else OpalPalette.TextMuted,
-                defaultExpanded = false,
-            ) {
-                OpalSwitchRow(
-                    title = stringResource(R.string.settings_usb_beta_switch_title),
-                    subtitle = stringResource(R.string.settings_usb_beta_switch_sub),
-                    checked = usbTetherEnabled,
-                    onCheckedChange = { enabled ->
-                        AppPrefs.setUsbTetherCastEnabled(ctx, enabled)
-                        if (enabled) {
-                            UsbTetherPeerDetector.start(ctx)
-                            Thread({ BridgeClient.refreshRemoteStatus() }, "OpalUsbPrefRefresh").start()
-                        } else {
-                            UsbTetherPeerDetector.stop()
-                            if (BridgeClient.remoteStatusFlow.value.isUsbTetherOnlyMode) {
-                                BridgeClient.setWifiStreamEnabledAsync(false)
-                            }
-                        }
-                    },
-                )
+        if (page == Page.LABS) {
+            HostLabsPage(status.connected, zh, onOpenPlugins = { navController.jumpToSection(4, Keys.PLUGINS) }) {
+                Modifier.consoleSearchAnchor(navController, it.consoleKey)
             }
         }
         if (page == Page.ABOUT) {

@@ -240,7 +240,7 @@ internal fun settingsNavigationGroups(
     else listOf(
         (if (isZh) "桌面" else "Desktop") to listOf(DexSettingsCategory.APPEARANCE, DexSettingsCategory.THEME, DexSettingsCategory.DOCK, DexSettingsCategory.WINDOWS),
         (if (isZh) "连接与输入" else "Connections & input") to listOf(DexSettingsCategory.DISPLAY_CAST, DexSettingsCategory.INPUT_IME, DexSettingsCategory.AUDIO),
-        (if (isZh) "系统" else "System") to listOf(DexSettingsCategory.PLUGINS, DexSettingsCategory.SYSTEM_DIAG, DexSettingsCategory.ABOUT),
+        (if (isZh) "系统" else "System") to listOf(DexSettingsCategory.LABS, DexSettingsCategory.PLUGINS, DexSettingsCategory.SYSTEM_DIAG, DexSettingsCategory.ABOUT),
     ).map { (heading, entries) -> heading to entries.filter { it in categories } }.filter { it.second.isNotEmpty() }
 
 @Composable

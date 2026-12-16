@@ -63,13 +63,22 @@ data class DesktopThemeConfig(
     val localUiScale: Float = 1f,
     val desktopGestures: Boolean = false,
     val externalNavigationGestures: Boolean = false,
-    val externalNavigationEdgeDp: Int = 8,
+    val externalNavigationEdgeDp: Int = DesktopThemePrefs.DEFAULT_EXTERNAL_NAV_EDGE_DP,
     val externalFourFingerExit: Boolean = false,
     val chrome: DesktopChromeAppearance = DesktopChromeAppearance(),
 )
 
+internal fun DesktopThemeConfig.withDefaultExternalNavigation(): DesktopThemeConfig = copy(
+    externalNavigationGestures = false,
+    externalNavigationEdgeDp = DesktopThemePrefs.DEFAULT_EXTERNAL_NAV_EDGE_DP,
+    externalFourFingerExit = false,
+)
+
 object DesktopThemePrefs {
-    fun sanitizeNavigationEdge(dp: Int): Int = dp.coerceIn(4, 24)
+    const val DEFAULT_EXTERNAL_NAV_EDGE_DP = 8
+    val EXTERNAL_NAV_EDGE_RANGE = 4..24
+
+    fun sanitizeNavigationEdge(dp: Int): Int = dp.coerceIn(EXTERNAL_NAV_EDGE_RANGE)
     fun sanitizeScale(raw: Float): Float = DesktopScalePolicy.sanitize(raw, external = false)
     private val lock = Any()
     private var hydrated = false
@@ -94,7 +103,7 @@ object DesktopThemePrefs {
                     localUiScale = sanitizeScale(p.getFloat("localUiScale", 1f)),
                     desktopGestures = p.getBoolean("desktopGestures", false),
                     externalNavigationGestures = p.getBoolean("externalNavigationGestures", false),
-                    externalNavigationEdgeDp = sanitizeNavigationEdge(p.getInt("externalNavigationEdgeDp", 8)),
+                    externalNavigationEdgeDp = sanitizeNavigationEdge(p.getInt("externalNavigationEdgeDp", DEFAULT_EXTERNAL_NAV_EDGE_DP)),
                     externalFourFingerExit = p.getBoolean("externalFourFingerExit", false),
                     chrome = DesktopChromeAppearance(p.getInt("windowMotionSpeed", 100),
                         p.getInt("floatingCloseShrink", 2), p.getInt("chromeGlass", 100)).normalized(),

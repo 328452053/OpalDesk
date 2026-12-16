@@ -273,7 +273,7 @@ object OpalFaqCatalog {
             category = OpalFaqCategory.CAST_CONNECTION,
             question = "Moonlight 搜不到设备或配对失败",
             summary = "普通无线投屏不会启动 Moonlight，需要单独启用插件服务。",
-            steps = listOf("在官方插件中心安装 Moonlight，展开设置并启用服务。", "确保两端处于同一局域网，发现失败时手动添加主机显示的 IP。", "首次配对输入客户端显示的 PIN，仍失败请选择 Moonlight 场景提交日志。"),
+            steps = listOf("在官方插件中心安装 Moonlight，在手机的「设置 → 实验室」启用服务，然后回插件中心配对。", "确保两端处于同一局域网，发现失败时手动添加主机显示的 IP。", "首次配对输入客户端显示的 PIN，仍失败请选择 Moonlight 场景提交日志。"),
             keywords = listOf("Moonlight", "搜索", "发现", "mDNS", "PIN"),
         ),
         OpalFaqEntry(

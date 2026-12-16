@@ -8,8 +8,6 @@
     <string name="host_share_confirm">Invite the selected device to receive %1$d file(s)? Each file must be at most 512 MiB.</string>
     <string name="host_share_preparing">Preparing %1$d/%2$d…</string>
     <string name="host_share_result">Invitations sent: %1$d/%2$d. The receiver must accept.</string>
-    <string name="peer_av1_beta">Receive with AV1 (Beta)</string>
-    <string name="peer_av1_beta_desc">Requires hardware support on both devices. Applies to the next connection.</string>
     <string name="usb_adb_forward_title">Connect USB ADB device</string>
     <string name="usb_adb_forward_empty">No USB ADB devices. Check the OTG cable and USB debugging.</string>
     <string name="usb_adb_title">USB ADB direct connection (Beta)</string>
@@ -535,11 +533,6 @@
     <string name="settings_cam_toast_no_root">Root Enhance required to enable camera mapping</string>
     <string name="settings_cam_toast_on">Root camera mapping enabled</string>
     <string name="settings_cam_toast_off">Root camera mapping disabled</string>
-    <string name="settings_usb_beta_title">Experimental USB Tethering Cast (Beta)</string>
-    <string name="settings_usb_beta_sub">Zero-ADB cable cast channel (off by default)</string>
-    <string name="settings_usb_beta_on">Beta · On</string>
-    <string name="settings_usb_beta_switch_title">Enable USB Tethering Auto-Detect &amp; Isolated Listener</string>
-    <string name="settings_usb_beta_switch_sub">Shows USB Tethering direct cast channel in Interconnect without USB Debugging or ADB</string>
     <string name="settings_backend_system">System</string>
     <string name="settings_engine_lowlevel_title">Engine Internals: Input &amp; VirtualDisplay Quota</string>
     <string name="settings_engine_lowlevel_sub">Touch fallback policy, active VirtualDisplay ceiling &amp; process control</string>
