@@ -1,0 +1,370 @@
+{
+  "version": 1,
+  "license": "https://commons.wikimedia.org/wiki/Template:PD-USGov-NPS",
+  "wallpapers": [
+    {
+      "id": "swiftcurrent",
+      "title": {
+        "zh": "冰湖初阳",
+        "en": "Swiftcurrent Sunrise"
+      },
+      "credit": "Tim Rains / NPS",
+      "license": "PD-USGov-NPS",
+      "source": "https://commons.wikimedia.org/wiki/File:Sunrise_at_Many_Glacier_(995eb22d-1dd8-b71b-0bef-cb8eeaf1a0f5).jpg",
+      "original": {
+        "file": "originals/swiftcurrent.jpg",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/f/f1/Sunrise_at_Many_Glacier_%28995eb22d-1dd8-b71b-0bef-cb8eeaf1a0f5%29.jpg",
+        "width": 3500,
+        "height": 2500,
+        "bytes": 7471058,
+        "sha256": "508f22de399b0db1d9d24774f97ee08db1049f84c6e056306d6cbfb768ed73ce"
+      },
+      "thumbnail": {
+        "file": "thumbnails/swiftcurrent.jpg",
+        "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f1/Sunrise_at_Many_Glacier_%28995eb22d-1dd8-b71b-0bef-cb8eeaf1a0f5%29.jpg/500px-Sunrise_at_Many_Glacier_%28995eb22d-1dd8-b71b-0bef-cb8eeaf1a0f5%29.jpg",
+        "width": 500,
+        "height": 357,
+        "bytes": 49375,
+        "sha256": "1888fdd5ce9cbced3a8a483c83b0fd73ecbec414ec8ecda82b70c8b0572f4c4b"
+      }
+    },
+    {
+      "id": "medano",
+      "title": {
+        "zh": "漠上霞光",
+        "en": "Medano at Dusk"
+      },
+      "credit": "Patrick Myers / NPS",
+      "license": "PD-USGov-NPS",
+      "source": "https://commons.wikimedia.org/wiki/File:Sunset_over_the_Dunes_(53849501124).jpg",
+      "original": {
+        "file": "originals/medano.jpg",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/a/ad/Sunset_over_the_Dunes_%2853849501124%29.jpg",
+        "width": 3879,
+        "height": 2710,
+        "bytes": 3705035,
+        "sha256": "8616b6ead1f62272ebc8b0c42e687c4335b4c48fe9a199c3a708f223dfd25230"
+      },
+      "thumbnail": {
+        "file": "thumbnails/medano.jpg",
+        "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ad/Sunset_over_the_Dunes_%2853849501124%29.jpg/500px-Sunset_over_the_Dunes_%2853849501124%29.jpg",
+        "width": 500,
+        "height": 349,
+        "bytes": 34794,
+        "sha256": "877372b057c9315a60e4ca12091d65047fd26bc8e35f2665dc5c72bef8a5a58a"
+      }
+    },
+    {
+      "id": "pebble-creek",
+      "title": {
+        "zh": "雾隐杉林",
+        "en": "Pines in the Mist"
+      },
+      "credit": "Jim Peaco / NPS",
+      "license": "PD-USGov-NPS",
+      "source": "https://commons.wikimedia.org/wiki/File:Trees_silhouetted_in_morning_fog_at_Pebble_Creek_(8b7edbd7-f20a-457a-81d1-d65de2127863).jpg",
+      "original": {
+        "file": "originals/pebble-creek.jpg",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/7/75/Trees_silhouetted_in_morning_fog_at_Pebble_Creek_%288b7edbd7-f20a-457a-81d1-d65de2127863%29.jpg",
+        "width": 5184,
+        "height": 3456,
+        "bytes": 8568900,
+        "sha256": "4f746cc653c3bd9c3687f3c64894842efd3f403ff904b2cd9cadb5759937694e"
+      },
+      "thumbnail": {
+        "file": "thumbnails/pebble-creek.jpg",
+        "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/75/Trees_silhouetted_in_morning_fog_at_Pebble_Creek_%288b7edbd7-f20a-457a-81d1-d65de2127863%29.jpg/500px-Trees_silhouetted_in_morning_fog_at_Pebble_Creek_%288b7edbd7-f20a-457a-81d1-d65de2127863%29.jpg",
+        "width": 500,
+        "height": 333,
+        "bytes": 18066,
+        "sha256": "318955d8198ba49cdbba886d8ef328dd910576e3b0a321109abda1bf53b6365f"
+      }
+    },
+    {
+      "id": "denali",
+      "title": {
+        "zh": "北境流光",
+        "en": "Denali Aurora"
+      },
+      "credit": "Tim Rains / NPS",
+      "license": "PD-USGov-NPS",
+      "source": "https://commons.wikimedia.org/wiki/File:Aurora_in_Denali_(98bfa86a-4e3a-4cec-b641-9dccd7377fab).jpg",
+      "original": {
+        "file": "originals/denali.jpg",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/a/ac/Aurora_in_Denali_%2898bfa86a-4e3a-4cec-b641-9dccd7377fab%29.jpg",
+        "width": 4053,
+        "height": 2524,
+        "bytes": 2669714,
+        "sha256": "3bee2179aea80aa55b0238daa6e2ab0549cd2a1b28065993ce6c9d990fb4ab54"
+      },
+      "thumbnail": {
+        "file": "thumbnails/denali.jpg",
+        "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ac/Aurora_in_Denali_%2898bfa86a-4e3a-4cec-b641-9dccd7377fab%29.jpg/500px-Aurora_in_Denali_%2898bfa86a-4e3a-4cec-b641-9dccd7377fab%29.jpg",
+        "width": 500,
+        "height": 311,
+        "bytes": 12121,
+        "sha256": "8afece09aae2302ca86fa9919a5f7c287607c75746b308f3bc635f235dd28492"
+      }
+    },
+    {
+      "id": "holei",
+      "title": {
+        "zh": "海蚀拱门",
+        "en": "Hōlei Sea Arch"
+      },
+      "credit": "Janice Wei / NPS",
+      "license": "PD-USGov-NPS",
+      "source": "https://commons.wikimedia.org/wiki/File:H%C5%8Dlei_Sea_Arch_bathed_in_sunrise_light_(48207244232).jpg",
+      "original": {
+        "file": "originals/holei.jpg",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/5/58/H%C5%8Dlei_Sea_Arch_bathed_in_sunrise_light_%2848207244232%29.jpg",
+        "width": 2400,
+        "height": 1600,
+        "bytes": 3579489,
+        "sha256": "e56e1ec7c7df471751a497aceda0a6746f80deaf56d107cc9bbf351ff2211649"
+      },
+      "thumbnail": {
+        "file": "thumbnails/holei.jpg",
+        "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/58/H%C5%8Dlei_Sea_Arch_bathed_in_sunrise_light_%2848207244232%29.jpg/500px-H%C5%8Dlei_Sea_Arch_bathed_in_sunrise_light_%2848207244232%29.jpg",
+        "width": 500,
+        "height": 333,
+        "bytes": 60624,
+        "sha256": "eccd78b3a886be430a9111dccc7bcaf8c343c2059b2ce4a0aa25829d0fd68cb4"
+      }
+    },
+    {
+      "id": "rainier",
+      "title": {
+        "zh": "雪峰暮色",
+        "en": "Rainier at Sunset"
+      },
+      "credit": "National Park Service",
+      "license": "PD-USGov-NPS",
+      "source": "https://commons.wikimedia.org/wiki/File:Mount_Rainier_sunset_and_clouds.jpg",
+      "original": {
+        "file": "originals/rainier.jpg",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/8/82/Mount_Rainier_sunset_and_clouds.jpg",
+        "width": 2032,
+        "height": 1354,
+        "bytes": 806857,
+        "sha256": "4edc073a4b2c3b984b9b9eca6c8063dcc397b025354fc9566e03592203079213"
+      },
+      "thumbnail": {
+        "file": "thumbnails/rainier.jpg",
+        "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/82/Mount_Rainier_sunset_and_clouds.jpg/500px-Mount_Rainier_sunset_and_clouds.jpg",
+        "width": 500,
+        "height": 333,
+        "bytes": 30634,
+        "sha256": "c8fe0cd0bf6c2bb81d711c4f7a4baff231665d059c0d8cfbb132f7cd0c79e3ed"
+      }
+    },
+    {
+      "id": "howe-ridge",
+      "title": {
+        "zh": "粉彩晨曦",
+        "en": "Pastel Dawn"
+      },
+      "credit": "Jacob W. Frank / NPS",
+      "license": "PD-USGov-NPS",
+      "source": "https://commons.wikimedia.org/wiki/File:Pastel_Sunrise_over_Howe_Ridge_(25711252203).jpg",
+      "original": {
+        "file": "originals/howe-ridge.jpg",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/6/63/Pastel_Sunrise_over_Howe_Ridge_%2825711252203%29.jpg",
+        "width": 5760,
+        "height": 3840,
+        "bytes": 12400109,
+        "sha256": "d7c6b0cb5575f4221ee1a2e74ded919d10fd0a7af2b9e3573b75136d8b1ba209"
+      },
+      "thumbnail": {
+        "file": "thumbnails/howe-ridge.jpg",
+        "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/63/Pastel_Sunrise_over_Howe_Ridge_%2825711252203%29.jpg/500px-Pastel_Sunrise_over_Howe_Ridge_%2825711252203%29.jpg",
+        "width": 500,
+        "height": 333,
+        "bytes": 25392,
+        "sha256": "3898ac013543eb26ad81be027f7503ad75a0f04592a09f83952f8af52b7fd81b"
+      }
+    },
+    {
+      "id": "crater-lake",
+      "title": {
+        "zh": "深蓝之境",
+        "en": "Crater Lake"
+      },
+      "credit": "National Park Service",
+      "license": "PD-USGov-NPS",
+      "source": "https://commons.wikimedia.org/wiki/File:Crater_Lake_in_Summer.jpg",
+      "original": {
+        "file": "originals/crater-lake.jpg",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/a/a6/Crater_Lake_in_Summer.jpg",
+        "width": 3648,
+        "height": 2736,
+        "bytes": 6005263,
+        "sha256": "59a90cfd62c0ef6756aff9fc0de503d5489365835de89f8738bb49f8a9766fb4"
+      },
+      "thumbnail": {
+        "file": "thumbnails/crater-lake.jpg",
+        "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a6/Crater_Lake_in_Summer.jpg/500px-Crater_Lake_in_Summer.jpg",
+        "width": 500,
+        "height": 375,
+        "bytes": 48222,
+        "sha256": "fef567687051533d17dee6bfbff0f20cdbd9cde2b77f6946f821619cf9423261"
+      }
+    },
+    {
+      "id": "balanced-rock",
+      "title": {
+        "zh": "荒原落日",
+        "en": "Balanced Rock"
+      },
+      "credit": "Marty Tow / NPS",
+      "license": "PD-USGov-NPS",
+      "source": "https://commons.wikimedia.org/wiki/File:Balanced_Rock_at_sunset_(35509229652).jpg",
+      "original": {
+        "file": "originals/balanced-rock.jpg",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/9/9d/Balanced_Rock_at_sunset_%2835509229652%29.jpg",
+        "width": 6000,
+        "height": 4000,
+        "bytes": 7311714,
+        "sha256": "6764db864370266b791f66cd5e0aeafde8de1a808a2b4c6070c6df5f8896d5ab"
+      },
+      "thumbnail": {
+        "file": "thumbnails/balanced-rock.jpg",
+        "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9d/Balanced_Rock_at_sunset_%2835509229652%29.jpg/500px-Balanced_Rock_at_sunset_%2835509229652%29.jpg",
+        "width": 500,
+        "height": 333,
+        "bytes": 17418,
+        "sha256": "5f39284f3b465eb6fa3816a3ef5a5ff983255490f3c411d5a7c287e278349d38"
+      }
+    },
+    {
+      "id": "smokies",
+      "title": {
+        "zh": "层峦烟岚",
+        "en": "Blue Ridges"
+      },
+      "credit": "National Park Service",
+      "license": "PD-USGov-NPS",
+      "source": "https://commons.wikimedia.org/wiki/File:Views_from_the_walkway_to_Clingmans_Dome_Tower_(4b006749-e564-496e-a32c-f69932d039a7).jpg",
+      "original": {
+        "file": "originals/smokies.jpg",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/6/6b/Views_from_the_walkway_to_Clingmans_Dome_Tower_%284b006749-e564-496e-a32c-f69932d039a7%29.jpg",
+        "width": 3840,
+        "height": 1920,
+        "bytes": 1205417,
+        "sha256": "a03f201c3b950f23831371d4f3e99dbfa3193d7cda76210f8badff06ff196a59"
+      },
+      "thumbnail": {
+        "file": "thumbnails/smokies.jpg",
+        "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/6b/Views_from_the_walkway_to_Clingmans_Dome_Tower_%284b006749-e564-496e-a32c-f69932d039a7%29.jpg/500px-Views_from_the_walkway_to_Clingmans_Dome_Tower_%284b006749-e564-496e-a32c-f69932d039a7%29.jpg",
+        "width": 500,
+        "height": 250,
+        "bytes": 31559,
+        "sha256": "016e25f5fa5c0270c16cef364ca280acab9f8bd01c1bcd2f82bd4d354bcd4f7d"
+      }
+    },
+    {
+      "id": "tatoosh",
+      "title": {
+        "zh": "山野花甸",
+        "en": "Tatoosh Meadows"
+      },
+      "credit": "Steve Redman / NPS",
+      "license": "PD-USGov-NPS",
+      "source": "https://commons.wikimedia.org/wiki/File:Sunset_light_on_Tatoosh_Range._Viewed_from_Skyline_trail_with_trees_and_flower_meadow_(paintbrush,_lousewort,_daisy,_etc)_(f38c94a22f164c28831924c5a850c6ae).JPG",
+      "original": {
+        "file": "originals/tatoosh.jpg",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/5/55/Sunset_light_on_Tatoosh_Range._Viewed_from_Skyline_trail_with_trees_and_flower_meadow_%28paintbrush%2C_lousewort%2C_daisy%2C_etc%29_%28f38c94a22f164c28831924c5a850c6ae%29.JPG",
+        "width": 2560,
+        "height": 1920,
+        "bytes": 2470696,
+        "sha256": "c69ae8fcc78eb2795f6e18431c83c75ef9b6c7449322640a449e633b89bdd326"
+      },
+      "thumbnail": {
+        "file": "thumbnails/tatoosh.jpg",
+        "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Sunset_light_on_Tatoosh_Range._Viewed_from_Skyline_trail_with_trees_and_flower_meadow_%28paintbrush%2C_lousewort%2C_daisy%2C_etc%29_%28f38c94a22f164c28831924c5a850c6ae%29.JPG/500px-Sunset_light_on_Tatoosh_Range._Viewed_from_Skyline_trail_with_trees_and_flower_meadow_%28paintbrush%2C_lousewort%2C_daisy%2C_etc%29_%28f38c94a22f164c28831924c5a850c6ae%29.JPG",
+        "width": 500,
+        "height": 375,
+        "bytes": 73185,
+        "sha256": "e54dd0b16d9940caf2ec9291f53d7ab90e97b12fd3eaa6ce8362309cc8f779c4"
+      }
+    },
+    {
+      "id": "sunbeam",
+      "title": {
+        "zh": "林间光束",
+        "en": "Sunlit Forest"
+      },
+      "credit": "Steve Redman / NPS",
+      "license": "PD-USGov-NPS",
+      "source": "https://commons.wikimedia.org/wiki/File:Sunbeam_through_forest._Nov_2009_(5324b2f663264b1da07a0538acc73ef2).JPG",
+      "original": {
+        "file": "originals/sunbeam.jpg",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/f/f8/Sunbeam_through_forest._Nov_2009_%285324b2f663264b1da07a0538acc73ef2%29.JPG",
+        "width": 2560,
+        "height": 1920,
+        "bytes": 1101765,
+        "sha256": "be1bb80d5bc8e7037bc03e59c1f93852dddfb6928ab8f4132d100d4a808865df"
+      },
+      "thumbnail": {
+        "file": "thumbnails/sunbeam.jpg",
+        "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f8/Sunbeam_through_forest._Nov_2009_%285324b2f663264b1da07a0538acc73ef2%29.JPG/500px-Sunbeam_through_forest._Nov_2009_%285324b2f663264b1da07a0538acc73ef2%29.JPG",
+        "width": 500,
+        "height": 375,
+        "bytes": 60404,
+        "sha256": "511f3ec4774eb8938865438ee82d7b61c95925f195449574270692482ad5fde7"
+      }
+    },
+    {
+      "id": "mcdonald",
+      "title": {
+        "zh": "湖畔金晨",
+        "en": "Lake McDonald"
+      },
+      "credit": "Glacier National Park / NPS",
+      "license": "PD-USGov-NPS",
+      "source": "https://commons.wikimedia.org/wiki/File:Sunrise_at_Lake_McDonald_(50248930332).jpg",
+      "original": {
+        "file": "originals/mcdonald.jpg",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/a/af/Sunrise_at_Lake_McDonald_%2850248930332%29.jpg",
+        "width": 6016,
+        "height": 4000,
+        "bytes": 11076102,
+        "sha256": "0bb11365edeb5f4bd19316e0cc1eb88e37289b21610735429a631a9271410cf6"
+      },
+      "thumbnail": {
+        "file": "thumbnails/mcdonald.jpg",
+        "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/af/Sunrise_at_Lake_McDonald_%2850248930332%29.jpg/500px-Sunrise_at_Lake_McDonald_%2850248930332%29.jpg",
+        "width": 500,
+        "height": 332,
+        "bytes": 44290,
+        "sha256": "9215499362d008cf54167e7756f3136846f2783fc0855e2d81c99ba3251cde09"
+      }
+    },
+    {
+      "id": "boreal",
+      "title": {
+        "zh": "极光之森",
+        "en": "Boreal Lights"
+      },
+      "credit": "Tim Rains / NPS",
+      "license": "PD-USGov-NPS",
+      "source": "https://commons.wikimedia.org/wiki/File:Aurora_over_the_boreal_forest_(57be20e1-a3cf-453e-9632-2d38df39b643).jpg",
+      "original": {
+        "file": "originals/boreal.jpg",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/5/5b/Aurora_over_the_boreal_forest_%2857be20e1-a3cf-453e-9632-2d38df39b643%29.jpg",
+        "width": 4288,
+        "height": 2848,
+        "bytes": 4000436,
+        "sha256": "3380b169c328dd23a9ed4e991581c02185e09783cb1fb28b447c4c891f4282a1"
+      },
+      "thumbnail": {
+        "file": "thumbnails/boreal.jpg",
+        "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5b/Aurora_over_the_boreal_forest_%2857be20e1-a3cf-453e-9632-2d38df39b643%29.jpg/500px-Aurora_over_the_boreal_forest_%2857be20e1-a3cf-453e-9632-2d38df39b643%29.jpg",
+        "width": 500,
+        "height": 332,
+        "bytes": 17922,
+        "sha256": "4c5059b7d1dd793c5c004b6d67352bf02077c98b0d642b79db8f21b879fa4e58"
+      }
+    }
+  ]
+}
