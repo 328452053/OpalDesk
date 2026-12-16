@@ -10,7 +10,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-internal data class DockLayoutEntry(val key: String, val component: String, val preferredDp: Float, val appIndex: Int = -1)
+internal data class DockLayoutEntry(
+    val component: String,
+    val preferredDp: Float,
+    val appKey: String? = null,
+) {
+    val key: String = appKey?.let(BarComponentRegistry::dockAppId) ?: "component:$component"
+}
 
 /** Fit small collections naturally; distribute constrained length fairly so no populated zone vanishes. */
 internal fun allocateDockRegions(desired: List<Float>, available: Float): List<Float> {

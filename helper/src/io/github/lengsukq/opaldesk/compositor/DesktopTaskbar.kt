@@ -88,6 +88,13 @@ internal data class TaskbarAppSlot(
     val appKey: String get() = AppProfileKey.format(pkg, userId)
 }
 
+internal class DockAppSnapshot(slots: List<TaskbarAppSlot>) {
+    private val byKey = slots.withIndex().associateBy { it.value.appKey }
+    val keys: List<String> = byKey.keys.toList()
+
+    operator fun get(key: String): IndexedValue<TaskbarAppSlot>? = byKey[key]
+}
+
 /**
  * Centered Floating macOS Liquid Glass Dock (adaptive for both wide tablet/monitor and compact
  * portrait phone screens), preserving Samsung DeX's intuitive Launchpad + Running Apps + Navigation.
@@ -205,7 +212,8 @@ fun DexMacTaskbar(
     val appTileSize = metrics.appTileDp.dp
     val appIconSize = metrics.appIconDp.dp
     var hoveredAppKey by remember { mutableStateOf<String?>(null) }
-    val hoveredAppIndex = taskbarEntries.indexOfFirst { it.appKey == hoveredAppKey }
+    val appSnapshot = remember(taskbarEntries) { DockAppSnapshot(taskbarEntries) }
+    val hoveredAppIndex = hoveredAppKey?.let { appSnapshot[it]?.index } ?: -1
     val onAppHover: (String, Boolean) -> Unit = { key, hovered ->
         if (hovered) hoveredAppKey = key else if (hoveredAppKey == key) hoveredAppKey = null
     }
@@ -416,15 +424,14 @@ fun DexMacTaskbar(
             }
             val explicit = BarComponentRegistry.explicitDockApps(customLayout)
             val pinnedKeys = dockPinnedPkgs.toSet()
-            val appKeys = taskbarEntries.map { it.appKey }
-            val appIndices = appKeys.withIndex().associate { it.value to it.index }
+            val appKeys = appSnapshot.keys
             val regions = componentPlan.regions.map { ids ->
                 ids.flatMap { id ->
                     if (id == BarComponentId.PINNED || BarComponentRegistry.dockAppKey(id) != null) {
                         BarComponentRegistry.dockAppsForItem(id, explicit, pinnedKeys, appKeys).map { key ->
-                            DockLayoutEntry(BarComponentRegistry.dockAppId(key), id, metrics.appTileDp, appIndices.getValue(key))
+                            DockLayoutEntry(id, metrics.appTileDp, appKey = key)
                         }
-                    } else listOf(DockLayoutEntry("component:$id", id, when (id) {
+                    } else listOf(DockLayoutEntry(id, when (id) {
                         BarComponentId.WIDGETS -> if (isVertical) (metrics.appTileDp*2.35f+10f).coerceIn(102f,136f)
                             else (metrics.appTileDp*2.75f+12f).coerceIn(124f,156f)
                         else -> metrics.appTileDp
@@ -457,11 +464,14 @@ fun DexMacTaskbar(
                     DockWidgetsStripHost(activeDockWidgets, isVertical, metrics.appTileDp, metrics.itemSpacingDp, onToggleControlCenter)
             }
             val renderEntry: @Composable (DockLayoutEntry, Modifier) -> Unit = { entry, animation ->
-                if (entry.appIndex >= 0) {
-                    val slot = taskbarEntries[entry.appIndex]
+                val appKey = entry.appKey
+                if (appKey == null) Box(animation) { renderTool(entry.component) }
+                // Lazy content can recompose with an entry from the previous layout. Its
+                // identity survives a reorder, but an app that has gone away is not actionable.
+                else appSnapshot[appKey]?.let { (index, slot) ->
                     TaskbarAppEntryTile(slot, windows, appTileSize, appIconSize, tileCorner, iconCorner, clampedScale, dockCustom.showRunningDots,
-                        entry.appIndex, hoveredAppIndex, dockPos, onAppHover, onLaunchOrToggleApp, onContextApp, modifier = animation)
-                } else Box(animation) { renderTool(entry.component) }
+                        index, hoveredAppIndex, dockPos, onAppHover, onLaunchOrToggleApp, onContextApp, modifier = animation)
+                }
             }
             // On very narrow screens a fixed recovery cluster can otherwise
             // consume the entire scrollable viewport at 200%.
@@ -471,7 +481,7 @@ fun DexMacTaskbar(
                 else minOf(screen.screenWidthDp.toFloat(), if (isFloating) metrics.maxWidthDp else Float.MAX_VALUE)
             val scrollRecovery = recoverySize + metrics.horizontalPaddingDp * 2 + metrics.appTileDp > availableAxis
             val renderedRegions = if (scrollRecovery) regions + listOf(componentPlan.recovery.map { id ->
-                DockLayoutEntry("component:$id", id, metrics.appTileDp)
+                DockLayoutEntry(id, metrics.appTileDp)
             }) else regions
             if (isVertical) {
                 Column(Modifier.then(if (isFloating) Modifier.heightIn(max = 560.dp) else Modifier.fillMaxHeight())
