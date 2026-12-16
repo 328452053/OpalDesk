@@ -145,11 +145,14 @@ android {
             kotlin.directories.clear()
             kotlin.directories.add("src")
             kotlin.directories.add("../shared/feedback/src")
+            kotlin.directories.add("../shared/resourcepacks/src")
+            kotlin.directories.add("../shared/localization/src")
             kotlin.directories.add("../shared/network/src")
             kotlin.directories.add("../shared/window/src")
             res.directories.clear()
             res.directories.add("res")
             assets.directories.clear()
+            assets.directories.add("../shared/resourcepacks/assets")
             assets.directories.add("assets")
         }
         named("test") {
@@ -222,6 +225,8 @@ android {
 }
 
 dependencies {
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    testImplementation("org.json:json:20240303")
     implementation("com.google.zxing:core:3.5.3")
     testImplementation("junit:junit:4.13.2")
 }

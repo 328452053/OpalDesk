@@ -94,6 +94,8 @@ android {
             kotlin.directories.clear()
             kotlin.directories.add("src")
             kotlin.directories.add("../shared/feedback/src")
+            kotlin.directories.add("../shared/resourcepacks/src")
+            kotlin.directories.add("../shared/localization/src")
             kotlin.directories.add("../shared/network/src")
             kotlin.directories.add("../shared/window/src")
             res.directories.clear()
@@ -101,6 +103,7 @@ android {
             jniLibs.directories.clear()
             jniLibs.directories.add("jniLibs")
             assets.directories.clear()
+            assets.directories.add("../shared/resourcepacks/assets")
             assets.directories.add(layout.buildDirectory.dir("generated/opaldeskAssets").get().asFile.absolutePath)
         }
         named("test") {
@@ -112,6 +115,7 @@ android {
             if (officialPluginBuild) java.directories.add("../plugins/ipv6/helper/src")
             kotlin.directories.clear()
             kotlin.directories.add("test")
+            kotlin.directories.add("../shared/resourcepacks/test")
             kotlin.directories.add("../plugins/carplay/src")
             kotlin.directories.add("../plugins/carplay/vendor/core")
             kotlin.directories.add("../plugins/carplay/vendor/test")
