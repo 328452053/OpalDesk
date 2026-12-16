@@ -255,7 +255,15 @@ private fun QuickListRow(row: WorkspaceQuickRow, glyph: ChromeGlyph, enabled: Bo
         Row(Modifier.weight(1f).heightIn(min = 48.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            QuickAppIcon(row, glyph)
+            if (row.diagram.isEmpty()) QuickAppIcon(row, glyph) else
+                androidx.compose.foundation.Canvas(Modifier.size(36.dp, 28.dp)) {
+                    row.diagram.forEach { (left, top, right, bottom) ->
+                        drawRect(androidx.compose.ui.graphics.Color(0xFF57BCA8).copy(alpha = .75f),
+                            androidx.compose.ui.geometry.Offset(left * size.width, top * size.height),
+                            androidx.compose.ui.geometry.Size((right - left) * size.width, (bottom - top) * size.height),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()))
+                    }
+                }
             Column(Modifier.weight(1f)) {
                 OpalText(row.label, fontSize = 14.sp, maxLines = 1)
                 if (row.detail.isNotEmpty()) OpalText(row.detail, fontSize = 11.sp, color = OpalPalette.TextSecondary)
