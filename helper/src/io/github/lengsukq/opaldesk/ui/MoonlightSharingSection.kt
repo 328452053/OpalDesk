@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk.ui
 
+import io.github.lengsukq.opaldesk.ui.packText
+
 import android.widget.Toast
 import android.view.Display
 import androidx.compose.foundation.background
@@ -14,7 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.stringResource
+import io.github.lengsukq.opaldesk.ui.packStringResource as stringResource
 import io.github.lengsukq.opaldesk.R
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,11 +62,11 @@ internal fun MoonlightSharingSection(
                 state=withContext(Dispatchers.IO){BridgeClient.readMoonlightHostState()}
                 if(result.isNotEmpty()){
                     val message=when(result){
-                        "lan_unavailable"->if(isZh)"请连接 Wi-Fi 或局域网网线" else "Connect to a local Wi-Fi or Ethernet network"
-                        "plugin_unavailable"->if(isZh)"Moonlight 插件未安装或不可用，请检查插件中心" else "Moonlight plugin unavailable; check the plugin center"
-                        "session_busy"->if(isZh)"请先结束其他投屏会话" else "End the other casting session first"
+                        "lan_unavailable"->packText("ui.moonlight_sharing_section.connect_to_a_local_wi.4b647ae0", "Connect to a local Wi-Fi or Ethernet network", "请连接 Wi-Fi 或局域网网线", isZh)
+                        "plugin_unavailable"->packText("ui.moonlight_sharing_section.moonlight_plugin_unavailable_check_t.95d5df4e", "Moonlight plugin unavailable; check the plugin center", "Moonlight 插件未安装或不可用，请检查插件中心", isZh)
+                        "session_busy"->packText("ui.moonlight_sharing_section.end_the_other_casting_session.f53dbe17", "End the other casting session first", "请先结束其他投屏会话", isZh)
                         "expired"->if(isZh)"配对请求已失效，请重试" else "Pairing expired; try again"
-                        else->if(isZh)"操作失败，请检查引擎、局域网和日志" else "Operation failed; check engine, LAN and logs"
+                        else->packText("ui.moonlight_sharing_section.operation_failed_check_engine_lan.019ae8e7", "Operation failed; check engine, LAN and logs", "操作失败，请检查引擎、局域网和日志", isZh)
                     }
                     Toast.makeText(ctx,message,Toast.LENGTH_LONG).show()
                 }
@@ -102,9 +104,9 @@ internal fun MoonlightSharingSection(
         if (!state.available) LabNote(R.string.labs_moonlight_unavailable)
         if (!onPhone) LabNote(R.string.labs_moonlight_phone)
         if(state.enabled){
-            OpalText(text=if(state.playing){if(isZh)"投屏已连接" else "Streaming"}else if(state.active){
-                if(isZh)"正在建立桌面会话" else "Starting desktop session"
-            }else{if(isZh)"等待 Moonlight 连接" else "Waiting for Moonlight"},
+            OpalText(text=if(state.playing){packText("ui.moonlight_sharing_section.streaming.fe01e7a6", "Streaming", "投屏已连接", isZh)}else if(state.active){
+                packText("ui.moonlight_sharing_section.starting_desktop_session.6c1c4fbd", "Starting desktop session", "正在建立桌面会话", isZh)
+            }else{packText("ui.moonlight_sharing_section.waiting_for_moonlight.e7a8f746", "Waiting for Moonlight", "等待 Moonlight 连接", isZh)},
                 fontSize=12.sp,color=OpalPalette.TextSecondary)
             OpalText(text=state.address, fontSize=15.sp)
             if(showDiagnostics) state.stats?.let{s->
@@ -138,11 +140,10 @@ internal fun MoonlightSharingSection(
             OpalText(text=if(isZh)"在 Moonlight 添加此 IP，选择 OpalDesk DeX。首次连接时，将客户端显示的四位 PIN 输入手机。"
                 else "Add this IP in Moonlight and select OpalDesk DeX. Enter the client's four-digit PIN on the phone.",
                 fontSize=11.sp,color=OpalPalette.TextMuted)
-            OpalText(text=if(state.discovered){if(isZh)"局域网自动发现已注册" else "LAN discovery registered"}
+            OpalText(text=if(state.discovered){packText("ui.moonlight_sharing_section.lan_discovery_registered.1056b5a9", "LAN discovery registered", "局域网自动发现已注册", isZh)}
                 else {if(isZh)"自动发现尚未就绪，请在 Moonlight 中手动添加上方 IP，并确认两端位于同一局域网。" else "Discovery pending; add the IP above manually and ensure both devices are on the same LAN."},
                 fontSize=11.sp,color=OpalPalette.TextMuted)
-            OpalText(text=if(isZh)"内测：分辨率和编码取决于设备能力。音视频及控制消息加密；仅在可信网络使用。"
-                else "Preview: resolution and codec depend on device capabilities. Encrypted video, audio and control; use trusted LANs.",
+            OpalText(text=packText("ui.moonlight_sharing_section.preview_resolution_and_codec_depend.f251c346", "Preview: resolution and codec depend on device capabilities. Encrypted video, audio and control; use trusted LANs.", "内测：分辨率和编码取决于设备能力。音视频及控制消息加密；仅在可信网络使用。", isZh),
                 fontSize=11.sp,color=OpalPalette.TextMuted)
             if(state.active&&onPhone)OpalButton(label=if(isZh)"断开会话" else "Disconnect",enabled=!busy,compact=true,filled=false,onClick={command(5)})
             state.pending?.let{request->
@@ -154,7 +155,7 @@ internal fun MoonlightSharingSection(
                         placeholder=if(isZh)"输入 Moonlight 显示的 4 位 PIN" else "Moonlight 4-digit PIN",
                         modifier=Modifier.fillMaxWidth(),password=true)
                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                        OpalButton(label=if(isZh)"拒绝" else "Reject",compact=true,filled=false,enabled=!busy,
+                        OpalButton(label=packText("ui.moonlight_sharing_section.reject.413e6255", "Reject", "拒绝", isZh),compact=true,filled=false,enabled=!busy,
                             onClick={pin="";command(4,request.id)})
                         OpalButton(label=if(isZh)"配对并信任" else "Pair & trust",compact=true,enabled=pin.length==4&&!busy,
                             onClick={val code=pin;pin="";command(3,request.id,code)})

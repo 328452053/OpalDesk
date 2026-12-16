@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk.ui
 
+import io.github.lengsukq.opaldesk.ui.packText
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -85,7 +87,7 @@ internal fun SpotlightItem.withSettingsDestination(zh: Boolean): SpotlightItem {
         else -> return this
     }
     val path = if (page == null) {
-        if (zh) "显示与外设" else "Display & peripherals"
+        packText("ui.console_settings_page.display_peripherals.bd9d30b0", "Display & peripherals", "显示与外设", zh)
     } else if (zh) "设置 › ${page.zh}" else "Settings › ${page.en}"
     return copy(
         title = if (zh) title else english,

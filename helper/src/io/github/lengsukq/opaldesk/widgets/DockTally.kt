@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk.widgets
 
+import io.github.lengsukq.opaldesk.ui.packText
+
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -108,7 +110,7 @@ internal fun TallyResetRow(isZh: Boolean) {
                 if (confirming) { TallyCounter.adjust(ctx, -TallyCounter.MAX); confirming = false }
                 else confirming = true
             })
-        if (confirming) OpalButton(label = if (isZh) "取消" else "Cancel", compact = true,
+        if (confirming) OpalButton(label = packText("ui.dock_tally.cancel.52bac2f6", "Cancel", "取消", isZh), compact = true,
             filled = false, onClick = { confirming = false })
     }
 }

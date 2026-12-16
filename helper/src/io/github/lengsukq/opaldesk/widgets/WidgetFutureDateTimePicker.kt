@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk.widgets
 
+import io.github.lengsukq.opaldesk.ui.packText
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.clickable
@@ -38,7 +40,7 @@ internal object WidgetFutureTimePolicy {
 
 internal fun formatWidgetDeadline(ms: Long, isZh: Boolean): String =
     Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(
-        DateTimeFormatter.ofPattern(if (isZh) "M月d日 HH:mm" else "MMM d, HH:mm", if (isZh) Locale.SIMPLIFIED_CHINESE else Locale.ENGLISH)
+        DateTimeFormatter.ofPattern(packText("ui.widget_future_date_time_picker.mmm_d_hh_mm.629cf37f", "MMM d, HH:mm", "M月d日 HH:mm", isZh), if (isZh) Locale.SIMPLIFIED_CHINESE else Locale.ENGLISH)
     )
 
 /** In-tree modal: safe on an external Presentation display; no native window is spawned. */

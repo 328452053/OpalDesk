@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk.settings
 
+import io.github.lengsukq.opaldesk.ui.packText
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -27,12 +29,12 @@ internal fun DexSettingsQuickLinks(
         .padding(horizontal = 6.dp, vertical = 6.dp)) {
         Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 3.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            OpalText(if (isZh) "快捷功能" else "Quick links", Modifier.weight(1f),
+            OpalText(packText("ui.dex_settings_personalization_ui.quick_links.6346cdc2", "Quick links", "快捷功能", isZh), Modifier.weight(1f),
                 fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = OpalPalette.TextSecondary)
-            OpalButton(if (isZh) "自定义" else "Customize", onEdit, compact = true, filled = false)
+            OpalButton(packText("ui.dex_settings_personalization_ui.customize.205be10c", "Customize", "自定义", isZh), onEdit, compact = true, filled = false)
         }
         if (personalization.shortcuts.isEmpty()) OpalText(
-            if (isZh) "添加常用设置入口" else "Add links to frequently used settings",
+            packText("ui.dex_settings_personalization_ui.add_links_to_frequently_used.1fb94966", "Add links to frequently used settings", "添加常用设置入口", isZh),
             color = OpalPalette.TextMuted, fontSize = 11.sp, modifier = Modifier.padding(6.dp),
         )
         personalization.shortcuts.forEach { entry ->
@@ -79,19 +81,19 @@ internal fun DexSettingsPersonalizationEditor(
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OpalText(if (isZh) "自定义设置" else "Customize settings", Modifier.weight(1f),
+            OpalText(packText("ui.dex_settings_personalization_ui.customize_settings.aedfe37e", "Customize settings", "自定义设置", isZh), Modifier.weight(1f),
                 fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 2)
-            OpalButton(if (isZh) "完成" else "Done", onDone, compact = true)
+            OpalButton(packText("ui.dex_settings_personalization_ui.done.4947da92", "Done", "完成", isZh), onDone, compact = true)
         }
         if (page == PersonalizationPage.ADD) {
-            OpalButton(if (isZh) "← 快捷功能" else "← Quick links",
+            OpalButton(packText("ui.dex_settings_personalization_ui.quick_links.56ebd896", "← Quick links", "← 快捷功能", isZh),
                 { page = PersonalizationPage.QUICK_LINKS }, compact = true, filled = false)
             SettingsSearchField(addQuery, { addQuery = it }, isZh)
         } else {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OpalButton(if (isZh) "快捷功能" else "Quick links", { page = PersonalizationPage.QUICK_LINKS },
+                OpalButton(packText("ui.dex_settings_personalization_ui.quick_links.6346cdc2", "Quick links", "快捷功能", isZh), { page = PersonalizationPage.QUICK_LINKS },
                     Modifier.weight(1f), compact = true, filled = page == PersonalizationPage.QUICK_LINKS)
-                OpalButton(if (isZh) "分类排序" else "Category order", { page = PersonalizationPage.ORDER },
+                OpalButton(packText("ui.dex_settings_personalization_ui.category_order.b4844aef", "Category order", "分类排序", isZh), { page = PersonalizationPage.ORDER },
                     Modifier.weight(1f), compact = true, filled = page == PersonalizationPage.ORDER)
             }
         }
@@ -102,14 +104,13 @@ internal fun DexSettingsPersonalizationEditor(
                 PersonalizationPage.QUICK_LINKS -> DexSettingsGroupCard(
                     title = if (isZh) "常用设置 · ${value.shortcuts.size}/${DexSettingsPersonalizationPolicy.MAX_SHORTCUTS}"
                         else "Quick links · ${value.shortcuts.size}/${DexSettingsPersonalizationPolicy.MAX_SHORTCUTS}",
-                    subtitle = if (isZh) "拖动手柄或用箭头调整顺序。快捷功能只定位到设置项。"
-                        else "Drag the handle or use arrows to reorder. Quick links only open settings.",
+                    subtitle = packText("ui.dex_settings_personalization_ui.drag_the_handle_or_use.ac85d885", "Drag the handle or use arrows to reorder. Quick links only open settings.", "拖动手柄或用箭头调整顺序。快捷功能只定位到设置项。", isZh),
                 ) {
-                    OpalButton(if (isZh) "＋ 添加功能" else "+ Add link",
+                    OpalButton(packText("ui.dex_settings_personalization_ui.add_link.a14f2a37", "+ Add link", "＋ 添加功能", isZh),
                         { addQuery = ""; page = PersonalizationPage.ADD },
                         enabled = value.shortcuts.size < DexSettingsPersonalizationPolicy.MAX_SHORTCUTS, compact = true)
                     if (value.shortcuts.isEmpty()) OpalText(
-                        if (isZh) "还没有快捷功能" else "No quick links yet",
+                        packText("ui.dex_settings_personalization_ui.no_quick_links_yet.b020a9d2", "No quick links yet", "还没有快捷功能", isZh),
                         color = OpalPalette.TextMuted, fontSize = 12.sp,
                     )
                     value.shortcuts.forEachIndexed { index, id -> key(id) {
@@ -128,9 +129,8 @@ internal fun DexSettingsPersonalizationEditor(
                         compact = true, filled = false)
                 }
                 PersonalizationPage.ORDER -> DexSettingsGroupCard(
-                    title = if (isZh) "分类显示顺序" else "Category order",
-                    subtitle = if (isZh) "拖动手柄或用箭头调整分类。自定义顺序时以一张列表显示，不影响搜索。"
-                        else "Drag the handle or use arrows. A custom order uses one list; search is unchanged.",
+                    title = packText("ui.dex_settings_personalization_ui.category_order.b4844aef", "Category order", "分类显示顺序", isZh),
+                    subtitle = packText("ui.dex_settings_personalization_ui.drag_the_handle_or_use.a4b23594", "Drag the handle or use arrows. A custom order uses one list; search is unchanged.", "拖动手柄或用箭头调整分类。自定义顺序时以一张列表显示，不影响搜索。", isZh),
                 ) {
                     value.categories.forEachIndexed { index, category -> key(category) {
                         PersonalizationOrderRow(
@@ -148,7 +148,7 @@ internal fun DexSettingsPersonalizationEditor(
                 }
                 PersonalizationPage.ADD -> {
                     val options = DexSettingsPersonalizationPolicy.availableToPin(value, addQuery, connected)
-                    if (options.isEmpty()) OpalText(if (isZh) "没有可添加的匹配项" else "No matching links to add",
+                    if (options.isEmpty()) OpalText(packText("ui.dex_settings_personalization_ui.no_matching_links_to_add.8ec6f26b", "No matching links to add", "没有可添加的匹配项", isZh),
                         color = OpalPalette.TextMuted, fontSize = 12.sp, modifier = Modifier.padding(8.dp))
                     options.forEach { id -> key(id) {
                         Row(Modifier.fillMaxWidth().heightIn(min = 46.dp).clip(OpalShapes.compact)
