@@ -247,9 +247,13 @@ final class DeviceTransactions {
                 boolean enabled = data.readInt() != 0;
                 boolean active = data.readInt() != 0;
                 long generation = data.readLong();
-                if (data.dataAvail() != 8) return false;
+                int configBytes = data.dataAvail();
+                if (configBytes != 8 && configBytes != 16) return false;
+                boolean supportsGlobal = configBytes == 16;
                 boolean penExternal = data.readInt() != 0;
                 boolean touchExternal = data.readInt() != 0;
+                boolean global = supportsGlobal && data.readInt() != 0;
+                int globalDisplay = supportsGlobal ? data.readInt() : -1;
                 BetaPeripheralRouter beta = self.betaPeripheralRouter;
                 long identity = Binder.clearCallingIdentity();
                 boolean ok = false;
@@ -258,7 +262,7 @@ final class DeviceTransactions {
                         synchronized (beta) {
                             boolean wasNative = beta.isNativeCompatibilityActive();
                             boolean oldPen = beta.isPenExternal(), oldTouch = beta.isTouchExternal();
-                            ok = beta.applySnapshot(generation, enabled, active, penExternal, touchExternal);
+                            ok = beta.applySnapshot(generation, enabled, active, penExternal, touchExternal, global, globalDisplay);
                             if (wasNative != beta.isNativeCompatibilityActive()
                                     || (beta.isNativeCompatibilityActive() && (oldPen != beta.isPenExternal() || oldTouch != beta.isTouchExternal()))) {
                                 self.inputRouter.releaseLocalInputSequences();
@@ -267,6 +271,7 @@ final class DeviceTransactions {
                             if (self.mouseRouter != null) {
                                 self.mouseRouter.setAbsolutePeripheralRouting(beta.isNativeCompatibilityActive(),
                                         beta.isPenExternal(), beta.isTouchExternal());
+                                self.mouseRouter.refreshPeripheralOwnership();
                             }
                         }
                     }
@@ -278,12 +283,14 @@ final class DeviceTransactions {
                     reply.writeString(beta != null ? beta.status() : "");
                     reply.writeInt(beta != null && beta.isPenExternal() ? 1 : 0);
                     reply.writeInt(beta != null && beta.isTouchExternal() ? 1 : 0);
+                    if (supportsGlobal) writeGlobalPeripheralConfiguration(reply, beta);
                 }
                 return true;
             }
             case BridgeProtocol.TX_GET_BETA_PERIPHERAL_STATE: {
                 BetaPeripheralRouter beta = self.betaPeripheralRouter;
                 boolean includeDiagnostics = data.dataAvail() >= 4 && data.readInt() != 0;
+                boolean supportsGlobal = data.dataAvail() == 4 && data.readInt() != 0;
                 if (reply != null) {
                     reply.writeString(beta != null ? beta.status() : "");
                     long identity = Binder.clearCallingIdentity();
@@ -305,6 +312,7 @@ final class DeviceTransactions {
                     }
                     reply.writeInt(beta != null && beta.isPenExternal() ? 1 : 0);
                     reply.writeInt(beta != null && beta.isTouchExternal() ? 1 : 0);
+                    if (supportsGlobal) writeGlobalPeripheralConfiguration(reply, beta);
                 }
                 return true;
             }
@@ -598,4 +606,8 @@ final class DeviceTransactions {
         }
     }
 
+    private static void writeGlobalPeripheralConfiguration(Parcel reply, BetaPeripheralRouter beta) {
+        reply.writeInt(beta != null && beta.isGlobalRequested() ? 1 : 0);
+        reply.writeInt(beta != null ? beta.getGlobalTargetState() : 0);
+    }
 }

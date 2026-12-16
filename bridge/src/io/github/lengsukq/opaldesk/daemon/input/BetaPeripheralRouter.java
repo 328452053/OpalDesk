@@ -82,6 +82,16 @@ public final class BetaPeripheralRouter {
     private final Set<String> blockedRelease = new HashSet<>();
     private volatile boolean enabled;
     private volatile boolean sessionActive;
+    private volatile boolean global;
+    private volatile int requestedGlobalDisplay = -1;
+    private volatile Set<String> ownedDescriptors = java.util.Collections.emptySet();
+    private volatile boolean hasOwnedGlobalBindings;
+    private volatile Runnable releasedListener = () -> {};
+    private volatile int globalTargetState;
+    private static final int GLOBAL_WAITING = 0;
+    private static final int GLOBAL_ACTIVE = 1;
+    private static final int GLOBAL_SYSTEM_CONFLICT = 2;
+    private static final int GLOBAL_UNSUPPORTED_DISPLAY = 3;
     private volatile boolean penExternal = true;
     private volatile boolean touchExternal = true;
     private volatile Worker worker;
@@ -124,6 +134,7 @@ public final class BetaPeripheralRouter {
             }
             if (recovered.isEmpty()) throw new IOException("empty ownership journal");
             bindings.putAll(recovered);
+            publishOwnedDescriptors();
             journalBlocked = false;
             beginReleaseAll();
             ensureWorker();
@@ -137,10 +148,17 @@ public final class BetaPeripheralRouter {
 
     /** Only the independent, ordered Beta IPC can change this state. */
     public synchronized boolean applySnapshot(long generation, boolean requested, boolean active,
-            boolean penTarget, boolean touchTarget) {
+            boolean penTarget, boolean touchTarget, boolean globalRequested, int globalDisplay) {
         if (!BetaPeripheralPolicy.acceptsSnapshot(lastGeneration, generation)) return false;
         lastGeneration = generation;
         sessionActive = active;
+        if (global != globalRequested || requestedGlobalDisplay != globalDisplay) {
+            failures.clear();
+            beginReleaseAll();
+        }
+        global = globalRequested;
+        requestedGlobalDisplay = globalRequested ? globalDisplay : -1;
+        globalTargetState = GLOBAL_WAITING;
         if (penExternal != penTarget || touchExternal != touchTarget) {
             failures.clear();
         }
@@ -188,7 +206,28 @@ public final class BetaPeripheralRouter {
     public void setNativeRoutingSuspendedSupplier(java.util.function.BooleanSupplier supplier) {
         nativeRoutingSuspended = supplier;
     }
-    public boolean isNativeCompatibilityActive() { return enabled && sessionActive; }
+    public boolean isNativeCompatibilityActive() {
+        return enabled && sessionActive && (!global || isGlobalRoutingActive());
+    }
+    public boolean isGlobalRequested() { return enabled && global; }
+    public int getGlobalTargetState() { return globalTargetState; }
+    public boolean isGlobalRoutingActive() {
+        if (!isGlobalRequested() || !sessionActive || nativeRoutingSuspended.getAsBoolean()) return false;
+        int id = outerDisplay.getAsInt();
+        return id == requestedGlobalDisplay
+                && BetaPeripheralPolicy.hasPhysicalGlobalTarget(id, association.getDisplayUniqueId(id));
+    }
+    public boolean ownsDescriptor(String descriptor) {
+        return descriptor != null && ownedDescriptors.contains(descriptor);
+    }
+    public void setReleasedListener(Runnable listener) { releasedListener = listener; }
+
+    public boolean shouldSkipLegacySweep() { return isGlobalRequested() || hasOwnedGlobalBindings; }
+
+    private void publishOwnedDescriptors() {
+        ownedDescriptors = java.util.Collections.unmodifiableSet(new HashSet<>(bindings.keySet()));
+        hasOwnedGlobalBindings = bindings.values().stream().anyMatch(binding -> binding.global);
+    }
     public boolean isPenExternal() { return penExternal; }
     public boolean isTouchExternal() { return touchExternal; }
     public String status() { return runtimeStatus; }
@@ -223,6 +262,9 @@ public final class BetaPeripheralRouter {
     public synchronized void shutdown() {
         enabled = false;
         sessionActive = false;
+        global = false;
+        requestedGlobalDisplay = -1;
+        globalTargetState = GLOBAL_WAITING;
         // Reject snapshots queued by a helper that died before the cleanup completed.
         lastGeneration = Math.max(lastGeneration, SystemClock.elapsedRealtimeNanos());
         failures.clear();
@@ -347,11 +389,16 @@ public final class BetaPeripheralRouter {
         if (window == null || focusUid == null || !focusUid.equals(window.vdUniqueId)) focusedId = -1;
         int outerId = outerDisplay.getAsInt();
         String outerUid = association.getDisplayUniqueId(outerId);
-        if (outerUid == null || outerUid.startsWith("virtual:")) outerId = -1;
+        if (global) {
+            outerId = outerId == requestedGlobalDisplay
+                    && BetaPeripheralPolicy.hasPhysicalGlobalTarget(outerId, outerUid) ? outerId : -1;
+        } else if (outerUid == null || outerUid.startsWith("virtual:")) outerId = -1;
         for (Map.Entry<String, InputDevice> entry : devices.all.entrySet()) {
             if (devices.conflicts.contains(entry.getKey())) continue;
-            int target = BetaPeripheralPolicy.desiredTarget(kind(entry.getValue()),
-                    true, outerId, focusedId, penExternal, touchExternal);
+            int target = global
+                    ? BetaPeripheralPolicy.globalTarget(globalKind(entry.getValue()), outerId)
+                    : BetaPeripheralPolicy.desiredTarget(kind(entry.getValue()),
+                            true, outerId, focusedId, penExternal, touchExternal);
             if (target > 0) targets.put(entry.getKey(), target);
         }
         // Log only changed observations while opted in; no raw coordinates, serials or descriptors.
@@ -378,6 +425,10 @@ public final class BetaPeripheralRouter {
         Map<String, Integer> targets = desiredTargets(devices);
         updateFailures(devices, now);
         Set<String> releasedThisScan = new HashSet<>();
+        boolean globalConflicted = global && devices.conflicts.stream().anyMatch(descriptor -> {
+            InputDevice device = devices.all.get(descriptor);
+            return device != null && BetaPeripheralPolicy.globalTarget(globalKind(device), requestedGlobalDisplay) > 0;
+        });
         for (BetaPeripheralBinding binding : new ArrayList<>(bindings.values())) {
             String descriptor = binding.descriptor;
             InputDevice device = devices.get(descriptor);
@@ -386,7 +437,9 @@ public final class BetaPeripheralRouter {
             String uid = target == null ? null : association.getDisplayUniqueId(target);
             Integer actual = associatedDisplay(device);
             Observation observation = binding.observe(actual, actual == null ? null : association.getDisplayUniqueId(actual));
-            if (conflict || (device != null && kind(device) == BetaPeripheralPolicy.Kind.NONE)) {
+            boolean reclassified = device != null && (binding.global ? globalKind(device) : kind(device))
+                    == BetaPeripheralPolicy.Kind.NONE;
+            if (conflict || reclassified) {
                 // A composite or reclassified device may now belong to the original mouse router.
                 // Retain the journal, and do not remove an association whose ownership is ambiguous.
                 binding.beginRelease(now);
@@ -441,11 +494,16 @@ public final class BetaPeripheralRouter {
                 }
             }
             Integer actual = associatedDisplay(devices.get(descriptor));
-            if (!BetaPeripheralPolicy.canBind(actual)) continue;
-            BetaPeripheralBinding binding = new BetaPeripheralBinding(descriptor, id, uid, actual, now);
+            if (!(global ? BetaPeripheralPolicy.canBindGlobal(actual) : BetaPeripheralPolicy.canBind(actual))) {
+                if (global) globalConflicted = true;
+                continue;
+            }
+            BetaPeripheralBinding binding = new BetaPeripheralBinding(descriptor, id, uid, actual, now, global);
             bindings.put(descriptor, binding);
+            publishOwnedDescriptors();
             if (!saveJournal()) {
                 bindings.remove(descriptor);
+                publishOwnedDescriptors();
                 journalBlocked = true;
                 continue;
             }
@@ -458,6 +516,16 @@ public final class BetaPeripheralRouter {
                 requestRefresh();
             }
         }
+        globalTargetState = resolveGlobalTargetState(globalConflicted);
+    }
+
+    private int resolveGlobalTargetState(boolean conflicted) {
+        if (isGlobalRoutingActive()) return conflicted ? GLOBAL_SYSTEM_CONFLICT : GLOBAL_ACTIVE;
+        if (isGlobalRequested() && sessionActive && requestedGlobalDisplay > 0
+                && requestedGlobalDisplay == outerDisplay.getAsInt() && !nativeRoutingSuspended.getAsBoolean()) {
+            return GLOBAL_UNSUPPORTED_DISPLAY;
+        }
+        return GLOBAL_WAITING;
     }
 
     private void advanceRelease(BetaPeripheralBinding binding, Observation observation, boolean disconnected, long now) {
@@ -508,6 +576,15 @@ public final class BetaPeripheralRouter {
         releaseAttempts.remove(binding.descriptor);
         blockedRelease.remove(binding.descriptor);
         if (!saveJournal()) journalBlocked = true;
+        else {
+            publishOwnedDescriptors();
+            releasedListener.run();
+        }
+    }
+
+    private static BetaPeripheralPolicy.Kind globalKind(InputDevice device) {
+        return BetaPeripheralPolicy.classifyGlobal(device.getName(), device.getSources(), device.getKeyboardType(),
+                device.isVirtual(), device.isExternal());
     }
 
     private static BetaPeripheralPolicy.Kind kind(InputDevice device) {

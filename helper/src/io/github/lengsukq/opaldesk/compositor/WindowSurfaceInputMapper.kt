@@ -220,7 +220,7 @@ internal fun isMouseMotionEvent(ev: MotionEvent): Boolean =
             (ev.pointerCount > 0 && ev.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE))
 
 private fun nativePenRoutingEnabled(): Boolean =
-    io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.state.value.enabled
+    io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.state.value.nativeMotionEnabled
 
 private fun isNativeGeneric(action: Int): Boolean =
     action == MotionEvent.ACTION_SCROLL || action == MotionEvent.ACTION_HOVER_ENTER ||

@@ -216,7 +216,7 @@ class ExternalMouseEventSynthesizer {
         return new CandidateScanResult(candidatesByKey, hasDedicatedMouse);
     }
 
-    void sweepClearConnectedDeviceAssociations() {
+    void sweepClearConnectedDeviceAssociations(java.util.function.Predicate<String> protectedDescriptor) {
         if (services == null || services.inputManager == null) return;
         int[] ids;
         try {
@@ -240,6 +240,7 @@ class ExternalMouseEventSynthesizer {
                 continue;
             }
             String descriptor = dev.getDescriptor();
+            if (protectedDescriptor.test(descriptor)) continue;
             String location = extractInputLocation(dev);
             if (descriptor != null && !descriptor.isEmpty()) {
                 invokeInputMethod("removeUniqueIdAssociationByDescriptor",

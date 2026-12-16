@@ -29,6 +29,8 @@ import io.github.lengsukq.opaldesk.ui.NotificationAccessControls
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
+import io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient
+import io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.GlobalTarget
 import io.github.lengsukq.opaldesk.ui.DexImeCatalog
 import io.github.lengsukq.opaldesk.ui.DexImeOption
 import io.github.lengsukq.opaldesk.ui.OpalButton
@@ -224,10 +226,12 @@ internal fun DexInputImeSettingsSection(
                 }
             }
         }
+        GlobalPeripheralBindingRow(betaPeripheral, daemonStatus.connected, isZh)
         OpalSwitchRow(
             modifier = Modifier.settingSearchHighlight(SettingId.PERIPHERAL_ROUTING),
             title = SettingId.PERIPHERAL_ROUTING.title(isZh),
             subtitle = when {
+                betaPeripheral.global -> if (isZh) "全局绑定已启用；关闭后可使用本实验功能。" else "Turn off global binding to use this experiment."
                 betaPeripheral.recovery > 0 -> if (isZh) "存在未确认恢复的外设关联，请重启引擎或重新开关实验功能" else "Unverified restoration; restart the engine or retry the experiment."
                 betaPeripheral.failed -> if (isZh) "系统未能完成绑定或恢复，请检查系统支持或重启引擎" else "Binding or restoration failed. Check system support or restart the engine."
                 betaPeripheral.transitioning > 0 -> if (isZh) "正在切换或解除关联 · 已验证 ${betaPeripheral.bound} 个" else "Changing associations · ${betaPeripheral.bound} verified"
@@ -235,11 +239,11 @@ internal fun DexInputImeSettingsSection(
                 else -> if (isZh) "由系统识别外设并尝试原生绑定；退出 DeX 时解除关联，重启引擎后默认关闭"
                     else "Let Android identify peripherals and try native associations. Released on DeX exit; off after restart."
             },
-            checked = betaPeripheral.enabled,
-            enabled = daemonStatus.connected && !betaPeripheral.pending,
+            checked = betaPeripheral.enabled && !betaPeripheral.global,
+            enabled = daemonStatus.connected && !betaPeripheral.pending && !betaPeripheral.global,
             onCheckedChange = { io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.setEnabled(it) },
         )
-        if (betaPeripheral.enabled) {
+        if (betaPeripheral.enabled && !betaPeripheral.global) {
             val targets = if (isZh) listOf("本机 / 系统默认", "外接桌面") else listOf("Host / System", "External")
             OpalText(text = if (isZh) "数位笔目标屏" else "Pen Target", fontSize = 12.5.sp)
             OpalSegmentedRow(options = targets, selectedIndex = if (betaPeripheral.penExternal) 1 else 0,
@@ -654,4 +658,35 @@ internal fun DexSystemDiagSettingsSection(
             OpalStatusBadge(label = "v${status.protocolVersion.takeIf { it > 0 } ?: BridgeProtocol.PROTOCOL_VERSION}", color = OpalPalette.AccentCyan)
         }
     }
+}
+
+@Composable
+private fun GlobalPeripheralBindingRow(
+    state: BetaPeripheralLockClient.State,
+    connected: Boolean,
+    zh: Boolean,
+) {
+    val explanation = when {
+        state.recovery > 0 -> if (zh) "有外设尚未确认恢复，建议重新连接外设或重启引擎。" else "Restoration is unverified. Reconnect the device or restart the engine."
+        state.failed -> if (zh) "无法切换绑定，请检查引擎版本和系统支持。" else "Could not change bindings. Check engine version and system support."
+        !connected -> if (zh) "连接引擎后可使用，仅适用于有线外接桌面。" else "Connect the engine to use this on a wired desktop."
+        !state.globalSupported -> if (zh) "当前引擎不支持，请重新激活以更新引擎。" else "Reactivate OpalDesk to update the engine."
+        state.enabled && !state.global -> if (zh) "请先关闭原生外设路由（Beta）。" else "Turn off Native Peripheral Routing (Beta) first."
+        state.global && state.transitioning > 0 -> if (zh) "正在切换 · 已验证 ${state.bound} 个" else "Switching · ${state.bound} verified"
+        state.global && state.globalTarget == GlobalTarget.WAITING -> if (zh) "等待有线外接桌面；退出桌面后自动解除绑定。" else "Waiting for a wired desktop. Exiting the desktop releases bindings."
+        state.global && state.globalTarget == GlobalTarget.SYSTEM_CONFLICT -> if (zh) "已验证 ${state.bound} 个 · 有外设无法验证或已由系统绑定" else "${state.bound} verified · Some devices are unverified or already bound"
+        state.global && state.globalTarget == GlobalTarget.UNSUPPORTED_DISPLAY -> if (zh) "当前外接屏无法验证物理身份，未应用绑定。" else "Could not verify the physical display. No binding was applied."
+        state.global && state.unsupported > 0 -> if (zh) "已验证 ${state.bound} 个 · ${state.unsupported} 个失败或重试中" else "${state.bound} verified · ${state.unsupported} failed or retrying"
+        state.global -> if (zh) "已验证绑定 ${state.bound} 个外设" else "${state.bound} verified peripheral bindings"
+        else -> if (zh) "将支持的外接键鼠、触控和笔切到有线桌面。关闭或退出时解除；不接管系统快捷键，手柄保持原路由。"
+            else "Routes supported external keyboards, pointers, touch, and pens to the wired desktop. Releases on exit. System shortcuts and gamepads are unchanged."
+    }
+    OpalSwitchRow(
+        modifier = Modifier.settingSearchHighlight(SettingId.GLOBAL_PERIPHERAL_BINDING),
+        title = SettingId.GLOBAL_PERIPHERAL_BINDING.title(zh),
+        subtitle = explanation,
+        checked = state.global,
+        enabled = connected && state.globalSupported && !state.pending && (!state.enabled || state.global),
+        onCheckedChange = { BetaPeripheralLockClient.setEnabled(it, global = true) },
+    )
 }

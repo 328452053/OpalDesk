@@ -15,16 +15,22 @@ final class BetaPeripheralBinding {
     final int displayId;
     final String uniqueId;
     final int baseline;
+    final boolean global;
     Phase phase = Phase.BINDING;
     long deadline;
     long settledSince = -1L;
     boolean removalSent;
 
     BetaPeripheralBinding(String descriptor, int displayId, String uniqueId, int baseline, long now) {
+        this(descriptor, displayId, uniqueId, baseline, now, false);
+    }
+
+    BetaPeripheralBinding(String descriptor, int displayId, String uniqueId, int baseline, long now, boolean global) {
         this.descriptor = descriptor;
         this.displayId = displayId;
         this.uniqueId = uniqueId;
         this.baseline = baseline;
+        this.global = global;
         this.deadline = now + VERIFY_MS;
     }
 
@@ -34,6 +40,7 @@ final class BetaPeripheralBinding {
 
     Observation observe(Integer actual, String actualUid) {
         if (actual == null) return Observation.UNKNOWN;
+        if (actual == displayId && actualUid == null) return Observation.UNKNOWN;
         if (actual == displayId && uniqueId.equals(actualUid)) return Observation.TARGET;
         if (actual == baseline || actual <= 0) return Observation.BASELINE;
         return Observation.OTHER;
@@ -59,18 +66,21 @@ final class BetaPeripheralBinding {
 
     String journalLine() {
         return descriptor + "\t" + displayId + "\t" + baseline + "\t"
-                + Base64.getUrlEncoder().withoutPadding().encodeToString(uniqueId.getBytes(StandardCharsets.UTF_8));
+                + Base64.getUrlEncoder().withoutPadding().encodeToString(uniqueId.getBytes(StandardCharsets.UTF_8))
+                + (global ? "\tglobal" : "");
     }
 
     static BetaPeripheralBinding parse(String line, long now) {
         try {
             String[] parts = line.split("\t", -1);
-            if (parts.length != 4 || !BetaPeripheralPolicy.validDescriptor(parts[0])) return null;
+            boolean global = parts.length == 5 && parts[4].equals("global");
+            if ((!global && parts.length != 4) || !BetaPeripheralPolicy.validDescriptor(parts[0])) return null;
             int id = Integer.parseInt(parts[1]);
             int baseline = Integer.parseInt(parts[2]);
             String uid = new String(Base64.getUrlDecoder().decode(parts[3]), StandardCharsets.UTF_8);
             if (id <= 0 || baseline > 0 || uid.isEmpty() || uid.length() > 1024) return null;
-            return new BetaPeripheralBinding(parts[0], id, uid, baseline, now);
+            if (global && (!BetaPeripheralPolicy.hasPhysicalGlobalTarget(id, uid) || baseline >= 0)) return null;
+            return new BetaPeripheralBinding(parts[0], id, uid, baseline, now, global);
         } catch (IllegalArgumentException invalid) {
             return null;
         }

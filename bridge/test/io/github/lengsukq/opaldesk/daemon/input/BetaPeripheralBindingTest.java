@@ -35,6 +35,18 @@ public class BetaPeripheralBindingTest {
         assertTrue(binding.releaseSettled(UNKNOWN, true, 900));
     }
 
+    @Test public void globalOwnershipSurvivesRecoveryWithoutTrustingReusedDisplayId() {
+        BetaPeripheralBinding original = new BetaPeripheralBinding("abc", 122, "local:monitor", -1, 0, true);
+        BetaPeripheralBinding recovered = BetaPeripheralBinding.parse(original.journalLine(), 500);
+        assertNotNull(recovered);
+        assertTrue(recovered.global);
+        assertEquals(TARGET, recovered.observe(122, "local:monitor"));
+        assertEquals(UNKNOWN, recovered.observe(122, null));
+        assertEquals(OTHER, recovered.observe(122, "local:replacement"));
+        assertEquals(BASELINE, recovered.observe(-1, null));
+        assertNull(BetaPeripheralBinding.parse("abc\t122\t0\tbG9jYWw6bW9uaXRvcg\tglobal", 0));
+    }
+
     @Test public void ownershipJournalRoundTripsAndRejectsLegacyOrInvalidRows() {
         BetaPeripheralBinding original = new BetaPeripheralBinding("abc", 9, "virtual:uid with spaces", -1, 0);
         BetaPeripheralBinding restored = BetaPeripheralBinding.parse(original.journalLine(), 5);

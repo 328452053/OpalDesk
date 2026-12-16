@@ -98,6 +98,9 @@ public final class ExternalMouseRouter {
     boolean absoluteTouchExternal;
     volatile java.util.function.BooleanSupplier nativeRoutingActive = () -> true;
     volatile Runnable peripheralRoutingListener;
+    volatile java.util.function.BooleanSupplier globalRoutingActive = () -> false;
+    private volatile java.util.function.BooleanSupplier skipLegacySweep = () -> false;
+    volatile java.util.function.Predicate<String> protectedDescriptor = descriptor -> false;
     private volatile boolean listenersRegistered = false;
     private volatile int temporaryMouseTargetMode = -1;
     private Runnable pendingMouseTargetRestore;
@@ -142,6 +145,15 @@ public final class ExternalMouseRouter {
         nativeRoutingActive = supplier;
     }
     public void setPeripheralRoutingListener(Runnable listener) { peripheralRoutingListener = listener; }
+    public void setGlobalRoutingOwnership(java.util.function.BooleanSupplier active,
+            java.util.function.BooleanSupplier skipLegacySweep,
+            java.util.function.Predicate<String> protectedDescriptor) {
+        globalRoutingActive = active;
+        this.skipLegacySweep = skipLegacySweep;
+        this.protectedDescriptor = protectedDescriptor;
+    }
+
+    public void refreshPeripheralOwnership() { resyncBindings(false); }
     public boolean isNativeRoutingSuspended() {
         return localDesktopPinned || remoteDesktopActive
                 || temporaryMouseTargetMode == InputContract.MOUSE_TARGET_LOCAL;
@@ -164,7 +176,7 @@ public final class ExternalMouseRouter {
         listenersRegistered = true;
         synchronized (lock) {
             if (activeExternalDisplayId <= 0 && !localDesktopPinned) {
-                synthesizer.sweepClearConnectedDeviceAssociations();
+                sweepLegacyAssociations();
             }
             recoverExternalDisplayImePolicyFromPreviousCrashLocked();
         }
@@ -449,7 +461,7 @@ public final class ExternalMouseRouter {
             restoreExternalDisplayImePolicyLocked();
         }
         resyncBindings();
-        synthesizer.sweepClearConnectedDeviceAssociations();
+        sweepLegacyAssociations();
         if (prevPhysicalExt != hasPhysicalExternalDisplay()) notifyExternalImeContextChanged();
         if (services != null && !remoteDesktopActive) services.restoreDefaultDisplayTopFocus();
     }
@@ -668,7 +680,7 @@ public final class ExternalMouseRouter {
     private void unbindAllInternal(boolean clearDisplay, boolean sweepSystemDevices) {
         synchronized (lock) {
             unbindLocked();
-            if (sweepSystemDevices) synthesizer.sweepClearConnectedDeviceAssociations();
+            if (sweepSystemDevices) sweepLegacyAssociations();
             if (clearDisplay) {
                 activeExternalDisplayId = -1;
                 activeDisplayUniqueId = null;
@@ -678,6 +690,10 @@ public final class ExternalMouseRouter {
                 restoreExternalDisplayImePolicyLocked();
             }
         }
+    }
+
+    private void sweepLegacyAssociations() {
+        if (!skipLegacySweep.getAsBoolean()) synthesizer.sweepClearConnectedDeviceAssociations(protectedDescriptor);
     }
 
     void unbindLocked() {

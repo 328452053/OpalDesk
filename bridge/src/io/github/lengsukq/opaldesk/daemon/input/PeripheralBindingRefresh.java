@@ -44,7 +44,7 @@ final class PeripheralBindingRefresh {
             boolean nativeActive = self.absoluteCompatibility && self.nativeRoutingActive.getAsBoolean();
             int absolutePhysical = nativeActive && !self.isNativeRoutingSuspended()
                     && self.hasPhysicalExternalDisplay() ? self.observedExternalDisplayId : -1;
-            if (outerDisplayId < 0 && absolutePhysical <= 0) {
+            if (self.globalRoutingActive.getAsBoolean() || (outerDisplayId < 0 && absolutePhysical <= 0)) {
                 self.unbindLocked();
                 nextComboOuter = self.comboKeyboardBoundToOuter;
                 boundMouseCount = 0;
@@ -60,6 +60,7 @@ final class PeripheralBindingRefresh {
                 for (Map.Entry<String, ExternalMouseEventSynthesizer.CandidateDevice> entry : scan.candidatesByKey.entrySet()) {
                     String key = entry.getKey();
                     ExternalMouseEventSynthesizer.CandidateDevice cand = entry.getValue();
+                    if (self.protectedDescriptor.test(cand.descriptor)) continue;
                     if (!MouseRoutingPolicy.shouldAssociateDeviceToOuterDisplay(cand.isMouse, cand.isWindowKbd)) {
                         continue;
                     }

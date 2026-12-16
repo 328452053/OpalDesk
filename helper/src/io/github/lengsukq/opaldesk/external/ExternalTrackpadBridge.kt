@@ -211,6 +211,7 @@ object ExternalTrackpadBridge {
         }
         _ownershipFlow.value = OwnershipSnapshot(owner, session, previous.epoch + if (changed) 1L else 0L, sink)
         _sessionFlow.value = session
+        if (changed) io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.onSessionChanged()
     }
 
     @Synchronized
@@ -219,6 +220,7 @@ object ExternalTrackpadBridge {
         if (previous.owner === owner) {
             _ownershipFlow.value = OwnershipSnapshot(epoch = previous.epoch + 1)
             _sessionFlow.value = ExternalDesktopSession()
+            io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.onSessionChanged()
         }
     }
 

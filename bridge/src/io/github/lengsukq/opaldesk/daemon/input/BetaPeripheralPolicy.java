@@ -4,7 +4,7 @@ import android.view.InputDevice;
 
 /** Native, opt-in classification; never takes ownership of an existing keyboard or mouse. */
 final class BetaPeripheralPolicy {
-    enum Kind { NONE, TABLET, TOUCHSCREEN, GAMEPAD, OTHER }
+    enum Kind { NONE, TABLET, TOUCHSCREEN, GAMEPAD, OTHER, POINTER, KEYBOARD }
 
     static Kind classify(String name, int sources, int keyboardType, boolean virtual,
             boolean external) {
@@ -17,6 +17,32 @@ final class BetaPeripheralPolicy {
         if (has(sources, InputDevice.SOURCE_TOUCHSCREEN)) return Kind.TOUCHSCREEN;
         if (has(sources, InputDevice.SOURCE_GAMEPAD) || has(sources, InputDevice.SOURCE_JOYSTICK)) return Kind.GAMEPAD;
         return Kind.OTHER;
+    }
+
+    static Kind classifyGlobal(String name, int sources, int keyboardType, boolean virtual, boolean external) {
+        if (virtual || !external || (name != null && name.startsWith("OpalDesk Virtual"))) return Kind.NONE;
+        if (has(sources, InputDevice.SOURCE_GAMEPAD) || has(sources, InputDevice.SOURCE_JOYSTICK)) return Kind.GAMEPAD;
+        if (has(sources, InputDevice.SOURCE_STYLUS)) return Kind.TABLET;
+        if (has(sources, InputDevice.SOURCE_TOUCHSCREEN)) return Kind.TOUCHSCREEN;
+        if (has(sources, InputDevice.SOURCE_MOUSE) || has(sources, InputDevice.SOURCE_TOUCHPAD)) return Kind.POINTER;
+        if (has(sources, InputDevice.SOURCE_KEYBOARD) && keyboardType != InputDevice.KEYBOARD_TYPE_NONE) {
+            return Kind.KEYBOARD;
+        }
+        return Kind.NONE;
+    }
+
+    static int globalTarget(Kind kind, int physicalOuter) {
+        // Gamepads must continue to reach the foreground app's own virtual display.
+        return kind != Kind.NONE && kind != Kind.GAMEPAD && physicalOuter > 0 ? physicalOuter : -1;
+    }
+
+    static boolean canBindGlobal(Integer actualDisplayId) {
+        // A primary-display association could already belong to another owner.
+        return actualDisplayId != null && actualDisplayId < 0;
+    }
+
+    static boolean hasPhysicalGlobalTarget(int id, String uniqueId) {
+        return id > 0 && uniqueId != null && uniqueId.startsWith("local:");
     }
 
     static boolean has(int sources, int source) {

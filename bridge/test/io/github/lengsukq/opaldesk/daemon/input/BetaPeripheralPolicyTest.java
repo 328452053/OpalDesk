@@ -67,6 +67,31 @@ public class BetaPeripheralPolicyTest {
         assertFalse(BetaPeripheralPolicy.canBind(null));
     }
 
+    @Test public void globalSupportsNonAlphabeticKeyboardAndCompositeWithoutTakingGamepads() {
+        int key = InputDevice.SOURCE_KEYBOARD;
+        assertEquals(KEYBOARD, BetaPeripheralPolicy.classifyGlobal("Keyboard", key, 1, false, true));
+        assertEquals(POINTER, BetaPeripheralPolicy.classifyGlobal("Keyboard + Mouse", key | InputDevice.SOURCE_MOUSE, 1, false, true));
+        assertEquals(NONE, BetaPeripheralPolicy.classifyGlobal("Built-in", key, 2, false, false));
+        assertEquals(NONE, BetaPeripheralPolicy.classifyGlobal("Virtual", key, 2, true, true));
+        assertEquals(NONE, BetaPeripheralPolicy.classifyGlobal("Adapter", 0, 0, false, true));
+        assertEquals(GAMEPAD, BetaPeripheralPolicy.classifyGlobal("Pad", key | InputDevice.SOURCE_GAMEPAD, 1, false, true));
+        assertEquals(-1, BetaPeripheralPolicy.globalTarget(GAMEPAD, 122));
+        assertEquals(122, BetaPeripheralPolicy.globalTarget(KEYBOARD, 122));
+        assertEquals(-1, BetaPeripheralPolicy.globalTarget(KEYBOARD, -1));
+    }
+
+    @Test public void globalRequiresPhysicalDisplayAndNeverOverwritesAssignedDevice() {
+        assertTrue(BetaPeripheralPolicy.hasPhysicalGlobalTarget(122, "local:122"));
+        assertFalse(BetaPeripheralPolicy.hasPhysicalGlobalTarget(122, "virtual:other"));
+        assertFalse(BetaPeripheralPolicy.hasPhysicalGlobalTarget(122, "wifi:other"));
+        assertFalse(BetaPeripheralPolicy.hasPhysicalGlobalTarget(0, "local:0"));
+        assertFalse(BetaPeripheralPolicy.hasPhysicalGlobalTarget(122, null));
+        assertTrue(BetaPeripheralPolicy.canBindGlobal(-1));
+        assertFalse(BetaPeripheralPolicy.canBindGlobal(0));
+        assertFalse(BetaPeripheralPolicy.canBindGlobal(122));
+        assertFalse(BetaPeripheralPolicy.canBindGlobal(null));
+    }
+
     @Test public void listeningRequiresExplicitOptInAndActiveDex() {
         assertFalse(BetaPeripheralPolicy.shouldListen(false, false));
         assertFalse(BetaPeripheralPolicy.shouldListen(false, true));

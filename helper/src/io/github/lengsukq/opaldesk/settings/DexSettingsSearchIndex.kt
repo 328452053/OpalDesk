@@ -72,6 +72,7 @@ internal enum class SettingId(
     TRACKPAD_SPEED(DexSettingsCategory.INPUT_IME, "虚拟触控板灵敏度", "Virtual Trackpad Speed", "触控板与指针灵敏度 Trackpad & Pointer Speed"),
     MOUSE_TARGET(DexSettingsCategory.INPUT_IME, "外接鼠标默认目标屏", "Default Mouse Target"),
     PERIPHERAL_ROUTING(DexSettingsCategory.INPUT_IME, "原生外设路由（Beta）", "Native Peripheral Routing (Beta)"),
+    GLOBAL_PERIPHERAL_BINDING(DexSettingsCategory.INPUT_IME, "外接桌面全局绑定", "Bind Peripherals to External Desktop"),
     PERIPHERAL_DIAG(DexSettingsCategory.INPUT_IME, "外接设备诊断", "Peripheral Diagnostics"),
     EXTERNAL_GESTURES(DexSettingsCategory.INPUT_IME, "外接屏导航手势（Beta）", "External Navigation Gestures (Beta)"),
     SHORTCUTS(DexSettingsCategory.INPUT_IME, "全局快捷键", "Global Shortcuts"),

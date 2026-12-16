@@ -180,6 +180,10 @@ public final class OpalDeskDaemon implements Runnable {
         this.betaPeripheralRouter.setNativeRoutingSuspendedSupplier(mouseRouter::isNativeRoutingSuspended);
         this.mouseRouter.setNativeRoutingActiveSupplier(betaPeripheralRouter::isNativeCompatibilityActive);
         this.mouseRouter.setPeripheralRoutingListener(betaPeripheralRouter::requestRefresh);
+        this.mouseRouter.setGlobalRoutingOwnership(
+                betaPeripheralRouter::isGlobalRoutingActive, betaPeripheralRouter::shouldSkipLegacySweep,
+                betaPeripheralRouter::ownsDescriptor);
+        betaPeripheralRouter.setReleasedListener(mouseRouter::refreshPeripheralOwnership);
         this.compositor.setComboKeyboardOuterSupplier(this.mouseRouter::hasComboKeyboardBoundToOuterDisplay);
         this.mouseRouter.setComboKeyboardStateListener(() -> bgExec.execute(
                 () -> helperBridge.pushSceneState(compositor.toSceneJson(), compositor.getStateSeq())));
