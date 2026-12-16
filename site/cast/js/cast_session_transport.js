@@ -680,6 +680,8 @@ export function teardownCastSocket(app) {
   app.revealHoverTimer = null;
   clearTimeout(app.resizeDebounceTimer);
   app.pingSentMap.clear();
+  app.abrVideoReceived = false;
+  app.abrRttSample = 0;
   app.connected = false;
   app.authenticated = false;
   app.authenticatedDeviceFingerprint = '';
@@ -727,13 +729,21 @@ export function startHeartbeat(app) {
 }
 
 export function evaluateAutoAdaptiveBitrate(app) {
-  if (!app.authenticated || app.bitrateMode !== 'auto') return;
+  // Consume each window once, even on manual bitrate. Renderer stats and
+  // telemetry RTT persist while the desktop is idle or a PONG is missing.
+  const rttMs = app.abrVideoReceived ? app.abrRttSample : 0;
+  app.abrVideoReceived = false;
+  app.abrRttSample = 0;
+  if (!app.authenticated || app.bitrateMode !== 'auto' || !rttMs) {
+    app.autoHealthyStreak = 0;
+    return;
+  }
   const targetFps = Number($('liveFpsSelect')?.value) || Number($('castFpsSelect')?.value) || 60;
   const step = computeAdaptiveAutoBitrateStep({
     currentKbps: app.autoAdaptiveBitrateKbps,
     targetFps,
     actualFps: app.remoteFps,
-    rttMs: app.lastRttMs,
+    rttMs,
     isWired: app.transportMode === 'usb',
     width: app.remoteWidth,
     height: app.remoteHeight,

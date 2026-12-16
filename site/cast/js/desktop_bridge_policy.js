@@ -283,18 +283,19 @@ export function computeAdaptiveAutoBitrateStep({
   const fpsRatio = hasFps ? (Number(actualFps) / safeTargetFps) : 1;
   const safeRtt = Math.max(0, Number(rttMs) || 0);
 
-  // Heavy congestion / frame drop -> immediate smooth step down (-20%)
-  if (safeRtt >= 65 || (hasFps && fpsRatio < 0.78)) {
+  // The configured FPS is a ceiling, not the cadence of the source. A film,
+  // static document or busy local decoder alone cannot establish congestion.
+  if (safeRtt >= 65) {
     const nextKbps = Math.max(minKbps, Math.round((cur * 0.80) / 500) * 500);
     return { nextKbps, changed: Math.abs(nextKbps - cur) >= 1000, healthyStreak: 0, reason: 'down' };
   }
   // Moderate pressure -> hold steady without oscillation
-  if (safeRtt >= 38 || (hasFps && fpsRatio < 0.88)) {
+  if (!hasFps || safeRtt === 0 || safeRtt >= 38 || fpsRatio < 0.88) {
     return { nextKbps: cur, changed: false, healthyStreak: 0, reason: 'hold' };
   }
   // Healthy link + smooth frame rate -> ramp up gently after 2 consecutive healthy windows
   const nextStreak = healthyStreak + 1;
-  if (nextStreak >= 2 && cur < maxKbps && (safeRtt === 0 || safeRtt <= 22) && fpsRatio >= 0.94) {
+  if (nextStreak >= 2 && cur < maxKbps && safeRtt <= 22 && fpsRatio >= 0.94) {
     const step = Math.max(2000, Math.round((cur * 0.15) / 500) * 500);
     const nextKbps = Math.min(maxKbps, cur + step);
     return {

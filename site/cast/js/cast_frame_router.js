@@ -202,6 +202,7 @@ export function handleDownlinkFrame(app, frame) {
     }
 
     case TYPE_VIDEO_FRAME: {
+      app.abrVideoReceived = true;
       app.video.decodeFrame(frame.payload, frame.flags, frame.timestampUs);
       break;
     }
@@ -367,6 +368,7 @@ export function handleDownlinkFrame(app, frame) {
         if (sentAt !== undefined) {
           app.pingSentMap.delete(id);
           app.lastRttMs = Math.max(1, Math.round(performance.now() - sentAt));
+          app.abrRttSample = app.lastRttMs;
           app.updateTelemetry();
         }
       } catch {
