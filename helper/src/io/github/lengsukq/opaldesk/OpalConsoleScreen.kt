@@ -21,9 +21,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import io.github.lengsukq.opaldesk.compositor.WorkspaceMemoryExit
-import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,7 +51,6 @@ import io.github.lengsukq.opaldesk.ui.ConsoleEngineSettingsTab
 import io.github.lengsukq.opaldesk.ui.ConsoleFeatureGuideModal
 import io.github.lengsukq.opaldesk.ui.ConsoleLogsTab
 import io.github.lengsukq.opaldesk.ui.ConsoleSectionKeys
-import io.github.lengsukq.opaldesk.ui.ExitSaveSlotModal
 import io.github.lengsukq.opaldesk.ui.HostConsoleBackdrop
 import io.github.lengsukq.opaldesk.ui.OpalConsoleBottomBar
 import io.github.lengsukq.opaldesk.ui.OpalConsoleHeader
@@ -104,7 +100,6 @@ internal fun OpalConsoleScreen(
     onCompleteExitApp: () -> Unit,
 ) {
     val ctx = LocalContext.current
-    val exitScope = rememberCoroutineScope()
     val status by BridgeClient.statusFlow.collectAsState()
     val scene by BridgeClient.sceneFlow.collectAsState()
     val remote by BridgeClient.remoteStatusFlow.collectAsState()
@@ -122,7 +117,6 @@ internal fun OpalConsoleScreen(
     var showGuideModal by remember { mutableStateOf(false) }
     var showFaqModal by remember { mutableStateOf(false) }
     var showExitConfirmModal by remember { mutableStateOf(false) }
-    var exitingApp by remember { mutableStateOf(false) }
     var floatingPickerTarget by remember { mutableStateOf<Triple<String, Int, String>?>(null) }
 
     val wallpaperPreset by AppPrefs.wallpaperPresetFlow.collectAsState()
@@ -428,13 +422,13 @@ internal fun OpalConsoleScreen(
 
         io.github.lengsukq.opaldesk.ui.DaemonUpgradePrompt(
             canShow = !showActivationModal && !showUpdateModal && !showGuideModal && !showFaqModal &&
-                !showExitConfirmModal && !exitingApp && !showSpotlight && floatingPickerTarget == null && pendingPairing == null,
+                !showExitConfirmModal && !showSpotlight && floatingPickerTarget == null && pendingPairing == null,
             onReactivate = { onDisarmAutoEnterDex(); showActivationModal = true },
         )
 
         io.github.lengsukq.opaldesk.ui.StartupUpdatePrompt(
             canShow = !status.restartRequired && !autoEnterDexArmed && !showActivationModal && !showGuideModal && !showFaqModal &&
-                !showExitConfirmModal && !exitingApp && !showSpotlight && floatingPickerTarget == null && pendingPairing == null,
+                !showExitConfirmModal && !showSpotlight && floatingPickerTarget == null && pendingPairing == null,
             manualUpdateVisible = showUpdateModal,
         )
 
@@ -480,53 +474,12 @@ internal fun OpalConsoleScreen(
         }
 
         if (showExitConfirmModal) {
-            val exitOwner = remember { WorkspaceMemoryExit.currentBinding() }
-            val detailText = buildString {
-                append(ctx.getString(R.string.exit_app_subtitle_base))
-                if (scene.windows.isNotEmpty()) {
-                    append(ctx.getString(R.string.exit_app_subtitle_windows, scene.windows.size))
-                }
-            }
-            ExitSaveSlotModal(
-                title = stringResource(R.string.exit_app_title),
-                subtitle = detailText,
-                confirmLabel = stringResource(R.string.exit_app_save_and_exit),
+            ConsoleExitSaveDialog(
                 openWindowCount = scene.windows.size,
-                busy = exitingApp,
-                onDismiss = { if (!exitingApp) showExitConfirmModal = false },
-                onExitWithoutSaving = {
-                    if (!exitingApp) {
-                        exitingApp = true
-                        exitScope.launch {
-                            if (WorkspaceMemoryExit.skip(ctx, exitOwner)) onCompleteExitApp()
-                            else {
-                                exitingApp = false
-                                Toast.makeText(ctx, R.string.wm_failed, Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    }
-                },
-                onSaveToSlotAndExit = { slotId, saveLayout ->
-                    if (!exitingApp) {
-                        exitingApp = true
-                        exitScope.launch {
-                            val curTarget = ProfileConfigStore.resolveDisplayTarget(
-                                isExternalMonitor = extDisplay != null,
-                                remoteConnected = remote.connected,
-                                remotePeerName = remote.peerName,
-                                externalDisplayName = extDisplay?.name.orEmpty(),
-                                externalWidth = extDisplay?.width ?: 0,
-                                externalHeight = extDisplay?.height ?: 0,
-                                externalNativeWidth = extDisplay?.nativeWidth ?: 0,
-                                externalNativeHeight = extDisplay?.nativeHeight ?: 0,
-                            )
-                            if (WorkspaceMemoryExit.save(ctx, slotId, saveLayout, curTarget.key, exitOwner) == null) {
-                                exitingApp = false
-                                Toast.makeText(ctx, R.string.wm_failed, Toast.LENGTH_SHORT).show()
-                            } else onCompleteExitApp()
-                        }
-                    }
-                },
+                remote = remote,
+                external = extDisplay,
+                onDismiss = { showExitConfirmModal = false },
+                onCompleteExitApp = onCompleteExitApp,
             )
         }
 

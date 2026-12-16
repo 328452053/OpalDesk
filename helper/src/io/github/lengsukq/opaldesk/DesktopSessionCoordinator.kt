@@ -31,6 +31,20 @@ internal fun Parcel.writeDesktopGrant(grant: DesktopRenderGrant?) {
 
 internal enum class DesktopSessionPhase { IDLE, STARTING, ACTIVE, STOPPING, RECOVERING }
 
+internal data class DesktopExitSession(
+    val epoch: Long,
+    val daemon: IBinder?,
+    val grant: DesktopRenderGrant?,
+    val phase: DesktopSessionPhase,
+    val mode: DesktopSessionMode,
+    val pendingStarts: Map<DesktopStartTarget, Long>,
+    val pendingPhysical: Boolean,
+) {
+    val canReturnToLocal: Boolean
+        get() = phase == DesktopSessionPhase.ACTIVE && mode == DesktopSessionMode.LOCAL &&
+            grant != null && grant.daemon === daemon && pendingStarts.isEmpty() && !pendingPhysical
+}
+
 /**
  * Shared helper-side admission control. Daemon remote status and the existing external
  * session registry remain authoritative for their respective transports.
@@ -229,6 +243,26 @@ internal object DesktopSessionCoordinator {
         _phase.value = DesktopSessionPhase.ACTIVE
         OpalLogStore.i("DesktopSession", "Acquired mode=$mode generation=$token display=$remoteDisplayId")
         return true
+    }
+
+    @Synchronized fun exitSession() = DesktopExitSession(localEpoch, BridgeClient.currentBinderFast(),
+        grant, _phase.value, _leaseMode.value, pendingStarts.value, ExternalAutoLaunchState.tracker.pending.value)
+
+    /** This button only brings the original local task forward; it never changes its mode. */
+    @Synchronized fun returnToLocalDesktop(ctx: Context, expected: DesktopExitSession): Boolean {
+        if (!expected.canReturnToLocal || exitSession() != expected || !canEnterLocal()) return false
+        return when (val current = renderer) {
+            is ExternalDesktopActivity -> resumeLocalFallback(ctx)
+            is DesktopActivity -> {
+                ctx.startActivity(Intent(ctx, DesktopActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    putExtra(DesktopActivity.EXTRA_FORCE_LANDSCAPE,
+                        current.intent.getBooleanExtra(DesktopActivity.EXTRA_FORCE_LANDSCAPE, false))
+                })
+                true
+            }
+            else -> false
+        }
     }
 
     @Synchronized fun renderGrant(owner: Any): DesktopRenderGrant? = grant.takeIf { renderer === owner }

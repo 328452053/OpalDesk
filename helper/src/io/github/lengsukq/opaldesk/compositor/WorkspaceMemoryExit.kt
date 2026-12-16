@@ -2,6 +2,9 @@ package io.github.lengsukq.opaldesk.compositor
 
 import android.content.Context
 import android.os.SystemClock
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.DesktopRenderGrant
 import io.github.lengsukq.opaldesk.prefs.*
@@ -26,8 +29,16 @@ internal data class WorkspaceExitOrigin(
 
 /** The host console and the in-workspace exit modal share the same actual renderer and transaction. */
 internal object WorkspaceMemoryExit {
-    private var active: WorkspaceMemorySession? = null
+    private var active: WorkspaceMemorySession? by mutableStateOf(null)
     fun currentBinding() = active?.binding
+
+    fun consoleLayoutOwner(): WorkspaceBinding? {
+        val session = active ?: return null
+        return session.binding?.takeIf { session.current(it) && session.settled() }
+    }
+
+    fun consoleWorkspaceMode(owner: WorkspaceBinding): WorkspaceLaunchMode? =
+        active?.takeIf { it.binding == owner }?.mode
 
     fun attach(session: WorkspaceMemorySession) { active = session }
 
@@ -98,26 +109,12 @@ internal object WorkspaceMemoryExit {
     }
 
     /** An unavailable, partial or stale renderer never replaces the last good snapshot. */
-    suspend fun save(ctx: Context, target: Int, include: Boolean, targetKey: String,
-        expected: WorkspaceBinding?): WorkspaceProfileConfig? {
+    internal suspend fun save(ctx: Context, target: Int, include: Boolean, targetKey: String,
+        expected: WorkspaceBinding): WorkspaceProfileConfig? {
         if (expected != currentBinding()) return failed(ExitSaveFailure.RENDERER_CHANGED, include, active?.mode)
         val session = active
         val owner = session?.binding
-        if (session == null || owner == null) {
-            // The console may exit with no desktop open. Save configuration only, never old sceneFlow.
-            if (include && BridgeClient.sceneFlow.value.windows.isNotEmpty())
-                return failed(ExitSaveFailure.LAYOUT_WITHOUT_RENDERER, include, null)
-            return try {
-                withContext(Dispatchers.IO) {
-                    ProfileConfigStore.saveWorkingToSlot(ctx, target, saveCurrentLayout = false,
-                        bindTargetKey = targetKey, workspaceMode = ProfileConfigStore.workingConfig.startupMode)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                failed(ExitSaveFailure.PROFILE_SAVE_FAILED, include, null)
-            }
-        }
+        if (session == null || owner == null) return failed(ExitSaveFailure.RENDERER_CHANGED, include, null)
         val mode = session.mode
         fun reject(reason: ExitSaveFailure): Nothing? = failed(reason, include, mode)
         if (!session.current(owner)) return reject(ExitSaveFailure.RENDERER_NOT_READY)

@@ -69,13 +69,18 @@ fun ExitSaveSlotModal(
     onExitWithoutSaving: () -> Unit,
     onSaveToSlotAndExit: (slotId: Int, saveLayout: Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    layoutUnavailableMessage: String? = null,
+    contentChanged: Boolean = false,
+    onReturnToDesktop: (() -> Unit)? = null,
 ) {
     val storeState by ProfileConfigStore.stateFlow.collectAsState()
     var selectedSlotId by remember { mutableIntStateOf(storeState.activeSlotId) }
     var includeLayout by remember { mutableStateOf(storeState.workingConfig.keepLayoutOnExit) }
     var showSlotPicker by remember { mutableStateOf(false) }
     val selectedSlot = storeState.slots.firstOrNull { it.id == selectedSlotId } ?: storeState.activeSavedSlot
-    val hasChangesToSave = storeState.hasUnsavedChanges || openWindowCount > 0
+    val canIncludeLayout = layoutUnavailableMessage == null
+    val canConfirm = !busy && !contentChanged
+    val hasChangesToSave = storeState.hasUnsavedChanges || canIncludeLayout && openWindowCount > 0
 
     BoxWithConstraints(
         modifier = modifier
@@ -106,6 +111,10 @@ fun ExitSaveSlotModal(
                 lineHeight = 17.sp,
             )
 
+            if (contentChanged) {
+                Spacer(Modifier.height(8.dp))
+                OpalText(stringResource(R.string.wm_exit_scope_changed), fontSize = 12.sp, color = OpalPalette.AccentDanger)
+            }
             Spacer(Modifier.height(10.dp))
             Column(
                 modifier = Modifier
@@ -117,7 +126,7 @@ fun ExitSaveSlotModal(
                 ExitSlotSummaryBanner(
                     selectedSlot = selectedSlot,
                     showSlotPicker = showSlotPicker,
-                    busy = busy,
+                    busy = !canConfirm,
                     onTogglePicker = { showSlotPicker = !showSlotPicker },
                 )
 
@@ -125,7 +134,7 @@ fun ExitSaveSlotModal(
                     ExitSlotPickerList(
                         slots = storeState.slots,
                         selectedSlotId = selectedSlotId,
-                        busy = busy,
+                        busy = !canConfirm,
                         onSelectSlot = { slotId ->
                             selectedSlotId = slotId
                             showSlotPicker = false
@@ -133,7 +142,16 @@ fun ExitSaveSlotModal(
                     )
                 }
 
-                if (openWindowCount > 0) {
+                if (layoutUnavailableMessage != null) {
+                    OpalText(layoutUnavailableMessage, fontSize = 12.sp, color = OpalPalette.TextSecondary, lineHeight = 17.sp)
+                    if (onReturnToDesktop != null) OpalButton(
+                        label = stringResource(R.string.wm_exit_return_local),
+                        onClick = onReturnToDesktop,
+                        enabled = canConfirm,
+                        filled = false,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else if (openWindowCount > 0 && !contentChanged) {
                     OpalSwitchRow(
                         title = stringResource(R.string.slot_exit_include_layout, openWindowCount),
                         subtitle = stringResource(R.string.slot_exit_include_layout_sub),
@@ -144,6 +162,15 @@ fun ExitSaveSlotModal(
             }
 
             Spacer(Modifier.height(12.dp))
+            if (!canIncludeLayout) {
+                OpalButton(
+                    label = stringResource(if (busy) R.string.slot_exit_saving else R.string.wm_exit_save_config_only),
+                    enabled = canConfirm,
+                    onClick = { onSaveToSlotAndExit(selectedSlotId, false) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 OpalButton(
                     label = stringResource(R.string.common_cancel),
@@ -154,19 +181,19 @@ fun ExitSaveSlotModal(
                     modifier = Modifier.weight(0.7f),
                 )
                 OpalButton(
-                    label = stringResource(if (hasChangesToSave) R.string.slot_exit_discard else R.string.slot_exit_direct),
+                    label = stringResource(if (hasChangesToSave || !canIncludeLayout) R.string.slot_exit_discard else R.string.slot_exit_direct),
                     compact = true,
-                    filled = !hasChangesToSave,
+                    filled = canIncludeLayout && !hasChangesToSave,
                     accent = if (hasChangesToSave) OpalPalette.AccentDanger else OpalPalette.AccentBlue,
-                    enabled = !busy,
+                    enabled = canConfirm,
                     onClick = onExitWithoutSaving,
                     modifier = Modifier.weight(1f),
                 )
-                OpalButton(
+                if (canIncludeLayout) OpalButton(
                     label = if (busy) stringResource(R.string.slot_exit_saving) else confirmLabel,
                     compact = true,
                     filled = hasChangesToSave,
-                    enabled = !busy,
+                    enabled = canConfirm,
                     onClick = { onSaveToSlotAndExit(selectedSlotId, includeLayout) },
                     modifier = Modifier.weight(1.25f),
                 )

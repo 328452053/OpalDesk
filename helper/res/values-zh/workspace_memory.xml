@@ -50,4 +50,10 @@
     <string name="wm_save_slot">从这个布局创建模板</string>
     <string name="wm_restore_later">下次进入时</string>
     <string name="workspace_restore_incomplete">部分应用未能恢复，已保留原记录</string>
+    <string name="wm_exit_save_config_only">仅保存配置并退出</string>
+    <string name="wm_exit_config_only">当前无法读取窗口布局。仅保存配置会保留这个槽位原有的布局。</string>
+    <string name="wm_exit_config_only_local">仅保存配置会保留槽位原有布局。要保存当前布局，请返回正在运行的桌面，在那里保存并退出。</string>
+    <string name="wm_exit_config_only_other">仅保存配置会保留槽位原有布局。要保存当前布局，请在正在运行的外接或投屏桌面中保存并退出。</string>
+    <string name="wm_exit_return_local">返回桌面</string>
+    <string name="wm_exit_scope_changed">工作区已变化，请取消后重新打开退出确认。</string>
 </resources>

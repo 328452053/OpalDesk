@@ -50,4 +50,10 @@
     <string name="wm_save_slot">Save as template</string>
     <string name="wm_restore_later">On entry</string>
     <string name="workspace_restore_incomplete">Some apps could not be restored. Your saved workspace is unchanged.</string>
+    <string name="wm_exit_save_config_only">Save settings only and exit</string>
+    <string name="wm_exit_config_only">The current layout is unavailable. Saving settings keeps the selected slot’s previous layout.</string>
+    <string name="wm_exit_config_only_local">Saving settings keeps the selected slot’s previous layout. To save the current layout, return to the desktop and save there.</string>
+    <string name="wm_exit_config_only_other">Saving settings keeps the selected slot’s previous layout. To save the current layout, save from the running external or cast desktop.</string>
+    <string name="wm_exit_return_local">Return to desktop</string>
+    <string name="wm_exit_scope_changed">The workspace changed. Cancel and reopen this dialog before saving.</string>
 </resources>

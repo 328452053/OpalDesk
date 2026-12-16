@@ -400,22 +400,16 @@ object ProfileConfigStore {
         }
     }
 
-    private fun persistSlotsLocked(ctx: Context?, next: ProfileStoreState) {
+    private fun persistSlotsLocked(ctx: Context?, next: ProfileStoreState, confirm: (() -> Unit)? = null) {
+        val file = ctx?.let { File(it.applicationContext.filesDir, STORE_FILE_NAME) }
+        if (confirm != null) {
+            confirm()
+            if (file != null) persistProfileFile(file, next, confirm)
+        }
         _stateFlow.value = next
         DisplayAndInputPrefs.applySlotDisplayPreferences(next.workingConfig.displayPreferences)
         CastAndCompanionPrefs.applySlotDisplayPreferences(next.workingConfig.displayPreferences)
-        if (ctx == null) return
-        try {
-            val dir = ctx.applicationContext.filesDir
-            val target = File(dir, STORE_FILE_NAME)
-            val tmp = File(dir, "$STORE_FILE_NAME.tmp")
-            tmp.writeText(toJson(next), StandardCharsets.UTF_8)
-            if (!tmp.renameTo(target)) {
-                target.writeText(toJson(next), StandardCharsets.UTF_8)
-                tmp.delete()
-            }
-        } catch (_: Throwable) {
-        }
+        if (file != null && confirm == null) runCatching { persistProfileFile(file, next) }
     }
 
     /**
@@ -716,6 +710,8 @@ object ProfileConfigStore {
         bindTargetKey: String? = null,
         stageSnapshot: SavedStageWorkspace? = null,
         workspaceMode: WorkspaceLaunchMode? = null,
+        preserveSavedWorkspace: Boolean = false,
+        confirmBeforePersist: (() -> Unit)? = null,
     ): WorkspaceProfileConfig {
         hydrate(ctx)
         val clamped = targetSlotId.coerceIn(0, SLOT_COUNT - 1)
@@ -727,13 +723,12 @@ object ProfileConfigStore {
 
             val stage = stageSnapshot ?: cur.workingConfig.stageWorkspace
             // A named mode owns its own snapshot only. Legacy callers retain their v4 behavior.
-            val nextStage = when (workspaceMode) {
-                WorkspaceLaunchMode.DESKTOP, WorkspaceLaunchMode.MULTITASK -> existingTarget.stageWorkspace
-                else -> StageWorkspaceCodec.forSave(stage, existingTarget.stageWorkspace, saveCurrentLayout)
-            }
-            val mergedBounds = LinkedHashMap(cur.workingConfig.appWindowBounds)
+            val nextStage = if (preserveSavedWorkspace || workspaceMode == WorkspaceLaunchMode.DESKTOP ||
+                workspaceMode == WorkspaceLaunchMode.MULTITASK) existingTarget.stageWorkspace
+                else StageWorkspaceCodec.forSave(stage, existingTarget.stageWorkspace, saveCurrentLayout)
+            val mergedBounds = LinkedHashMap(if (preserveSavedWorkspace) existingTarget.appWindowBounds else cur.workingConfig.appWindowBounds)
             val saveDesktop = workspaceMode?.let { it == WorkspaceLaunchMode.DESKTOP } ?: (stage?.enabled != true)
-            val nextLayout: List<SavedLayoutWindow> = if (!saveDesktop) {
+            val nextLayout: List<SavedLayoutWindow> = if (!saveDesktop || preserveSavedWorkspace) {
                 // Neither Stage nor Multitask working frames are ordinary DeX geometry.
                 existingTarget.savedLayout
             } else if (saveCurrentLayout && scene != null && scene.windows.isNotEmpty() &&
@@ -769,6 +764,7 @@ object ProfileConfigStore {
                 savedLayout = nextLayout,
                 stageWorkspace = nextStage,
                 startupMode = existingTarget.startupMode,
+                multitaskLayouts = if (preserveSavedWorkspace) existingTarget.multitaskLayouts else cur.workingConfig.multitaskLayouts,
             )
             val nextSlots = cur.slots.map { p ->
                 when {
@@ -784,8 +780,11 @@ object ProfileConfigStore {
                 workingConfig = committed,
                 hasUnsavedChanges = false,
             )
-            persistSlotsLocked(ctx, next)
-            if (ctx != null) DesktopWidgetStore.saveToSlot(ctx, clamped)
+            persistSlotsLocked(ctx, next, confirmBeforePersist)
+            if (ctx != null) {
+                if (preserveSavedWorkspace) DesktopWidgetStore.switchSlot(ctx, clamped)
+                else DesktopWidgetStore.saveToSlot(ctx, clamped)
+            }
             committed
         }
     }
