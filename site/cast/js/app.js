@@ -1,3 +1,4 @@
+import { reloadLanguagePacks } from './language_pack_store.js';
 /**
  * OpalDesk Web Cast Receiver & LAN Activation Entry Orchestrator.
  * Wires WebCodecs video/audio, input/IME, companion hub, standalone windows,
@@ -270,6 +271,7 @@ class OpalCastWebApp extends CastAppEvents {
     this.parseInitialUrlRole();
     applyDocumentI18n();
     onLocaleChange(() => this.refreshLocalizedUi());
+    void reloadLanguagePacks();
     window.addEventListener('storage', (ev) => {
       if (ev.key === STORAGE_LANGUAGE_PREF) setLanguagePref(ev.newValue || 'system', { persist: false });
     });

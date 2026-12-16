@@ -1,6 +1,7 @@
 import { castInputPort } from './endpoint.js';
 import { buildTrustPageUrl } from './activation_client.js';
-import { getLanguagePref, setLanguagePref, t } from './i18n.js';
+import { getLanguagePref, setLanguagePref, setLanguagePriority, t } from './i18n.js';
+import { mountLanguageCenter } from './language_center.js';
 import {
   resolveSelectedBitrateConfig,
   saveCodecPref,
@@ -30,8 +31,13 @@ export class CastAppEvents {
     const langSel = $('langSelect');
     if (langSel) {
       langSel.value = getLanguagePref();
+      mountLanguageCenter(langSel, (language) => {
+        if (this.desktop.enabled) void this.desktop.updateClientPrefs({ language });
+      });
       langSel.addEventListener('change', (e) => {
         setLanguagePref(e.target.value, { persist: true });
+        try { setLanguagePriority(e.target.value === 'system' ? [] : [e.target.value]); }
+        catch { /* Keep the legacy selector usable if browser storage is restricted. */ }
         if (this.desktop.enabled) void this.desktop.updateClientPrefs({ language: getLanguagePref() });
       });
     }

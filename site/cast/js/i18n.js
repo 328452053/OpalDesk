@@ -1,11 +1,15 @@
 /**
  * Zero-dependency ES Module i18n engine for OpalDesk Web Cast & Windows Tauri clients.
  * Follows `docs/I18N_SPEC.md`:
- *  - Supported locales: `en` (canonical default/fallback) and `zh-CN` (Simplified Chinese).
- *  - Default preference: `system` (any `zh*` system tag -> `zh-CN`, all others -> `en`).
- *  - Persisted manual override in `localStorage` (`opaldesk-cast-lang-v1`).
+ *  - Built-in fallback: English and Simplified Chinese.
+ *  - Optional verified packs supply approved descriptive keys only.
+ *  - Saved preferences try up to three ordered language tags before built-in fallback.
  */
 
+import {
+  PRIORITY_KEY, compatibleLanguageKeys, compatibleMessage, messageArguments, normalizeLanguagePriority, textDirection,
+} from './language_priority.js';
+import { getInstalledLanguagePacks, onLanguagePacksChange } from './language_pack_store.js';
 import { workspaceQuickLocales } from './locales/workspace_quick.js';
 import enDict from './locales/en.js';
 import zhCnDict from './locales/zh-CN.js';
@@ -36,6 +40,119 @@ const SMS_REJECT_TEMPLATES = Object.freeze({
 const listeners = new Set();
 let cachedPref = null;
 let cachedLocale = null;
+let cachedPriority;
+
+const SECURITY_PREFIX = /^(auth|permission|pair|pairing|trust|activation|update|security|confirm|deviceTrust|language)\./i;
+// Extensible descriptive surfaces only. Dialogs, connection trust, permissions,
+// external side effects and installed-resource actions remain built-in.
+const COMMUNITY_KEYS = new Set([
+  'lang.label', 'lang.aria', 'lang.followSystem', 'common.close', 'nav.overview2d', 'nav.stage3d',
+  'workspace.deviceLibrary', 'workspace.chooseDevice', 'workspace.toolsHeading', 'workspace.selectDevice',
+  'workspace.manualDevice', 'workspace.filesOffline', 'workspace.backgroundHint',
+  'workspace.selection', 'workspace.savedRoute', 'workspace.lostRoute', 'workspace.emptyApps',
+  'standalone.searchPlaceholder', 'standalone.historyTitle', 'standalone.sortRecent',
+]);
+const TRANSLATION_EXCLUSIONS = /(?:token|password|auth|trust|allow|perm|confirm|delete|erase|reset|reload|download|install|upload|dial|sms|notification|shutdown|login|disconnect|address|fingerprint|certificate|privacy|sensitive|close|remove|quit)/i;
+const DESCRIPTIVE_PREFIX = /^(about|hero|nav|lang|codec|quality|display|video|audio|stats|diagnostics|standalone|workspace)\./;
+
+function communityKey(key) {
+  return !SECURITY_PREFIX.test(key) && (COMMUNITY_KEYS.has(key) ||
+    (DESCRIPTIVE_PREFIX.test(key) && !TRANSLATION_EXCLUSIONS.test(key)));
+}
+
+export function getLanguagePriority() {
+  if (cachedPriority === undefined) {
+    cachedPriority = null;
+    try {
+      const raw = globalThis.localStorage?.getItem(PRIORITY_KEY);
+      if (raw !== null && raw !== undefined && raw.length < 512) {
+        cachedPriority = normalizeLanguagePriority(JSON.parse(raw));
+      }
+    } catch {
+      // An invalid preference must never prevent loading built-in messages.
+    }
+  }
+  if (cachedPriority !== null) return [...cachedPriority];
+  const previous = getLanguagePref();
+  return previous === LANG_SYSTEM ? [] : [previous];
+}
+
+export function setLanguagePriority(values, { persist = true } = {}) {
+  const next = normalizeLanguagePriority(values);
+  if (persist) globalThis.localStorage?.setItem(PRIORITY_KEY, JSON.stringify(next));
+  cachedPriority = next;
+  notifyLocaleChange();
+  return [...cachedPriority];
+}
+
+function notifyLocaleChange() {
+  for (const callback of listeners) {
+    try { callback(getActiveLocale(), getLanguagePref()); }
+    catch { /* Keep independent views responsive if a view fails to rerender. */ }
+  }
+}
+
+onLanguagePacksChange(notifyLocaleChange);
+
+export function getDisplayLanguage() {
+  return getLanguagePriority()[0] || readSystemLanguages().map((tag) => compatibleLanguageKeys(tag)[0]).find(Boolean) ||
+    getActiveLocale();
+}
+
+function languageCandidates() {
+  const priority = getLanguagePriority();
+  return priority.length ? priority : normalizeLanguagePriority(readSystemLanguages());
+}
+
+export function getTrustedNativeLanguage() {
+  const priority = getLanguagePriority();
+  return priority.length ? priority.map(builtinFor).find(Boolean) || getLanguagePref() : LANG_SYSTEM;
+}
+
+function builtinFor(tag) {
+  const probes = compatibleLanguageKeys(tag);
+  if (probes.includes(LANG_EN)) return LANG_EN;
+  if (probes.includes(LANG_ZH_CN) || probes.includes('zh-Hans')) return LANG_ZH_CN;
+  return null;
+}
+
+function communityNamespace() {
+  return globalThis.__TAURI__ || globalThis.__TAURI_INTERNALS__ ? 'windows' : 'web';
+}
+export function communityLanguageCoverage(pack) {
+  const english = LOCALE_DICTS[LANG_EN];
+  const keys = Object.keys(english).filter(communityKey);
+  const dictionary = pack.content.messages;
+  const available = keys.filter((key) => {
+    const term = `${communityNamespace()}.${key}`;
+    if (!Object.hasOwn(dictionary, term)) return false;
+    const entry = dictionary[term];
+    const expected = JSON.stringify(messageArguments(english[key]));
+    const templates = typeof entry === 'string' ? [entry] : Object.values(entry.forms);
+    return templates.every((template) => JSON.stringify(messageArguments(template)) === expected);
+  }).length;
+  return { available, total: keys.length };
+}
+function translateCommunity(tag, key, params, original) {
+  if (!communityKey(key)) return null;
+  const target = communityNamespace();
+  const rows = getInstalledLanguagePacks().filter((row) => row.enabled);
+  for (const compatible of compatibleLanguageKeys(tag)) {
+    for (const { pack } of rows.filter((row) => row.pack.content.locale === compatible)
+      .sort((a, b) => b.pack.versionCode - a.pack.versionCode || a.pack.id.localeCompare(b.pack.id))) {
+      const dictionary = pack.content.messages;
+      const term = `${target}.${key}`;
+      if (!Object.hasOwn(dictionary, term)) continue;
+      const translation = compatibleMessage(dictionary[term], original, params, compatible);
+      if (translation !== null) {
+        const safeParams = Object.fromEntries(Object.entries(params || {}).map(([name, value]) =>
+          [name, typeof value === 'string' ? '\u2068' + value + '\u2069' : value]));
+        return { text: formatMessage(translation, safeParams), locale: compatible };
+      }
+    }
+  }
+  return null;
+}
 
 function readSystemLanguages() {
   const nav = globalThis.navigator;
@@ -163,14 +280,27 @@ export function onLocaleChange(cb) {
  * falling back to English (`en`) and then the raw key itself.
  */
 export function t(key, params = null, localeOverride = null) {
-  const locale = localeOverride ? resolveLocale(localeOverride, []) : getActiveLocale();
-  const activeDict = LOCALE_DICTS[locale] || enDict;
-  const template = Object.prototype.hasOwnProperty.call(activeDict, key)
-    ? activeDict[key]
-    : Object.prototype.hasOwnProperty.call(enDict, key)
-      ? enDict[key]
-      : key;
-  return formatMessage(template, params);
+  return localizedText(key, params, localeOverride).text;
+}
+
+function localizedText(key, params, localeOverride) {
+  const english = LOCALE_DICTS[LANG_EN];
+  if (!Object.hasOwn(english, key)) return { text: key, locale: LANG_EN };
+  const original = english[key];
+  const primary = localeOverride ? [localeOverride] : languageCandidates();
+  for (const tag of primary) {
+    const overlay = translateCommunity(tag, key, params, original);
+    if (overlay !== null) return overlay;
+    const builtIn = builtinFor(tag);
+    if (builtIn && Object.hasOwn(LOCALE_DICTS[builtIn], key)) {
+      return { text: formatMessage(LOCALE_DICTS[builtIn][key], params), locale: builtIn };
+    }
+  }
+  const fallback = localeOverride ? resolveLocale(localeOverride, []) : getActiveLocale();
+  const builtIn = LOCALE_DICTS[fallback];
+  return Object.hasOwn(builtIn, key) ?
+    { text: formatMessage(builtIn[key], params), locale: fallback } :
+    { text: formatMessage(original, params), locale: LANG_EN };
 }
 
 /**
@@ -179,14 +309,20 @@ export function t(key, params = null, localeOverride = null) {
  */
 export function applyDocumentI18n(root = globalThis.document) {
   if (!root || typeof root.querySelectorAll !== 'function') return;
-  const locale = getActiveLocale();
+  const locale = getDisplayLanguage();
   if (root.documentElement) {
     root.documentElement.lang = locale;
+    root.documentElement.dir = textDirection(locale);
   }
 
   for (const el of root.querySelectorAll('[data-i18n]')) {
     const key = el.getAttribute('data-i18n');
-    if (key) el.textContent = t(key);
+    if (key) {
+      const translated = localizedText(key, null, null);
+      el.textContent = translated.text;
+      el.setAttribute('lang', translated.locale);
+      el.setAttribute('dir', 'auto');
+    }
   }
   for (const el of root.querySelectorAll('[data-i18n-placeholder]')) {
     const key = el.getAttribute('data-i18n-placeholder');
