@@ -64,7 +64,7 @@ class WorkspaceQuickIssuedTest {
     }
 
     @Test fun stage_diagram_scales_saved_entries_into_current_work_area() {
-        val left = SavedLayoutWindow("sample", "", 0f, 0f, .5f, 1f, 0)
+        val left = SavedLayoutWindow(pkg = "sample", leftRatio = 0f, topRatio = 0f, rightRatio = .5f, bottomRatio = 1f)
         val group = StageTaskGroup(1, "Not sent in geometry", setOf(), listOf(left))
         val area = WindowRect(256, 96, 1280, 864)
         val diagram = workspaceQuickGroupDiagram(group, CompositorScene(), workspace, area, null, 1f, false)
