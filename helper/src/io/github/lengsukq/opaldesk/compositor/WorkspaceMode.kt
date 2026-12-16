@@ -42,12 +42,7 @@ internal fun WorkspaceModeBackdrop(ui: WorkspaceUiState, stage: Boolean, fullscr
                     val delta = if (gesture == DesktopGesture.NEXT_GROUP) 1 else -1
                     if (windows.size > 1) WorkspaceWindowActions.focus(ui, windows[(index + delta + windows.size) % windows.size])
                 } else if (stage) {
-                    val groups = ui.stage.groups
-                    if (groups != null && groups.groups.size > 1) {
-                        val current = groups.groups.indexOfFirst { it.id == groups.activeId }
-                        val delta = if (gesture == DesktopGesture.NEXT_GROUP) 1 else -1
-                        ui.stage.switchRequest = StageGroupSwitchRequest(groups.groups[(current + delta + groups.groups.size) % groups.groups.size].id)
-                    }
+                    ui.stage.queueAdjacentGroup(if (gesture == DesktopGesture.NEXT_GROUP) 1 else -1)
                 }
             }
         }

@@ -104,7 +104,7 @@ internal fun OpalCompositorWorkspace(
         onDispose {
             io.github.lengsukq.opaldesk.automation.McpWorkspaceRegistry.detach(ui)
             ui.exposeMotion.clear()
-            ui.stage.ghosts = emptyList()
+            ui.stage.clearGhosts()
         }
     }
     LaunchedEffect(renderGrant, extSession.displayId, hostView, status.connected) {
@@ -128,7 +128,7 @@ internal fun OpalCompositorWorkspace(
         if (!status.connected) {
             ui.closeExposeOverview()
             ui.exposeMotion.clear()
-            ui.stage.ghosts = emptyList()
+            ui.stage.clearGhosts()
         }
     }
     val spotlightController = rememberOpalSpotlightController()

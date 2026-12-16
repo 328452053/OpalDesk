@@ -148,6 +148,14 @@ internal data class StageTaskGroups(
         })
     }
 
+    /** Repeated key/gesture navigation advances from the newest unconsumed group, not the old view. */
+    fun adjacentGroup(queuedGroup: Int?, delta: Int): Int? {
+        if (groups.size < 2) return null
+        val anchor = groups.indexOfFirst { it.id == queuedGroup }.takeIf { it >= 0 }
+            ?: groups.indexOfFirst { it.id == activeId }.takeIf { it >= 0 } ?: return null
+        return groups[Math.floorMod(anchor + delta, groups.size)].id
+    }
+
     fun transition(targetId: Int, visible: Set<Int>): StageTransition? {
         val target = groups.firstOrNull { it.id == targetId } ?: return null
         return StageTransition(visible - target.windows, hiddenByStage intersect target.windows)
