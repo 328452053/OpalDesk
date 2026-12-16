@@ -8,6 +8,16 @@ All notable changes to **OpalDesk** will be documented in this file.
 
 ## [Unreleased]
 
+## [1.0.42] - 2026-12-16
+
+- **Desktop:** select a mode before local, cast or external startup, customize menu bar and Dock icons, and retry Save and Exit after a matching desktop reconnects.
+- **Multitasking:** add adaptive Stage gestures, custom preview grids, two resizable primary panes and drag-to-close. Fix a crash when dragging the split divider.
+- **Casting:** allow docking and hiding the toolbar, retain fullscreen exits and stop reconnecting after a requested DeX exit. Separate casting and companion status in the macOS and Windows dashboards.
+- **Notifications and input:** retry disconnected notification listeners, link reply notifications to feedback details and fix mouse button mapping sequences.
+- **Plugins:** separate stable and beta catalogs. Update the host before installing the Moonlight plugin for Host API 4.
+
+See [v1.0.42 release notes](scripts/v1.0.42-notes.md). Update both ends and reactivate the daemon.
+
 ## [1.0.41] - 2026-12-15
 
 - **Workspace:** introduce an independent multitasking desktop, slot-aware entry, mode-specific workspace snapshots, guarded restoration and preview management across the three desktop modes.
