@@ -284,7 +284,7 @@ private fun GridAxis(name: String, value: Int, other: Int, onChange: (Int) -> Un
 }
 
 @Composable
-internal fun PresetAction(
+private fun PresetAction(
     text: String, modifier: Modifier = Modifier, active: Boolean = false, enabled: Boolean = true, onClick: () -> Unit,
 ) {
     Box(modifier.heightIn(min = 44.dp).widthIn(min = 44.dp).clip(OpalShapes.compact)

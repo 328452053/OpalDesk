@@ -2,11 +2,16 @@ package io.github.lengsukq.opaldesk.compositor
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -28,7 +33,14 @@ internal fun MultitaskPresetPreviewPanel(
             stringResource(if (preview.isExample) R.string.multitask_preview_example else R.string.multitask_preview_adapted),
             fontSize = 12.sp, color = OpalPalette.TextSecondary,
         )
-        PresetAction(stringResource(R.string.multitask_preview_apply), Modifier.fillMaxWidth(), active = true, onClick = onApply)
+        val accent = OpalPalette.AccentBlue.copy(alpha = 1f)
+        val labelColor = if (accent.luminance() > .179f) Color.Black else Color.White
+        Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(OpalShapes.control).background(accent)
+            .clickable(role = Role.Button, onClick = onApply).padding(horizontal = 12.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center) {
+            OpalText(stringResource(R.string.multitask_preview_apply), color = labelColor,
+                fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        }
     }
 }
 
