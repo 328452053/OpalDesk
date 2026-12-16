@@ -1,3 +1,4 @@
+@import url('./cast-compact-toolbar.css');
 /* OpalCast Workspace — shared Web / Windows presentation layer.
    Existing DOM IDs and controller-owned hidden states are intentionally preserved. */
 :root, [data-theme="pure-frost"] {
@@ -15,8 +16,6 @@
 .workspace-setting-heading { font-size:14px; margin:10px 0 0; color:var(--text-primary); }
 @media(max-width:919px){.lobby-shell .workspace-tabs.three-tabs{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:420px){.lobby-shell .workspace-tabs.three-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.stage-toolbar:not(.workspace-controls-expanded) .workspace-secondary-control { display:none !important; }
-#tbMoreControlsBtn[aria-expanded="true"] { background:#34445f; border-color:#91aced; }
 .workspace-connection-feedback:has(> :not([hidden])) { display:flex; flex-direction:column; gap:8px; margin-bottom:12px; }
 .workspace-device-page .workspace-detail-actions > button { min-height:40px; }
 /* Workspace pages and constrained toolbars: hide controller-owned elements even if a layout sets display. */

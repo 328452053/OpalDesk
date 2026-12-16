@@ -264,7 +264,8 @@ export function bumpToolbarVisibility(app) {
     const qualityHidden = $('qualityPopover')?.hidden !== false;
     const appsHidden = $('appsPopover')?.hidden !== false;
     const hovered = typeof tb.matches === 'function' && tb.matches(':hover');
-    if (qualityHidden && appsHidden && !hovered && !tb.matches(':focus-within') && !app.toolbarDragging) {
+    const moreOpen = $('castMoreDialog')?.open === true;
+    if (qualityHidden && appsHidden && !moreOpen && !hovered && !tb.matches(':focus-within') && !app.toolbarDragging) {
       tb.classList.add('dimmed');
       if (app.desktop?.enabled) app.repositionToolbar?.();
     }

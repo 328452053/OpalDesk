@@ -337,19 +337,6 @@ function install() {
     }
     $('workspaceSettingsEmpty').hidden = !settingsSearch.value.trim() || matches > 0;
   });
-  const toolbar = $('stageToolbar'), more = $('tbMoreControlsBtn'), toolbarActions = toolbar?.querySelector('.tb-actions');
-  const secondary = ['tbPinBtn','tbStandalonePrefsGroup','tbBlackoutBtn','tbFilesBtn','tbDialerBtn','tbScreenshotBtn','tbRecordBtn','tbStatsBtn','tbMicBtn','tbCameraBtn'].map($).filter(Boolean);
-  for (const control of secondary) { control.classList.add('workspace-secondary-control'); toolbarActions?.append(control); }
-  const setMore = expanded => {
-    toolbar?.classList.toggle('workspace-controls-expanded', expanded);
-    more?.setAttribute('aria-expanded', String(expanded));
-    if (!expanded && secondary.some(control => control.contains(document.activeElement))) more?.focus();
-  };
-  more?.addEventListener('click', () => {
-    setMore(more.getAttribute('aria-expanded') !== 'true');
-    toolbarActions?.scrollIntoView({block:'nearest', inline:'nearest'});
-  });
-  new MutationObserver(() => { if (stage.hidden) setMore(false); }).observe(stage, {attributes:true,attributeFilter:['hidden']});
   const stats = $('workspaceStatsHud'), statsText = $('workspaceStatsText'), statsButton = $('tbStatsBtn');
   statsButton?.addEventListener('click', () => {
     stats.hidden = !stats.hidden;
