@@ -156,8 +156,9 @@ public struct FeedbackTrackingView: View {
                     }
                     .buttonStyle(.borderless)
                 }
-                Text(OpalL10n.format("feedback.reply_fmt", record.replyNote))
-                    .font(.caption)
+                Text(FeedbackReplyText.attributed(OpalL10n.format("feedback.reply_fmt", record.replyNote)))
+                    .font(.callout)
+                    .textSelection(.enabled)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -297,7 +298,7 @@ struct FeedbackReplyBanner: View {
             VStack(alignment: .leading, spacing: OpalSpacing.md) {
                 Text("#\(record.shortCode)").font(.headline.monospaced())
                 Text(record.summary).font(.callout)
-                Text(OpalL10n.format("feedback.reply_fmt", record.replyNote))
+                Text(FeedbackReplyText.attributed(OpalL10n.format("feedback.reply_fmt", record.replyNote)))
                     .textSelection(.enabled)
                     .padding(OpalSpacing.md)
                     .frame(maxWidth: .infinity, alignment: .leading)
