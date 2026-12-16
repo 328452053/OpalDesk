@@ -1,4 +1,5 @@
 import { t } from './i18n.js';
+import { renderFeedbackReply } from './feedback_reply_links.js';
 
 const HALF_HOUR = 30 * 60 * 1000;
 const CLOSED_WINDOW = 7 * 24 * 60 * 60 * 1000;
@@ -70,7 +71,7 @@ export class FeedbackReplyInbox {
     if (!dialog || dialog.open || !unread(record)) return;
     $('feedbackReplyTitle').textContent = '#' + record.shortCode;
     $('feedbackReplySummary').textContent = record.summary;
-    $('feedbackReplyNote').textContent = t('diag.devReplyPrefix', { note: record.replyNote });
+    renderFeedbackReply($('feedbackReplyNote'), record.replyNote, this.controller);
     dialog.showModal();
     try {
       this.controller.feedbackState.records = await this.controller.desktop.markFeedbackReplyRead(record);

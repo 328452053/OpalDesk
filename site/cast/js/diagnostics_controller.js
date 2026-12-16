@@ -18,6 +18,7 @@ import {
 } from './feedback_helpers.js';
 import { t } from './i18n.js';
 import { FeedbackReplyInbox } from './feedback_reply_inbox.js';
+import { renderFeedbackReply } from './feedback_reply_links.js';
 
 const STORAGE_REPORTER_NAME = 'opaldesk-feedback-reporter-v1';
 
@@ -379,7 +380,7 @@ export class OpalDiagnosticsController {
       if (rec.replyNote) {
         const reply = document.createElement('div');
         reply.className = 'fb-reply-callout';
-        reply.textContent = t('diag.devReplyPrefix', { note: rec.replyNote });
+        renderFeedbackReply(reply, rec.replyNote, this);
         card.appendChild(reply);
         this.inbox?.appendUnreadAction(card, rec);
       }

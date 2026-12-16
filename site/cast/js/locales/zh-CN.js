@@ -548,6 +548,7 @@ export default Object.freeze({
   'diag.reportedVersion': '上报版本 v{version}',
   'diag.unreadCount': '反馈有新回复（{count}）',
   'diag.unreadReply': '查看新回复',
+  'diag.replyLinkFail': '未能打开链接，请复制网址到浏览器。',
   'diag.devReplyPrefix': '开发者回复：{note}',
   'diag.modalTitle': '问题与需求反馈',
   'diag.modalQuotaRemaining': '今日剩余 {remaining}/{max} 次',
