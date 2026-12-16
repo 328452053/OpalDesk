@@ -196,7 +196,8 @@ class WorkspaceQuickPanel {
   renderRows(grid, op, rows) {
     grid.replaceChildren();
     for (const row of rows) {
-      const button = this.button(row.label, () => this.select(op, row), 'workspace-quick-action');
+      const button = this.button('', () => this.select(op, row), 'workspace-quick-action');
+      const label = element('span', row.label, 'workspace-quick-row-label');
       if (row.diagram?.length) {
         const ns = 'http://www.w3.org/2000/svg';
         const diagram = document.createElementNS(ns, 'svg');
@@ -219,7 +220,8 @@ class WorkspaceQuickPanel {
       }
       if (row.active) button.dataset.active = 'true';
       const detail = [row.detail, row.active && t('quick.active')].filter(Boolean).join(' · ');
-      if (detail) button.append(element('small', detail));
+      if (detail) label.append(element('small', detail));
+      button.append(label);
       grid.append(button);
     }
   }
