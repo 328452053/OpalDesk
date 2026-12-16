@@ -1,4 +1,5 @@
 import OpalDeskCore
+import CryptoKit
 import Foundation
 import Observation
 
@@ -173,8 +174,35 @@ public final class PreferencesStore {
         }
     }
 
+    public private(set) var reviewedLanguageData: Data?
+
+    public var reviewedLanguage: MacLanguagePacks.ReviewedMetadata? {
+        reviewedLanguageData.flatMap(MacLanguagePacks.inspectReviewed)
+    }
+
+    func installReviewedLanguage(_ bytes: Data) -> Bool {
+        guard let approved = MacLanguagePacks.inspectReviewed(bytes) else { return false }
+        let floorKey = "opaldesk.pref.languageVersion." + approved.id
+        let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        let previous = defaults.dictionary(forKey: floorKey)
+        let version = previous?["version"] as? Int ?? 0
+        guard approved.version > version || (approved.version == version && previous?["digest"] as? String == digest)
+        else { return false }
+        defaults.set(["version": approved.version, "digest": digest], forKey: floorKey)
+        defaults.set(bytes, forKey: "opaldesk.pref.reviewedLanguage")
+        reviewedLanguageData = bytes
+        applyLanguagePriorities()
+        return true
+    }
+
+    func removeReviewedLanguage() {
+        defaults.removeObject(forKey: "opaldesk.pref.reviewedLanguage")
+        reviewedLanguageData = nil
+        applyLanguagePriorities()
+    }
+
     private func applyLanguagePriorities() {
-        MacLanguagePacks.update(priorities: languagePriorities, traditionalChinese: traditionalChineseInstalled)
+        MacLanguagePacks.update(priorities: languagePriorities, traditionalChinese: traditionalChineseInstalled, reviewed: reviewedLanguageData)
         OpalL10n.currentPreference = MacLanguagePacks.displayLocale.map {
             $0.language.languageCode?.identifier == "zh" ? .zhHans : .en
         } ?? appLanguage
@@ -245,6 +273,7 @@ public final class PreferencesStore {
         self.languagePriorities = MacLanguagePacks.normalized(defaults.stringArray(forKey: "opaldesk.pref.languagePriorities")
             ?? (resolvedPref == .system ? [] : [resolvedPref.rawValue]))
         self.traditionalChineseInstalled = defaults.bool(forKey: "opaldesk.pref.traditionalChineseInstalled")
+        self.reviewedLanguageData = defaults.data(forKey: "opaldesk.pref.reviewedLanguage")
         self.applyLanguagePriorities()
     }
 }

@@ -1,9 +1,12 @@
 import OpalDeskCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 @MainActor
 struct LanguagePriorityControls: View {
     let preferences: PreferencesStore
+    @State private var importAvailable = false
+    @State private var rejected = false
 
     private var zh: Bool { preferences.resolvedLocale.language.languageCode?.identifier == "zh" }
     private func label(_ english: String, _ chinese: String) -> String { zh ? chinese : english }
@@ -17,6 +20,7 @@ struct LanguagePriorityControls: View {
                 ForEach(Array(preferences.languagePriorities.enumerated()), id: \.element) { offset, tag in
                     row(offset, tag)
                 }
+                Text(MacLanguagePacks.priorityCount(preferences.languagePriorities.count)).foregroundStyle(.secondary)
                 Button(OpalL10n.text("lang.system")) { preferences.languagePriorities = [] }
             }
             Menu(label("Add language", "添加语言")) {
@@ -25,6 +29,18 @@ struct LanguagePriorityControls: View {
                         preferences.languagePriorities = MacLanguagePacks.normalized(preferences.languagePriorities + [tag])
                     }
                     .disabled(preferences.languagePriorities.count >= 3 || preferences.languagePriorities.contains(tag))
+                }
+            }
+            if MacLanguagePacks.acceptsReviewedImports {
+                Button(label("Import reviewed language pack…", "导入已审核的语言包…")) { importAvailable = true }
+                if preferences.reviewedLanguage != nil {
+                    Button(label("Remove reviewed package", "移除已审核的语言包")) {
+                        preferences.removeReviewedLanguage()
+                    }
+                }
+                if rejected {
+                    Text(label("The file did not match a trusted release.", "文件未匹配受信任的发布版本。"))
+                        .foregroundStyle(.secondary)
                 }
             }
             if MacLanguagePacks.sampleAvailable {
@@ -36,10 +52,31 @@ struct LanguagePriorityControls: View {
             }
         }
         .buttonStyle(.bordered)
+        .fileImporter(isPresented: $importAvailable, allowedContentTypes: [.data]) { result in
+            guard case .success(let url) = result else { return }
+            rejected = !importReviewed(url)
+        }
     }
 
     private var available: [String] {
-        ["en", "zh-Hans"] + (preferences.traditionalChineseInstalled ? ["zh-Hant"] : [])
+        var choices = ["en", "zh-Hans"]
+        if preferences.traditionalChineseInstalled { choices.append("zh-Hant") }
+        if let imported = preferences.reviewedLanguage?.locale, !choices.contains(imported) {
+            choices.append(imported)
+        }
+        return choices
+    }
+
+    private func importReviewed(_ url: URL) -> Bool {
+        let owned = url.startAccessingSecurityScopedResource()
+        defer { if owned { url.stopAccessingSecurityScopedResource() } }
+        guard url.pathExtension.lowercased() == "opalpack",
+              let resource = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+              resource.isRegularFile == true, resource.isSymbolicLink != true,
+              let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? handle.close() }
+        guard let bytes = try? handle.read(upToCount: 524_289), bytes.count <= 524_288 else { return false }
+        return preferences.installReviewedLanguage(bytes)
     }
 
     private func title(_ tag: String) -> String {

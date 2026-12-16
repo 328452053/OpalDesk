@@ -14,6 +14,7 @@ pack = api["sample"]("zh-hant-mac", "language", "繁體中文", "macOS 內建試
         "mac.lang.title": "語言優先順序",
         "mac.lang.footer": "缺少的翻譯會依照語言順序回退。",
         "mac.lang.system": "跟隨系統",
+        "mac.lang.priority_count": {"arg": "count", "forms": {"other": "已選擇 {count} 種語言"}},
         "mac.settings.section.codec_fps": "影像與幀率",
     },
 }, ["mac"])
