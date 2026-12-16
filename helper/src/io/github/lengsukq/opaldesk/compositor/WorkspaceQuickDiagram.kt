@@ -9,9 +9,10 @@ import io.github.lengsukq.opaldesk.protocol.WindowRect
 import kotlin.math.roundToInt
 
 private const val MAX_DIAGRAM_TILES = 10
+private const val GROUP_SPACING_DP = 8
 
 internal fun workspaceQuickLayoutDiagram(snapshot: WorkspaceSnapshot, owner: WorkspaceBinding, density: Float,
-    topInsetDp: Float): List<List<Float>> {
+    topInsetDp: Float, stageArea: WindowRect? = null): List<List<Float>> {
     if (snapshot.mode == WorkspaceLaunchMode.MULTITASK) {
         val preset = MultitaskPreset.entries.firstOrNull { it.name == snapshot.preset } ?: MultitaskPreset.AUTO
         val layout = MultitaskLayoutPolicy.plan(owner.width, owner.height, density, topInsetDp,
@@ -19,13 +20,28 @@ internal fun workspaceQuickLayoutDiagram(snapshot: WorkspaceSnapshot, owner: Wor
             splitPermille = snapshot.splitPermille)
         return layout?.slots?.values.orEmpty().map { it.normalized(owner) }.checked()
     }
-    val members = snapshot.stage?.let { it.groups.firstOrNull { group -> group.id == it.activeGroupId }?.windows ?: it.groups.firstOrNull()?.windows } ?: snapshot.windows
-    return members.map { it.normalized() }.checked()
+    if (snapshot.mode != WorkspaceLaunchMode.STAGE) return snapshot.windows.map { it.normalized() }.checked()
+    val stage = snapshot.stage ?: return emptyList()
+    val area = stageArea ?: return emptyList()
+    val group = stage.groups.firstOrNull { it.id == stage.activeGroupId } ?: stage.groups.firstOrNull()
+    return group?.windows.orEmpty().map { StageSlotPolicy.frame(it, area).normalized(owner) }.checked()
 }
 
-internal fun workspaceQuickGroupDiagram(group: StageTaskGroup, scene: CompositorScene, owner: WorkspaceBinding) =
-    (scene.windows.filter { it.windowId in group.windows }.map { it.frame.normalized(owner) } +
-        group.deferred.map { it.normalized() }).checked()
+internal fun workspaceQuickGroupDiagram(
+    group: StageTaskGroup, scene: CompositorScene, owner: WorkspaceBinding, area: WindowRect?,
+    remembered: StageSavedLayout?, density: Float, active: Boolean,
+): List<List<Float>> {
+    if (area == null || area.isEmpty || !density.isFinite() || density <= 0) return emptyList()
+    val windows = scene.windows.filter { it.windowId in group.windows }
+    val visible = windows.filterNot { it.isMinimized || it.isHibernated }
+    val committed = active && visible.isNotEmpty() && visible.all(StageLaunchPolicy::owns)
+    val frames = if (committed) visible.map { it.frame }
+        else StageWorkspaceLayout.planRemembered(windows.map { it.windowId }.sorted(),
+            area, (GROUP_SPACING_DP * density).roundToInt(), remembered).values.toList()
+    // Saved Stage ratios belong to its usable area, not the whole receiver canvas.
+    return (frames + group.deferred.map { StageSlotPolicy.frame(it, area) })
+        .map { it.normalized(owner) }.checked()
+}
 
 private fun SavedLayoutWindow.normalized() = listOf(leftRatio, topRatio, rightRatio, bottomRatio)
 

@@ -120,6 +120,7 @@ internal class WorkspaceQuickEndpoint(
     private val ui: WorkspaceUiState,
     private val context: Context,
     private val launcher: MultitaskLauncher,
+    private val canvasDensity: () -> Float,
 ) {
     fun matches(access: WorkspaceQuickAccess?, session: RemoteWorkspaceQuickOrigin?): Boolean {
         if (access != null && access != this.access) return false
@@ -163,7 +164,7 @@ internal class WorkspaceQuickEndpoint(
 
     fun issue(boundary: WorkspaceQuickBoundary, remote: Boolean): WorkspaceQuickIssued =
         WorkspaceQuickCatalog.snapshot(ui, boundary, BridgeClient.sceneFlow.value, remote,
-            io.github.lengsukq.opaldesk.prefs.AppPrefs.getAppLaunchCounts(context), recents(boundary)) {
+            io.github.lengsukq.opaldesk.prefs.AppPrefs.getAppLaunchCounts(context), recents(boundary), canvasDensity()) {
             AppCatalogRepository.formatProfileBadge(context, it.profileType, it.userId)
         }
 
