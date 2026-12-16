@@ -118,7 +118,7 @@ struct CastDisplayToolbarControls: View {
 
     private func deviceBadge(_ name: String, maxWidth: CGFloat) -> some View {
         HStack(spacing: OpalSpacing.xxs) {
-            Image(systemName: model.isAuthenticated ? "iphone.gen3.radiowaves.left.and.right" : "iphone")
+            Image(systemName: model.isAuthenticated ? "iphone.radiowaves.left.and.right" : "iphone")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(model.isAuthenticated ? OpalFluidPalette.brandCyan : .secondary)
                 .accessibilityHidden(true)

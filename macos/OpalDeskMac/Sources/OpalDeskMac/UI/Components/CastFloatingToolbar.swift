@@ -12,6 +12,8 @@ enum CastToolbarLayout {
         let fixedControls: CGFloat = canCollapse ? 2 : 1
         return max(0, availableWidth - (controlSize + spacing) * fixedControls - insets * 2)
     }
+    static let gripDotSize: CGFloat = 2
+    static let gripDotGap: CGFloat = 2
     static let grabberLength: CGFloat = 50
     static let grabberTouchThickness: CGFloat = 28
     static let grabberBodyThickness: CGFloat = 18
@@ -91,14 +93,25 @@ struct CastFloatingToolbar<Controls: View>: View {
     }
 
     private func dragGrip(bounds: CGRect, element: CGSize) -> some View {
-        Image(systemName: "circle.grid.2x3.fill")
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(.white.opacity(0.74))
-            .frame(width: CastToolbarLayout.controlSize, height: CastToolbarLayout.grabberTouchThickness)
-            .contentShape(Rectangle())
-            .help(OpalL10n.text("display.toolbar_drag"))
-            .accessibilityLabel(OpalL10n.text("display.toolbar_drag"))
-            .gesture(positionDrag(in: bounds, element: element))
+        VStack(spacing: CastToolbarLayout.gripDotGap) {
+            ForEach(0..<3) { _ in
+                HStack(spacing: CastToolbarLayout.gripDotGap) {
+                    gripDot
+                    gripDot
+                }
+            }
+        }
+        .foregroundStyle(.white.opacity(0.86))
+        .frame(width: CastToolbarLayout.controlSize, height: CastToolbarLayout.grabberTouchThickness)
+        .contentShape(Rectangle())
+        .help(OpalL10n.text("display.toolbar_drag"))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(OpalL10n.text("display.toolbar_drag"))
+        .gesture(positionDrag(in: bounds, element: element))
+    }
+
+    private var gripDot: some View {
+        Circle().frame(width: CastToolbarLayout.gripDotSize, height: CastToolbarLayout.gripDotSize)
     }
 
     private func collapsedGlass(along edge: CastDockEdge?, highlight: Bool) -> some View {
