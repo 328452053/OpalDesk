@@ -440,12 +440,7 @@ private fun FeedbackRecordCard(
                     .border(0.7.dp, OpalPalette.AccentBlue.copy(alpha = 0.28f), RoundedCornerShape(10.dp))
                     .padding(horizontal = 10.dp, vertical = 7.dp),
             ) {
-                OpalText(
-                    text = stringResource(R.string.feedback_dev_reply, record.replyNote),
-                    fontSize = 11.5.sp,
-                    color = OpalPalette.TextPrimary,
-                    lineHeight = 16.sp,
-                )
+                DeveloperReplyText(record.replyNote)
             }
         }
 

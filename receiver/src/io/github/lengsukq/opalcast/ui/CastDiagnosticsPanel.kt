@@ -21,6 +21,7 @@ import io.github.lengsukq.opaldesk.diagnostics.FeedbackInbox
 import io.github.lengsukq.opaldesk.diagnostics.FeedbackRecord
 import io.github.lengsukq.opaldesk.diagnostics.FeedbackReplyDetailActivity
 import io.github.lengsukq.opaldesk.diagnostics.FeedbackKind
+import io.github.lengsukq.opaldesk.diagnostics.showDeveloperReply
 
 /** Receiver diagnostics use the same grouped console hierarchy as the host, without host-only engine metrics. */
 internal fun buildCastDiagnosticsPanel(activity: Activity, pal: OpalCastPalette): LinearLayout {
@@ -62,13 +63,15 @@ internal fun buildCastDiagnosticsPanel(activity: Activity, pal: OpalCastPalette)
     val history = card(tr("反馈追踪", "Feedback tracking"), tr("通过反馈码查询处理状态及开发者回复", "Check status and developer replies by feedback code"))
     val historyList = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     val code = input(tr("输入 8 位反馈码", "Enter 8-character feedback code"))
-    val status = label("")
+    val status = label("").apply { setLinkTextColor(pal.accent) }
     var localRecords = emptyList<FeedbackRecord>()
     fun lookup(value: String) {
         status.text = tr("查询中…", "Checking…")
         fun display(item: ReceiverFeedback.FeedbackStatus?) {
             if (activity.isDestroyed || activity.isFinishing) return
-            status.text = if (item == null) tr("未找到记录或查询失败", "Not found or unavailable") else {
+            if (item == null) {
+                status.text = tr("未找到记录或查询失败", "Not found or unavailable")
+            } else {
                 val state = when (item.status) {
                     "open" -> tr("排查中", "Investigating")
                     "fixed_pending_release" -> tr("已修复 · 待发布", "Fixed · awaiting release")
@@ -77,7 +80,8 @@ internal fun buildCastDiagnosticsPanel(activity: Activity, pal: OpalCastPalette)
                     "ignored" -> tr("已归档", "Archived")
                     else -> tr("状态未知", "Unknown status")
                 }
-                listOf("#$value", state, item.fixedVersion, item.reply).filter { it.isNotBlank() }.joinToString("\n")
+                val header = listOf("#$value", state, item.fixedVersion).filter { it.isNotBlank() }.joinToString("\n")
+                if (item.reply.isBlank()) status.text = header else status.showDeveloperReply(item.reply, "$header\n")
             }
         }
         val local = localRecords.firstOrNull { it.owned && it.shortCode.equals(value.removePrefix("#"), true) }

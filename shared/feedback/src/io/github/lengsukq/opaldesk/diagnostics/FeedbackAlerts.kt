@@ -20,7 +20,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 
 @Suppress("DEPRECATION")
-private fun Context.localized(zh: String, en: String) =
+internal fun Context.localized(zh: String, en: String) =
     if (resources.configuration.locale.language == "zh") zh else en
 
 /** Keep feedback content, logs and identifiers out of notification text and the lock screen. */
@@ -115,7 +115,11 @@ class FeedbackReplyDetailActivity : Activity() {
         line(record.summary, 16f)
         if (record.fixedVersion.isNotBlank()) line(localized("修复版本", "Fixed in") + " " + record.fixedVersion, 13f)
         line(localized("开发者回复", "Developer reply"), 13f)
-        line(record.replyNote, 16f)
+        content.addView(TextView(this).apply {
+            textSize = 16f
+            setPadding(0, 0, 0, spacing / 2)
+            showDeveloperReply(record.replyNote)
+        })
         content.addView(Button(this).apply {
             text = localized("完成", "Done")
             setOnClickListener { finish() }
