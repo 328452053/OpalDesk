@@ -1,7 +1,7 @@
 import { communityLanguageCoverage, getActiveLocale, getLanguagePriority, getTrustedNativeLanguage, setLanguagePriority, onLocaleChange } from './i18n.js';
-import { canonicalLanguage, PRIORITY_KEY } from './language_priority.js';
+import { canonicalLanguage } from './language_priority.js';
 import {
-  LANGUAGE_PACKS_KEY, availableLanguageSamples, reloadLanguagePacks, getInstalledLanguagePacks,
+  availableLanguageSamples, reloadLanguagePacks, getInstalledLanguagePacks,
   installSampleLanguage, manageInstalledLanguage, getLanguagePackStorageError, discardInvalidLanguagePacks,
   importLanguagePack, approvedLanguageImportConfigured,
 } from './language_pack_store.js';
@@ -172,11 +172,5 @@ export function mountLanguageCenter(legacySelect, applyNativeLanguage = () => {}
   }
 
   onLocaleChange(() => { trigger.textContent = copy().trigger; });
-  globalThis.addEventListener('storage', (event) => {
-    if (event.key === LANGUAGE_PACKS_KEY) void reloadLanguagePacks();
-    if (event.key === PRIORITY_KEY) {
-      try { setLanguagePriority(JSON.parse(event.newValue || '[]'), { persist: false }); }
-      catch { setLanguagePriority([], { persist: false }); }
-    }
-  });
+
 }

@@ -9,7 +9,8 @@
 import {
   PRIORITY_KEY, compatibleLanguageKeys, compatibleMessage, messageArguments, normalizeLanguagePriority, textDirection,
 } from './language_priority.js';
-import { getInstalledLanguagePacks, onLanguagePacksChange } from './language_pack_store.js';
+import { buildLanguageKeySchema } from './language_key_policy.js';
+import { getInstalledLanguagePacks, LANGUAGE_PACKS_KEY, onLanguagePacksChange, reloadLanguagePacks } from './language_pack_store.js';
 import { workspaceQuickLocales } from './locales/workspace_quick.js';
 import enDict from './locales/en.js';
 import zhCnDict from './locales/zh-CN.js';
@@ -19,10 +20,27 @@ export const LANG_EN = 'en';
 export const LANG_ZH_CN = 'zh-CN';
 export const STORAGE_LANGUAGE_PREF = 'opaldesk-cast-lang-v1';
 
+const nativeTray = {
+  en: {
+    'nativeTray.showMain': 'Show OpalCast Console',
+    'nativeTray.showToolbar': 'Show cast toolbar',
+    'nativeTray.openFiles': 'Phone Files',
+    'nativeTray.openStorage': 'Storage Analyzer',
+  },
+  'zh-CN': {
+    'nativeTray.showMain': '显示 OpalCast 控制台',
+    'nativeTray.showToolbar': '显示投屏工具栏',
+    'nativeTray.openFiles': '手机文件管理',
+    'nativeTray.openStorage': '存储空间分析',
+  },
+};
+
 export const LOCALE_DICTS = Object.freeze({
-  [LANG_EN]: Object.freeze({ ...enDict, ...workspaceQuickLocales.en }),
-  [LANG_ZH_CN]: Object.freeze({ ...zhCnDict, ...workspaceQuickLocales['zh-CN'] }),
+  [LANG_EN]: Object.freeze({ ...enDict, ...workspaceQuickLocales.en, ...nativeTray.en }),
+  [LANG_ZH_CN]: Object.freeze({ ...zhCnDict, ...workspaceQuickLocales['zh-CN'], ...nativeTray['zh-CN'] }),
 });
+
+export const COMMUNITY_LANGUAGE_SCHEMA = buildLanguageKeySchema(LOCALE_DICTS[LANG_EN]);
 
 const SMS_REJECT_TEMPLATES = Object.freeze({
   [LANG_EN]: Object.freeze([
@@ -41,23 +59,23 @@ const listeners = new Set();
 let cachedPref = null;
 let cachedLocale = null;
 let cachedPriority;
+let watchingResources = false;
 
-const SECURITY_PREFIX = /^(auth|permission|pair|pairing|trust|activation|update|security|confirm|deviceTrust|language)\./i;
-// Extensible descriptive surfaces only. Dialogs, connection trust, permissions,
-// external side effects and installed-resource actions remain built-in.
-const COMMUNITY_KEYS = new Set([
-  'lang.label', 'lang.aria', 'lang.followSystem', 'common.close', 'nav.overview2d', 'nav.stage3d',
-  'workspace.deviceLibrary', 'workspace.chooseDevice', 'workspace.toolsHeading', 'workspace.selectDevice',
-  'workspace.manualDevice', 'workspace.filesOffline', 'workspace.backgroundHint',
-  'workspace.selection', 'workspace.savedRoute', 'workspace.lostRoute', 'workspace.emptyApps',
-  'standalone.searchPlaceholder', 'standalone.historyTitle', 'standalone.sortRecent',
-]);
-const TRANSLATION_EXCLUSIONS = /(?:token|password|auth|trust|allow|perm|confirm|delete|erase|reset|reload|download|install|upload|dial|sms|notification|shutdown|login|disconnect|address|fingerprint|certificate|privacy|sensitive|close|remove|quit)/i;
-const DESCRIPTIVE_PREFIX = /^(about|hero|nav|lang|codec|quality|display|video|audio|stats|diagnostics|standalone|workspace)\./;
-
-function communityKey(key) {
-  return !SECURITY_PREFIX.test(key) && (COMMUNITY_KEYS.has(key) ||
-    (DESCRIPTIVE_PREFIX.test(key) && !TRANSLATION_EXCLUSIONS.test(key)));
+export function watchLanguageResources() {
+  if (watchingResources) return;
+  watchingResources = true;
+  void reloadLanguagePacks();
+  globalThis.addEventListener?.('languagechange', () => {
+    cachedLocale = null;
+    notifyLocaleChange();
+  });
+  globalThis.addEventListener?.('storage', (event) => {
+    if (event.key === LANGUAGE_PACKS_KEY) void reloadLanguagePacks();
+    if (event.key === PRIORITY_KEY) {
+      try { setLanguagePriority(JSON.parse(event.newValue || '[]'), { persist: false }); }
+      catch { setLanguagePriority([], { persist: false }); }
+    }
+  });
 }
 
 export function getLanguagePriority() {
@@ -121,7 +139,7 @@ function communityNamespace() {
 }
 export function communityLanguageCoverage(pack) {
   const english = LOCALE_DICTS[LANG_EN];
-  const keys = Object.keys(english).filter(communityKey);
+  const keys = Object.keys(COMMUNITY_LANGUAGE_SCHEMA);
   const dictionary = pack.content.messages;
   const available = keys.filter((key) => {
     const term = `${communityNamespace()}.${key}`;
@@ -134,7 +152,7 @@ export function communityLanguageCoverage(pack) {
   return { available, total: keys.length };
 }
 function translateCommunity(tag, key, params, original) {
-  if (!communityKey(key)) return null;
+  if (!Object.hasOwn(COMMUNITY_LANGUAGE_SCHEMA, key)) return null;
   const target = communityNamespace();
   const rows = getInstalledLanguagePacks().filter((row) => row.enabled);
   for (const compatible of compatibleLanguageKeys(tag)) {
@@ -143,7 +161,8 @@ function translateCommunity(tag, key, params, original) {
       const dictionary = pack.content.messages;
       const term = `${target}.${key}`;
       if (!Object.hasOwn(dictionary, term)) continue;
-      const translation = compatibleMessage(dictionary[term], original, params, compatible);
+      const translation = compatibleMessage(dictionary[term], original, params, compatible,
+        COMMUNITY_LANGUAGE_SCHEMA[key].arguments);
       if (translation !== null) {
         const safeParams = Object.fromEntries(Object.entries(params || {}).map(([name, value]) =>
           [name, typeof value === 'string' ? '\u2068' + value + '\u2069' : value]));
@@ -336,7 +355,7 @@ export function applyDocumentI18n(root = globalThis.document) {
     const key = el.getAttribute('data-i18n-aria');
     if (key) el.setAttribute('aria-label', t(key));
   }
-  for (const el of root.querySelectorAll('[data-i18n-content]')) {
+  for (const el of root.querySelectorAll('meta[name="description"][data-i18n-content]')) {
     const key = el.getAttribute('data-i18n-content');
     if (key) el.setAttribute('content', t(key));
   }

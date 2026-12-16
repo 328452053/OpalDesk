@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { trayPresentation, refreshNativeTrayLanguage } from '../js/native_tray_language.js';
 import { LANGUAGE_SAMPLES } from '../js/locales/resource_samples/language_samples.js';
 import { verifyLanguageEnvelope } from '../js/language_pack_verification.js';
 import { canonicalLanguage, compatibleLanguageKeys, compatibleMessage, normalizeLanguagePriority, textDirection } from '../js/language_priority.js';
 import {
-  getLanguagePriority, getDisplayLanguage, getTrustedNativeLanguage, setLanguagePriority, setLanguagePref, t, applyDocumentI18n,
+  COMMUNITY_LANGUAGE_SCHEMA, getLanguagePriority, getDisplayLanguage, getTrustedNativeLanguage, setLanguagePriority, setLanguagePref, t, applyDocumentI18n,
 } from '../js/i18n.js';
 import {
   installSampleLanguage, reloadLanguagePacks, manageInstalledLanguage, getInstalledLanguagePacks,
@@ -68,6 +69,27 @@ test('verified packs survive storage restore, and search each locale before the 
   assert.equal(t('workspace.manualDevice'), 'Connect by address'); // Third.
   assert.equal(t('workspace.selectDevice', {name: 'Pad'}), '開啟 \u2068Pad\u2069');
   assert.equal(t('tofu.approveBtn'), 'Trust & Connect');
+  assert.equal(t('diag.unreadCount', { count: 3 }), '有 3 則新回覆');
+  assert.equal(t('diag.unreadCount', { count: '3' }), 'New replies (3)');
+  assert.equal(t('fm.selectedCount', { count: 2 }), '已選取 2 項');
+  assert.equal(t('fm.storageFree', { free: '8 GB' }), '空き容量 \u20688 GB\u2069');
+  assert.equal(t('fm.deleteConfirmOne', { name: 'Photo' }), 'Delete "Photo"? This cannot be undone.');
+  assert.equal(t('quick.restoreHint'), 'This may open and rearrange apps on the cast desktop.');
+  assert.equal(t('unexpected.unknown'), 'unexpected.unknown');
+  assert.ok(Object.keys(COMMUNITY_LANGUAGE_SCHEMA).length > 500);
+  for (const key of ['tofu.approveBtn', 'fm.deleteConfirmOne', 'fm.nativeInstallConfirm', 'cast.usbForwardHint', 'quick.restoreHint']) {
+    assert.equal(Object.hasOwn(COMMUNITY_LANGUAGE_SCHEMA, key), false);
+  }
+  assert.deepEqual(COMMUNITY_LANGUAGE_SCHEMA['diag.unreadCount'].arguments, { count: 'number' });
+  assert.equal(trayPresentation().showMain, '顯示 OpalCast 主控台');
+  const commands = [];
+  const desktop = {enabled: true, invoke: async (name, args) => commands.push([name, args])};
+  await refreshNativeTrayLanguage(desktop);
+  await refreshNativeTrayLanguage(desktop);
+  assert.equal(commands.length, 1);
+  assert.equal(commands[0][0], 'update_client_prefs');
+  assert.deepEqual(Object.keys(commands[0][1].patch), ['trayPresentation']);
+  assert.deepEqual(Object.keys(commands[0][1].patch.trayPresentation), ['showMain', 'showCastToolbar', 'openFiles', 'openStorage']);
   assert.equal(t('workspace.deviceLibrary', null, 'zh-CN'), '设备');
   await reloadLanguagePacks();
   assert.equal(getInstalledLanguagePacks().length, 2);

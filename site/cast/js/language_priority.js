@@ -41,23 +41,26 @@ export function messageArguments(value) {
   return [...new Set(found)].sort();
 }
 
-export function compatibleMessage(value, original, params, locale) {
+export function compatibleMessage(value, original, params, locale, argumentTypes = null) {
   const expected = messageArguments(original);
   if (!expected) return null;
   let template = value;
-  let argumentTypes = [];
+  let pluralArgument;
   if (value && typeof value === 'object') {
     const number = params?.[value.arg];
     if (!expected.includes(value.arg) || typeof number !== 'number' || !Number.isFinite(number)) return null;
     template = value.forms[new Intl.PluralRules(locale).select(number)] || value.forms.other;
-    argumentTypes = [value.arg];
+    if (argumentTypes && argumentTypes[value.arg] !== 'number') return null;
+    pluralArgument = value.arg;
   }
   const actual = messageArguments(template);
   if (!actual || JSON.stringify(actual) !== JSON.stringify(expected)) return null;
   if (actual.some((key) => {
     const parameter = Object.hasOwn(params || {}, key) ? params[key] : undefined;
-    return typeof parameter !== 'string' && (typeof parameter !== 'number' || !Number.isFinite(parameter)) ||
-      (argumentTypes.includes(key) && typeof parameter !== 'number');
+    const kind = argumentTypes?.[key];
+    if (kind === 'number' || key === pluralArgument) return typeof parameter !== 'number' || !Number.isFinite(parameter);
+    if (kind === 'string') return typeof parameter !== 'string';
+    return typeof parameter !== 'string' && (typeof parameter !== 'number' || !Number.isFinite(parameter));
   })) return null;
   return template;
 }

@@ -1,3 +1,4 @@
+import { invalidateNativeTrayLanguage } from './native_tray_language.js';
 import { castInputPort } from './endpoint.js';
 import { buildTrustPageUrl } from './activation_client.js';
 import { getLanguagePref, setLanguagePref, setLanguagePriority, t } from './i18n.js';
@@ -32,13 +33,15 @@ export class CastAppEvents {
     if (langSel) {
       langSel.value = getLanguagePref();
       mountLanguageCenter(langSel, (language) => {
-        if (this.desktop.enabled) void this.desktop.updateClientPrefs({ language });
+        if (this.desktop.enabled) void this.desktop.updateClientPrefs({ language })
+          .then(() => { if (!this.isStandaloneSession) void invalidateNativeTrayLanguage(this.desktop); });
       });
       langSel.addEventListener('change', (e) => {
         setLanguagePref(e.target.value, { persist: true });
         try { setLanguagePriority(e.target.value === 'system' ? [] : [e.target.value]); }
         catch { /* Keep the legacy selector usable if browser storage is restricted. */ }
-        if (this.desktop.enabled) void this.desktop.updateClientPrefs({ language: getLanguagePref() });
+        if (this.desktop.enabled) void this.desktop.updateClientPrefs({ language: getLanguagePref() })
+          .then(() => { if (!this.isStandaloneSession) void invalidateNativeTrayLanguage(this.desktop); });
       });
     }
     $('themeToggleBtn').addEventListener('click', () => {

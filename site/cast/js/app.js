@@ -1,4 +1,4 @@
-import { reloadLanguagePacks } from './language_pack_store.js';
+import { refreshNativeTrayLanguage } from './native_tray_language.js';
 /**
  * OpalDesk Web Cast Receiver & LAN Activation Entry Orchestrator.
  * Wires WebCodecs video/audio, input/IME, companion hub, standalone windows,
@@ -51,6 +51,7 @@ import {
   applyDocumentI18n,
   getLanguagePref,
   onLocaleChange,
+  watchLanguageResources,
   setLanguagePref,
   STORAGE_LANGUAGE_PREF,
   t,
@@ -270,8 +271,11 @@ class OpalCastWebApp extends CastAppEvents {
     // so popout windows skip main-window background subsystems (BLE, registry, mDNS, Companion WS).
     this.parseInitialUrlRole();
     applyDocumentI18n();
-    onLocaleChange(() => this.refreshLocalizedUi());
-    void reloadLanguagePacks();
+    onLocaleChange(() => {
+      this.refreshLocalizedUi();
+      if (!this.isStandaloneSession) void refreshNativeTrayLanguage(this.desktop);
+    });
+    watchLanguageResources();
     window.addEventListener('storage', (ev) => {
       if (ev.key === STORAGE_LANGUAGE_PREF) setLanguagePref(ev.newValue || 'system', { persist: false });
     });
@@ -413,6 +417,7 @@ class OpalCastWebApp extends CastAppEvents {
       const info = await this.desktop.initialize({ skipDiscovery: this.isStandaloneSession });
       if (info?.clientId) this.clientId = info.clientId;
       if (info?.prefs?.language) setLanguagePref(info.prefs.language, { persist: true, notify: false });
+      if (!this.isStandaloneSession) void refreshNativeTrayLanguage(this.desktop);
       if (info?.micaApplied) document.body.classList.add('desktop-mica-ready');
       if ($('hideToTrayRow')) $('hideToTrayRow').hidden = false;
       if ($('hideToTrayCheck')) $('hideToTrayCheck').checked = info?.prefs?.hideToTrayOnClose !== false;
