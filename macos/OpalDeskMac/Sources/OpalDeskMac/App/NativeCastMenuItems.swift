@@ -280,7 +280,6 @@ struct NativeCastMenuItems {
     private func submenu(_ key: String, _ items: [NSMenuItem]) -> NSMenuItem {
         let title = OpalL10n.text(key)
         let menu = NSMenu(title: title)
-        menu.autoenablesItems = false
         menu.items = items
         let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         item.submenu = menu

@@ -74,12 +74,13 @@ struct NativeCastCommandsTests {
         _ = NSApplication.shared
         var clicks = 0
         let menu = NSMenu()
-        menu.autoenablesItems = false
         let enabled = NativeCastMenuAction.make("Back", icon: "chevron.backward", enabled: true, checked: false,
                                                 shortcut: "[", modifiers: [.command]) { clicks += 1 }
         let disabled = NativeCastMenuAction.make("No cast", icon: nil, enabled: false, checked: false,
                                                  shortcut: "+", modifiers: [.command]) { clicks += 100 }
         menu.items = [enabled, disabled]
+        menu.update()
+        #expect(enabled.isEnabled && !disabled.isEnabled)
         menu.performActionForItem(at: 0)
         #expect(clicks == 1)
         let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,

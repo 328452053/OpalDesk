@@ -13,7 +13,6 @@ final class NativeCastMenuController: NSObject, NSMenuDelegate {
         self.openWindow = openWindow
         super.init()
         let menu = NSMenu()
-        menu.autoenablesItems = false
         menu.delegate = self
         root.submenu = menu
     }
@@ -39,16 +38,20 @@ final class NativeCastMenuController: NSObject, NSMenuDelegate {
 }
 
 @MainActor
-final class NativeCastMenuAction: NSObject {
+final class NativeCastMenuAction: NSObject, NSMenuItemValidation {
+    private let enabled: Bool
     private let perform: () -> Void
 
-    init(perform: @escaping () -> Void) { self.perform = perform }
+    init(enabled: Bool, perform: @escaping () -> Void) {
+        self.enabled = enabled
+        self.perform = perform
+    }
 
     static func make(
         _ title: String, icon: String?, enabled: Bool, checked: Bool,
         shortcut: String, modifiers: NSEvent.ModifierFlags, perform: @escaping () -> Void
     ) -> NSMenuItem {
-        let handler = NativeCastMenuAction(perform: perform)
+        let handler = NativeCastMenuAction(enabled: enabled, perform: perform)
         let item = NSMenuItem(title: title, action: #selector(invoke(_:)), keyEquivalent: shortcut)
         item.representedObject = handler // NSMenuItem.target is weak.
         item.target = handler
@@ -59,7 +62,9 @@ final class NativeCastMenuAction: NSObject {
         return item
     }
 
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool { enabled }
+
     @objc private func invoke(_ item: NSMenuItem) {
-        if item.isEnabled { perform() }
+        if enabled && item.isEnabled { perform() }
     }
 }
