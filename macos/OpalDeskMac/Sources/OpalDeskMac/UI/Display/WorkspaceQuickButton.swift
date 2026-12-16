@@ -5,25 +5,37 @@ struct WorkspaceQuickButton: View {
     let state: WorkspaceQuickState
     let target: String
     let send: (WorkspaceQuickRequest) -> Bool
-    @State private var shown = false
+    private var shown: Binding<Bool> {
+        Binding(
+            get: { state.surface == .floatingToolbar },
+            set: { if !$0 { state.dismiss(from: .floatingToolbar) } }
+        )
+    }
+
+    var body: some View {
+        let isOpen = shown.wrappedValue
+        OpalGlassIconButton(systemName: "square.grid.2x2", tint: isOpen ? OpalFluidPalette.brandCyan : .white,
+                            isActive: isOpen, helpText: OpalL10n.text("quick.title")) {
+            state.present(from: .floatingToolbar, send: send)
+        }
+        .accessibilityIdentifier("cast.display.toolbar.workspace")
+        .popover(isPresented: shown, arrowEdge: .top) {
+            WorkspaceQuickPanel(state: state, target: target, send: send)
+        }
+        .onDisappear { state.dismiss(from: .floatingToolbar) }
+    }
+}
+
+struct WorkspaceQuickPanel: View {
+    let state: WorkspaceQuickState
+    let target: String
+    let send: (WorkspaceQuickRequest) -> Bool
+    var onClose: (() -> Void)? = nil
+
     @State private var search = ""
     @State private var layout: WorkspaceQuickSnapshot.Row?
 
     var body: some View {
-        OpalGlassIconButton(systemName: "square.grid.2x2", tint: shown ? OpalFluidPalette.brandCyan : .white,
-                            isActive: shown, helpText: OpalL10n.text("quick.title")) {
-            shown.toggle()
-            state.isPanelOpen = shown
-            if shown { state.request(.snapshot, send: send) }
-        }
-        .accessibilityIdentifier("cast.display.toolbar.workspace")
-        .popover(isPresented: $shown, arrowEdge: .top) { panel }
-        .onChange(of: shown) { _, opened in if !opened { state.dismiss(); layout = nil; search = "" } }
-        .onChange(of: state.available) { _, online in if !online { shown = false } }
-        .onDisappear { state.dismiss() }
-    }
-
-    private var panel: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
@@ -37,6 +49,12 @@ struct WorkspaceQuickButton: View {
                 }
                 .help(OpalL10n.text("quick.refresh"))
                 .disabled(state.waiting)
+                if let onClose {
+                    Button(action: onClose) { Image(systemName: "xmark") }
+                        .help(OpalL10n.text("common.close"))
+                        .accessibilityLabel(OpalL10n.text("common.close"))
+                        .keyboardShortcut(.cancelAction)
+                }
             }
             Divider()
             if let status = state.status {

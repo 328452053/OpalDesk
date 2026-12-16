@@ -8,6 +8,7 @@ public struct PopoutAppWindowView: View {
     private static let opacityStep: Double = 0.05
 
     @Bindable public var controller: PopoutAppController
+    private let preferences: PreferencesStore?
     public let onFilesDropped: ([URL]) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -21,13 +22,16 @@ public struct PopoutAppWindowView: View {
     @State private var isOpacityPopoverShown: Bool = false
     @State private var isDragOverCanvas: Bool = false
 
-    public init(controller: PopoutAppController, onFilesDropped: @escaping ([URL]) -> Void) {
+    public init(controller: PopoutAppController, preferences: PreferencesStore? = nil, onFilesDropped: @escaping ([URL]) -> Void) {
         self.controller = controller
+        self.preferences = preferences
         self.onFilesDropped = onFilesDropped
     }
 
+    private var showsFloatingControls: Bool { preferences?.showCastToolbar == true }
+
     private var shouldShowToolbar: Bool {
-        toolbar.isVisible(forceVisible: windowDock.isDraggingWindow
+        showsFloatingControls && toolbar.isVisible(forceVisible: windowDock.isDraggingWindow
             || (!controller.isAuthenticated && !controller.isMigratingConnection)) && !windowDock.isPreview
     }
 
@@ -63,7 +67,7 @@ public struct PopoutAppWindowView: View {
                 ),
                 callbacks: controller.streamBridge.makeCanvasCallbacks(
                     isAuthenticated: { controller.isAuthenticated },
-                    toolbar: toolbar,
+                    toolbar: showsFloatingControls ? toolbar : nil,
                     onFilesDropped: { urls in
                         if !windowDock.isPreview { onFilesDropped(urls) }
                     },
@@ -78,7 +82,7 @@ public struct PopoutAppWindowView: View {
                     },
                     onTogglePin: {
                         controller.togglePinnedOnTop()
-                        toolbar.revealTemporarily(hideAfter: 1.4)
+                        if showsFloatingControls { toolbar.revealTemporarily(hideAfter: 1.4) }
                     }
                 )
             )
@@ -114,7 +118,15 @@ public struct PopoutAppWindowView: View {
         .animation(OpalMotion.animation(OpalMotion.quick, reduceMotion: reduceMotion), value: shouldShowToolbar)
         .animation(OpalMotion.animation(OpalMotion.smooth, reduceMotion: reduceMotion), value: controller.toastNotice)
         .onChange(of: isOpacityPopoverShown) { _, shown in toolbar.setLockedOpen(shown) }
-        .onAppear { toolbar.onAppear() }
+        .onAppear { if showsFloatingControls { toolbar.onAppear() } }
+        .onChange(of: showsFloatingControls) { _, shown in
+            applyChromeIfNotDocked()
+            if shown { toolbar.onAppear() }
+            else { isOpacityPopoverShown = false; toolbar.onDisappear() }
+        }
+        .onChange(of: windowDock.isPreview) { _, preview in
+            if !preview { applyChromeIfNotDocked() }
+        }
         .onDisappear {
             toolbar.onDisappear()
             windowDock.cancelDrag()
@@ -138,13 +150,15 @@ public struct PopoutAppWindowView: View {
                 isCompact: true
             )
         }
-        CastFloatingToolbar(
-            controller: toolbar,
-            isExpanded: shouldShowToolbar,
-            topPadding: OpalSpacing.xs,
-            canCollapse: controller.isAuthenticated || controller.isMigratingConnection
-        ) { _ in
-            hoverControlBar
+        if showsFloatingControls {
+            CastFloatingToolbar(
+                controller: toolbar,
+                isExpanded: shouldShowToolbar,
+                topPadding: OpalSpacing.xs,
+                canCollapse: controller.isAuthenticated || controller.isMigratingConnection
+            ) { _ in
+                hoverControlBar
+            }
         }
         if controller.isRecording && !shouldShowToolbar {
             VStack {
@@ -167,6 +181,11 @@ public struct PopoutAppWindowView: View {
             }
         }
         if let edge = windowDock.candidateEdge { CastEdgeCandidateHint(edge: edge) }
+    }
+
+    private func applyChromeIfNotDocked() {
+        guard !windowDock.isPreview, let window = controller.hostWindow else { return }
+        PopoutCastWindowChrome.apply(to: window, floating: showsFloatingControls)
     }
 
     // MARK: - Collapsed Recording Indicator
@@ -353,66 +372,7 @@ public struct PopoutAppWindowView: View {
 
     private var aspectPresetMenu: some View {
         Menu {
-            Section(OpalL10n.text("popout.menu.aspect_section")) {
-                ForEach(PopoutAspectPreset.allCases) { preset in
-                    Button { controller.applyAspectPreset(preset) } label: {
-                        HStack {
-                            Label(preset.title, systemImage: preset.systemImage)
-                            if controller.activePreset == preset { Image(systemName: "checkmark") }
-                        }
-                    }
-                }
-            }
-
-            Divider()
-
-            Menu(OpalL10n.text("popout.menu.custom_dpi")) {
-                Button {
-                    controller.setCustomDpi(nil)
-                } label: {
-                    HStack {
-                        Text(OpalL10n.text("common.auto"))
-                        if controller.customDpi == nil { Image(systemName: "checkmark") }
-                    }
-                }
-
-                Divider()
-
-                ForEach(PopoutAppController.customDpiOptions, id: \.self) { dpi in
-                    Button {
-                        controller.setCustomDpi(dpi)
-                    } label: {
-                        HStack {
-                            Text("\(dpi) DPI")
-                            if controller.customDpi == dpi { Image(systemName: "checkmark") }
-                        }
-                    }
-                }
-            }
-
-            Button {
-                controller.setCompatibilityResolution(!controller.isCompatibilityResolution)
-            } label: {
-                HStack {
-                    Text(OpalL10n.text("popout.menu.compat_res"))
-                    if controller.isCompatibilityResolution { Image(systemName: "checkmark") }
-                }
-            }
-
-            Divider()
-
-            Button {
-                controller.toggleFavorite()
-            } label: {
-                Label(
-                    controller.isFavorite ? OpalL10n.text("popout.menu.pinned_fav") : OpalL10n.text("popout.menu.pin_fav"),
-                    systemImage: controller.isFavorite ? "star.fill" : "star"
-                )
-            }
-
-            Divider()
-            Button(OpalL10n.text("popout.menu.reload_window"), systemImage: "arrow.clockwise") { controller.retryStart() }
-            Button(OpalL10n.text("popout.menu.refresh_idr"), systemImage: "arrow.triangle.2.circlepath") { controller.requestIDR() }
+            PopoutAppearanceMenuItems(controller: controller)
         } label: {
             HStack(spacing: 3) {
                 Image(systemName: controller.activePreset?.systemImage ?? "aspectratio")

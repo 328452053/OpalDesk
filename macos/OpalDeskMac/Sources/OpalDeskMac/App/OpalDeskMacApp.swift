@@ -67,16 +67,17 @@ final class OpalDeskAppDelegate: NSObject, NSApplicationDelegate {
 struct OpalDeskMacApp: App {
     @NSApplicationDelegateAdaptor(OpalDeskAppDelegate.self) private var appDelegate
     @State private var model = AppModel()
+    @State private var castMenuFocus = CastMenuFocus()
 
     var body: some Scene {
         let resolvedLocale = model.preferences.resolvedLocale
-        WindowGroup("OpalCast", id: WindowID.main) {
+        Window("OpalCast", id: WindowID.main) {
             MainWindowRootView(model: model, appDelegate: appDelegate)
                 .environment(\.locale, resolvedLocale)
         }
         .defaultSize(width: 1180, height: 740)
         .commands {
-            OpalDeskCommands(model: model)
+            NativeCastCommands(model: model, focus: castMenuFocus)
         }
 
         Window(OpalL10n.text("hub.dashboard.title"), id: WindowID.deviceDashboard) {
@@ -327,167 +328,5 @@ private struct MenuBarHostView: View {
             .onAppear {
                 wireSharedAppIntegration(model: model, appDelegate: appDelegate, openWindow: openWindow)
             }
-    }
-}
-
-// MARK: - Application Commands Menu
-
-private struct OpalDeskCommands: Commands {
-    @Bindable var model: AppModel
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some Commands {
-        let _ = model.preferences.appLanguage
-        let _ = model.popoutManager.focusedControllerId
-        let activePopout = model.popoutManager.activeKeyController
-        let activeIsAuthenticated = activePopout?.isAuthenticated ?? model.isAuthenticated
-        let activeHasFrame = (activePopout?.videoMetrics.totalFramesDecoded ?? model.videoMetrics.totalFramesDecoded) > 0
-        let activeIsRecording = activePopout?.isRecording ?? model.isMainWindowRecording
-        let activeRecordingDuration = activePopout?.formattedRecordingDuration ?? model.formattedRecordingDuration
-        let activeIsAudioMuted = activePopout?.isAudioMuted ?? model.isAudioMuted
-
-        CommandMenu(OpalL10n.text("menu.cast_controls")) {
-            Toggle(OpalL10n.text("cast.edge.toolbar_visibility"), isOn: Binding(
-                get: { model.preferences.showCastToolbar },
-                set: { model.preferences.showCastToolbar = $0 }
-            ))
-            .keyboardShortcut("u", modifiers: [.command, .option, .shift])
-            Button(OpalL10n.text("display.exit_fullscreen")) { model.exitAndroidAppFullscreen() }
-                .disabled(!model.isAuthenticated || model.displayMode != .dex || model.deviceState.fullscreenWindowTitle.isEmpty)
-            Divider()
-            Button(OpalL10n.text("menu.back")) {
-                if let popout = model.popoutManager.activeKeyController {
-                    popout.sendAndroidBack()
-                } else {
-                    model.sendAndroidBack()
-                }
-            }
-            .keyboardShortcut("[", modifiers: [.command])
-            .disabled(!activeIsAuthenticated)
-
-            Button(OpalL10n.text("menu.home")) { model.sendAndroidHome() }
-                .keyboardShortcut("h", modifiers: [.command, .shift])
-                .disabled(!model.isAuthenticated)
-
-            Button(OpalL10n.text("menu.recents")) { model.sendAndroidRecents() }
-                .disabled(!model.isAuthenticated)
-
-            Divider()
-
-            Button(OpalL10n.text("menu.screenshot")) {
-                if let popout = model.popoutManager.activeKeyController {
-                    popout.captureScreenshot()
-                } else {
-                    model.captureMainWindowScreenshot()
-                }
-            }
-            .keyboardShortcut("s", modifiers: [.command, .shift])
-            .disabled(!activeIsAuthenticated || !activeHasFrame)
-
-            Button(activeIsRecording ? OpalL10n.format("menu.stop_recording_fmt", activeRecordingDuration) : OpalL10n.text("menu.start_recording")) {
-                if let popout = model.popoutManager.activeKeyController {
-                    popout.toggleRecording()
-                } else {
-                    model.toggleMainWindowRecording()
-                }
-            }
-            .keyboardShortcut("v", modifiers: [.command, .shift])
-            .disabled(!activeIsAuthenticated || (!activeIsRecording && !activeHasFrame))
-
-            Divider()
-
-            Button(OpalL10n.text("hub.dashboard.title")) {
-                openWindow(id: WindowID.deviceDashboard)
-                NSApp.activate(ignoringOtherApps: true)
-            }
-
-            Button(OpalL10n.text("menu.phone_files_ellipsis")) {
-                openWindow(id: WindowID.fileBrowser)
-                NSApp.activate(ignoringOtherApps: true)
-            }
-            .keyboardShortcut("f", modifiers: [.command, .shift])
-
-            Button(model.finderMountState.isMounted ? OpalL10n.text("menu.open_finder_disk") : OpalL10n.text("menu.mount_finder")) {
-                if model.finderMountState.isMounted {
-                    model.openMountedFinderVolume()
-                } else {
-                    model.toggleFinderMount()
-                }
-            }
-            .keyboardShortcut("f", modifiers: [.command, .option])
-            .disabled(!model.isAnyChannelConnected)
-
-            Button(OpalL10n.text("menu.install_apk_ellipsis")) {
-                model.presentApkFileChooser(targetWindow: .main)
-            }
-            .keyboardShortcut("i", modifiers: [.command, .shift])
-
-            Button(OpalL10n.text("menu.shortcuts_ellipsis")) { model.openShortcutManager() }
-
-            Divider()
-
-            Button(OpalL10n.text("menu.reload_dpi")) {
-                if let popout = model.popoutManager.activeKeyController {
-                    popout.reloadAppDPI()
-                } else {
-                    model.reloadCurrentAppDPI()
-                }
-            }
-            .disabled(activePopout != nil ? !activeIsAuthenticated : (!model.isAuthenticated || model.deviceState.topAppPackage.isEmpty))
-
-            Divider()
-
-            Button(model.isBlackoutActive ? OpalL10n.text("menu.screen_on") : OpalL10n.text("menu.screen_off")) { model.toggleBlackout() }
-                .keyboardShortcut("b", modifiers: [.command, .shift])
-                .disabled(!model.isAuthenticated)
-
-            Button(model.isWindowFullscreen ? OpalL10n.text("menu.exit_fullscreen") : OpalL10n.text("menu.enter_fullscreen")) {
-                model.toggleMainWindowFullscreen()
-            }
-            .keyboardShortcut("f", modifiers: [.command, .control])
-            .disabled(!model.isShowingDisplayCanvas)
-
-            Button(activeIsAudioMuted ? OpalL10n.text("menu.unmute") : OpalL10n.text("menu.mute")) {
-                if let popout = model.popoutManager.activeKeyController {
-                    popout.toggleAudioMute()
-                } else {
-                    model.toggleAudio()
-                }
-            }
-            .keyboardShortcut("m", modifiers: [.command, .shift])
-            .disabled(!activeIsAuthenticated)
-
-            Button(OpalL10n.text("menu.toggle_mode")) { model.toggleDisplayMode() }
-                .keyboardShortcut("d", modifiers: [.command, .shift])
-                .disabled(!model.isAuthenticated)
-
-            Button(OpalL10n.text("menu.rotate_cw")) { model.rotateClockwise() }
-                .keyboardShortcut("r", modifiers: [.command, .shift])
-                .disabled(!model.isAuthenticated)
-
-            Button(OpalL10n.text("menu.request_idr")) {
-                if let popout = model.popoutManager.activeKeyController {
-                    popout.requestIDR()
-                } else {
-                    model.requestIDR()
-                }
-            }
-            .disabled(!activeIsAuthenticated)
-
-            Divider()
-
-            Button(OpalL10n.text("menu.disconnect_home")) {
-                if let popout = model.popoutManager.activeKeyController {
-                    popout.close(sendDisconnect: true)
-                } else {
-                    model.forceDisconnectAndReturnHome()
-                }
-            }
-            .keyboardShortcut("w", modifiers: [.command, .shift])
-            .disabled(activePopout == nil && model.activeConnection == nil && !model.isConnectingFlow)
-
-            Button(OpalL10n.text("menu.quit_opaldesk")) { model.forceTerminateApp() }
-                .keyboardShortcut("q", modifiers: [.command, .option])
-        }
     }
 }

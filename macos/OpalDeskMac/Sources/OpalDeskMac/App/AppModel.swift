@@ -224,7 +224,7 @@ public final class AppModel {
             callBridge: telephonyBridge
         )
         let recorder = WindowScreenRecorder()
-        let popoutMgr = PopoutWindowManager()
+        let popoutMgr = PopoutWindowManager(preferences: prefs)
         let popoutStore = PopoutHistoryStore()
         let popoutPrefsStore = PopoutAppPreferencesStore()
         let catalogFetcher = RemoteAppCatalogFetcher()

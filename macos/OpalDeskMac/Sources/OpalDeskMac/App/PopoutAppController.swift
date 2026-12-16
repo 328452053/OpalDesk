@@ -100,7 +100,7 @@ public final class PopoutAppController: Identifiable {
     public var sessionState: OpalCastSessionState = .idle
     public var isAuthenticated: Bool = false
     private(set) var authenticatedFingerprint: String?
-    @ObservationIgnored private var connectionGeneration: UInt64 = 0
+    @ObservationIgnored private(set) var connectionGeneration: UInt64 = 0
     public var isWaitingForApproval: Bool = false
     public var isMigratingConnection: Bool = false
     public var isAudioMuted: Bool

@@ -26,8 +26,16 @@ extension AppModel {
         showToast(OpalL10n.format("app.controls.reloading_dpi_fmt", name))
     }
 
+    var canUseWorkspaceQuick: Bool {
+        isAuthenticated && displayMode == .dex && workspaceQuick.available
+    }
+
+    var canExitRemoteFullscreen: Bool {
+        isAuthenticated && displayMode == .dex && !deviceState.fullscreenWindowTitle.isEmpty
+    }
+
     func sendWorkspaceQuick(_ request: WorkspaceQuickRequest) -> Bool {
-        guard isAuthenticated, displayMode == .dex, workspaceQuick.available else { return false }
+        guard canUseWorkspaceQuick else { return false }
         return streamBridge.sendWorkspaceQuick(request)
     }
 
@@ -80,6 +88,12 @@ extension AppModel {
     public func toggleMainWindowFullscreen() {
         mainCastEdgeDock.restore(reduceMotion: true)
         guard let window = resolvedMainDisplayWindow() else { return }
+        window.toggleFullScreen(nil)
+    }
+
+    func exitMainWindowFullscreen() {
+        guard !isFullscreenTransitioning, let window = mainDisplayWindow,
+              window.styleMask.contains(.fullScreen) else { return }
         window.toggleFullScreen(nil)
     }
 
@@ -274,7 +288,7 @@ extension AppModel {
     public func rotateClockwise() { streamBridge.sendSystemAction(.rotateCW, isAuthenticated: isAuthenticated) }
     public func sendAndroidHome() { streamBridge.sendSystemAction(.home, isAuthenticated: isAuthenticated) }
     public func exitAndroidAppFullscreen() {
-        guard displayMode == .dex, !deviceState.fullscreenWindowTitle.isEmpty else { return }
+        guard canExitRemoteFullscreen else { return }
         streamBridge.sendSystemAction(.home, arg: 1, isAuthenticated: isAuthenticated)
     }
     public func sendAndroidBack() { streamBridge.sendSystemAction(.back, isAuthenticated: isAuthenticated) }

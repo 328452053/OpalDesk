@@ -95,7 +95,7 @@ public final class PreferencesStore {
         didSet { defaults.set(usbTetherDiscoveryEnabled, forKey: Key.usbTetherDiscoveryEnabled) }
     }
 
-    /// Hides the macOS cursor over the cast canvas when the remote Android host renders its own pointer.
+    /// Retains the optional floating controls. Missing preferences use the native Cast menu.
     public var showCastToolbar: Bool {
         didSet { defaults.set(showCastToolbar, forKey: Key.showCastToolbar) }
     }
@@ -203,7 +203,7 @@ public final class PreferencesStore {
         self.inputBackend = OpalCastInputBackend(rawValue: backendRaw) ?? .auto
 
         self.usbTetherDiscoveryEnabled = defaults.object(forKey: Key.usbTetherDiscoveryEnabled) as? Bool ?? false
-        self.showCastToolbar = defaults.object(forKey: Key.showCastToolbar) as? Bool ?? true
+        self.showCastToolbar = defaults.object(forKey: Key.showCastToolbar) as? Bool ?? false
         self.hideLocalCursor = defaults.object(forKey: Key.hideLocalCursor) as? Bool ?? false
         self.companionAutoConnectEnabled = defaults.object(forKey: Key.companionAutoConnectEnabled) as? Bool ?? true
         self.notificationsSyncEnabled = defaults.object(forKey: Key.notificationsSyncEnabled) as? Bool ?? true

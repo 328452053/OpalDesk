@@ -56,8 +56,11 @@ private struct WorkspaceQuickEnvelope: Decodable {
 @MainActor
 @Observable
 final class WorkspaceQuickState {
+    enum Surface { case floatingToolbar, castMenu }
+
     private(set) var available = false
-    var isPanelOpen = false
+    private(set) var surface: Surface?
+    var isPanelOpen: Bool { surface != nil }
     private(set) var snapshot: WorkspaceQuickSnapshot?
     private(set) var waiting = false
     private(set) var status: String?
@@ -97,8 +100,15 @@ final class WorkspaceQuickState {
         }
     }
 
-    func dismiss() {
-        isPanelOpen = false
+    func present(from surface: Surface, send: (WorkspaceQuickRequest) -> Bool) {
+        guard available, self.surface == nil else { return }
+        self.surface = surface
+        request(.snapshot, send: send)
+    }
+
+    func dismiss(from surface: Surface? = nil) {
+        if let surface, surface != self.surface { return }
+        self.surface = nil
         clearPending()
         snapshot = nil
         status = nil

@@ -74,7 +74,10 @@ public struct DisplayWindowView: View {
             .animation(OpalMotion.animation(OpalMotion.smooth, reduceMotion: reduceMotion), value: model.injectStatus)
             .animation(OpalMotion.animation(OpalMotion.quick, reduceMotion: reduceMotion), value: shouldShowToolbar)
             .animation(OpalMotion.animation(OpalMotion.quick, reduceMotion: reduceMotion), value: model.isWindowFullscreen)
-            .onAppear { toolbar.onAppear() }
+            .onAppear { if model.preferences.showCastToolbar { toolbar.onAppear() } }
+            .onChange(of: model.preferences.showCastToolbar) { _, shown in
+                if shown { toolbar.onAppear() } else { toolbar.onDisappear() }
+            }
             .onDisappear {
                 toolbar.onDisappear()
                 windowDock.restore(reduceMotion: true)
@@ -90,6 +93,14 @@ public struct DisplayWindowView: View {
                 if !wasAuthenticated && isAuthenticated {
                     toolbar.revealTemporarily(hideAfter: ToolbarLayout.initialRevealSeconds)
                 }
+            }
+            .sheet(isPresented: menuWorkspacePresented) {
+                WorkspaceQuickPanel(
+                    state: model.workspaceQuick,
+                    target: model.activeConnection?.deviceName ?? model.deviceState.deviceName,
+                    send: model.sendWorkspaceQuick,
+                    onClose: { model.workspaceQuick.dismiss(from: .castMenu) }
+                )
             }
             .sheet(item: $model.remoteAppPickerContext) { ctx in
                 RemoteAppPickerSheet(model: model, context: ctx) {
@@ -120,6 +131,13 @@ public struct DisplayWindowView: View {
             } message: {
                 Text(OpalL10n.text("hub.popout_open_message"))
             }
+    }
+
+    private var menuWorkspacePresented: Binding<Bool> {
+        Binding(
+            get: { model.workspaceQuick.surface == .castMenu },
+            set: { if !$0 { model.workspaceQuick.dismiss(from: .castMenu) } }
+        )
     }
 
     // MARK: - Canvas Stage
@@ -200,10 +218,9 @@ public struct DisplayWindowView: View {
 
     @ViewBuilder
     private var canvasOverlays: some View {
-        if model.preferences.showCastToolbar {
-            topHoverControlBar
-        } else if model.isAuthenticated && !isModalOverlayPresented {
-            hiddenToolbarFullscreenExits
+        if model.preferences.showCastToolbar { topHoverControlBar }
+        if !shouldShowToolbar && !isModalOverlayPresented && !model.workspaceQuick.isPanelOpen {
+            fullscreenExitControls
         }
 
         if model.isMainWindowRecording || model.isMicEnabled || model.isCameraEnabled {
@@ -238,30 +255,16 @@ public struct DisplayWindowView: View {
         if let edge = windowDock.candidateEdge { CastEdgeCandidateHint(edge: edge) }
     }
 
-    private var hiddenToolbarFullscreenExits: some View {
-        HStack(spacing: OpalSpacing.xs) {
-            if model.displayMode == .dex && !model.deviceState.fullscreenWindowTitle.isEmpty {
-                floatingTextPillButton(
-                    title: OpalL10n.text("display.exit_fullscreen"),
-                    systemImage: "pip.exit",
-                    isActive: true,
-                    tint: .cyan,
-                    help: OpalL10n.format("display.exit_fullscreen_help_fmt", model.deviceState.fullscreenWindowTitle)
-                ) { model.exitAndroidAppFullscreen() }
-            }
-            if model.isWindowFullscreen {
-                floatingTextPillButton(
-                    title: OpalL10n.text("cast.edge.exit_local_fullscreen"),
-                    systemImage: "arrow.down.right.and.arrow.up.left",
-                    isActive: true,
-                    tint: .cyan,
-                    help: OpalL10n.text("display.window_exit_fullscreen_help")
-                ) { model.toggleMainWindowFullscreen() }
-            }
-        }
-        .padding(.top, model.isWindowFullscreen ? ToolbarLayout.fullscreenTopPadding : ToolbarLayout.windowedTopPadding)
-        .padding(.trailing, OpalSpacing.md)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+    private var fullscreenExitControls: some View {
+        CastFullscreenExitControls(
+            exits: CastFullscreenExits(
+                local: model.isWindowFullscreen,
+                remote: model.canExitRemoteFullscreen
+            ),
+            topPadding: model.isWindowFullscreen ? ToolbarLayout.fullscreenTopPadding : ToolbarLayout.windowedTopPadding,
+            exitLocal: model.exitMainWindowFullscreen,
+            exitRemote: model.exitAndroidAppFullscreen
+        )
     }
 
     // MARK: - Liquid Glass Floating Top Control Bar
@@ -310,35 +313,6 @@ public struct DisplayWindowView: View {
             action: action
         )
         .opalFloatingGlassCapsule()
-    }
-
-    private func floatingTextPillButton(
-        title: String,
-        systemImage: String?,
-        isActive: Bool,
-        tint: Color,
-        help: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                if let systemImage {
-                    Image(systemName: systemImage)
-                        .font(.system(size: 11, weight: .medium))
-                }
-                Text(title)
-                    .font(.system(size: 11, weight: .medium))
-            }
-            .padding(.horizontal, 9)
-            .frame(height: OpalControlSize.iconButtonCompact)
-            .background(
-                (isActive ? tint.opacity(0.24) : Color.white.opacity(0.10)),
-                in: Capsule()
-            )
-            .foregroundStyle(isActive ? tint : .white.opacity(0.92))
-        }
-        .buttonStyle(.plain)
-        .help(help)
     }
 
     private var recordingStatusPill: some View {

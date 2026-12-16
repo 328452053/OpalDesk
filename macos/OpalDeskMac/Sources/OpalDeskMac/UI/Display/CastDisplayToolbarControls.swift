@@ -32,14 +32,6 @@ struct CastDisplayToolbarControls: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var canUseWorkspace: Bool {
-        model.isAuthenticated && model.displayMode == .dex && model.workspaceQuick.available
-    }
-
-    private var canExitRemoteFullscreen: Bool {
-        model.isAuthenticated && model.displayMode == .dex && !model.deviceState.fullscreenWindowTitle.isEmpty
-    }
-
     private var hasFrame: Bool { model.videoMetrics.totalFramesDecoded > 0 }
     private var isFullscreen: Bool { model.isWindowFullscreen }
 
@@ -47,20 +39,20 @@ struct CastDisplayToolbarControls: View {
         let fit = CastDisplayToolbarFit(
             availableWidth: maxWidth,
             authenticated: model.isAuthenticated,
-            hasWorkspace: canUseWorkspace,
-            hasRemoteFullscreen: canExitRemoteFullscreen
+            hasWorkspace: model.canUseWorkspaceQuick,
+            hasRemoteFullscreen: model.canExitRemoteFullscreen
         )
         HStack(spacing: CastToolbarLayout.spacing) {
             if let connection = model.activeConnection, fit.deviceWidth > 0 {
                 deviceIdentity(connection.deviceName, maxWidth: fit.deviceWidth)
             }
             if fit.showsBack { backButton }
-            if canUseWorkspace {
+            if model.canUseWorkspaceQuick {
                 WorkspaceQuickButton(state: model.workspaceQuick, target: model.deviceState.deviceName) {
                     model.sendWorkspaceQuick($0)
                 }
             }
-            if canExitRemoteFullscreen {
+            if model.canExitRemoteFullscreen {
                 OpalGlassIconButton(
                     systemName: "pip.exit",
                     tint: OpalFluidPalette.brandCyan,

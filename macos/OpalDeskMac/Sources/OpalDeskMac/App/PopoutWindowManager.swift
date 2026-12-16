@@ -39,7 +39,11 @@ public final class PopoutWindowManager {
     @ObservationIgnored
     private var hosts: [UUID: PopoutWindowHost] = [:]
 
-    public init() {}
+    private let preferences: PreferencesStore?
+
+    public init(preferences: PreferencesStore? = nil) {
+        self.preferences = preferences
+    }
 
     /// Returns the popout controller whose `NSWindow` currently holds key focus, or `nil` when
     /// another window (such as the main desktop canvas) is key.
@@ -289,8 +293,6 @@ public final class PopoutWindowManager {
         } else {
             window.title = controller.appLabel
         }
-        window.titleVisibility = .hidden
-        window.titlebarAppearsTransparent = true
         window.isMovableByWindowBackground = false
         window.isReleasedWhenClosed = false
         window.isOpaque = false
@@ -300,12 +302,11 @@ public final class PopoutWindowManager {
         window.hasShadow = true
         window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
 
-        window.standardWindowButton(.closeButton)?.isHidden = true
-        window.standardWindowButton(.miniaturizeButton)?.isHidden = true
-        window.standardWindowButton(.zoomButton)?.isHidden = true
+        PopoutCastWindowChrome.apply(to: window, floating: preferences?.showCastToolbar == true)
 
         let rootView = PopoutAppWindowView(
             controller: controller,
+            preferences: preferences,
             onFilesDropped: onFilesDropped
         )
         let hostingView = NSHostingView(rootView: rootView)
