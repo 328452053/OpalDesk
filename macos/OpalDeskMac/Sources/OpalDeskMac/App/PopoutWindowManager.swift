@@ -143,7 +143,8 @@ public final class PopoutWindowManager {
                 } else if self.focusedControllerId == id {
                     self.focusedControllerId = nil
                 }
-            }
+            },
+            onFullscreen: { [weak controller] fullscreen in controller?.isNativeFullscreen = fullscreen }
         )
         window.delegate = host
 
@@ -336,15 +337,18 @@ private final class PopoutWindowHost: NSObject, NSWindowDelegate {
     let window: NSWindow
     private var onClose: (() -> Void)?
     private var onKeyFocusChanged: ((Bool) -> Void)?
+    private var onFullscreen: ((Bool) -> Void)?
 
     init(
         window: NSWindow,
         onClose: @escaping () -> Void,
-        onKeyFocusChanged: @escaping (Bool) -> Void
+        onKeyFocusChanged: @escaping (Bool) -> Void,
+        onFullscreen: @escaping (Bool) -> Void
     ) {
         self.window = window
         self.onClose = onClose
         self.onKeyFocusChanged = onKeyFocusChanged
+        self.onFullscreen = onFullscreen
         super.init()
     }
 
@@ -356,9 +360,13 @@ private final class PopoutWindowHost: NSObject, NSWindowDelegate {
         onKeyFocusChanged?(false)
     }
 
+    func windowDidEnterFullScreen(_ notification: Notification) { onFullscreen?(true) }
+    func windowDidExitFullScreen(_ notification: Notification) { onFullscreen?(false) }
+
     func windowWillClose(_ notification: Notification) {
         onKeyFocusChanged?(false)
         onKeyFocusChanged = nil
+        onFullscreen = nil
         let cb = onClose
         onClose = nil
         cb?()

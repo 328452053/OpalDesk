@@ -119,6 +119,7 @@ public final class PopoutAppController: Identifiable {
     public var hideLocalCursor: Bool
     public var enableEdgeNavigationGestures: Bool
     public var canReturnToDesktop: Bool
+    var isNativeFullscreen = false
 
     public var isRecording: Bool = false
     public var recordingDurationSeconds: TimeInterval = 0
@@ -533,6 +534,11 @@ public final class PopoutAppController: Identifiable {
             self?.toastNotice = nil
             self?.toastRevealURL = nil
         }
+    }
+
+    func exitNativeFullscreen() {
+        guard let window = hostWindow, window.styleMask.contains(.fullScreen) else { return }
+        window.toggleFullScreen(nil)
     }
 
     public func returnToDesktop() {

@@ -61,6 +61,10 @@ struct NativeCastCommands: Commands {
                     icon: model.isWindowFullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                     context, run: model.toggleMainWindowFullscreen)
             .keyboardShortcut("f", modifiers: [.command, .control])
+        } else if let popout = context.popout, popout.isNativeFullscreen {
+            command("cast.edge.exit_local_fullscreen", icon: "arrow.down.right.and.arrow.up.left",
+                    context, run: popout.exitNativeFullscreen)
+            .keyboardShortcut("f", modifiers: [.command, .control])
         }
     }
 

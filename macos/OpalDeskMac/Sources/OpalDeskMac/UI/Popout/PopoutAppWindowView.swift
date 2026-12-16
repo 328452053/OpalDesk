@@ -38,7 +38,7 @@ public struct PopoutAppWindowView: View {
     private var windowDock: CastEdgeWindowController { controller.castEdgeDock }
 
     private var canDockWindow: Bool {
-        controller.isAuthenticated && !controller.isShowingLoadingOverlay && !isOpacityPopoverShown
+        controller.isAuthenticated && !controller.isShowingLoadingOverlay && !isOpacityPopoverShown && !controller.isNativeFullscreen
     }
 
     private var videoAspect: CGFloat {
@@ -159,6 +159,14 @@ public struct PopoutAppWindowView: View {
             ) { _ in
                 hoverControlBar
             }
+        }
+        if controller.isNativeFullscreen {
+            CastFullscreenExitControls(
+                exits: .init(local: true, remote: false),
+                topPadding: OpalSpacing.xxl,
+                exitLocal: controller.exitNativeFullscreen,
+                exitRemote: {}
+            )
         }
         if controller.isRecording && !shouldShowToolbar {
             VStack {
