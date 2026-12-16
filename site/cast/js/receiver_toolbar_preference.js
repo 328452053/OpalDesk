@@ -1,3 +1,4 @@
+import { getActiveLocale, LANG_ZH_CN, onLocaleChange } from './i18n.js';
 import { defaultFloatingToolbar } from './cast_native_titlebar.js';
 import { DISPLAY_MODE_DEX, SESSION_ROLE_DESKTOP } from './protocol.js';
 
@@ -69,20 +70,40 @@ export function revealReceiverToolbar(app) {
   return true;
 }
 
+function labelWindowsToolbarPreference(check) {
+  const row = check?.closest('label');
+  const label = row?.querySelector('[data-i18n="cast.toolbarVisibleLabel"]');
+  const hint = row?.querySelector('[data-i18n="cast.toolbarVisibleHint"]');
+  if (!label || !hint) return;
+  delete label.dataset.i18n;
+  delete hint.dataset.i18n;
+
+  const update = () => {
+    const zh = getActiveLocale() === LANG_ZH_CN;
+    label.textContent = zh ? '使用浮动投屏工具栏' : 'Use floating cast toolbar';
+    hint.textContent = zh
+      ? '开启后使用原来的浮动工具栏。默认使用窗口标题栏；如果系统不支持标题栏控件，默认会保留浮动入口。全屏时仍可从顶边退出。'
+      : 'Turn on to use the original floating strip. The default uses the window title bar, with the floating strip as a fallback when Windows cannot provide title-bar controls. You can still exit fullscreen from the top edge.';
+  };
+  update();
+  onLocaleChange(update);
+}
+
 export function bindReceiverToolbarPreference(app) {
   try { app.savedReceiverToolbar = localStorage.getItem(STORAGE_KEY); }
   catch { app.savedReceiverToolbar = null; }
   const check = byId('castToolbarVisibleCheck');
+  if (app.desktop?.enabled) labelWindowsToolbarPreference(check);
   const refresh = () => {
     app.receiverToolbarVisible = defaultFloatingToolbar(
       app.savedReceiverToolbar, app.hasNativeCastTitlebar, app.desktop?.enabled && app.isNativeFullscreen);
-    if (check) check.checked = app.receiverToolbarVisible;
+    if (check) check.checked = app.desktop?.enabled
+      ? app.savedReceiverToolbar === '1' : app.receiverToolbarVisible;
     clearReceiverToolbarOverride(app);
   };
   app.refreshReceiverToolbarPreference = refresh;
   refresh();
   if (check) {
-    check.checked = app.receiverToolbarVisible;
     check.addEventListener('change', () => {
       app.savedReceiverToolbar = check.checked ? '1' : '0';
       try { localStorage.setItem(STORAGE_KEY, app.savedReceiverToolbar); } catch {}
