@@ -42,8 +42,8 @@ def envelope(kind, payload, key):
                    "signature": base64.b64encode(fixed_signature(signature)).decode("ascii")})
 
 
-def sample(suffix, kind, title, description, content, targets=None):
-    return dict(id="opaldesk.sample." + suffix, type=kind, versionCode=1, channel="stable",
+def sample(suffix, kind, title, description, content, targets=None, version=1):
+    return dict(id="opaldesk.sample." + suffix, type=kind, versionCode=version, channel="stable",
                 targets=targets or ["android-host"], title=title, description=description,
                 publisher="OpalDesk · Built-in sample", content=content)
 
@@ -57,10 +57,29 @@ def samples():
                 "extensions.title": "擴充中心", "extensions.components": "元件",
                 "extensions.languages": "語言包", "extensions.installed": "已安裝",
                 "extensions.language_priority": "語言優先順序", "extensions.community_widgets": "社群小工具",
-                "language.follow_system": "跟隨系統", "language.add": "新增語言",
+                "language.follow_system": "跟隨系統", "language.add": "新增 {name}",
+                "language.fallback_help": "最多選擇三種語言。缺少翻譯時依序使用下一種語言。",
                 "language.priority_first": "第一語言", "language.priority_second": "第二語言",
                 "language.priority_third": "第三語言",
-            }.items()} | {"android-cast.res.app_name": "OpalCast"},
+            }.items()} | {
+                "android-cast.res.app_name": "OpalCast",
+                "android-cast.res.home_language_label": "語言",
+                "android-cast.language.follow_system": "跟隨系統",
+                "android-cast.language.add": "新增 {name}",
+                "android-cast.language.fallback_help": "最多選擇三種語言。缺少翻譯時依序使用下一種語言。",
+            },
+        }, ["android-host", "android-cast"], version=2),
+        sample("ja", "language", "日本語", "内蔵の翻訳サンプル：拡張機能と代替言語", {
+            "locale": "ja", "nativeName": "日本語",
+            "messages": {
+                "android-host.extensions.official": "機能プラグイン",
+                "android-host.extensions.language_priority": "言語の優先順位",
+                "android-host.language.follow_system": "システムに従う",
+                "android-host.language.add": "{name} を追加",
+                "android-cast.res.home_language_label": "言語",
+                "android-cast.language.follow_system": "システムに従う",
+                "android-cast.language.add": "{name} を追加",
+            },
         }, ["android-host", "android-cast"]),
         sample("desk-metrics", "component", "Desk essentials", "A clock and battery card.",
                {"components": [{"id": "time_battery", "title": "Time & battery",
@@ -71,9 +90,9 @@ def samples():
                                 "bindings": [], "action": "launch_app", "accent": "violet"},
                                {"id": "workspace_group", "title": "Task group",
                                 "template": "shortcut", "placements": ["desktop"],
-                                "bindings": [], "action": "launch_group", "accent": "graphite"}]}),
+                                "bindings": [], "action": "launch_group", "accent": "graphite"}]}, version=2),
         sample("teal-theme", "theme", "Tidal glass", "A teal accent with frosted dock chrome.",
-               {"accent": "teal", "glass": "frosted", "icons": "round"}),
+               {"accent": "teal", "glass": "frosted", "icons": "round"}, version=2),
     ]
 
 

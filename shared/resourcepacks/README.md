@@ -65,7 +65,7 @@ key or reuse the official projection plugin key. Pin the production public keys
 and source in the app only after review. The bundled fixture private key is
 ephemeral and never committed.
 
-`python3 scripts/resource-packs-samples.py` prepares three isolated example packs
+`python3 scripts/resource-packs-samples.py` prepares four isolated example packs
 and a signed fixture catalog for tests or authoring exercises. Its random
 ephemeral key means this is **not** a byte-for-byte regeneration of shipped files;
 keep the committed sample envelope/pin bytes stable across upgrades or retain

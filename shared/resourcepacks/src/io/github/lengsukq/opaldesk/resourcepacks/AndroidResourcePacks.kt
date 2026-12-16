@@ -69,12 +69,26 @@ object AndroidResourcePacks {
     @Synchronized fun samples(context: Context, target: String): List<ResourceCatalogEntry> =
         bundled(context).entries.filter { target in it.metadata.targets }
 
+    @Synchronized fun previewSample(context: Context, target: String, id: String): ResourcePack {
+        val (entry, bytes) = sampleBytes(context, target, id)
+        val trusted = bundled(context)
+        val pack = ResourcePackVerifier(mapOf(trusted.keyId to trusted.key), mapOf(trusted.keyId to trusted.hashes))
+            .verifyPack(bytes)
+        require(pack.metadata == entry.metadata)
+        return pack
+    }
+
     @Synchronized fun installSample(context: Context, target: String, id: String): ResourcePack {
+        val (entry, bytes) = sampleBytes(context, target, id)
+        return get(context, target).install(bytes, entry.metadata.channel)
+    }
+
+    private fun sampleBytes(context: Context, target: String, id: String): Pair<ResourceCatalogEntry, ByteArray> {
         val entry = samples(context, target).firstOrNull { it.metadata.id == id }
             ?: error("Bundled resource not available")
         val bytes = asset(context, "$SAMPLE_DIRECTORY/${entry.path}", entry.size)
         require(bytes.size == entry.size && sha256(bytes) == entry.sha256)
-        return get(context, target).install(bytes, entry.metadata.channel)
+        return entry to bytes
     }
 
     private fun bundled(context: Context): Bundled {

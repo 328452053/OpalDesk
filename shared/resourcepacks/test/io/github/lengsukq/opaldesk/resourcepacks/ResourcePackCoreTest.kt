@@ -142,8 +142,8 @@ class ResourcePackCoreTest {
             if ("android-cast" in entry.metadata.targets) receiverStore.install(bytes, "stable")
             else assertFails { receiverStore.install(bytes, "stable") }
         }
-        assertEquals(3, hostStore.state.value.installed.size)
-        assertEquals("language", receiverStore.state.value.installed.single().pack.metadata.type)
+        assertEquals(4, hostStore.state.value.installed.size)
+        assertTrue(receiverStore.state.value.installed.size == 2 && receiverStore.state.value.installed.all { it.pack.metadata.type == "language" })
     }
 
     @Test fun remoteCatalogRejectsUnapprovedOriginShapesWithoutConnecting() {
