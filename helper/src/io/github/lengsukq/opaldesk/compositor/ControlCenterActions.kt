@@ -24,6 +24,7 @@ import android.view.Window
 import android.widget.Toast
 import androidx.compose.runtime.staticCompositionLocalOf
 import io.github.lengsukq.opaldesk.R
+import io.github.lengsukq.opaldesk.ScreenshotClipboardTarget
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -170,6 +171,7 @@ object ControlCenterActions {
 
     private fun saveBitmapAsync(appCtx: Context, prefix: String, makeBitmap: () -> Bitmap) {
         Thread({
+            val target = ScreenshotClipboardTarget.capture()
             val uri = runCatching {
                 val bmp = makeBitmap()
                 try { saveToGallery(appCtx, bmp, prefix) }
@@ -182,6 +184,7 @@ object ControlCenterActions {
                         cm?.setPrimaryClip(ClipData.newUri(appCtx.contentResolver, "OpalDesk Screenshot", uri))
                         cm != null
                     }.getOrDefault(false)
+                    if (copied) target?.offerSavedScreenshot(appCtx.contentResolver, uri)
                     Toast.makeText(appCtx, appCtx.getString(if (copied) R.string.screenshot_saved_copied else R.string.screenshot_saved), Toast.LENGTH_LONG).show()
                 } else {
                     Toast.makeText(appCtx, R.string.screenshot_save_failed, Toast.LENGTH_LONG).show()

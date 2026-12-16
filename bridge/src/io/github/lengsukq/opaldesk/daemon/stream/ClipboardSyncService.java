@@ -157,8 +157,14 @@ public final class ClipboardSyncService {
 
     private boolean sendSnapshot(ClipboardHost host, ClipboardSnapshot snapshot, BooleanSupplier stillOwner, Object deliveryLock) {
         ClipData clip = snapshot != null && snapshot.rawClip instanceof ClipData ? (ClipData) snapshot.rawClip : null;
-        Uri uri = snapshot != null && snapshot.imageUri != null ? Uri.parse(snapshot.imageUri) : null;
-        byte[] png = uri != null && clip != null && isImageClip(clip, uri) ? readClipboardImageAsPng(uri) : null;
+        byte[] png = null;
+        if (snapshot != null && snapshot.imageUri != null) {
+            // A URI is not a text clear. Only the producing Helper can supply content:// bytes.
+            if (!snapshot.imageUri.startsWith("file://") || clip == null) return false;
+            Uri uri = Uri.parse(snapshot.imageUri);
+            if (isImageClip(clip, uri)) png = readClipboardImageAsPng(uri);
+            if (png == null || !boundedPng(png)) return false;
+        }
         String text = snapshot != null && snapshot.plainText != null ? snapshot.plainText : "";
         if (text.length() > 256 * 1024 || text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 256 * 1024) text = "";
         synchronized (clipboardLock) {
@@ -175,6 +181,51 @@ public final class ClipboardSyncService {
                 return true;
             }
         }
+    }
+
+    /** Accept only the current Helper screenshot, never a peer-supplied path or a past clipboard. */
+    boolean sendScreenshot(ClipboardHost host, String uri, InputStream input, long size,
+            BooleanSupplier stillOwner, Object deliveryLock) throws IOException {
+        if (uri == null || !uri.matches("content://media/external_primary/images/media/[1-9][0-9]{0,18}")
+                || size <= 0 || size > OpalCastProtocol.MAX_CLIPBOARD_IMAGE_BYTES || !stillOwner.getAsBoolean()) return false;
+        ClipboardSnapshot snapshot;
+        synchronized (clipboardLock) {
+            snapshot = backend.capturePrimaryClip();
+            if (pasteInProgress || snapshot == null || snapshot.isTempPasteClip || !uri.equals(snapshot.imageUri)) return false;
+        }
+        byte[] png = new byte[(int) size];
+        new java.io.DataInputStream(input).readFully(png);
+        if (input.read() != -1 || !completeScreenshotPng(png)) return false;
+        synchronized (clipboardLock) {
+            if (pasteInProgress || !sameSnapshot(snapshot, backend.capturePrimaryClip())) return false;
+            synchronized (deliveryLock) {
+                if (!stillOwner.getAsBoolean()) return false;
+                host.sendClipboardImagePush(sequence.incrementAndGet(), png);
+                baseline = snapshot;
+                initialized = true;
+                return true;
+            }
+        }
+    }
+
+    // The Helper's MediaStore write is a complete PNG. Reject truncated or altered chunks before delivery.
+    private static boolean completeScreenshotPng(byte[] png) {
+        if (!boundedPng(png)) return false;
+        java.nio.ByteBuffer bytes = java.nio.ByteBuffer.wrap(png);
+        java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+        boolean hasImageData = false;
+        for (int offset = OpalCastProtocol.PNG_MAGIC.length; offset <= png.length - 12;) {
+            int length = bytes.getInt(offset);
+            if (length < 0 || length > png.length - offset - 12) return false;
+            int type = bytes.getInt(offset + 4);
+            crc.reset();
+            crc.update(png, offset + 4, 4 + length);
+            if ((int) crc.getValue() != bytes.getInt(offset + 8 + length)) return false;
+            offset += 12 + length;
+            if (type == 0x49444154 && length > 0) hasImageData = true; // IDAT
+            if (type == 0x49454e44) return hasImageData && length == 0 && offset == png.length; // IEND
+        }
+        return false;
     }
 
     void writeText(String text) { writeText(text, () -> true, clipboardLock); }

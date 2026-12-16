@@ -74,6 +74,8 @@ enum BridgeTransactionPolicy {
             case TX_HOST_SHARE_LINK:
             case TX_HOST_SHARE_TARGETS:
             case TX_HOST_SHARE_FILE:
+            case TX_CLIPBOARD_OWNER:
+            case TX_SCREENSHOT_CLIP:
             case TX_SYNC_NOTIFICATIONS:
             case TX_SYNC_MEDIA_STATE:
             case TX_SYNC_CALL_STATE:

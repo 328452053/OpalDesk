@@ -704,6 +704,20 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
     }
 
     /** Only called by the authenticated helper Binder. Keep a read-only regular-file descriptor. */
+    public int clipboardOwner() { return clipboardRoute.clipboardPollOwner(); }
+
+    public boolean offerScreenshot(int owner, String uri, ParcelFileDescriptor fd) throws java.io.IOException {
+        if (owner <= 0 || fd == null || owner != clipboardOwner()) return false;
+        ActiveRemoteSession origin = sessions.get(owner);
+        if (origin == null || origin.closed) return false;
+        long size = fd.getStatSize(); // Unknown/pipe descriptors must never block a Binder worker.
+        if (size <= 0 || size > OpalCastProtocol.MAX_CLIPBOARD_IMAGE_BYTES) return false;
+        try (var input = new ParcelFileDescriptor.AutoCloseInputStream(fd)) {
+            return clipboard.sendScreenshot(clipboardRoute.clipboardTarget(owner), uri, input, size,
+                    () -> !origin.closed && sessions.get(owner) == origin && clipboardOwner() == owner, sessionLifecycleLock);
+        }
+    }
+
     public boolean offerHostFile(String target, String name, android.os.ParcelFileDescriptor descriptor) {
         return CastCompanionEvents.offerHostFile(this, target, name, descriptor);
     }

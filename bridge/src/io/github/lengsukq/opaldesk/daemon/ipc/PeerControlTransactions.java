@@ -76,6 +76,21 @@ final class PeerControlTransactions {
                 if (reply != null) reply.writeString(remoteBridge == null ? "[]" : remoteBridge.hostShareTargetsJson());
                 return true;
             }
+            case BridgeProtocol.TX_CLIPBOARD_OWNER:
+                if (reply != null) reply.writeInt(remoteBridge == null ? -1 : remoteBridge.clipboardOwner());
+                return true;
+            case BridgeProtocol.TX_SCREENSHOT_CLIP: {
+                int owner = data.readInt();
+                String uri = data.readString();
+                boolean delivered = false;
+                try (android.os.ParcelFileDescriptor fd = data.readFileDescriptor()) {
+                    delivered = remoteBridge != null && remoteBridge.offerScreenshot(owner, uri, fd);
+                } catch (java.io.IOException | RuntimeException failure) {
+                    System.err.println("OPALDESK_SCREENSHOT_CLIP_REJECTED " + failure.getClass().getSimpleName());
+                }
+                if (reply != null) reply.writeInt(delivered ? 1 : 0);
+                return true;
+            }
             case BridgeProtocol.TX_HOST_SHARE_FILE: {
                 String target = data.readString();
                 String name = data.readString();

@@ -21,7 +21,7 @@ public class BridgeTransactionPolicyTest {
             assertTrue(field.getName(), declared.add(code));
             assertNotNull(field.getName(), forCode(code));
         }
-        for (int code = 0; code <= TX_OPEN_STAGE_WINDOW; ++code) {
+        for (int code = 0; code <= TX_SCREENSHOT_CLIP; ++code) {
             assertEquals("TX " + code, declared.contains(code), forCode(code) != null);
         }
         for (int code : new int[] { -1, 12, 60, 83, 84, Integer.MAX_VALUE }) {
@@ -40,7 +40,7 @@ public class BridgeTransactionPolicyTest {
                 TX_UPDATE_WINDOW_FRAME, TX_WINDOW_ACTION, TX_CLOSE_ALL_WINDOWS);
         Set<Integer> returnsId = Set.of(TX_OPEN_WINDOW, TX_OPEN_INDEPENDENT_WINDOW,
                 TX_RESTORE_WINDOW_INSTANCE, TX_PREPARE_WIDGET_ACTION, TX_ATTACH_WINDOW_SURFACE, TX_OPEN_STAGE_WINDOW);
-        for (int code = 0; code <= TX_OPEN_STAGE_WINDOW; ++code) {
+        for (int code = 0; code <= TX_SCREENSHOT_CLIP; ++code) {
             BridgeTransactionPolicy policy = forCode(code);
             if (policy == null) continue;
             String name = "TX " + code;
@@ -89,7 +89,7 @@ public class BridgeTransactionPolicyTest {
     }
 
     @Test public void separateControlDomainsNeverConsumeTheDesktopGrantPrefix() {
-        for (int code : new int[] { TX_HOST_LINK_PERMISSION, TX_HOST_SHARE_FILE, TX_HOST_SHARE_LINK,
+        for (int code : new int[] { TX_CLIPBOARD_OWNER, TX_SCREENSHOT_CLIP, TX_HOST_LINK_PERMISSION, TX_HOST_SHARE_FILE, TX_HOST_SHARE_LINK,
                 TX_HOST_SHARE_TARGETS, TX_GET_TRUSTED_PEERS, TX_REVOKE_TRUSTED_PEER, TX_GET_PENDING_PAIRING,
                 TX_RESPOND_PAIRING, TX_SYNC_NOTIFICATIONS, TX_SYNC_MEDIA_STATE, TX_SYNC_CALL_STATE,
                 TX_TRIGGER_HOTSPOT, TX_OPEN_USB_REVERSE, TX_CLOSE_USB_REVERSE, TX_USB_REVERSE_STATE }) {
