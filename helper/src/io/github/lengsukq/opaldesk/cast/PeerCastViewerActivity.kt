@@ -9,6 +9,7 @@ import android.provider.Settings
 import android.view.KeyEvent
 import android.view.WindowManager
 import android.widget.Toast
+import io.github.lengsukq.opaldesk.net.CastPort
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
@@ -27,6 +28,9 @@ import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.prefs.OpalLocalePolicy
+import io.github.lengsukq.opaldesk.window.CAST_TOOLBAR_RECOVERY_MS
+import io.github.lengsukq.opaldesk.window.CastDockPreferences
+import io.github.lengsukq.opaldesk.window.castToolbarVisibility
 import io.github.lengsukq.opaldesk.ui.OpalTheme
 import io.github.lengsukq.opaldesk.ui.rememberNativeImeHostController
 
@@ -66,7 +70,7 @@ class PeerCastViewerActivity : ComponentActivity() {
     private var targetHost: String = ""
     private var usbAdbFingerprint = ""
     private var usbAdbSecret = ""
-    private var targetPort: Int = 19878
+    private var targetPort: Int = CastPort.DEFAULT
     private var targetLabel: String = ""
     private var initialDisplayMode: Int = OpalCastPeerClient.DISPLAY_MODE_DEX
     private var reqWidth: Int = 1920
@@ -80,6 +84,11 @@ class PeerCastViewerActivity : ComponentActivity() {
     private var videoW by mutableIntStateOf(1920)
     private var videoH by mutableIntStateOf(1080)
     private var videoFps by mutableIntStateOf(60)
+    private val dockPreferences by lazy { CastDockPreferences(this) }
+    private var localImmersive by mutableStateOf(true)
+    private var toolbarSavedVisible by mutableStateOf(true)
+    private var toolbarRecovery by mutableStateOf(false)
+    private var stoppedForReturn = false
     private var toolbarExpanded by mutableStateOf(true)
     private var displayMode by mutableIntStateOf(OpalCastPeerClient.DISPLAY_MODE_DEX)
     private var remoteBlackout by mutableStateOf(false)
@@ -88,6 +97,7 @@ class PeerCastViewerActivity : ComponentActivity() {
     private var lowFpsMode by mutableStateOf(false)
     private var toolbarInteractTick by mutableIntStateOf(0)
     private var toolbarDragging by mutableStateOf(false)
+    private val toolbarHit = PeerToolbarHit()
     internal var micEnabled by mutableStateOf(false)
     internal var cameraEnabled by mutableStateOf(false)
     internal var cameraFacing by mutableStateOf("front")
@@ -144,7 +154,12 @@ class PeerCastViewerActivity : ComponentActivity() {
             finish()
             return
         }
-        val port = intent.getIntExtra(EXTRA_PORT, 19878).coerceIn(1, 65535)
+        val port = if (intent.hasExtra(EXTRA_PORT)) intent.getIntExtra(EXTRA_PORT, 0) else CastPort.DEFAULT
+        if (port !in 1..65535) {
+            Toast.makeText(this, R.string.cast_invalid_port, Toast.LENGTH_SHORT).show()
+            finish()
+            return
+        }
         val label = intent.getStringExtra(EXTRA_LABEL).orEmpty().ifBlank { host }
         val initMode = intent.getIntExtra(EXTRA_INITIAL_DISPLAY_MODE, OpalCastPeerClient.DISPLAY_MODE_DEX)
         targetHost = host
@@ -219,8 +234,14 @@ class PeerCastViewerActivity : ComponentActivity() {
             OpalTheme {
                 val imeController = rememberNativeImeHostController()
                 activeImeController = imeController
-                LaunchedEffect(connected, toolbarExpanded, toolbarInteractTick, showAppPicker, toolbarDragging) {
-                    if (connected && toolbarExpanded && !showAppPicker && !toolbarDragging) {
+                LaunchedEffect(connected, toolbarRecovery, toolbarExpanded, toolbarDragging, toolbarHit.focused, toolbarInteractTick) {
+                    if (connected && toolbarRecovery && !toolbarExpanded && !toolbarDragging && !toolbarHit.focused) {
+                        kotlinx.coroutines.delay(CAST_TOOLBAR_RECOVERY_MS)
+                        toolbarRecovery = false
+                    }
+                }
+                LaunchedEffect(connected, toolbarExpanded, toolbarInteractTick, showAppPicker, toolbarDragging, toolbarHit.focused) {
+                    if (connected && toolbarExpanded && !showAppPicker && !toolbarDragging && !toolbarHit.focused) {
                         kotlinx.coroutines.delay(if (toolbarInteractTick == 0) 2_200L else 5_000L)
                         toolbarExpanded = false
                     }
@@ -258,7 +279,13 @@ class PeerCastViewerActivity : ComponentActivity() {
                         connected = connected,
                         videoW = videoW,
                         videoH = videoH,
-                        toolbarExpanded = toolbarExpanded,
+                        toolbarMode = castToolbarVisibility(toolbarSavedVisible, toolbarExpanded, toolbarRecovery),
+                        toolbarHit = toolbarHit,
+                        localImmersive = localImmersive,
+                        onExitLocalFullscreen = {
+                            localImmersive = false
+                            applyPeerCastImmersiveFullscreen(window, display, immersive = false)
+                        },
                         isMirrorMode = (displayMode == OpalCastPeerClient.DISPLAY_MODE_MIRROR),
                         remoteBlackout = remoteBlackout,
                         remoteFullscreenTitle = remoteFullscreenTitle,
@@ -404,10 +431,15 @@ class PeerCastViewerActivity : ComponentActivity() {
                 }
             }
         }
-        applyPeerCastImmersiveFullscreen(window, display)
     }
 
+    private var sessionGeneration = 0L
+
     private fun startPeerSession() {
+        val generation = ++sessionGeneration
+        fun updateSession(action: () -> Unit) = runOnUiThread {
+            if (generation == sessionGeneration && !isDestroyed && !isFinishing) action()
+        }
         client?.stop()
         client = null
         connected = false
@@ -449,7 +481,7 @@ class PeerCastViewerActivity : ComponentActivity() {
             preferredBitrateKbps = selectedBitrateKbps,
             listener = object : OpalCastPeerClient.Listener {
                 override fun onWaitingForApproval() {
-                    runOnUiThread {
+                    updateSession {
                         statusText = "等待对方设备点击「允许」…"
                     }
                 }
@@ -460,8 +492,8 @@ class PeerCastViewerActivity : ComponentActivity() {
                     permanent: Boolean,
                     certFingerprint: String,
                 ) {
-                    OpalPeerCastMutex.updateReceivingPeerName(peerName)
-                    runOnUiThread {
+                    updateSession {
+                        OpalPeerCastMutex.updateReceivingPeerName(peerName)
                         this@PeerCastViewerActivity.peerName = peerName.ifBlank { targetLabel }
                         connected = true
                         errorText = ""
@@ -470,13 +502,13 @@ class PeerCastViewerActivity : ComponentActivity() {
                 }
 
                 override fun onAppListReceived(apps: List<OpalCastPeerClient.RemoteAppEntry>) {
-                    runOnUiThread {
+                    updateSession {
                         remoteApps = apps
                     }
                 }
 
                 override fun onRemoteImeRequest(show: Boolean, inputType: Int) {
-                    runOnUiThread {
+                    updateSession {
                         remoteImeShow = show
                         remoteImeInputType = inputType
                         remoteImeReqSeq += 1L
@@ -484,7 +516,7 @@ class PeerCastViewerActivity : ComponentActivity() {
                 }
 
                 override fun onRemoteMicState(active: Boolean, supported: Boolean, message: String) {
-                    runOnUiThread {
+                    updateSession {
                         if (!active) {
                             stopLocalMicCaptureOnly()
                             micEnabled = false
@@ -506,7 +538,7 @@ class PeerCastViewerActivity : ComponentActivity() {
                     message: String,
                     facing: String,
                 ) {
-                    runOnUiThread {
+                    updateSession {
                         if (!active) {
                             stopLocalCameraCaptureOnly()
                             cameraEnabled = false
@@ -531,16 +563,16 @@ class PeerCastViewerActivity : ComponentActivity() {
                 }
 
                 override fun onRemoteBlackoutChanged(blackout: Boolean) {
-                    runOnUiThread {
+                    updateSession {
                         remoteBlackout = blackout
                     }
                 }
 
                 override fun onRemoteFullscreenChanged(windowTitle: String) {
-                    runOnUiThread {
+                    updateSession {
                         val enteredFullscreen = remoteFullscreenTitle.isEmpty() && windowTitle.isNotEmpty()
                         remoteFullscreenTitle = windowTitle
-                        if (enteredFullscreen && connected && !showAppPicker) {
+                        if (enteredFullscreen && connected && toolbarSavedVisible && !showAppPicker && !toolbarDragging) {
                             toolbarInteractTick = 0
                             toolbarExpanded = true
                         }
@@ -548,7 +580,7 @@ class PeerCastViewerActivity : ComponentActivity() {
                 }
 
                 override fun onDisplayModeChanged(displayMode: Int) {
-                    runOnUiThread {
+                    updateSession {
                         this@PeerCastViewerActivity.displayMode = displayMode
                         if (connected) {
                             val modePrefix = if (displayMode == OpalCastPeerClient.DISPLAY_MODE_MIRROR) "镜像 · " else ""
@@ -558,7 +590,7 @@ class PeerCastViewerActivity : ComponentActivity() {
                 }
 
                 override fun onVideoSizeChanged(width: Int, height: Int, fps: Int) {
-                    runOnUiThread {
+                    updateSession {
                         videoW = width.coerceAtLeast(2)
                         videoH = height.coerceAtLeast(2)
                         videoFps = fps
@@ -568,20 +600,29 @@ class PeerCastViewerActivity : ComponentActivity() {
                 }
 
                 override fun onError(message: String) {
-                    runOnUiThread {
+                    updateSession {
                         errorText = message
                         statusText = message
                     }
                 }
 
+                override fun onRemoteDesktopEnded() = updateSession {
+                    connected = false
+                    Toast.makeText(this@PeerCastViewerActivity, R.string.cast_desktop_ended, Toast.LENGTH_SHORT).show()
+                    if (usbAdbFingerprint.isNotEmpty()) {
+                        startActivity(Intent(this@PeerCastViewerActivity, io.github.lengsukq.opaldesk.MainActivity::class.java))
+                    }
+                    finish()
+                }
+
                 override fun onDisconnected(reason: String) {
-                    runOnUiThread {
+                    updateSession {
                         if (usbAdbFingerprint.isNotEmpty()) {
                             if (!isFinishing && !isDestroyed) {
                                 Toast.makeText(this@PeerCastViewerActivity, R.string.usb_adb_error, Toast.LENGTH_SHORT).show()
                                 finish()
                             }
-                            return@runOnUiThread
+                            return@updateSession
                         }
                         connected = false
                         remoteFullscreenTitle = ""
@@ -637,6 +678,23 @@ class PeerCastViewerActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        toolbarSavedVisible = dockPreferences.toolbarVisible
+        applyPeerCastImmersiveFullscreen(window, display, immersive = localImmersive)
+        if (!toolbarSavedVisible) {
+            toolbarExpanded = false
+            toolbarRecovery = stoppedForReturn && connected
+        }
+        stoppedForReturn = false
+    }
+
+    override fun onStop() {
+        if (!isChangingConfigurations) stoppedForReturn = true
+        toolbarRecovery = false
+        super.onStop()
+    }
+
     override fun onPause() {
         activeImeController?.hideKeyboard()
         super.onPause()
@@ -663,6 +721,15 @@ class PeerCastViewerActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (toolbarHit.focused && !showAppPicker && !imeVisible && activeImeController?.isHardwareImeFocused != true &&
+            !event.isAltPressed && !event.isCtrlPressed && !event.isMetaPressed && PeerToolbarHit.navigationKey(event.keyCode)
+        ) {
+            if (event.keyCode == KeyEvent.KEYCODE_ESCAPE) {
+                if (event.action == KeyEvent.ACTION_UP && toolbarExpanded) toolbarExpanded = false
+                return true
+            }
+            return super.dispatchKeyEvent(event)
+        }
         if (event.action == KeyEvent.ACTION_DOWN && !showAppPicker) {
             if (event.keyCode == KeyEvent.KEYCODE_ESCAPE &&
                 activeImeController?.isHardwareImeFocused == true && !imeVisible
@@ -690,6 +757,7 @@ class PeerCastViewerActivity : ComponentActivity() {
     }
 
     override fun onGenericMotionEvent(event: android.view.MotionEvent): Boolean {
+        if ((toolbarSavedVisible || toolbarRecovery) && (toolbarDragging || toolbarHit.contains(event.x, event.y))) return true
         if (dispatchPeerCastGenericMotion(
                 event = event,
                 connected = connected,

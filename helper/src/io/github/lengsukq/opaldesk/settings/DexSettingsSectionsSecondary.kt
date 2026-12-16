@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.R
-import io.github.lengsukq.opaldesk.notifications.OpalNotificationStore
+import io.github.lengsukq.opaldesk.ui.NotificationAccessControls
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
@@ -43,9 +43,6 @@ import java.util.Locale
 
 @Composable
 internal fun DexAudioSettingsSection(isZh: Boolean) {
-    val ctx = LocalContext.current
-    val notifAccessGranted by OpalNotificationStore.accessGrantedFlow.collectAsState()
-
     DexSettingsGroupCard(
         settingId = SettingId.AUDIO_OUTPUT,
         title = SettingId.AUDIO_OUTPUT.title(isZh),
@@ -58,53 +55,8 @@ internal fun DexAudioSettingsSection(isZh: Boolean) {
         settingId = SettingId.NOTIFICATION_ACCESS,
         title = SettingId.NOTIFICATION_ACCESS.title(isZh),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                OpalStatusBadge(
-                    label = if (notifAccessGranted) {
-                        if (isZh) "通知使用权已授权" else "Notification Access Granted"
-                    } else {
-                        if (isZh) "未授予通知使用权" else "Notification Access Needed"
-                    },
-                    color = if (notifAccessGranted) OpalPalette.AccentEmerald else OpalPalette.AccentAmber,
-                )
-                OpalText(
-                    text = if (notifAccessGranted) {
-                        if (isZh) "媒体播放控制与跨设备通知同步已正常工作" else "Media session controls and notification sync are active"
-                    } else {
-                        if (isZh) "点击右侧按钮前往系统设置勾选 OpalDesk" else "Tap to grant Notification Access for OpalDesk in system settings"
-                    },
-                    fontSize = 11.5.sp,
-                    color = OpalPalette.TextSecondary,
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            Column(
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                horizontalAlignment = Alignment.End,
-            ) {
-                OpalButton(
-                    label = if (notifAccessGranted) (if (isZh) "管理权限" else "Manage") else (if (isZh) "一键授权" else "Grant Now"),
-                    compact = true,
-                    filled = !notifAccessGranted,
-                    accent = if (notifAccessGranted) OpalPalette.AccentEmerald else OpalPalette.AccentBlue,
-                    onClick = { OpalNotificationStore.openNotificationAccessSettings(ctx) },
-                )
-                OpalButton(
-                    label = if (isZh) "刷新状态" else "Refresh",
-                    compact = true,
-                    filled = false,
-                    accent = OpalPalette.AccentCyan,
-                    onClick = { OpalNotificationStore.refreshAccessState(ctx) },
-                )
-            }
-        }
+        NotificationAccessControls(showTitle = false)
     }
-
 }
 
 @Composable
@@ -453,8 +405,14 @@ internal fun DexWindowsSettingsSection(
         OpalSegmentedRow(options = if (isZh) listOf("自动隐藏", "始终显示") else listOf("Auto-hide", "Always show"),
             selectedIndex = if (stagePrefs.dock == io.github.lengsukq.opaldesk.prefs.StageBarVisibility.SHOW) 1 else 0,
             onSelect = { i -> io.github.lengsukq.opaldesk.prefs.StageModePrefs.update(ctx) { it.copy(dock = if (i == 1) io.github.lengsukq.opaldesk.prefs.StageBarVisibility.SHOW else io.github.lengsukq.opaldesk.prefs.StageBarVisibility.AUTO_HIDE) } })
+        OpalText(if (isZh) "台前调度 · 预览栏位置" else "Stage Manager · Preview rail", fontSize = 12.sp, color = OpalPalette.TextSecondary)
+        OpalSegmentedRow(options = if (isZh) listOf("自动", "左", "右", "上", "下") else listOf("Auto", "Left", "Right", "Top", "Bottom"),
+            selectedIndex = stagePrefs.railPosition.ordinal,
+            onSelect = { i -> io.github.lengsukq.opaldesk.prefs.StageModePrefs.update(ctx) {
+                it.copy(railPosition = io.github.lengsukq.opaldesk.prefs.StageRailPosition.entries[i])
+            } })
         OpalSwitchRow(title = if (isZh) "自动隐藏任务组缩略图" else "Auto-hide recent groups",
-            subtitle = if (isZh) "扩大工作区，触碰左侧边缘显示任务组" else "Expand the workspace and reveal groups at the left edge",
+            subtitle = if (isZh) "扩大工作区，轻触边缘的把手显示预览栏" else "Expand the workspace and tap the edge handle to reveal groups",
             checked = stagePrefs.autoHideRail, onCheckedChange = { enabled -> io.github.lengsukq.opaldesk.prefs.StageModePrefs.update(ctx) { it.copy(autoHideRail = enabled) } })
         DexSettingsDivider()
         OpalSwitchRow(

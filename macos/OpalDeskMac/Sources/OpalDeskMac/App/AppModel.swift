@@ -129,6 +129,8 @@ public final class AppModel {
     // Diagnostics logs & feedback tracking
     public var logEntries: [OpalLogEntry] = []
     public var feedbackRecords: [FeedbackRecord] = []
+    @ObservationIgnored var feedbackRefreshActive = false
+    @ObservationIgnored var feedbackPollingTask: Task<Void, Never>?
     public var feedbackQuota: FeedbackQuotaSnapshot
     public var lastFeedbackSyncAtMs: Int64 = 0
     public var savedFeedbackReporterName: String = ""
@@ -196,6 +198,7 @@ public final class AppModel {
     @ObservationIgnored var lastCanvasSize: CGSize = Tuning.defaultCanvasSize
     @ObservationIgnored var lastBackingScale: CGFloat = 2.0
     @ObservationIgnored weak var mainDisplayWindow: NSWindow?
+    @ObservationIgnored let mainCastEdgeDock = CastEdgeWindowController()
     @ObservationIgnored private var hasCleanedUpOnTerminate: Bool = false
 
     public init() {
@@ -290,6 +293,7 @@ public final class AppModel {
             guard let self else { return }
             self.updateDeviceConnections(self.discovery.bonjourDevices)
         }
+        startFeedbackChecksIfNeeded()
         backgroundRetryTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(5)) } catch { return }
@@ -359,7 +363,7 @@ public final class AppModel {
         if activeConnection.map({ FingerprintUtil.normalize($0.fingerprint) == FingerprintUtil.normalize(device.certFingerprint) }) == true {
             forceDisconnectAndReturnHome()
         }
-        for controller in popoutManager.controllers where Self.castKeyMatchesFingerprint(controller.deviceKey, device.certFingerprint) {
+        for controller in popoutManager.controllers where controller.belongsToDevice(device.certFingerprint) {
             popoutManager.closeWindow(id: controller.id, sendDisconnect: true)
         }
         if companionManager.activeTarget?.certFingerprint == device.certFingerprint {
@@ -591,6 +595,7 @@ public final class AppModel {
         for task in finderMountTasks.values { task.cancel() }
         quickLookDownloadTask?.cancel()
         bleHotspotProbeTask?.cancel()
+        feedbackPollingTask?.cancel()
         backgroundRetryTask?.cancel()
         backgroundRetryTask = nil
         // Preserve explicit download checkpoints before cancellation can
@@ -681,7 +686,7 @@ public final class AppModel {
                 self.handleSessionEvent(event)
             }
         )
-        session.connect(to: endpoint, onEvent: handler)
+        session.connect(to: endpoint, acceptsDesktopEnd: true, onEvent: handler)
     }
 
     // MARK: - Private Setup & Wireless Helpers

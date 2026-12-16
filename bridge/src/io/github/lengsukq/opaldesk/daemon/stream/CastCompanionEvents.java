@@ -2,7 +2,7 @@ package io.github.lengsukq.opaldesk.daemon.stream;
 
 import android.os.ParcelFileDescriptor;
 
-import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil;
+import io.github.lengsukq.opaldesk.daemon.geometry.DisplayGeometryUtil;
 import io.github.lengsukq.opaldesk.daemon.sink.RemoteStreamSink;
 
 import io.github.lengsukq.opaldesk.daemon.util.SimpleJson;
@@ -266,18 +266,22 @@ final class CastCompanionEvents {
         boolean mirror = s.isMirror();
         String fsTitle = (s.standalone || s.companion || mirror) ? "" : self.compositor.getFullscreenWindowTitle();
         s.lastPushedFullscreenTitle = fsTitle;
+        CompanionDeviceStatus status = s.companion ? CompanionDeviceStatus.cached(self.services.context) : null;
+        self.server.sendDeviceState(s.sessionId, deviceState(self, s, fsTitle, status), status);
+    }
+
+    static OpalCastProtocol.DeviceState deviceState(
+            OpalCastCompositorBridge self, ActiveRemoteSession s, String fsTitle, CompanionDeviceStatus status) {
+        boolean mirror = s.isMirror();
         boolean sessionAudioActive = !s.companion && s.audioRequested
                 && self.mediaDevices.isAudioActiveForSession(s.sessionId);
-        CompanionDeviceStatus status = s.companion ? CompanionDeviceStatus.cached(self.services.context) : null;
-        OpalCastProtocol.DeviceState state = new OpalCastProtocol.DeviceState(
+        return new OpalCastProtocol.DeviceState(
                 self.server.getDeviceName(), s.sinkType, s.displayMode, s.width, s.height, s.dpi, s.fps,
                 mirror ? s.mirrorRotation : 0, s.bitrateKbps, status == null ? -1 : status.batteryPct, self.services.isHostScreenOff(),
                 sessionAudioActive, self.inputRouter.getLastInjectStatus(), false, 0,
                 s.companion ? "COMPANION" : (mirror ? "MIRROR" : "DEX"),
                 "", "", Collections.emptyList(), Collections.emptyList(), fsTitle,
                 self.appCatalog.getHostTopAppPackage(), self.appCatalog.getHostTopAppLabel());
-        if (status != null) self.server.sendDeviceState(s.sessionId, state, status);
-        else self.server.sendDeviceState(s.sessionId, state);
     }
 
 }

@@ -134,6 +134,7 @@
 "app.adb.bootstrapping_wireless" = "正在通过无线 ADB 拉起守护进程并准备升级 Wi-Fi 直连…";
 "app.adb.bootstrapping_usb" = "正在拉起手机端 OpalDesk 守护进程并建立 USB 隧道…";
 "app.tether.model_fmt" = "USB 网络共享 · %@ (Beta)";
+"app.manual.invalid_port" = "请输入 1 到 65535 之间的端口号。";
 "app.manual.invalid_host" = "请输入有效的局域网 IP 地址或主机名";
 "app.manual.probing_fmt" = "正在安全探测 %@:%d 的 TLS 证书指纹…";
 "app.manual.model" = "手动无线主机";
@@ -282,6 +283,14 @@
 "files.device.cast_conflict" = "已有其他设备正在投屏，请先停止该设备投屏再打开此应用窗口。";
 "files.device.online_count" = "%d 台设备在线";
 "files.device.casting" = "正在投屏";
+"app.companion.timeout" = "随行连接超时，请确认手机端仍在共享并重试";
+"files.device.channel_unavailable" = "文件通道未就绪";
+"files.device.authenticating" = "认证中";
+"files.device.reconnecting" = "重连中";
+"files.device.failed" = "连接失败";
+"files.device.cast_companion" = "投屏中 · 随行%@";
+"files.device.pending_count" = "%d 台设备连接中";
+"files.device.mixed_count" = "%d 台在线 · %d 台连接中";
 "files.transfer.retry" = "从头重试";
 "files.transfer.retry_same_device" = "请重新连接原目标设备后重试传输。";
 "files.transfer.destination_busy" = "目标路径已存在文件或被其他下载任务占用。";

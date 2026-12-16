@@ -1,3 +1,5 @@
+import { clearReceiverToolbarOverride, isReceiverToolbarHidden, syncHiddenFullscreenExits } from './receiver_toolbar_preference.js';
+import { DEFAULT_CAST_PORT } from './endpoint.js';
 import { DEFAULT_CAMERA_FPS, DEFAULT_CAMERA_HEIGHT, DEFAULT_CAMERA_WIDTH } from './camera_capturer.js';
 import { formatShortFingerprint } from './desktop_bridge.js';
 import { DEFAULT_MIC_CHANNELS, DEFAULT_MIC_SAMPLE_RATE } from './mic_capturer.js';
@@ -23,6 +25,7 @@ export function enterStageView(app, peerLabel, showApprovalWait) {
   const isStandalone = app.sessionRole === SESSION_ROLE_STANDALONE_APP;
   $('lobbyView').hidden = true;
   $('stageView').hidden = false;
+  clearReceiverToolbarOverride(app);
   $('stagePeerName').textContent = isStandalone && app.standaloneAppLabel ? app.standaloneAppLabel : peerLabel;
   $('approvalOverlay').hidden = !showApprovalWait;
   $('tbHomeBtn').hidden = isStandalone;
@@ -115,6 +118,8 @@ export function disableRemoteMic(app, notifyServer = true) {
 }
 
 export function syncMicUi(app) {
+  const status = $('castMicStatus');
+  if (status) status.hidden = !app.micEnabled;
   const btn = $('tbMicBtn');
   if (!btn) return;
   const on = Boolean(app.micEnabled);
@@ -164,6 +169,8 @@ export function disableRemoteCamera(app, notifyServer = true) {
 }
 
 export function syncCameraUi(app) {
+  const status = $('castCameraStatus');
+  if (status) status.hidden = !app.cameraEnabled;
   const btn = $('tbCameraBtn');
   if (!btn) return;
   const on = Boolean(app.cameraEnabled);
@@ -217,6 +224,7 @@ export function syncAudioUi(app, st) {
 }
 
 export function syncFullscreenUi(app = null) {
+  syncHiddenFullscreenExits(app);
   const btn = $('tbFullscreenBtn');
   const docFs = typeof document !== 'undefined' ? Boolean(document.fullscreenElement) : false;
   const isFs = Boolean((app && app.isNativeFullscreen) || docFs);
@@ -234,6 +242,7 @@ export function syncFullscreenUi(app = null) {
 }
 
 export function syncRemoteFullscreenUi(app) {
+  syncHiddenFullscreenExits(app);
   const btn = $('tbExitAppFsBtn');
   if (!btn) return;
   const active = Boolean(app.remoteFullscreenTitle) && app.sessionRole !== SESSION_ROLE_STANDALONE_APP;
@@ -244,6 +253,7 @@ export function syncRemoteFullscreenUi(app) {
 }
 
 export function bumpToolbarVisibility(app) {
+  if (app.collapsedDragActive || app.castPreviewActive || isReceiverToolbarHidden(app)) return;
   const tb = $('stageToolbar');
   if (!tb) return;
   tb.classList.remove('dimmed');
@@ -256,12 +266,13 @@ export function bumpToolbarVisibility(app) {
     const hovered = typeof tb.matches === 'function' && tb.matches(':hover');
     if (qualityHidden && appsHidden && !hovered && !tb.matches(':focus-within') && !app.toolbarDragging) {
       tb.classList.add('dimmed');
+      if (app.desktop?.enabled) app.repositionToolbar?.();
     }
   }, holdMs);
 }
 
-export async function toggleFullscreen(app = null) {
-  if (app?.desktop?.enabled) {
+export async function toggleFullscreen(app = null, { exitOnly = false } = {}) {
+  if (app?.desktop?.enabled && !(exitOnly && document.fullscreenElement)) {
     let current = Boolean(app.isNativeFullscreen);
     if (typeof app.desktop.getCurrentWindowFullscreen === 'function') {
       try {
@@ -270,7 +281,8 @@ export async function toggleFullscreen(app = null) {
         // Keep cached state if query fails
       }
     }
-    const next = !current;
+    if (exitOnly && !current) return;
+    const next = exitOnly ? false : !current;
     try {
       const actual = await app.desktop.setCurrentWindowFullscreen(next);
       app.isNativeFullscreen = Boolean(actual);
@@ -297,7 +309,7 @@ export async function toggleFullscreen(app = null) {
     if (!app?.input?.isInputBlocked?.()) {
       app?.input?.focusIme?.();
     }
-  } else {
+  } else if (!exitOnly) {
     await $('stageView')?.requestFullscreen?.().then(() => {
       app?.showToast?.(t('stage.fsEnteredToast'));
       if (app) bumpToolbarVisibility(app);
@@ -333,7 +345,7 @@ export function renderRecentDevices(app) {
         app.explicitCertPin = '';
         app.selectTransportMode('wifi');
         $('castHostInput').value = dev.host;
-        $('castPortInput').value = String(dev.port || 19878);
+        $('castPortInput').value = String(dev.port ?? DEFAULT_CAST_PORT);
         app.startCastConnection();
       });
 
@@ -346,8 +358,8 @@ export function renderRecentDevices(app) {
         app.standalone.openLobbyAppPicker({
           transport: 'wifi',
           host: dev.host,
-          port: dev.port || 19878,
-          deviceKey: `${dev.host}:${dev.port || 19878}`,
+          port: dev.port ?? DEFAULT_CAST_PORT,
+          deviceKey: `${dev.host}:${dev.port ?? DEFAULT_CAST_PORT}`,
           deviceName: dev.displayName || dev.host,
           certFingerprint: dev.certFingerprint || '',
         });
@@ -365,7 +377,7 @@ export function renderRecentDevices(app) {
       });
 
       group.append(btn, appBtn, revokeBtn);
-      attachDeviceWorkspace(group, dev.displayName || dev.host, `${dev.host}:${dev.port}`, {cast: btn, apps: appBtn}, t('workspace.details'), workspaceRouteKey('wifi', dev.host, dev.port || 19878), container.id, dev.certFingerprint, true);
+      attachDeviceWorkspace(group, dev.displayName || dev.host, `${dev.host}:${dev.port}`, {cast: btn, apps: appBtn}, t('workspace.details'), workspaceRouteKey('wifi', dev.host, dev.port ?? DEFAULT_CAST_PORT), container.id, dev.certFingerprint, true);
       container.appendChild(group);
     }
     return;
@@ -387,13 +399,13 @@ export function renderRecentDevices(app) {
       app.explicitCertPin = '';
       app.selectTransportMode('wifi');
       $('castHostInput').value = dev.host;
-      $('castPortInput').value = String(dev.port || 19878);
+      $('castPortInput').value = String(dev.port ?? DEFAULT_CAST_PORT);
       app.startCastConnection();
     });
     const group = document.createElement('div');
     group.className = 'recent-chip-group';
     group.append(btn);
-    attachDeviceWorkspace(group, dev.deviceName || dev.host, `${dev.host}:${dev.port}`, {cast: btn}, t('workspace.details'), workspaceRouteKey('wifi', dev.host, dev.port || 19878), container.id);
+    attachDeviceWorkspace(group, dev.deviceName || dev.host, `${dev.host}:${dev.port}`, {cast: btn}, t('workspace.details'), workspaceRouteKey('wifi', dev.host, dev.port ?? DEFAULT_CAST_PORT), container.id);
     container.appendChild(group);
   }
 }

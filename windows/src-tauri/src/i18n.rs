@@ -15,6 +15,7 @@ pub enum Locale {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TrayMenuLabels {
+    pub show_cast_toolbar: &'static str,
     pub show_main: &'static str,
     pub connect_companion: &'static str,
     pub open_files: &'static str,
@@ -25,6 +26,7 @@ pub struct TrayMenuLabels {
 }
 
 const TRAY_LABELS_EN: TrayMenuLabels = TrayMenuLabels {
+    show_cast_toolbar: "Show cast toolbar",
     show_main: "Show OpalCast Console",
     connect_companion: "Connect Companion Mode",
     open_files: "Phone Files",
@@ -35,6 +37,7 @@ const TRAY_LABELS_EN: TrayMenuLabels = TrayMenuLabels {
 };
 
 const TRAY_LABELS_ZH_CN: TrayMenuLabels = TrayMenuLabels {
+    show_cast_toolbar: "显示投屏工具栏",
     show_main: "显示 OpalCast 控制台",
     connect_companion: "连接后台随行",
     open_files: "手机文件管理",

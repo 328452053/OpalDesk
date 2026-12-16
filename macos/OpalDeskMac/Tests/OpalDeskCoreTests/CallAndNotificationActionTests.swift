@@ -99,6 +99,43 @@ struct CallAndNotificationActionTests {
     }
 
     @MainActor
+    @Test("A vanished Bonjour record must not kill a live channel or launch a stale retry")
+    func forgetDisappearedPeer() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let trust = TrustStore(storageURL: dir.appendingPathComponent("trust.json"))
+        let fp = String(repeating: "ab", count: 32)
+        let device = TrustedDevice(id: "a", deviceName: "A", certFingerprint: fp, authToken: "test-token")
+        try trust.upsert(device)
+        let transport = CallTestCompanionTransport()
+        let manager = CompanionConnectionManager(trustStore: trust, transport: transport,
+            notificationBridge: NotificationBridgeManager(notificationCenter: NoopLocalNotificationCenter()),
+            mediaBridge: MediaRemoteBridge(backend: NoopNowPlayingBackend()))
+        let registry = DeviceConnectionRegistry(primary: manager)
+        _ = registry.manager(for: fp) { manager }
+        let peer = DiscoveredBonjourDevice(serviceName: "Phone", domain: "local.", displayName: "A",
+            model: "Phone", fingerprintPrefix: String(fp.prefix(16)), protocolVersion: "1")
+        manager.updateDiscoveredDevices([peer])
+        let initial = registry.capture()
+        #expect(initial.state == .connecting(deviceName: "A"))
+        #expect(initial.devices.first?.state == initial.state)
+        transport.emit(.stateChanged(.connected))
+        transport.emit(.frame(OpalCastFrame(type: .authResult, payload: Data([1]))))
+        registry.clearMissingDiscoveries(keeping: [])
+        #expect(manager.isAuthenticated)
+        transport.emit(.stateChanged(.reconnecting(attempt: 2)))
+        transport.emit(.stateChanged(.connecting))
+        #expect(registry.capture().state == .reconnecting(deviceName: "A", attempt: 2))
+        transport.emit(.stateChanged(.disconnected))
+        registry.retryEligibleDevices()
+        #expect(manager.connectionState == .disconnected)
+        manager.updateDiscoveredDevices([peer])
+        #expect(manager.connectionState == .connecting(deviceName: "A"))
+        registry.disconnectAll()
+    }
+
+    @MainActor
     @Test("Finder registry separates same-name devices and rejects invalid identities")
     func deviceFinderRootIsolation() {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

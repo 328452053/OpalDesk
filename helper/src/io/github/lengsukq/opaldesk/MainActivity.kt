@@ -14,6 +14,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -29,8 +30,10 @@ import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
 import io.github.lengsukq.opaldesk.external.ExternalDisplayTransport
 import io.github.lengsukq.opaldesk.external.ExternalTrackpadBridge
 import io.github.lengsukq.opaldesk.external.ExternalTrackpadLauncher
+import io.github.lengsukq.opaldesk.prefs.homeModeForNextLaunch
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.prefs.OpalLocalePolicy
+import io.github.lengsukq.opaldesk.service.QuickEntryPolicy
 import io.github.lengsukq.opaldesk.wallpaper.WallpaperPickerHandler
 import io.github.lengsukq.opaldesk.ui.OpalPalette
 import io.github.lengsukq.opaldesk.ui.OpalSpotlightController
@@ -90,10 +93,9 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         localNetworkPermGranted = granted || OpalPeerDiscovery.hasLocalNetworkPermission(this)
-        if (localNetworkPermGranted) {
-            val r = BridgeClient.remoteStatusFlow.value
-            OpalPeerDiscovery.syncAdvertise(this, r.isLanShareActive, r.wifiPort, r.certFingerprint)
-            OpalPeerDiscovery.startBrowsing(this, r.lanIp)
+        BridgeClient.reconcileAdvertisement()
+        if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+            OpalPeerDiscovery.startBrowsing(this, BridgeClient.remoteStatusFlow.value.lanIp)
         }
     }
     private val wallpaperPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -133,10 +135,14 @@ class MainActivity : ComponentActivity() {
                 val isDark = OpalPalette.isDark
                 val pluginDaemonStatus by BridgeClient.statusFlow.collectAsState()
                 val autoCheckPlugins by AppPrefs.autoCheckUpdateFlow.collectAsState()
-                LaunchedEffect(pluginDaemonStatus.connected, autoCheckPlugins) {
+                val pluginDirectory by remember {
+                    io.github.lengsukq.opaldesk.plugins.PluginChannels.observe(applicationContext)
+                }.collectAsState()
+                val pluginSession = pluginDirectory.session
+                LaunchedEffect(pluginDaemonStatus.connected, autoCheckPlugins, pluginSession) {
                     if (!pluginDaemonStatus.connected || !autoCheckPlugins) return@LaunchedEffect
                     kotlinx.coroutines.delay(1500)
-                    val updates = io.github.lengsukq.opaldesk.plugins.OfficialPluginUpdateChecker.automaticReminder(applicationContext)
+                    val updates = io.github.lengsukq.opaldesk.plugins.OfficialPluginUpdateChecker.automaticReminder(applicationContext, pluginSession)
                     if (updates.isNotEmpty()) {
                         val zh = resources.configuration.locales[0].language == "zh"
                         val detail = updates.joinToString(" · ")
@@ -162,14 +168,15 @@ class MainActivity : ComponentActivity() {
                     spotlightController = spotlightController,
                     onSetShowSpotlight = { showSpotlight = it },
                     onDisarmAutoEnterDex = { autoEnterDexArmed = false },
+                    isAutoEnterDexArmedNow = { autoEnterDexArmed },
                     onRequestLocalNetworkPerm = {
                         if (Build.VERSION.SDK_INT >= 37) {
                             localNetPermLauncher.launch(OpalPeerDiscovery.PERMISSION_ACCESS_LOCAL_NETWORK)
                         }
                     },
-                    onEnterDesktop = { launchDesktopWorkstation(forceLandscape = false) },
-                    onEnterWorkspaceMode = { mode -> launchDesktopWorkstation(workspaceMode = mode) },
-                    onEnterLandscapeMirrorDesktop = { launchDesktopWorkstation(forceLandscape = true) },
+                    onEnterDesktop = { launchDesktopWorkstation() },
+                    onEnterHomeDesktop = { launchDesktopWorkstation(fromHome = true) },
+                    onEnterLandscapeMirrorDesktop = { launchDesktopWorkstation(forceLandscape = true, fromHome = true) },
                     onOpenRemoteTrackpad = ::launchRemoteTrackpad,
                     onProjectExternalOrTrackpad = ::launchExternalOrTrackpad,
                     onProjectSpecificDisplay = ::launchSpecificExternalDisplay,
@@ -218,15 +225,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        io.github.lengsukq.opaldesk.diagnostics.FeedbackInbox.refresh()
         if (!UnsupportedPlatformGuard.isSupported(Build.VERSION.SDK_INT)) return
         BridgeClient.requestBinder(this)
         io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.refreshAccessState(this)
         io.github.lengsukq.opaldesk.notifications.OpalCallControlBridge.syncEnabledState(this)
         io.github.lengsukq.opaldesk.cast.BleNearbyService.syncEnabledState(this)
         localNetworkPermGranted = OpalPeerDiscovery.hasLocalNetworkPermission(this)
-        if (localNetworkPermGranted) {
-            OpalPeerDiscovery.startBrowsing(this, BridgeClient.remoteStatusFlow.value.lanIp)
-        }
+        OpalPeerDiscovery.startBrowsing(this, BridgeClient.remoteStatusFlow.value.lanIp)
         if (AppPrefs.isUsbTetherCastEnabled(this)) {
             io.github.lengsukq.opaldesk.cast.UsbTetherPeerDetector.start(this)
         } else {
@@ -240,12 +246,6 @@ class MainActivity : ComponentActivity() {
             val pending = BridgeClient.refreshPendingPairing()
             BridgeService.updatePairingNotification(this, pending)
             OpalPeerCastMutex.syncDaemonSendingState(r.blocksPeerReceiving, if (r.moonlightEnabled || r.moonlightActive) "Moonlight" else r.peerName)
-            val hasLocalNet = OpalPeerDiscovery.hasLocalNetworkPermission(this)
-            runOnUiThread { localNetworkPermGranted = hasLocalNet }
-            if (hasLocalNet) {
-                OpalPeerDiscovery.syncAdvertise(this, r.isLanShareActive, r.wifiPort, r.certFingerprint)
-                OpalPeerDiscovery.startBrowsing(this, r.lanIp)
-            }
         }, "OpalConsoleRefresh").start()
     }
 
@@ -302,7 +302,12 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    private fun launchDesktopWorkstation(forceLandscape: Boolean = false, workspaceMode: String? = null) {
+    private fun launchDesktopWorkstation(forceLandscape: Boolean = false, fromHome: Boolean = false) {
+        val status = BridgeClient.statusFlow.value
+        if (status.restartRequired || (fromHome && !status.engineReady)) {
+            openActivationPulse++
+            return
+        }
         if (!DesktopSessionCoordinator.canEnterLocal()) {
             Toast.makeText(
                 this,
@@ -312,13 +317,14 @@ class MainActivity : ComponentActivity() {
             return
         }
         try {
-            startActivity(
-                Intent(this, DesktopActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    putExtra(DesktopActivity.EXTRA_FORCE_LANDSCAPE, forceLandscape)
-                    workspaceMode?.let { putExtra(DesktopActivity.EXTRA_WORKSPACE_MODE, it) }
-                },
-            )
+            val launch = Intent(this, DesktopActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                putExtra(DesktopActivity.EXTRA_FORCE_LANDSCAPE, forceLandscape)
+                if (fromHome) homeModeForNextLaunch()?.let { putExtra(DesktopActivity.EXTRA_WORKSPACE_MODE, it.name) }
+            }
+            if (!DesktopSessionCoordinator.startLocalActivity(this, launch)) {
+                Toast.makeText(this, R.string.toast_desktop_session_busy, Toast.LENGTH_SHORT).show()
+            }
         } catch (e: SecurityException) {
             OpalLogStore.w("DesktopLaunch", "System denied local desktop launch", e)
             Toast.makeText(this, R.string.toast_desktop_launch_denied, Toast.LENGTH_SHORT).show()
@@ -339,16 +345,10 @@ class MainActivity : ComponentActivity() {
             ExternalTrackpadLauncher.openPhoneTrackpad(this)
             return
         }
-        val matched = BridgeService.detectedExternalDisplaysFlow.value.firstOrNull { it.displayId == displayId }
-            ?: BridgeService.externalDisplayFlow.value
-        val transport = matched?.transport ?: ExternalDisplayTransport.WIRED
-        val presCapable = matched?.isPresentationCapable ?: true
-        BridgeService.projectToDisplay(
-            ctx = this,
-            displayId = displayId,
-            transport = transport,
-            isPresentationCapable = presCapable,
-        )
+        val transport = BridgeService.detectedExternalDisplaysFlow.value.firstOrNull { it.displayId == displayId }?.transport
+            ?: BridgeService.externalDisplayFlow.value?.takeIf { it.displayId == displayId }?.transport
+            ?: ExternalDisplayTransport.WIRED
+        launchSpecificExternalDisplay(displayId, transport, forcePresentation = false)
     }
 
     private fun launchSpecificExternalDisplay(
@@ -361,8 +361,12 @@ class MainActivity : ComponentActivity() {
             ExternalTrackpadLauncher.openPhoneTrackpad(this)
             return
         }
+        if (!BridgeClient.statusFlow.value.engineReady) {
+            openActivationPulse++
+            return
+        }
         val matched = BridgeService.detectedExternalDisplaysFlow.value.firstOrNull { it.displayId == displayId }
-            ?: BridgeService.externalDisplayFlow.value
+            ?: BridgeService.externalDisplayFlow.value?.takeIf { it.displayId == displayId }
         val presCapable = matched?.isPresentationCapable ?: true
         BridgeService.projectToDisplay(
             ctx = this,
@@ -387,21 +391,27 @@ class MainActivity : ComponentActivity() {
 
     private fun scheduleSilentAutoBootstrapIfConfigured() {
         mainHandler.postDelayed({
-            if (BridgeClient.statusFlow.value.connected || BridgeService.sUserStopping) return@postDelayed
-            if (isFinishing || isDestroyed) return@postDelayed
+            if (isFinishing || isDestroyed || !AdbBootstrap.shouldAttemptAutomaticActivation()) return@postDelayed
             lifecycleScope.launch {
-                val useShizuku = withContext(Dispatchers.IO) {
-                    AppPrefs.isAutoShizukuEnabled(this@MainActivity) && ShizukuBootstrap.isReadyAndGranted()
+                val (useShizuku, useRoot) = withContext(Dispatchers.IO) {
+                    val shizuku = AppPrefs.isAutoShizukuEnabled(this@MainActivity) && ShizukuBootstrap.isReadyAndGranted()
+                    val root = !shizuku && AppPrefs.isAutoRootEnabled(this@MainActivity) && AdbBootstrap.hasSuBinaryHint()
+                    // A running engine can deliver its Binder well after the console's first frame.
+                    if ((shizuku || root) && AdbBootstrap.shouldAttemptAutomaticActivation()) {
+                        BridgeClient.connectAndRefreshStatusSync(applicationContext, QuickEntryPolicy.EXISTING_DAEMON_WAIT_BUDGET_MS)
+                    }
+                    shizuku to root
                 }
-                if (isFinishing || isDestroyed || BridgeClient.statusFlow.value.connected || BridgeService.sUserStopping) return@launch
-                if (useShizuku) {
-                    AdbBootstrap.shizukuBootstrapAsync(this@MainActivity, markAutoShizuku = true, listener = null)
-                } else if (AppPrefs.isAutoRootEnabled(this@MainActivity) && AdbBootstrap.hasSuBinaryHint()) {
+                if (isFinishing || isDestroyed || !AdbBootstrap.shouldAttemptAutomaticActivation()) return@launch
+                if (useShizuku && AppPrefs.isAutoShizukuEnabled(this@MainActivity)) {
+                    AdbBootstrap.shizukuBootstrapAsync(this@MainActivity, markAutoShizuku = true, listener = null, automatic = true)
+                } else if (useRoot && AppPrefs.isAutoRootEnabled(this@MainActivity)) {
                     AdbBootstrap.rootBootstrapAsync(
                         ctx = this@MainActivity,
                         markAutoRoot = true,
                         rootEnhance = AppPrefs.isRootEnhanceEnabled(this@MainActivity),
                         listener = null,
+                        automatic = true,
                     )
                 }
             }

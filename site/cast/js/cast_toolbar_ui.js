@@ -17,6 +17,9 @@ import {
 import { REVEAL_HANDLE_HOVER_DELAY_MS } from './cast_storage.js';
 import { t } from './i18n.js';
 import { moveToolbar, toolbarOffset, toolbarPopover } from './toolbar_position.js';
+import { bindReceiverToolbarPreference } from './receiver_toolbar_preference.js';
+import { bindDesktopToolbar } from './desktop_toolbar.js';
+import { bindDesktopPreview } from './desktop_preview.js';
 import {
   toggleBlackout,
   toggleRemoteMic,
@@ -87,7 +90,14 @@ function bindMovableToolbar(app) {
 }
 
 export function bindStageAndGlobalEvents(app) {
-  bindMovableToolbar(app);
+  bindReceiverToolbarPreference(app);
+  if (app.desktop?.enabled && $('tbDragGrip')) {
+    bindDesktopToolbar(app, () => bumpToolbarVisibility(app));
+    bindDesktopPreview(app);
+  } else {
+    bindMovableToolbar(app);
+    bindWebRevealHandle(app);
+  }
   $('cancelConnectBtn').addEventListener('click', () => {
     if (app.sessionRole === SESSION_ROLE_STANDALONE_APP && app.desktop.enabled) {
       app.disconnectCast('');
@@ -116,12 +126,31 @@ export function bindStageAndGlobalEvents(app) {
       app.input.focusIme();
     }
   });
-  $('tbExitAppFsBtn')?.addEventListener('click', () => {
+  const exitRemoteFullscreen = () => {
     app.remoteFullscreenTitle = '';
     syncRemoteFullscreenUi(app);
     app.sendOpalFrame(TYPE_SYSTEM_ACTION, 0, encodeSystemAction(SYS_HOME, SYS_HOME_EXIT_FULLSCREEN_ONLY));
     bumpToolbarVisibility(app);
     app.input.focusIme();
+  };
+  $('tbExitAppFsBtn')?.addEventListener('click', exitRemoteFullscreen);
+  const remoteExit = $('hiddenExitRemoteFsBtn');
+  const localExit = $('hiddenExitLocalFsBtn');
+  for (const button of [remoteExit, localExit]) {
+    button?.addEventListener('mousedown', (event) => event.preventDefault());
+  }
+  remoteExit?.addEventListener('click', () => {
+    if (!remoteExit.hidden) exitRemoteFullscreen();
+  });
+  localExit?.addEventListener('click', async () => {
+    if (localExit.hidden || app.exitingLocalFullscreenViaChip) return;
+    app.exitingLocalFullscreenViaChip = true;
+    try {
+      await toggleFullscreen(app, { exitOnly: true });
+    } finally {
+      // fullscreenchange may land immediately after exitFullscreen resolves.
+      setTimeout(() => { app.exitingLocalFullscreenViaChip = false; }, 250);
+    }
   });
   $('tbBlackoutBtn')?.addEventListener('click', () => {
     toggleBlackout(app);
@@ -316,7 +345,11 @@ export function bindStageAndGlobalEvents(app) {
     $('toastIsland').hidden = true;
   });
 
-  // Stage toolbar auto-hide + touch/mouse reveal handle
+  bindToolbarInteractions(app);
+}
+
+// Keep the browser receiver's hover and pull-down gestures unchanged.
+function bindWebRevealHandle(app) {
   let revealTouchSession = null;
   $('stageRevealHandle').addEventListener('pointerenter', (e) => {
     if (e.pointerType === 'touch' || e.pointerType === 'pen') return;
@@ -359,6 +392,9 @@ export function bindStageAndGlobalEvents(app) {
     if (Date.now() < (app.toolbarTouchGuardUntil || 0)) return;
     bumpToolbarVisibility(app);
   });
+}
+
+function bindToolbarInteractions(app) {
   $('stageToolbar').addEventListener('click', (e) => {
     if (Date.now() < (app.toolbarTouchGuardUntil || 0)) {
       e.preventDefault();
@@ -366,7 +402,9 @@ export function bindStageAndGlobalEvents(app) {
     }
   }, { capture: true });
   $('stageToolbar').addEventListener('pointerdown', () => bumpToolbarVisibility(app));
-  $('stageToolbar').addEventListener('pointerleave', () => bumpToolbarVisibility(app));
+  $('stageToolbar').addEventListener('pointerleave', () => {
+    if (!app.desktop?.enabled || !$('stageToolbar').classList.contains('dimmed')) bumpToolbarVisibility(app);
+  });
 
   // Drag-drop visual cue
   let dragDepth = 0;
@@ -409,7 +447,8 @@ function consumeShortcutEvent(e) {
 
 function bindGlobalShortcuts(app) {
   window.addEventListener('keydown', (e) => {
-    if ($('fmTransferDialog')?.open || $('companionClipboardDialog')?.open) return;
+    if (app.castPreviewActive) return;
+    if ($('fmTransferDialog')?.open || $('companionClipboardDialog')?.open || $('deviceDashboardDialog')?.open) return;
     const targetTag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
     const isImeBridge = e.target?.id === 'imeBridge';
     const isTyping = !isImeBridge && (targetTag === 'INPUT' || targetTag === 'TEXTAREA' || targetTag === 'SELECT');

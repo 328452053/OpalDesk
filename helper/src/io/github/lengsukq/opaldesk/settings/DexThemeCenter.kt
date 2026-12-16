@@ -29,7 +29,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun DexThemeCenter(isZh: Boolean, uiState: WorkspaceUiState, onPickCustomWallpaper: () -> Unit) {
+internal fun DexThemeCenter(
+    isZh: Boolean,
+    uiState: WorkspaceUiState,
+    onPickCustomWallpaper: () -> Unit,
+    onOpenBarIcons: () -> Unit,
+) {
     DexThemeWallpaperSection(isZh, onPickCustomWallpaper)
     val ctx = LocalContext.current
     val config by remember(ctx) { DesktopThemePrefs.observe(ctx) }.collectAsState()
@@ -86,6 +91,13 @@ internal fun DexThemeCenter(isZh: Boolean, uiState: WorkspaceUiState, onPickCust
                 }
             }
         }
+        DexSettingsDivider()
+        DexSettingsActionRow(
+            title = if (isZh) "顶栏与 Dock 功能图标" else "Top bar & Dock icons",
+            subtitle = if (isZh) "网络、通知、电量和快捷操作" else "Network, notifications, battery and shortcuts",
+            actionLabel = if (isZh) "自定义" else "Customize",
+            onClick = onOpenBarIcons,
+        )
     }
     DesktopChromeAppearanceCard(isZh, config.chrome) { transform ->
         DesktopThemePrefs.update(ctx) { current -> current.copy(chrome = transform(current.chrome)) }

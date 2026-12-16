@@ -72,8 +72,10 @@ extension CompanionConnectionManager {
                     if s.deviceManagementFingerprint == s.activeTarget?.certFingerprint {
                         switch event.action {
                         case .snapshot:
+                            s.scopedNotificationSeen = true
                             s.scopedNotificationItems = event.items.filter { !$0.key.isEmpty }
                         case .posted:
+                            s.scopedNotificationSeen = true
                             for item in event.items where !item.key.isEmpty {
                                 s.scopedNotificationItems.removeAll { $0.key == item.key }
                                 s.scopedNotificationItems.append(item)
@@ -141,12 +143,17 @@ extension CompanionConnectionManager {
             }
 
         case .callState:
-            guard !isMainSessionActive else { return }
             do {
                 let callState = try CallStatePayload.decode(from: frame.payload)
-                callBridge.handleCallState(callState)
-                let callback = state.withLock { $0.callbacks.onCallStateChanged }
-                callback?(callState)
+                let result = state.withLock { s -> (Bool, (@Sendable (CallStatePayload) -> Void)?) in
+                    guard s.isAuthenticated, s.activeGeneration == generation else { return (false, nil) }
+                    if s.deviceManagementFingerprint == s.activeTarget?.certFingerprint {
+                        s.scopedCanDial = callState.canDial
+                    }
+                    return (!s.isMainSessionActive, s.callbacks.onCallStateChanged)
+                }
+                if result.0 { callBridge.handleCallState(callState) }
+                result.1?(callState)
             } catch {
                 Self.logger.error("Failed to decode CALL_STATE: \(error.localizedDescription, privacy: .public)")
             }
@@ -236,6 +243,8 @@ extension CompanionConnectionManager {
             s.activeTarget = target
             s.isAuthenticated = true
             s.scopedNotificationItems.removeAll()
+            s.scopedNotificationSeen = false
+            s.scopedCanDial = nil
             s.hostShares.removeAll()
             s.clipboardAutoGranted = false; s.clipboardSubscriptionKey = nil
             s.scopedMedia = nil

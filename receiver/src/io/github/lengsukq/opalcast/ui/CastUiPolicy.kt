@@ -8,6 +8,7 @@ internal enum class CastSetting(val terms: String) {
     USB("连接与安全 USB 网络共享 USB共享 有线 connection tethering network"),
     TRUST("连接与安全 清除信任设备 已信任设备 证书 配对 授权 connection security clear trusted devices certificate pairing"),
     THEME("外观与语言 主题 深色 浅色 系统 appearance theme dark light system"),
+    TOOLBAR("外观 被投屏 接收 投屏工具栏 显示 隐藏 appearance receiver cast display show hide tools toolbar"),
     LANGUAGE("外观与语言 中文 英文 系统 appearance language chinese english system"),
     ABOUT("关于与帮助 版本更新 意见反馈 社区 about version update help feedback github qq opalcast");
 

@@ -111,7 +111,10 @@ public struct DeviceHubView: View {
                     .padding(.top, 14)
                     .padding(.bottom, 18)
 
-                detailWorkspace
+                VStack(spacing: 0) {
+                    FeedbackReplyBanner(model: model)
+                    detailWorkspace
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
 
@@ -144,6 +147,9 @@ public struct DeviceHubView: View {
                 model.handleMainWindowFullscreenTransition(isTransitioning)
             }
         ))
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { _ = await model.refreshFeedbackStatuses() }
+        }
         .sheet(item: $model.pairingContext) { ctx in
             PairingSheetView(
                 context: ctx,
@@ -367,18 +373,13 @@ public struct DeviceHubView: View {
 
     private var headerStatusCapsule: some View {
         @Bindable var prefs = model.preferences
-        let online = model.isAnyChannelConnected || model.backgroundOnlineCount > 0
-        let dotColor = online ? OpalFluidPalette.brandEmerald : OpalFluidPalette.brandAmber
+        let presence = model.devicePresence
+        let dotColor = presence.onlineCount > 0 ? OpalFluidPalette.brandEmerald : OpalFluidPalette.brandAmber
         let statusLabel: String = {
-            if model.isAuthenticated {
-                return OpalL10n.format("hub.status.casting_fmt", model.activeChannelDeviceName)
+            if let cast = presence.rows.first(where: { $0.isCasting }), presence.rows.count == 1 {
+                return OpalL10n.format("hub.status.casting_fmt", cast.name)
             }
-            if model.backgroundOnlineCount > 0 {
-                return OpalL10n.format("files.device.online_count", model.backgroundOnlineCount)
-            }
-            if model.companionState.isConnected {
-                return OpalL10n.format("hub.status.companion_fmt", model.activeChannelDeviceName)
-            }
+            if !presence.rows.isEmpty { return presence.summary() }
             return prefs.defaultDisplayMode == .dex ? OpalL10n.text("hub.status.dex_mode") : OpalL10n.text("hub.status.mirror_mode")
         }()
 
@@ -407,19 +408,19 @@ public struct DeviceHubView: View {
         .help(OpalL10n.text("hub.status.popover_help"))
         .popover(isPresented: $showingStatusPopover, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: OpalSpacing.md) {
-                if !model.backgroundDevices.isEmpty {
-                    Text(OpalL10n.format("files.device.online_count", model.backgroundOnlineCount))
+                if !presence.rows.isEmpty {
+                    Text(presence.summary())
                         .font(.caption.weight(.semibold))
                     ScrollView {
                         VStack(alignment: .leading, spacing: 8) {
-                            ForEach(model.backgroundDevices) { device in
+                            ForEach(presence.rows) { device in
                                 HStack(spacing: 8) {
                                     Circle()
-                                        .fill(device.state.isConnected ? Color.green : Color.orange)
+                                        .fill(device.isOnline ? Color.green : Color.orange)
                                         .frame(width: 7, height: 7)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(device.name).lineLimit(1)
-                                        Text(OpalL10n.text(model.isCastingDevice(device.id) ? "files.device.casting" : (device.state.isConnected ? "files.device.online" : "files.device.offline")))
+                                        Text(device.label())
                                             .font(.caption2).foregroundStyle(.secondary)
                                     }
                                     Spacer()
@@ -429,12 +430,17 @@ public struct DeviceHubView: View {
                                         openFileBrowserWindow()
                                     } label: { Image(systemName: "folder") }
                                     .buttonStyle(.borderless)
-                                    .disabled(!model.canSwitchFileDevice)
-                                    Button {
-                                        model.disconnectBackgroundDevice(device.id)
-                                    } label: { Image(systemName: "bolt.slash") }
-                                    .buttonStyle(.borderless)
-                                    .help(OpalL10n.text("hub.companion.disconnect_help"))
+                                    .help(OpalL10n.text("hub.companion.files"))
+                                    .accessibilityLabel(OpalL10n.text("hub.companion.files"))
+                                    .disabled(!model.canSwitchFileDevice || !model.fileDeviceChoices.contains { $0.id == device.id })
+                                    if device.companion != nil {
+                                        Button {
+                                            model.disconnectBackgroundDevice(device.id)
+                                        } label: { Image(systemName: "bolt.slash") }
+                                        .buttonStyle(.borderless)
+                                        .help(OpalL10n.text("hub.companion.disconnect_help"))
+                                        .accessibilityLabel(OpalL10n.text("hub.companion.disconnect_help"))
+                                    }
                                 }
                             }
                         }
@@ -446,6 +452,7 @@ public struct DeviceHubView: View {
                     } label: {
                         Label(OpalL10n.text("hub.device.notifications"), systemImage: "bell")
                     }
+                    .buttonStyle(OpalLiquidButtonStyle(variant: .secondary, size: .small, isPill: true))
                     .disabled(!model.preferences.notificationsSyncEnabled && !model.preferences.clipboardSyncEnabled)
                     Divider()
                 }
@@ -499,16 +506,19 @@ public struct DeviceHubView: View {
             if let selection = workspaceDevice {
                 selectedDeviceWorkspace(selection)
             } else {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top, spacing: OpalSpacing.xl) {
-                    workspaceDevices.frame(minWidth: 360, maxWidth: .infinity)
-                    workspaceTools.frame(minWidth: 300, maxWidth: .infinity)
+                if !model.devicePresence.rows.isEmpty {
+                    DeviceDashboardView(model: model)
                 }
-                VStack(alignment: .leading, spacing: OpalSpacing.xl) {
-                    workspaceDevices
-                    workspaceTools
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: OpalSpacing.xl) {
+                        workspaceDevices.frame(minWidth: 360, maxWidth: .infinity)
+                        workspaceTools.frame(minWidth: 300, maxWidth: .infinity)
+                    }
+                    VStack(alignment: .leading, spacing: OpalSpacing.xl) {
+                        workspaceDevices
+                        workspaceTools
+                    }
                 }
-            }
             }
 
         case .popouts:
@@ -538,34 +548,36 @@ public struct DeviceHubView: View {
             case .tether: usbTetherSection
             case .bonjour: wirelessLANSection
             }
-            // The general Files window can point to another peer. This shortcut only
-            // opens a window bound to the verified, connected management target.
-            if let fingerprint = onlineFileTarget(for: selection) {
-                Button {
-                    openWindow(id: "device-files", value: fingerprint)
-                } label: {
-                    Label(OpalL10n.text("hub.companion.files"), systemImage: "folder")
-                }
-                .buttonStyle(OpalLiquidButtonStyle(variant: .secondary, size: .regular, isPill: true))
+            // Show only the identity belonging to the selected discovery entry.
+            // A global connection doesn't make an unrelated device ready.
+            if let fingerprint = workspaceDashboardTarget(for: selection) {
+                DeviceDashboardView(model: model, fixedFingerprint: fingerprint)
             }
             standaloneHistorySectionForSelection(selection)
         }
     }
 
-    private func onlineFileTarget(for selection: WorkspaceDeviceSelection) -> String? {
-        let online = model.backgroundDevices.filter { $0.state.isConnected }.map(\.id)
+    private func workspaceDashboardTarget(for selection: WorkspaceDeviceSelection) -> String? {
+        let presentIDs = model.devicePresence.rows.map(\.id)
         let matches: [String]
         switch selection {
         case .adb(let id):
             guard let device = model.discovery.usbDevices.first(where: { $0.id == id }) else { return nil }
-            matches = online.filter { model.backgroundAdbForwards[$0]?.serial == device.serial }
+            matches = presentIDs.filter { id in
+                if model.backgroundAdbForwards[id]?.serial == device.serial { return true }
+                guard let cast = model.activeConnection, FingerprintUtil.normalize(cast.fingerprint) == id else { return false }
+                switch cast.transport {
+                case .wiredUSB(let serial, _), .wirelessADB(let serial, _): return serial == device.serial
+                case .wirelessWiFi: return false
+                }
+            }
         case .tether(let id):
             guard let device = model.discovery.usbTetherDevices.first(where: { $0.id == id }) else { return nil }
-            matches = online.filter { $0 == device.certFingerprint }
+            matches = presentIDs.filter { $0 == FingerprintUtil.normalize(device.certFingerprint) }
         case .bonjour(let id):
             guard let device = model.discovery.bonjourDevices.first(where: { $0.id == id }) else { return nil }
             return DeviceHubFileDestination.bonjour(
-                prefix: device.fingerprintPrefix, known: model.fileDeviceChoices.map(\.id), online: Set(online)
+                prefix: device.fingerprintPrefix, known: model.fileDeviceChoices.map(\.id), online: Set(presentIDs)
             )
         }
         return matches.count == 1 ? matches.first : nil
@@ -573,24 +585,7 @@ public struct DeviceHubView: View {
 
     private var workspaceDevices: some View {
         VStack(alignment: .leading, spacing: OpalSpacing.lg) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField(OpalL10n.text("workspace.device_search"), text: $deviceSearchQuery)
-                    .textFieldStyle(.plain)
-                if !deviceSearchQuery.isEmpty {
-                    Button { deviceSearchQuery = "" } label: { Image(systemName: "xmark.circle.fill") }
-                        .buttonStyle(.borderless)
-                        .accessibilityLabel(OpalL10n.text("common.cancel"))
-                }
-            }
-            .padding(12)
-            .opalGlassSurface(.card, cornerRadius: OpalRadius.tile)
-            Picker(OpalL10n.text("workspace.layout"), selection: $workspaceLayout) {
-                Text(OpalL10n.text("workspace.list")).tag("list")
-                Text(OpalL10n.text("workspace.grid")).tag("grid")
-                Text(OpalL10n.text("workspace.large")).tag("large")
-            }
-            .pickerStyle(.segmented)
+            DeviceWorkspaceToolbar(query: $deviceSearchQuery, selection: $workspaceLayout)
             wirelessLANSection
             adbDevicesSection
             if model.preferences.usbTetherDiscoveryEnabled { usbTetherSection }
@@ -600,7 +595,18 @@ public struct DeviceHubView: View {
 
     private var workspaceTools: some View {
         VStack(alignment: .leading, spacing: OpalSpacing.lg) {
-            if shouldShowCompanionCard { companionOnlineCardSection }
+            if shouldShowCompanionCard {
+                if model.devicePresence.rows.isEmpty {
+                    companionOnlineCardSection
+                } else {
+                    DisclosureGroup(OpalL10n.text("hub.dashboard.legacy_tools")) {
+                        companionOnlineCardSection.padding(.top, OpalSpacing.sm)
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .padding(OpalSpacing.lg)
+                    .opalGlassSurface(.panel)
+                }
+            }
             if !model.popoutHistory.isEmpty || !model.popoutManager.controllers.isEmpty {
                 standaloneHistorySection
             }

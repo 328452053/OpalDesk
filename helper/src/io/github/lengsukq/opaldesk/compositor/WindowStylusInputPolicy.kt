@@ -42,6 +42,7 @@ internal class WindowHoverInputState {
     private val mouseHoverThrottle = AtomicReference(HoverThrottleState())
     private val stylusHoverThrottle = AtomicReference(HoverThrottleState())
     val activeStylusHover = AtomicReference<StylusHoverSnapshot?>(null)
+    val mappedMouseContact = WindowMappedMouseContact()
     private var contactDownTime = -1L
     private var contactSource = 0
     private var lastScrollTime = -1L

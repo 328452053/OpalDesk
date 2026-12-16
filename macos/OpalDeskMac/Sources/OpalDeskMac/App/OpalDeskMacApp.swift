@@ -5,6 +5,8 @@ import SwiftUI
 enum WindowID {
     static let main = "main"
     static let fileBrowser = "file-browser"
+    static let deviceDashboard = "device-dashboard"
+    static let deviceDashboardTool = "device-dashboard-tool"
 }
 
 @MainActor
@@ -76,6 +78,33 @@ struct OpalDeskMacApp: App {
         .commands {
             OpalDeskCommands(model: model)
         }
+
+        Window(OpalL10n.text("hub.dashboard.title"), id: WindowID.deviceDashboard) {
+            ScrollView {
+                DeviceDashboardView(model: model)
+                    .padding(OpalSpacing.xxl)
+                    .frame(maxWidth: 1040)
+                    .frame(maxWidth: .infinity)
+            }
+            .frame(minWidth: 380, minHeight: 430)
+            .environment(\.locale, resolvedLocale)
+            .background(OpalAmbientBackdrop())
+        }
+        .defaultSize(width: 920, height: 570)
+
+        WindowGroup(OpalL10n.text("hub.dashboard.tools"), id: WindowID.deviceDashboardTool, for: DeviceDashboardToolRoute.self) { $route in
+            if let route {
+                Group {
+                    if route.tool == .files {
+                        DeviceFileWorkspaceView(model: model, fingerprint: route.fingerprint, onlyCompanion: true)
+                    } else {
+                        DeviceNotificationsView(model: model, scope: route)
+                    }
+                }
+                .environment(\.locale, resolvedLocale)
+            }
+        }
+        .defaultSize(width: 680, height: 545)
 
         Window(OpalL10n.text("window.file_browser"), id: WindowID.fileBrowser) {
             FileBrowserWindowHostView(model: model)
@@ -208,7 +237,8 @@ private struct MainWindowRootView: View {
                     .modifier(OpalTitleFreeToolbar())
             }
         }
-        .frame(minWidth: 820, minHeight: 540)
+        .frame(minWidth: model.mainCastEdgeDock.isPreview ? 0 : 820,
+               minHeight: model.mainCastEdgeDock.isPreview ? 0 : 540)
         .onAppear {
             wireSharedAppIntegration(model: model, appDelegate: appDelegate, openWindow: openWindow)
         }
@@ -317,6 +347,14 @@ private struct OpalDeskCommands: Commands {
         let activeIsAudioMuted = activePopout?.isAudioMuted ?? model.isAudioMuted
 
         CommandMenu(OpalL10n.text("menu.cast_controls")) {
+            Toggle(OpalL10n.text("cast.edge.toolbar_visibility"), isOn: Binding(
+                get: { model.preferences.showCastToolbar },
+                set: { model.preferences.showCastToolbar = $0 }
+            ))
+            .keyboardShortcut("u", modifiers: [.command, .option, .shift])
+            Button(OpalL10n.text("display.exit_fullscreen")) { model.exitAndroidAppFullscreen() }
+                .disabled(!model.isAuthenticated || model.displayMode != .dex || model.deviceState.fullscreenWindowTitle.isEmpty)
+            Divider()
             Button(OpalL10n.text("menu.back")) {
                 if let popout = model.popoutManager.activeKeyController {
                     popout.sendAndroidBack()
@@ -357,6 +395,11 @@ private struct OpalDeskCommands: Commands {
             .disabled(!activeIsAuthenticated || (!activeIsRecording && !activeHasFrame))
 
             Divider()
+
+            Button(OpalL10n.text("hub.dashboard.title")) {
+                openWindow(id: WindowID.deviceDashboard)
+                NSApp.activate(ignoringOtherApps: true)
+            }
 
             Button(OpalL10n.text("menu.phone_files_ellipsis")) {
                 openWindow(id: WindowID.fileBrowser)

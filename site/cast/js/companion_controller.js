@@ -9,7 +9,7 @@
  *    call HUD, file manager, and APK installer live in the background / system tray!
  */
 
-import { formatEndpointAuthority } from './endpoint.js';
+import { DEFAULT_CAST_PORT, formatEndpointAuthority, castInputPort, parseCastPort } from './endpoint.js';
 import { OpalFileBrowserClient } from './file_browser_client.js';
 import { CompanionDevicePool } from './companion_device_pool.js';
 import {
@@ -29,6 +29,7 @@ import { configureDeviceFiles, verifiedLobbyFileRoutes } from './device_lobby.js
 import { formatBytes } from './file_browser_client.js';
 import { renderT9Keypad } from './companion_media_hud.js';
 import { CompanionEvents } from './companion_events.js';
+import { trustedDiscoveryTargets } from './desktop_companion.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -57,7 +58,8 @@ export class OpalCompanionController extends CompanionEvents {
       else this.app.showToast(t('fm.needConnectToast'));
     });
     this.clipboardSequence = 1;
-    this.autoConnectAttempted = false;
+    this.autoConnectReady = false;
+    this.suspendedAutoPins = new Set();
     this.recentNativeNotifTimes = [];
 
     // BLE Nearby devices
@@ -246,6 +248,7 @@ export class OpalCompanionController extends CompanionEvents {
   get ws() { return this.selectedEntry?.ws || null; }
   get target() { return this.selectedEntry?.target || null; }
   get isCompanionOnline() { return this.isOnline(this.selectedEntry); }
+  get isCastOnline() { return Boolean(this.app.authenticated && this.app.ws?.readyState === WebSocket.OPEN); }
   isOnline(entry) {
     return Boolean(entry?.authenticated && entry.ws?.readyState === WebSocket.OPEN);
   }
@@ -277,8 +280,11 @@ export class OpalCompanionController extends CompanionEvents {
   }
 
   async openCompanionFile(tab) {
-    const route = this.getFileRoute(true);
-    if (!route) { this.app.showToast(t('fm.needConnectToast')); return; }
+    return this.openFileRoute(tab, this.getFileRoute(true));
+  }
+
+  async openFileRoute(tab, route) {
+    if (!route?.isOnline()) { this.app.showToast(t('fm.needConnectToast')); return; }
     if (tab === 'files' && await this.app.fileBrowser.openNativeDeviceWindow(route)) return;
     this.app.fileBrowser.openDeviceWindow(tab, route);
   }
@@ -395,7 +401,8 @@ export class OpalCompanionController extends CompanionEvents {
       });
       this.desktop.listenEvent('opaldesk:tray-action', (payload) => {
         const action = String(payload?.action || '');
-        if (action === 'open_files') this.app.fileBrowser.open('files');
+        if (action === 'show_cast_toolbar') this.app.revealReceiverToolbar?.();
+        else if (action === 'open_files') this.app.fileBrowser.open('files');
         else if (action === 'open_storage') this.app.fileBrowser.open('storage');
         else if (action === 'open_dialer') this.openDialerModal();
         else if (action === 'connect_companion') void this.tryAutoConnectCompanion(true);
@@ -412,14 +419,21 @@ export class OpalCompanionController extends CompanionEvents {
     if (this.app.sessionRole === 'standalone_app') return;
     this.renderCompanionHub();
     if (this.desktop.enabled) {
+      try {
+        const { DesktopDeviceDashboard } = await import('./desktop_device_dashboard.js');
+        this.deviceDashboard = new DesktopDeviceDashboard(this);
+        this.deviceDashboard.render();
+      } catch (err) {
+        this.app.diagnostics?.log('W', 'Companion', 'Device dashboard unavailable: ' + (err?.message || err));
+      }
       void this.refreshBleNearby(false);
       // Register zero-admin HKCU opaldesk:// protocol silently on first start
       void this.desktop.registerUrlProtocol().catch(() => {});
       // Auto-connect companion in background if enabled and trusted device is reachable via mDNS
-      const prefs = this.desktop.clientPrefs;
-      if (prefs?.companionAutoConnect !== false) {
-        setTimeout(() => void this.tryAutoConnectCompanion(false), 1800);
-      }
+      setTimeout(() => {
+        this.autoConnectReady = true;
+        this.onDesktopDiscovery();
+      }, 1800);
     }
   }
 
@@ -453,35 +467,30 @@ export class OpalCompanionController extends CompanionEvents {
   }
 
   hasControlChannel() {
-    return Boolean(
-      (this.app.authenticated && this.app.ws?.readyState === WebSocket.OPEN) ||
-      this.isCompanionOnline
-    );
+    return this.isCastOnline || this.isCompanionOnline;
   }
 
   // ==================== COMPANION BACKGROUND SESSION ====================
 
+  onDesktopDiscovery() {
+    if (this.autoConnectReady) void this.tryAutoConnectCompanion();
+  }
+
   async tryAutoConnectCompanion(manual = false) {
-    if (!manual && this.autoConnectAttempted) return;
-    this.autoConnectAttempted = true;
-    const mdns = this.desktop.mdnsDevices || [];
-    const trusted = this.desktop.trustedDevices || [];
-    let found = false;
-    for (const dev of mdns) {
-      const match = trusted.find((item) => item.permanent && item.authToken &&
-        dev.fingerprintPrefix && /^[0-9a-f]{16,64}$/i.test(dev.fingerprintPrefix) &&
-        item.certFingerprint?.toLowerCase().startsWith(dev.fingerprintPrefix.toLowerCase()));
-      if (!match) continue;
-      found = true;
-      await this.connectTarget({
-        host: dev.host, port: dev.port || 19878, transport: 'wifi',
-        deviceName: dev.displayName || match.displayName || dev.host,
-        certFingerprint: match.certFingerprint || '',
-      }, { silent: !manual, select: false });
+    if (!this.desktop.enabled || this.app.sessionRole === 'standalone_app') return;
+    if (!manual && this.desktop.clientPrefs?.companionAutoConnect === false) return;
+    const targets = trustedDiscoveryTargets(this.desktop);
+    for (const [pin, target] of targets) {
+      // The pool owns existing sessions, including their retry backoff and
+      // rejected handshakes. A discovery tick must not reopen them.
+      if (!manual && (this.suspendedAutoPins.has(pin) ||
+          this.pool.list().some(entry => entry.target.certFingerprint?.toLowerCase() === pin))) continue;
+      await this.connectTarget(target, { silent: !manual, select: false });
     }
-    if (manual && !found && trusted[0]) {
+    const trusted = this.desktop.trustedDevices || [];
+    if (manual && !targets.size && trusted[0]) {
       await this.connectTarget({
-        host: trusted[0].host, port: trusted[0].port || 19878, transport: 'wifi',
+        host: trusted[0].host, port: trusted[0].port ?? DEFAULT_CAST_PORT, transport: 'wifi',
         deviceName: trusted[0].displayName || trusted[0].host,
         certFingerprint: trusted[0].certFingerprint || '',
       });
@@ -497,7 +506,7 @@ export class OpalCompanionController extends CompanionEvents {
       }
       await this.connectTarget({
         host: '127.0.0.1',
-        port: Number($('castPortInput')?.value) || 19878,
+        port: castInputPort($('castPortInput')),
         transport: 'usb',
         adbSerial: serial,
         deviceName: serial || 'USB Android',
@@ -505,7 +514,7 @@ export class OpalCompanionController extends CompanionEvents {
       return;
     }
     const host = ($('castHostInput')?.value || '').trim();
-    const port = Number($('castPortInput')?.value) || 19878;
+    const port = castInputPort($('castPortInput'));
     if (!host) {
       this.app.showToast(t('companion.errNeedHost'));
       return;
@@ -514,6 +523,9 @@ export class OpalCompanionController extends CompanionEvents {
   }
 
   async connectTarget(target, { silent = false, select = true } = {}) {
+    if (parseCastPort(target.port) === null) return this.app.showToast(t('cast.errInvalidPort'));
+    if (silent && (!this.desktop.enabled || this.desktop.clientPrefs?.companionAutoConnect === false ||
+        !this.desktop.getTrustedToken(target.certFingerprint))) return;
     const entry = this.pool.ensure(target);
     if (!entry) return;
     if (select || !this.selectedEntry) this.selectDevice(entry.key);
@@ -522,6 +534,7 @@ export class OpalCompanionController extends CompanionEvents {
     // a connection that still owns pending operations.
     if (!this.pool.retargetOffline(entry, target)) return;
     target = { ...entry.target };
+    if (target.transport === 'usb') entry.retryAllowed = false;
     clearTimeout(entry.retryTimer);
     entry.retryTimer = null;
     entry.connecting = true;
@@ -537,11 +550,11 @@ export class OpalCompanionController extends CompanionEvents {
         if (isUsb) {
           const fwd = await this.desktop.bootstrapAndForwardUsb(target.adbSerial || '');
           if (!current()) return;
-          entry.target.port = fwd.localPort;
+          entry.target.usbLocalPort = fwd.localPort;
           wsUrl = fwd.localWsUrl;
         } else {
           const tunnel = await this.app.ensureDesktopTlsTunnel(
-            target.host, target.port || 19878, '/ws', entry.target.certFingerprint || ''
+            target.host, target.port ?? DEFAULT_CAST_PORT, '/ws', entry.target.certFingerprint || ''
           );
           if (!current()) return;
           if (!tunnel) { this.closeEntry(entry, 'failed'); return; }
@@ -550,14 +563,24 @@ export class OpalCompanionController extends CompanionEvents {
           wsUrl = tunnel.localWsUrl;
         }
       } else {
-        wsUrl = isUsb ? `ws://127.0.0.1:${target.port || 19878}/ws`
-          : `wss://${formatEndpointAuthority(target.host, target.port || 19878)}/ws`;
+        wsUrl = isUsb ? `ws://127.0.0.1:${target.port ?? DEFAULT_CAST_PORT}/ws`
+          : `wss://${formatEndpointAuthority(target.host, target.port ?? DEFAULT_CAST_PORT)}/ws`;
       }
       const authToken = isUsb ? '' :
         (this.desktop.enabled
           ? this.desktop.getTrustedToken(entry.target.certFingerprint)
           : '');
       if (!current()) return;
+      // TLS setup refreshes the native trust store; the user may have
+      // revoked the token or disabled auto-connect while it was pending.
+      const cancelled = () => {
+        if (!silent || (authToken && this.desktop.clientPrefs?.companionAutoConnect !== false &&
+            this.desktop.getTrustedToken(entry.target.certFingerprint) === authToken)) return false;
+        entry.retryAllowed = false;
+        this.closeEntry(entry);
+        return true;
+      };
+      if (cancelled()) return;
       const ws = new WebSocket(wsUrl);
       ws.binaryType = 'arraybuffer';
       entry.ws = ws;
@@ -570,7 +593,7 @@ export class OpalCompanionController extends CompanionEvents {
         if (ownsSocket() && !entry.authenticated) this.closeEntry(entry, 'failed');
       }, 75_000);
       ws.onopen = () => {
-        if (!ownsSocket()) return;
+        if (!ownsSocket() || cancelled()) return;
         const hello = encodeHello({
           clientName: this.desktop.enabled ? 'OpalCast Windows' : 'OpalCast Web',
           clientId: this.app.clientId, width: 720, height: 1280, dpi: 240, fps: 30,
@@ -609,13 +632,14 @@ export class OpalCompanionController extends CompanionEvents {
     clearTimeout(entry.handshakeTimer);
     clearTimeout(entry.retryTimer);
     entry.pingTimer = entry.handshakeTimer = entry.retryTimer = null;
+    entry.heartbeat = null;
     const ws = entry.ws;
     entry.ws = null;
     entry.authenticated = entry.connecting = false;
     entry.notifications?.clearAll();
     entry.scopedClipboard = null;
     entry.notificationRoute = null;
-    entry.scopedStatus = null; entry.scopedMedia = null;
+    entry.scopedStatus = null; entry.scopedMedia = null; entry.scopedCall = null;
     for (const offer of entry.hostOffers?.values() || []) clearTimeout(offer.timer);
     entry.hostOffers?.clear();
     entry.state = state;
@@ -633,11 +657,14 @@ export class OpalCompanionController extends CompanionEvents {
     }
     if (!remove && retry && entry.retryAllowed &&
         this.desktop.clientPrefs?.companionAutoConnect !== false) {
+      const generation = entry.generation;
       const delay = Math.min(60_000, 5000 * (2 ** Math.min(entry.retryCount++, 4)));
       entry.retryTimer = setTimeout(() => {
-        if (this.pool.contains(entry) && !entry.connecting) {
-          void this.connectTarget(entry.target, { silent: true, select: false });
-        }
+        if (!this.pool.contains(entry) || entry.generation !== generation) return;
+        entry.retryTimer = null;
+        const pin = entry.target.certFingerprint?.toLowerCase();
+        const target = trustedDiscoveryTargets(this.desktop).get(pin) || entry.target;
+        return this.connectTarget(target, { silent: true, select: false });
       }, delay);
     }
     this.renderCompanionHub();
@@ -645,6 +672,8 @@ export class OpalCompanionController extends CompanionEvents {
   }
 
   disconnect(toastMsg = '', { quiet = false } = {}) {
+    const pin = this.selectedEntry?.target.certFingerprint?.toLowerCase();
+    if (this.desktop.enabled && pin) this.suspendedAutoPins.add(pin);
     if (this.selectedEntry) this.closeEntry(this.selectedEntry, 'offline', { remove: true });
     if (toastMsg && !quiet) this.app.showToast(toastMsg);
   }

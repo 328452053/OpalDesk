@@ -31,6 +31,7 @@ import io.github.lengsukq.opaldesk.external.ExternalDisplayPolicy
 import io.github.lengsukq.opaldesk.external.ExternalDisplayTransport
 import io.github.lengsukq.opaldesk.external.ExternalTrackpadBridge
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
+import io.github.lengsukq.opaldesk.prefs.homeModeForNextLaunch
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import io.github.lengsukq.opaldesk.protocol.PendingPairingRequest
 import io.github.lengsukq.opaldesk.service.BridgeServiceLifecyclePolicy
@@ -192,8 +193,8 @@ class BridgeService : Service() {
                         return@launch
                     }
                     OpalLogStore.i("Service", "Recovering unexpectedly stopped daemon")
-                    if (shizuku) AdbBootstrap.shizukuBootstrapAsync(svc, markAutoShizuku = false, listener = null)
-                    else AdbBootstrap.rootBootstrapAsync(svc, markAutoRoot = false, listener = null)
+                    if (shizuku) AdbBootstrap.shizukuBootstrapAsync(svc, markAutoShizuku = false, listener = null, automatic = true)
+                    else AdbBootstrap.rootBootstrapAsync(svc, markAutoRoot = false, listener = null, automatic = true)
                 }
             }, 1500L)
         }
@@ -257,7 +258,9 @@ class BridgeService : Service() {
                 )
                 return
             }
-            val launchToken = ExternalAutoLaunchState.tracker.beginLaunch(displayId, userInitiated)
+            val launchToken = ExternalAutoLaunchState.tracker.beginLaunch(
+                displayId, userInitiated, workspaceMode = homeModeForNextLaunch(),
+            )
             if (launchToken < 0L) {
                 OpalLogStore.i(
                     "OpalExtDesktop",
@@ -566,7 +569,7 @@ class BridgeService : Service() {
             val action = intent?.action ?: return
             if (action == Intent.ACTION_SCREEN_ON || action == Intent.ACTION_USER_PRESENT) {
                 if (BridgeClient.statusFlow.value.hostScreenOff) {
-                    BridgeClient.setHostScreenPowerAsync(true)
+                    BridgeClient.restoreHostScreenAsync()
                 }
             }
         }

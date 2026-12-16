@@ -1,9 +1,9 @@
 package io.github.lengsukq.opaldesk.daemon.ipc;
 
-import io.github.lengsukq.opaldesk.daemon.DaemonConfig;
-import io.github.lengsukq.opaldesk.daemon.compositor.WindowContract;
-import io.github.lengsukq.opaldesk.daemon.input.InputContract;
-import io.github.lengsukq.opaldesk.daemon.platform.DisplayContract;
+import io.github.lengsukq.opaldesk.daemon.config.DaemonConfig;
+import io.github.lengsukq.opaldesk.daemon.contract.WindowContract;
+import io.github.lengsukq.opaldesk.daemon.contract.InputContract;
+import io.github.lengsukq.opaldesk.daemon.contract.DisplayContract;
 import io.github.lengsukq.opaldesk.daemon.platform.TaskLaunchPolicy;
 import io.github.lengsukq.opaldesk.daemon.stream.TlsBindScope;
 
@@ -164,6 +164,8 @@ public final class BridgeProtocol {
     public static final int TX_GET_WINDOW_LAYER_FPS = 119;
     public static final int TX_GET_DEVICE_HARDWARE = 120;
     public static final int TX_WORKSPACE_REPLAY = 121;
+    /** Renderer only. Create with a transient Stage frame before publishing the first scene. */
+    public static final int TX_OPEN_STAGE_WINDOW = 122;
     // Transaction 60 retired: old independent-window parcel layout.
     public static final int TX_OPEN_INDEPENDENT_WINDOW = 69;
     public static final int TX_HOLD_RESOURCE_RECLAIM = 61;

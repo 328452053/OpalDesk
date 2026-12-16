@@ -134,6 +134,7 @@
 "app.adb.bootstrapping_wireless" = "Starting daemon over Wireless ADB and upgrading to Wi-Fi Direct…";
 "app.adb.bootstrapping_usb" = "Starting OpalDesk daemon and opening USB tunnel…";
 "app.tether.model_fmt" = "USB Tethering · %@ (Beta)";
+"app.manual.invalid_port" = "Enter a port from 1 to 65535.";
 "app.manual.invalid_host" = "Enter a valid LAN IP address or hostname";
 "app.manual.probing_fmt" = "Probing TLS certificate fingerprint at %@:%d…";
 "app.manual.model" = "Manual Wireless Host";
@@ -282,6 +283,14 @@
 "files.device.cast_conflict" = "Another device is being cast. Stop its cast before opening a window on this device.";
 "files.device.online_count" = "%d devices online";
 "files.device.casting" = "Casting";
+"app.companion.timeout" = "Companion connection timed out. Check sharing on the phone and try again.";
+"files.device.channel_unavailable" = "File channel unavailable";
+"files.device.authenticating" = "Authenticating";
+"files.device.reconnecting" = "Reconnecting";
+"files.device.failed" = "Connection failed";
+"files.device.cast_companion" = "Casting · Companion: %@";
+"files.device.pending_count" = "Connecting: %d";
+"files.device.mixed_count" = "%d online · %d connecting";
 "files.transfer.retry" = "Retry from start";
 "files.transfer.retry_same_device" = "Reconnect to the original device to retry this transfer.";
 "files.transfer.destination_busy" = "The destination is already occupied by a file or another download.";

@@ -15,6 +15,8 @@ import java.util.Locale;
  * and codecs delegated by {@link OpalCastProtocol}.
  */
 public final class OpalCastSessionPayloads {
+    static final String END_REASON_DEX_USER_EXIT = "dex_user_exit";
+
     private OpalCastSessionPayloads() {}
 
     public static class DeviceStateBase {
@@ -99,6 +101,15 @@ public final class OpalCastSessionPayloads {
     }
 
     static byte[] encodeDeviceState(OpalCastProtocol.DeviceState s, CompanionDeviceStatus status) {
+        return encodeDeviceState(s, status, false);
+    }
+
+    static byte[] encodeDesktopUserExit(OpalCastProtocol.DeviceState s) {
+        return encodeDeviceState(s, null, true);
+    }
+
+    private static byte[] encodeDeviceState(
+            OpalCastProtocol.DeviceState s, CompanionDeviceStatus status, boolean desktopUserExit) {
         SimpleJson.ArrayBuilder slotsArr = new SimpleJson.ArrayBuilder();
         for (String slot : s.tilingSlots) {
             slotsArr.add(slot != null ? slot : "");
@@ -131,6 +142,7 @@ public final class OpalCastSessionPayloads {
                 .put("hostTopAppLabel", s.hostTopAppLabel)
                 .putRaw("tilingSlots", slotsArr.build())
                 .putRaw("tilingRatios", ratiosArr.build());
+        if (desktopUserExit) json.put("sessionEndReason", END_REASON_DEX_USER_EXIT);
         if (status != null) {
             json.put("chargingState", status.charging)
                 .put("networkType", status.networkType)

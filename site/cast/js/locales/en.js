@@ -1,4 +1,7 @@
+import receiverControls from './receiver/en.js';
+
 export default Object.freeze({
+  ...receiverControls,
   'workspace.deviceLibrary': "Devices",
   'workspace.chooseDevice': "Choose a device to view its desktop and tools.",
   'workspace.manualDevice': "Connect by address",
@@ -73,7 +76,7 @@ export default Object.freeze({
 
   'cast.modeWifi': 'LAN Wireless (WSS)',
   'cast.modeUsb': 'USB Local Forward (No Cert)',
-  'cast.mdnsTitle': 'Online LAN Devices (mDNS Discovery)',
+  'cast.mdnsTitle': 'Nearby LAN Devices (mDNS Discovery)',
   'cast.mdnsRefresh': 'Rescan',
   'cast.mdnsScanning': 'Scanning for _opaldesk._tcp devices on LAN… Enable "Interconnect → Wireless Share" on your phone.',
   'cast.mdnsFingerprint': 'FP {fp}',
@@ -146,6 +149,7 @@ export default Object.freeze({
   'cast.recentStandaloneTitle': 'Launch an app in a Standalone Window without opening full desktop',
   'cast.recentRemovedToast': 'Removed trusted device {name}',
   'cast.recentFpTitle': 'Pinned certificate fingerprint: {fp}',
+  'cast.errInvalidPort': 'Enter a port from 1 to 65535.',
   'cast.errMissingHost': 'Please enter the phone LAN IP address',
   'cast.errNoUsbDevice': 'No authorized USB debugging phone detected. Check your cable and allow USB debugging on your phone.',
   'cast.errDesktopConnectFailed': 'Failed to establish encrypted desktop connection',
@@ -542,6 +546,8 @@ export default Object.freeze({
   'diag.codeCopiedToast': 'Copied feedback code #{code}',
   'diag.removeLocalTitle': 'Remove from local list',
   'diag.reportedVersion': 'v{version}',
+  'diag.unreadCount': 'New replies ({count})',
+  'diag.unreadReply': 'View reply',
   'diag.devReplyPrefix': 'Developer reply: {note}',
   'diag.modalTitle': 'Report Issue / Feature Request',
   'diag.modalQuotaRemaining': '{remaining}/{max} left today',
@@ -575,6 +581,10 @@ export default Object.freeze({
   'stage.waitingVideo': 'Waiting for video…',
   'stage.backTitle': 'Back (Esc / Right-Click)',
   'stage.dragToolbar': 'Drag controls',
+  'stage.desktopHandle': 'Show controls · Drag to move or dock · Home to reset',
+  'stage.desktopGrip': 'Hide controls · Drag to move · Home to reset. Drag the window title bar to an edge for a mini preview.',
+  'stage.restorePreview': 'Restore the cast window · Drag away from the edge to reposition',
+  'stage.previewFailed': 'Unable to change the cast window. Try again outside full screen.',
   'stage.backAria': 'Back',
   'stage.homeTitle': 'Show Desktop',
   'stage.homeAria': 'Show Desktop',

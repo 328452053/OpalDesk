@@ -32,6 +32,7 @@ import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.DesktopRenderGrant
 import io.github.lengsukq.opaldesk.DesktopSessionCoordinator
 import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
+import io.github.lengsukq.opaldesk.input.WindowMouseLifecycleDiagnostics
 import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
 import io.github.lengsukq.opaldesk.protocol.CompositorGeometry
 import io.github.lengsukq.opaldesk.protocol.CompositorWindow
@@ -218,7 +219,7 @@ fun WindowSurfaceHost(
                         transitionAnimScale = animScale,
                     )
                     if (settleMs > 0L) {
-                        val armed = LiveWindowPreviewRegistry.armResizeBridgeSync(window.windowId)
+                        val armed = LiveWindowPreviewRegistry.armResizeBridgeSync(window.windowId, preserveAspect = window.stageFrame)
                         if (armed) {
                             resizeBridgeSettleMs = settleMs
                             resizeBridgeGen += 1L
@@ -366,6 +367,7 @@ fun WindowSurfaceHost(
                         val sideNavTouchFilter = CompositorGeometry.SideNavigationTouchFilter()
                         val contactSequence = WindowContactSequence()
                         tv.setOnTouchListener { v, ev ->
+                            WindowMouseLifecycleDiagnostics.window(ev, currentWin.windowId, currentWin.displayId, "touch-listener")
                             if (currentPreviewOnly) return@setOnTouchListener false
                             if (ev?.actionMasked == MotionEvent.ACTION_DOWN) {
                                 v.parent?.requestDisallowInterceptTouchEvent(true)
@@ -403,6 +405,7 @@ fun WindowSurfaceHost(
                             } else if (!contactSequence.accepts(ev.downTime, target)) {
                                 // DOWN was discarded during restore (or belonged to a replaced
                                 // display). Never inject the orphan UP/MOVE into the new task.
+                                WindowMouseLifecycleDiagnostics.route(ev, win.windowId, win.displayId, "stale-contact")
                                 contactSequence.finish()
                                 return@setOnTouchListener true
                             }
@@ -416,6 +419,7 @@ fun WindowSurfaceHost(
                             handled
                         }
                         tv.setOnGenericMotionListener { v, ev ->
+                            WindowMouseLifecycleDiagnostics.window(ev, currentWin.windowId, currentWin.displayId, "generic-listener")
                             if (currentPreviewOnly) return@setOnGenericMotionListener false
                             handleGenericMotionForWindow(
                                 v.width, v.height, ev, currentWin, currentHeaderPx, currentCropTopPx,

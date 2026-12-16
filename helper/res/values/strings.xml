@@ -237,6 +237,7 @@
     <string name="interconnect_cast_desktop">Cast Desktop</string>
     <string name="interconnect_standalone_app">Standalone Window</string>
     <string name="interconnect_manual_ip_title">Connect by Manual IP</string>
+    <string name="interconnect_manual_endpoint_error">Check the address and port (1–65535). For IPv6 with a port, use [address]:port.</string>
     <string name="interconnect_manual_ip_placeholder">Peer IP:Port (e.g. 192.168.1.8:%1$d)</string>
     <string name="interconnect_share_switch_title">Allow LAN Devices to Connect</string>
     <string name="interconnect_share_sub_receiving">Receiving from another device; sharing temporarily locked</string>
@@ -278,10 +279,10 @@
     <string name="interconnect_revoked_all_toast">Revoked all trusted devices</string>
     <string name="interconnect_revoke">Revoke</string>
     <string name="interconnect_revoked_one_toast">Revoked trust for \"%1$s\"</string>
-    <string name="interconnect_project_dex">Cast DeX</string>
+    <string name="interconnect_project_dex">Open on display</string>
     <string name="interconnect_tv_empty">No wireless TV display detected yet. Connect via System Wireless Display (Miracast) first.</string>
     <string name="interconnect_open_miracast">Open Wireless Display</string>
-    <string name="interconnect_landscape_mirror">Landscape Mirror DeX</string>
+    <string name="interconnect_landscape_mirror">Landscape mirror desktop</string>
     <string name="interconnect_tv_tips">• Devices with Miracast secondary display auto-launch full-bleed DeX in Presentation mode with phone trackpad.\n• Mirror-only devices can tap \"Landscape Mirror DeX\" after system cast for widescreen TV display.</string>
 
     <!-- Display Tab & Custom Resolution -->
@@ -452,7 +453,9 @@
     <string name="settings_update_badge_downloading">Downloading</string>
     <string name="settings_update_badge_checking">Checking</string>
     <string name="settings_notif_title">DeX &amp; Notification Sync</string>
-    <string name="settings_notif_sub_granted">Notification access granted · Messages &amp; OTPs sync live to DeX &amp; peers</string>
+    <string name="settings_notif_sub_granted">Access granted · Listener connected. Other devices must connect and subscribe to notifications.</string>
+    <string name="settings_notif_sub_connecting">Access granted · Connecting to the notification service…</string>
+    <string name="settings_notif_sub_disconnected">Access granted · Listener disconnected. Retry here without changing system settings.</string>
     <string name="settings_notif_sub_denied">Grant notification access to sync messages and OTPs to DeX &amp; peers</string>
     <string name="settings_notif_manage">Manage</string>
     <string name="settings_notif_enable">Enable</string>
@@ -541,7 +544,7 @@
     <string name="settings_engine_lowlevel_title">Engine Internals: Input &amp; VirtualDisplay Quota</string>
     <string name="settings_engine_lowlevel_sub">Touch fallback policy, active VirtualDisplay ceiling &amp; process control</string>
     <string name="settings_engine_lowlevel_summary">%1$s · Quota %2$d</string>
-    <string name="settings_input_hint">Defaults to System Injection; switch to Linux /dev/uhid if OEM ROM blocks touch</string>
+    <string name="settings_input_hint">Use Auto first. System input requires permission. UHID also needs device access and display association.</string>
     <string name="settings_input_opt_auto">Auto Fallback</string>
     <string name="settings_input_opt_system">IInputManager</string>
     <string name="settings_input_opt_uhid">Linux /dev/uhid</string>
@@ -676,4 +679,5 @@
     <string name="update_route_proxy1">Mirror 1</string>
     <string name="update_route_proxy2">Mirror 2</string>
     <string name="update_open_releases">Open GitHub Releases in Browser ↗</string>
+    <string name="cast_invalid_port">Enter a port from 1 to 65535.</string>
 </resources>

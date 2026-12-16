@@ -279,72 +279,147 @@ struct OpalSegmentOption<Value: Hashable>: Identifiable {
     var id: Value { value }
 }
 
-/// Custom animated sliding-pill segmented picker replacing stock macOS NSSegmentedControl.
+/// A layout switcher stays stable when one localized label is longer than the others.
+private struct EqualSegmentRow: Layout {
+    let spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let width = sizes.map(\.width).max() ?? 0
+        let gaps = CGFloat(max(0, sizes.count - 1)) * spacing
+        return CGSize(width: width * CGFloat(sizes.count) + gaps, height: sizes.map(\.height).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard !subviews.isEmpty else { return }
+        let width = (bounds.width + spacing) / CGFloat(subviews.count) - spacing
+        for (index, view) in subviews.enumerated() {
+            let x = bounds.minX + CGFloat(index) * (width + spacing)
+            view.place(at: CGPoint(x: x, y: bounds.minY), proposal: .init(width: width, height: bounds.height))
+        }
+    }
+}
+
+/// An adaptive single-selection control with one sliding highlight and native button semantics.
 struct OpalSegmentedControl<Value: Hashable>: View {
     @Binding var selection: Value
     let options: [OpalSegmentOption<Value>]
     var compact: Bool = false
+    var equalWidths: Bool = false
 
+    private let inset: CGFloat = 3
+    @Environment(\.opalAccent) private var accent
     @Namespace private var thumbNamespace
+    @FocusState private var focusedValue: Value?
+    @State private var hoveredValue: Value?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.colorScheme) private var appearance
+    @Environment(\.layoutDirection) private var direction
+    @Environment(\.isEnabled) private var enabled
+
+    private var highContrast: Bool { contrast == .increased }
 
     var body: some View {
-        HStack(spacing: 3) {
+        let row = equalWidths
+            ? AnyLayout(EqualSegmentRow(spacing: inset))
+            : AnyLayout(HStackLayout(spacing: inset))
+        let track = RoundedRectangle(cornerRadius: OpalRadius.control, style: .continuous)
+        row {
             ForEach(options) { option in
-                let isSelected = selection == option.value
-                let hasLabel = !option.label.isEmpty
-                Button {
-                    withAnimation(OpalMotion.animation(OpalMotion.navigation, reduceMotion: reduceMotion)) {
-                        selection = option.value
-                    }
-                } label: {
-                    HStack(spacing: hasLabel ? 5 : 0) {
-                        if let icon = option.icon {
-                            Image(systemName: icon)
-                                .font(.system(size: compact ? 11 : 11.5, weight: .semibold))
-                        }
-                        if hasLabel {
-                            Text(option.label)
-                                .lineLimit(1)
-                        }
-                    }
-                    .font(.system(size: compact ? 11.5 : 12.5, weight: isSelected ? .semibold : .medium))
-                    .foregroundStyle(isSelected ? Color.primary : OpalFluidPalette.secondaryText)
-                    .padding(.horizontal, hasLabel ? (compact ? 10 : 13) : (compact ? 8.5 : 10))
-                    .frame(minHeight: compact ? 26 : 30)
-                    .background {
-                        if isSelected {
-                            RoundedRectangle(cornerRadius: compact ? 7.5 : 9, style: .continuous)
-                                .fill(
-                                    LinearGradient(
-                                        colors: [OpalFluidPalette.cardTop, OpalFluidPalette.cardBottom],
-                                        startPoint: .top,
-                                        endPoint: .bottom
-                                    )
-                                )
-                                .overlay {
-                                    RoundedRectangle(cornerRadius: compact ? 7.5 : 9, style: .continuous)
-                                        .strokeBorder(OpalFluidPalette.rim.opacity(0.68), lineWidth: 0.8)
-                                }
-                                .shadow(color: .black.opacity(0.08), radius: 4, y: 1.5)
-                                .matchedGeometryEffect(id: "opal-segment-thumb", in: thumbNamespace)
-                        }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(OpalPressStyle())
-                .accessibilityLabel(option.accessibilityLabel ?? option.label)
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                segment(option)
             }
         }
-        .padding(3)
-        .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: compact ? 10 : 12, style: .continuous))
+        .padding(inset)
+        .background(reduceTransparency || highContrast ? OpalFluidPalette.canvasBottom : Color.primary.opacity(0.055), in: track)
         .overlay {
-            RoundedRectangle(cornerRadius: compact ? 10 : 12, style: .continuous)
-                .strokeBorder(OpalFluidPalette.rim.opacity(0.45), lineWidth: 0.8)
+            track.strokeBorder(highContrast ? Color.primary.opacity(0.52) : OpalFluidPalette.rim.opacity(0.45), lineWidth: 0.8)
                 .allowsHitTesting(false)
         }
         .fixedSize(horizontal: true, vertical: false)
+        .opacity(enabled ? 1 : 0.5)
+    }
+
+    private func segment(_ option: OpalSegmentOption<Value>) -> some View {
+        let selected = selection == option.value
+        let hasLabel = !option.label.isEmpty
+        let title = option.accessibilityLabel ?? option.label
+        return Button {
+            select(option.value)
+        } label: {
+            HStack(spacing: hasLabel ? 5 : 0) {
+                if let icon = option.icon {
+                    Image(systemName: icon)
+                        .font(.system(size: compact ? 11 : 11.5, weight: .semibold))
+                        .foregroundStyle(highContrast ? Color.primary : (selected ? accent : OpalFluidPalette.secondaryText))
+                        .accessibilityHidden(true)
+                }
+                if hasLabel { Text(option.label).lineLimit(1) }
+            }
+            .font(.system(size: compact ? 11.5 : 12.5, weight: equalWidths || selected ? .semibold : .medium))
+            .foregroundStyle(selected || highContrast ? Color.primary : OpalFluidPalette.secondaryText)
+            .padding(.horizontal, hasLabel ? (compact ? 10 : 13) : (compact ? 8.5 : 10))
+            .frame(maxWidth: equalWidths ? .infinity : nil, minHeight: compact ? OpalControlSize.iconButtonCompact : 30)
+            .background { indicator(selected: selected, hovered: hoveredValue == option.value) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(OpalPressStyle())
+        .focused($focusedValue, equals: option.value)
+        .onKeyPress(keys: [.leftArrow, .rightArrow]) { event in
+            guard let next = navigationTarget(from: option.value, key: event.key, modifiers: event.modifiers, direction: direction) else {
+                return .ignored
+            }
+            focusedValue = next
+            select(next)
+            return .handled
+        }
+        .onHover { inside in
+            if inside { hoveredValue = option.value }
+            else if hoveredValue == option.value { hoveredValue = nil }
+        }
+        .help(title)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    @ViewBuilder
+    private func indicator(selected: Bool, hovered: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: OpalRadius.control - inset, style: .continuous)
+        if selected {
+            shape.fill(LinearGradient(
+                colors: [appearance == .dark ? OpalFluidPalette.cardHover : OpalFluidPalette.cardTop, OpalFluidPalette.cardBottom],
+                startPoint: .top, endPoint: .bottom
+            ))
+            .overlay {
+                shape.strokeBorder(highContrast ? Color.primary : OpalFluidPalette.rim.opacity(0.78), lineWidth: highContrast ? 1.5 : 0.8)
+            }
+            .shadow(color: .black.opacity(0.08), radius: 4, y: 1.5)
+            .matchedGeometryEffect(id: "opal-segment-thumb", in: thumbNamespace)
+        } else {
+            shape.fill(Color.primary.opacity(hovered && enabled ? 0.07 : 0))
+                .animation(OpalMotion.animation(OpalMotion.quick, reduceMotion: reduceMotion), value: hovered)
+        }
+    }
+
+    func navigationTarget(
+        from current: Value,
+        key: KeyEquivalent,
+        modifiers: EventModifiers,
+        direction: LayoutDirection
+    ) -> Value? {
+        guard key == .leftArrow || key == .rightArrow,
+              modifiers.intersection([.command, .control, .option, .shift]).isEmpty,
+              let index = options.firstIndex(where: { $0.value == current }) else { return nil }
+        let forward = (key == .rightArrow) == (direction == .leftToRight)
+        let next = index + (forward ? 1 : -1)
+        return options.indices.contains(next) ? options[next].value : nil
+    }
+
+    private func select(_ value: Value) {
+        withAnimation(OpalMotion.animation(OpalMotion.navigation, reduceMotion: reduceMotion)) {
+            selection = value
+        }
     }
 }
 

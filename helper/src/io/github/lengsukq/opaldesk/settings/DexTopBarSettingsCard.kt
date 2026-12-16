@@ -17,8 +17,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import io.github.lengsukq.opaldesk.bar.BarIconPreferences
+import io.github.lengsukq.opaldesk.bar.DockActionIcon
+import io.github.lengsukq.opaldesk.bar.dockActionGlyph
+import io.github.lengsukq.opaldesk.bar.rememberDockIcons
 import io.github.lengsukq.opaldesk.bar.BarKind
 import io.github.lengsukq.opaldesk.bar.BarLayoutStore
 import io.github.lengsukq.opaldesk.bar.BarComponentRegistry
@@ -34,6 +39,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -46,7 +53,11 @@ import io.github.lengsukq.opaldesk.prefs.DockSizePreset
 import io.github.lengsukq.opaldesk.ui.ChromeGlyph
 import io.github.lengsukq.opaldesk.ui.OpalGlyphIcon
 import io.github.lengsukq.opaldesk.ui.OpalBrandIcon
+import io.github.lengsukq.opaldesk.bar.TopActionIcon
 import io.github.lengsukq.opaldesk.bar.TopBarAppearanceStore
+import io.github.lengsukq.opaldesk.bar.TopBarBattery
+import io.github.lengsukq.opaldesk.bar.TrayNetworkGlyph
+import io.github.lengsukq.opaldesk.compositor.SystemTrayInfo
 import io.github.lengsukq.opaldesk.ui.OpalPalette
 import io.github.lengsukq.opaldesk.ui.OpalStatusBadge
 import io.github.lengsukq.opaldesk.ui.OpalText
@@ -59,6 +70,7 @@ internal fun DexDockLivePreviewCard(
     isZh: Boolean,
 ) {
     val layouts by BarLayoutStore.observe(LocalContext.current).collectAsState()
+    val icons = rememberDockIcons()
     val dockScale by AppPrefs.dockScaleFlow.collectAsState()
     val dockVisible by AppPrefs.dockVisibleFlow.collectAsState()
     val dockItems = DockComponentPolicy.resolve(
@@ -199,7 +211,7 @@ internal fun DexDockLivePreviewCard(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
                         ) {
-                            dockItems.forEach { id -> MiniDockComponent(id, iconSize * (2f / 3f), config.showRunningDots) }
+                            dockItems.forEach { id -> MiniDockComponent(id, icons, iconSize * (2f / 3f), config.showRunningDots) }
                         }
                     } else {
                         val isTop = effectivePos == DockPosition.TOP
@@ -224,7 +236,7 @@ internal fun DexDockLivePreviewCard(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
                         ) {
-                            dockItems.forEach { id -> MiniDockComponent(id, iconSize, config.showRunningDots) }
+                            dockItems.forEach { id -> MiniDockComponent(id, icons, iconSize, config.showRunningDots) }
                         }
                     }
                 }
@@ -234,29 +246,19 @@ internal fun DexDockLivePreviewCard(
 }
 
 @Composable
-private fun MiniDockComponent(id: String, size: Dp, showRunningDots: Boolean) {
-    val glyph = when (id) {
-        BarComponentId.APPS -> ChromeGlyph.APPS_GRID
-        BarComponentId.SEARCH -> ChromeGlyph.SEARCH
-        BarComponentId.CONTROL -> ChromeGlyph.CONTROL_CENTER
-        BarComponentId.SETTINGS -> ChromeGlyph.CONSOLE
-        BarComponentId.SHELF -> ChromeGlyph.FILE_SHELF
-        BarComponentId.KEYBOARD -> ChromeGlyph.KEYBOARD
-        BarComponentId.NOTIFICATION -> ChromeGlyph.NOTIFICATIONS
-        BarComponentId.TILE -> ChromeGlyph.TILE_LEFT
-        BarComponentId.DESKTOP -> ChromeGlyph.HOME_DESKTOP
-        BarComponentId.EXPOSE -> ChromeGlyph.EXPOSE
-        BarComponentId.COLLAPSE -> ChromeGlyph.CHEVRON_DOWN
-        BarComponentId.WIDGETS -> ChromeGlyph.APPS_GRID
-        BarComponentId.PINNED -> ChromeGlyph.HOME_DESKTOP
-        else -> if (BarComponentRegistry.dockAppKey(id) != null) ChromeGlyph.APPS_GRID else return
+private fun MiniDockComponent(id: String, icons: BarIconPreferences, size: Dp, showRunningDots: Boolean) {
+    if (dockActionGlyph(id) != null) {
+        Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+            DockActionIcon(id, icons, OpalPalette.TextPrimary.copy(alpha = .88f),
+                (size * .6f).coerceIn(minOf(size, 10.dp), size))
+        }
+        return
     }
+    // Only placeholders get app-like backgrounds. Never recolor a real pinned application.
     val isApp = id == BarComponentId.PINNED || BarComponentRegistry.dockAppKey(id) != null
-    val accent = when (id) {
-        BarComponentId.SEARCH -> Color(0xFF0A84FF)
-        BarComponentId.NOTIFICATION -> Color(0xFF0284C7)
-        else -> if (isApp) Color(0xFF30D158) else Color(0xFF64748B)
-    }
+    if (!isApp && id != BarComponentId.WIDGETS) return
+    val glyph = if (id == BarComponentId.PINNED) ChromeGlyph.HOME_DESKTOP else ChromeGlyph.APPS_GRID
+    val accent = if (isApp) Color(0xFF30D158) else Color(0xFF64748B)
     MiniDockTile(size, accent, glyph, showDot = isApp && showRunningDots)
 }
 
@@ -266,6 +268,7 @@ private fun MiniTopBarPreviewStrip(
     modifier: Modifier = Modifier,
 ) {
     val appearance by TopBarAppearanceStore.observe(LocalContext.current).collectAsState()
+    val icons = appearance.icons
     val barBg = if (isDark) Color(0xD4121928) else Color(0xD8F8FAFF)
     val barLine = if (isDark) Color.White.copy(alpha = 0.14f) else Color(0x1E0F172A)
     Row(
@@ -279,6 +282,7 @@ private fun MiniTopBarPreviewStrip(
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(
+            Modifier.weight(1f).padding(end = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
@@ -297,9 +301,14 @@ private fun MiniTopBarPreviewStrip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            OpalGlyphIcon(glyph = ChromeGlyph.SEARCH, tint = OpalPalette.TextSecondary, size = 8.5.dp)
-            OpalGlyphIcon(glyph = ChromeGlyph.NOTIFICATIONS, tint = OpalPalette.TextSecondary, size = 8.5.dp)
-            OpalGlyphIcon(glyph = ChromeGlyph.CONTROL_CENTER, tint = OpalPalette.AccentBlue, size = 8.5.dp)
+            TopActionIcon(BarComponentId.SEARCH, icons.style(BarKind.TOP, BarComponentId.SEARCH), OpalPalette.TextSecondary, 10.dp)
+            TopActionIcon(BarComponentId.NOTIFICATION, icons.style(BarKind.TOP, BarComponentId.NOTIFICATION), OpalPalette.TextSecondary, 10.dp)
+            TrayNetworkGlyph(SystemTrayInfo(wifiEnabled = true, wifiConnected = true, wifiSignalLevel = 3),
+                icons.style(BarKind.TOP, "wifi"), size = 10.dp)
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density * 2f / 3f)) {
+                TopBarBattery(76, false, appearance.battery, icons.style(BarKind.TOP, "battery"))
+            }
+            TopActionIcon(BarComponentId.CONTROL, icons.style(BarKind.TOP, BarComponentId.CONTROL), OpalPalette.AccentBlue, 10.dp)
             OpalText(
                 text = "12:00",
                 fontSize = 8.sp,

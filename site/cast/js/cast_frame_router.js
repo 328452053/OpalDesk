@@ -16,6 +16,8 @@ import {
   decodeVideoConfig,
   encodeNotificationAction,
   FILE_ACK_OK,
+  DISPLAY_MODE_DEX,
+  DISPLAY_MODE_MIRROR,
   SESSION_ROLE_DESKTOP,
   SESSION_ROLE_STANDALONE_APP,
   TYPE_APP_LIST,
@@ -39,6 +41,8 @@ import {
 } from './protocol.js';
 import { saveDeviceRecord } from './cast_storage.js';
 import { t } from './i18n.js';
+import { isDesktopExitNotice } from './receiver_toolbar_preference.js';
+import { disconnectCast } from './cast_session_transport.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -128,6 +132,8 @@ export function handleDownlinkFrame(app, frame) {
         return;
       }
       app.authenticated = true;
+      app.remoteDisplayMode = DISPLAY_MODE_DEX;
+      app.syncFullscreenUi?.();
       app.authenticatedDeviceFingerprint = String(auth.certFingerprint || '').toLowerCase();
       $('approvalOverlay').hidden = true;
       if ($('reversePairingCard')) $('reversePairingCard').hidden = true;
@@ -137,7 +143,7 @@ export function handleDownlinkFrame(app, frame) {
         app.sessionRole === SESSION_ROLE_STANDALONE_APP && app.standaloneAppLabel
           ? app.standaloneAppLabel
           : (auth.deviceName || app.activeHost);
-      app.input.setEnabled(true);
+      app.input.setEnabled(!app.castPreviewActive);
       app.startHeartbeat();
       app.bumpToolbarVisibility();
       app.standalone.syncStandaloneToolbarPrefsUi();
@@ -214,17 +220,28 @@ export function handleDownlinkFrame(app, frame) {
     case TYPE_DEVICE_STATE: {
       try {
         const st = decodeDeviceState(frame.payload);
+        if (isDesktopExitNotice(app, st)) {
+          disconnectCast(app, '', { notifyHost: false });
+          app.showToast(t('cast.dexEnded'));
+          return;
+        }
         if (st.deviceName) $('stagePeerName').textContent = st.deviceName;
         if (typeof st.blackout === 'boolean') {
           app.blackoutActive = st.blackout;
           app.syncBlackoutUi();
         }
+        if (st.displayMode === DISPLAY_MODE_DEX || st.displayMode === DISPLAY_MODE_MIRROR) {
+          app.remoteDisplayMode = st.displayMode;
+          if (st.displayMode === DISPLAY_MODE_MIRROR) app.remoteFullscreenTitle = '';
+        }
         if (typeof st.fullscreenWindowTitle === 'string') {
           const nextFsTitle = st.fullscreenWindowTitle.trim();
           const enteredFs = !app.remoteFullscreenTitle && Boolean(nextFsTitle);
-          app.remoteFullscreenTitle = nextFsTitle;
+          app.remoteFullscreenTitle = app.remoteDisplayMode === DISPLAY_MODE_MIRROR ? '' : nextFsTitle;
           app.syncRemoteFullscreenUi();
-          if (enteredFs) app.bumpToolbarVisibility();
+          if (enteredFs && app.remoteFullscreenTitle) app.bumpToolbarVisibility();
+        } else if (st.displayMode === DISPLAY_MODE_DEX || st.displayMode === DISPLAY_MODE_MIRROR) {
+          app.syncRemoteFullscreenUi();
         }
         if (typeof st.injectStatus === 'number') {
           app.injectStatus = st.injectStatus;

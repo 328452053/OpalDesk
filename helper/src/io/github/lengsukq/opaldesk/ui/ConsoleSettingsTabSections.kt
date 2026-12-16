@@ -34,7 +34,6 @@ import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.cast.BleNearbyRuntimeState
 import io.github.lengsukq.opaldesk.cast.BleNearbyService
 import io.github.lengsukq.opaldesk.notifications.OpalCallControlBridge
-import io.github.lengsukq.opaldesk.notifications.OpalNotificationStore
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
@@ -59,32 +58,7 @@ internal fun ConsoleNotificationAndCompanionCard(
         sectionKey = ConsoleSectionKeys.NOTIFICATIONS_COMPANION,
         controller = navController,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                OpalText(text = stringResource(R.string.settings_notif_title), fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold)
-                OpalText(
-                    text = if (notifAccessGranted) {
-                        stringResource(R.string.settings_notif_sub_granted)
-                    } else {
-                        stringResource(R.string.settings_notif_sub_denied)
-                    },
-                    fontSize = 11.5.sp,
-                    color = if (notifAccessGranted) OpalPalette.AccentEmerald else OpalPalette.TextSecondary,
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            OpalButton(
-                label = stringResource(if (notifAccessGranted) R.string.settings_notif_manage else R.string.settings_notif_enable),
-                compact = true,
-                filled = !notifAccessGranted,
-                accent = if (notifAccessGranted) OpalPalette.AccentEmerald else OpalPalette.AccentBlue,
-                onClick = { OpalNotificationStore.openNotificationAccessSettings(ctx) },
-            )
-        }
+        NotificationAccessControls(showTitle = true)
 
         Spacer(Modifier.height(10.dp))
         Box(

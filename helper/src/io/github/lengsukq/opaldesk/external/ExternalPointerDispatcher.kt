@@ -298,6 +298,7 @@ class HardwareMouseDetectingFrameLayout(
     }
 
     override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
+        io.github.lengsukq.opaldesk.input.WindowMouseLifecycleDiagnostics.host(ev, external = true)
         if (isHardwareMouseEvent(ev) && ev.actionMasked != MotionEvent.ACTION_HOVER_EXIT &&
             ev.actionMasked != MotionEvent.ACTION_CANCEL) {
             onHardwareMouseSeen()
@@ -309,6 +310,7 @@ class HardwareMouseDetectingFrameLayout(
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        io.github.lengsukq.opaldesk.input.WindowMouseLifecycleDiagnostics.host(ev, external = true)
         if (!isHardwareMouseEvent(ev) && ev.actionMasked == MotionEvent.ACTION_DOWN) releasePrecisionPointer()
         if (navigationInput?.dispatch(this, ev) { event ->
             val cancelled = MotionEvent.obtain(event)

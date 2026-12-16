@@ -60,6 +60,8 @@
     <string name="feedback_expand_all">Show All %1$d Reports</string>
     <string name="feedback_kind_feature">Feature</string>
     <string name="feedback_kind_bug">Issue</string>
+    <string name="feedback_unread_banner">Unread feedback replies: %1$d · View</string>
+    <string name="feedback_unread_open">Open unread reply</string>
     <string name="feedback_dev_reply">Maintainer Reply: %1$s</string>
     <string name="feedback_check_update_ver">Update to v%1$s</string>
     <string name="feedback_included_feature">Included in your current version (v%1$s)</string>
@@ -292,6 +294,7 @@
     <string name="workspace_app_dpi_applied">Applied %1$d DPI to \"%2$s\" (save to slot on exit)</string>
     <string name="workspace_exit_dex_title">Exit DeX Desktop</string>
     <string name="workspace_exit_dex_sub">Save your adjusted DPI, window bounds &amp; layout to any slot (1–5), or exit directly.</string>
+    <string name="workspace_exit_cast_dex_sub">Save your adjusted DPI, window bounds &amp; layout to a slot (1–5), or exit without saving. The current cast will end.</string>
     <string name="workspace_expose_title">Mission Control</string>
     <string name="workspace_expose_sub">%1$d window(s) · Tap a card to focus or wake</string>
     <string name="workspace_expose_tools_open">Layout &amp; Tools</string>
@@ -426,7 +429,7 @@
     <string name="tile_host_screen_on_sub">Screen on</string>
     <string name="tile_host_screen_off_sub">Screen-off requested</string>
     <string name="tile_wifi_receiving_sub">Receiving cast</string>
-    <string name="tile_wifi_on_addr_toast">Wireless Share enabled (%1$s:%2$d)</string>
+    <string name="tile_wifi_on_addr_toast">Wireless Share enabled (%1$s)</string>
     <string name="tile_wifi_on_toast">Wireless Share enabled</string>
     <string name="tile_wifi_off_toast">Wireless Share disabled</string>
 

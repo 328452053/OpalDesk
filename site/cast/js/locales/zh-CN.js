@@ -1,4 +1,7 @@
+import receiverControls from './receiver/zh-CN.js';
+
 export default Object.freeze({
+  ...receiverControls,
   'workspace.deviceLibrary': "设备",
   'workspace.chooseDevice': "选择一台设备，打开桌面或使用它的工具。",
   'workspace.manualDevice': "输入地址连接",
@@ -73,7 +76,7 @@ export default Object.freeze({
 
   'cast.modeWifi': '局域网无线 (WSS)',
   'cast.modeUsb': 'USB 本地转发 (免证书)',
-  'cast.mdnsTitle': '局域网在线设备 (mDNS 自动发现)',
+  'cast.mdnsTitle': '局域网附近设备 (mDNS 自动发现)',
   'cast.mdnsRefresh': '刷新扫描',
   'cast.mdnsScanning': '正在扫描局域网 _opaldesk._tcp 设备… 请在手机端开启「跨设备互联 → 无线共享」。',
   'cast.mdnsFingerprint': '指纹 {fp}',
@@ -146,6 +149,7 @@ export default Object.freeze({
   'cast.recentStandaloneTitle': '免开全屏桌面，直接选择应用以独立小窗打开',
   'cast.recentRemovedToast': '已移除信任设备 {name}',
   'cast.recentFpTitle': '已固定证书指纹: {fp}',
+  'cast.errInvalidPort': '请输入 1 到 65535 之间的端口号。',
   'cast.errMissingHost': '请填写手机局域网 IP 地址',
   'cast.errNoUsbDevice': '未检测到已授权的 USB 调试手机，请连接数据线并在手机端允许 USB 调试',
   'cast.errDesktopConnectFailed': '桌面端建立加密连接失败',
@@ -542,6 +546,8 @@ export default Object.freeze({
   'diag.codeCopiedToast': '已复制反馈码 #{code}',
   'diag.removeLocalTitle': '从本地列表移除',
   'diag.reportedVersion': '上报版本 v{version}',
+  'diag.unreadCount': '反馈有新回复（{count}）',
+  'diag.unreadReply': '查看新回复',
   'diag.devReplyPrefix': '开发者回复：{note}',
   'diag.modalTitle': '问题与需求反馈',
   'diag.modalQuotaRemaining': '今日剩余 {remaining}/{max} 次',
@@ -575,6 +581,10 @@ export default Object.freeze({
   'stage.waitingVideo': '等待画面…',
   'stage.backTitle': '返回 (Esc / 右键)',
   'stage.dragToolbar': '拖动工具栏',
+  'stage.desktopHandle': '点击展开工具栏，拖动可移动或贴边，按 Home 复位',
+  'stage.desktopGrip': '点击收起，拖动可移动，Home 复位。拖窗口标题栏至屏幕边缘可缩成预览。',
+  'stage.restorePreview': '点击恢复投屏窗口，拖离边缘可在新位置展开',
+  'stage.previewFailed': '无法调整投屏窗口，请退出全屏后重试。',
   'stage.backAria': '返回',
   'stage.homeTitle': '显示桌面',
   'stage.homeAria': '显示桌面',

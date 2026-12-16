@@ -25,6 +25,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import io.github.lengsukq.opaldesk.BridgeClient
+import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -188,6 +189,7 @@ internal class NativeImeBridgeView(
             val visible = insets.isVisible(WindowInsetsCompat.Type.ime())
             if (visible != lastImeVisible) {
                 lastImeVisible = visible
+                logImeState("visibility")
                 if (visible) {
                     pendingShowAfterFocus = false
                     onPendingShowChanged(false)
@@ -213,6 +215,7 @@ internal class NativeImeBridgeView(
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
+        logImeState("window_focus")
         if (hasWindowFocus && pendingShowAfterFocus && isAttachedToWindow) {
             pendingShowAfterFocus = false
             triggerShowNow()
@@ -227,6 +230,7 @@ internal class NativeImeBridgeView(
             EditorInfo.IME_FLAG_NO_FULLSCREEN or
             EditorInfo.IME_ACTION_SEND
         val generation = ++inputConnectionGeneration
+        logImeState("connection_created")
         val composition = ImeCompositionBuffer()
         return object : BaseInputConnection(this, false) {
             private fun isCurrent() = generation == inputConnectionGeneration
@@ -257,6 +261,7 @@ internal class NativeImeBridgeView(
             }
 
             override fun closeConnection() {
+                logImeState("connection_closed current=${isCurrent()}")
                 composition.discard()
                 if (isCurrent()) {
                     inputConnectionGeneration++
@@ -300,6 +305,7 @@ internal class NativeImeBridgeView(
         activeInputType = if (inputType != 0) inputType else DEFAULT_INPUT_TYPE
         val gen = ++showAttemptGen
         pendingShowAfterFocus = true
+        logImeState("show_requested")
         onPendingShowChanged(true)
         WorkstationKeyDispatcher.applyCompositorWindowFocusFlags(
             window = resolveOwnDisplayWindow(),
@@ -338,6 +344,7 @@ internal class NativeImeBridgeView(
             pendingShowAfterFocus = false
             onPendingShowChanged(false)
             if (!lastImeVisible) {
+                logImeState("show_timeout")
                 // Soft IME stayed hidden (e.g. a physical keyboard suppresses soft input): release
                 // focus and daemon localImeActive lock so window keyboard input never gets stranded.
                 clearFocus()
@@ -364,7 +371,17 @@ internal class NativeImeBridgeView(
         resolveOwnDisplayWindow()?.let { win ->
             WindowCompat.getInsetsController(win, this).show(WindowInsetsCompat.Type.ime())
         }
-        imm?.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
+        val accepted = imm?.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
+        logImeState("show_dispatched accepted=$accepted")
+    }
+
+    // Transition-only metadata: never log typed text, composing text, key codes or editor contents.
+    private fun logImeState(stage: String) {
+        OpalLogStore.i("NativeImeDiag", "stage=$stage display=${resolveHostDisplayId()} " +
+            "showGen=$showAttemptGen connectionGen=$inputConnectionGeneration " +
+            "attached=$isAttachedToWindow focused=${hasFocus()} windowFocused=${hasWindowFocus()} " +
+            "visible=$lastImeVisible pending=$pendingShowAfterFocus hardware=$keepHardwareImeFocus " +
+            "localBridge=$notifyLocalBridgeFocus claimed=$claimedLocalImeFocus")
     }
 
     fun focusForHardwareIme(inputType: Int = 0) {

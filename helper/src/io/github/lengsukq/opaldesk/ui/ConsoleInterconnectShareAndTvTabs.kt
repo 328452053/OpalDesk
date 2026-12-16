@@ -57,7 +57,6 @@ import io.github.lengsukq.opaldesk.BridgeService
 import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.cast.OpalPeerCastMutex
 import io.github.lengsukq.opaldesk.cast.UsbAdbSenderController
-import io.github.lengsukq.opaldesk.cast.OpalPeerDiscovery
 import io.github.lengsukq.opaldesk.cast.UsbTetherGatewayPolicy
 import io.github.lengsukq.opaldesk.external.ExternalDisplayPolicy
 import io.github.lengsukq.opaldesk.external.ExternalDisplayTransport
@@ -87,14 +86,16 @@ internal fun InterconnectShareTab(
     OpalSwitchRow(
         title = stringResource(R.string.interconnect_share_switch_title),
         subtitle = when {
+            status.restartRequired -> stringResource(R.string.engine_upgrade_reactivate)
             peerRole.isReceiving -> stringResource(R.string.interconnect_share_sub_receiving)
             remote.isLanShareActive -> stringResource(R.string.interconnect_share_sub_active)
             remote.isUsbTetherOnlyMode -> stringResource(R.string.interconnect_share_sub_usb_only)
             else -> stringResource(R.string.interconnect_share_sub_idle)
         },
-        checked = remote.isLanShareActive && !peerRole.isReceiving,
+        checked = status.engineReady && remote.isLanShareActive && !peerRole.isReceiving,
+        enabled = status.engineReady && !wifiBusy,
         onCheckedChange = { enable ->
-            if (!status.connected || wifiBusy) return@OpalSwitchRow
+            if (!status.engineReady || wifiBusy) return@OpalSwitchRow
             if (enable) {
                 val check = OpalPeerCastMutex.validateEnableSending(peerRole.isReceiving, peerRole.peerName)
                 if (!check.allowed) {
@@ -103,15 +104,13 @@ internal fun InterconnectShareTab(
                 }
             }
             onSetWifiBusy(true)
-            BridgeClient.setWifiStreamEnabledAsync(enable, DEFAULT_OPAL_CAST_PORT, BridgeProtocol.TlsBindScope.ALL) {
+            BridgeClient.setWifiStreamEnabledAsync(enable, bindScope = BridgeProtocol.TlsBindScope.ALL) {
                 onSetWifiBusy(false)
-                val latest = BridgeClient.remoteStatusFlow.value
-                OpalPeerDiscovery.syncAdvertise(ctx, latest.isLanShareActive, latest.wifiPort, latest.certFingerprint)
             }
         },
     )
 
-    if (status.connected && remote.isLanShareActive && !peerRole.isReceiving) {
+    if (status.engineReady && remote.isLanShareActive && !peerRole.isReceiving) {
         Spacer(Modifier.height(8.dp))
         LanShareEndpointCard(
             ctx = ctx,
@@ -278,10 +277,9 @@ private fun LanShareEndpointCard(
     showWebCastQr: Boolean,
     onToggleWebCastQr: () -> Unit,
 ) {
-    val port = if (remote.wifiPort > 0) remote.wifiPort else DEFAULT_OPAL_CAST_PORT
-    val endpoint = if (remote.lanIp.isNotEmpty()) "${remote.lanIp}:$port" else ":$port"
-    val webCastUrl = if (remote.lanIp.isNotEmpty()) {
-        WebActivationPolicy.buildWebCastUrl(remote.lanIp, port)
+    val endpoint = remote.lanEndpoint
+    val webCastUrl = if (endpoint.isNotEmpty()) {
+        WebActivationPolicy.buildWebCastUrl(remote.lanIp, remote.wifiPort)
     } else {
         WebActivationPolicy.DEFAULT_WEB_CAST_URL
     }
@@ -295,7 +293,7 @@ private fun LanShareEndpointCard(
             .padding(horizontal = 13.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
-        CopyableInfoLine(ctx, stringResource(R.string.interconnect_lan_address), endpoint)
+        if (endpoint.isNotEmpty()) CopyableInfoLine(ctx, stringResource(R.string.interconnect_lan_address), endpoint)
         if (remote.shortCertFingerprint.isNotEmpty()) {
             CopyableInfoLine(ctx, stringResource(R.string.interconnect_tls_fingerprint), remote.shortCertFingerprint)
         }
@@ -352,7 +350,6 @@ private fun UsbTetherSenderChannelCard(
     onSetWifiBusy: (Boolean) -> Unit,
 ) {
     val usbState = UsbTetherGatewayPolicy.resolveSenderShareState(remote, featureEnabled = true)
-    val port = if (remote.wifiPort > 0) remote.wifiPort else DEFAULT_OPAL_CAST_PORT
 
     Column(
         modifier = Modifier
@@ -424,7 +421,10 @@ private fun UsbTetherSenderChannelCard(
         }
 
         val ifaceTag = remote.usbTetherInterface.ifBlank { "usb" }
-        CopyableInfoLine(ctx, stringResource(R.string.interconnect_usb_addr_label, ifaceTag), "${remote.usbTetherIp}:$port")
+        val usbAddress = if (remote.wifiEnabled && remote.wifiPort in 1..65535) {
+            Ipv6PairingLink.formatEndpoint(remote.usbTetherIp, remote.wifiPort)
+        } else remote.usbTetherIp
+        CopyableInfoLine(ctx, stringResource(R.string.interconnect_usb_addr_label, ifaceTag), usbAddress)
 
         if (usbState == UsbTetherGatewayPolicy.SenderShareState.REUSING_LAN_SHARE) {
             OpalText(
@@ -455,10 +455,9 @@ private fun UsbTetherSenderChannelCard(
                 } else {
                     BridgeProtocol.TlsBindScope.ALL
                 }
-                BridgeClient.setWifiStreamEnabledAsync(enableUsbOnly, DEFAULT_OPAL_CAST_PORT, scope) {
+                BridgeClient.setWifiStreamEnabledAsync(enableUsbOnly, bindScope = scope) {
                     onSetWifiBusy(false)
                     val latest = BridgeClient.remoteStatusFlow.value
-                    OpalPeerDiscovery.syncAdvertise(ctx, latest.isLanShareActive, latest.wifiPort, latest.certFingerprint)
                     if (enableUsbOnly && !latest.isUsbTetherOnlyMode) {
                         Toast.makeText(
                             ctx,

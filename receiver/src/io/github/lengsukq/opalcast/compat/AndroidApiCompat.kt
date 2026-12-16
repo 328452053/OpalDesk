@@ -273,7 +273,7 @@ object AndroidApiCompat {
     }
 
     @Suppress("DEPRECATION")
-    fun applyPeakRefreshAndImmersive(activity: Activity) {
+    fun applyPeakRefreshAndImmersive(activity: Activity, immersive: Boolean) {
         val disp = resolveActivityDisplay(activity)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && disp != null) {
             runCatching {
@@ -289,22 +289,25 @@ object AndroidApiCompat {
                 }
             }
         }
+        if (!immersive) activity.window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             runCatching {
-                activity.window.setDecorFitsSystemWindows(false)
+                activity.window.setDecorFitsSystemWindows(!immersive)
                 activity.window.insetsController?.apply {
-                    hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                    val systemBars = WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars()
+                    if (immersive) hide(systemBars) else show(systemBars)
                     systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 }
             }
         } else {
-            activity.window.decorView.systemUiVisibility =
+            activity.window.decorView.systemUiVisibility = if (immersive) {
                 View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
                     View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
                     View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
                     View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
                     View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
                     View.SYSTEM_UI_FLAG_FULLSCREEN
+            } else 0
         }
     }
 

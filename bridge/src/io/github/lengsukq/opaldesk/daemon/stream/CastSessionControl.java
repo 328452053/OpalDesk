@@ -1,12 +1,13 @@
 package io.github.lengsukq.opaldesk.daemon.stream;
 
 import android.os.ParcelFileDescriptor;
+import io.github.lengsukq.opaldesk.daemon.compositor.DesktopOwnership;
 import io.github.lengsukq.opaldesk.daemon.plugin.OfficialPluginRuntime;
 import io.github.lengsukq.opaldesk.daemon.plugin.OfficialPluginVerifier.Id;
 import io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionResources;
 
 import io.github.lengsukq.opaldesk.daemon.input.ImeDisplayPolicyResolver;
-import io.github.lengsukq.opaldesk.daemon.DaemonConfig;
+import io.github.lengsukq.opaldesk.daemon.config.DaemonConfig;
 
 import io.github.lengsukq.opaldesk.daemon.util.Cleanup;
 
@@ -22,7 +23,7 @@ final class CastSessionControl {
     static String gameStreamStateJson(OpalCastCompositorBridge self) {
         try {
             var result = new org.json.JSONObject();
-            result.put("available", io.github.lengsukq.opaldesk.daemon.stream.gamestream.GameStreamNativeLibrary.isPackaged());
+            result.put("available", OfficialPluginRuntime.moonlightPackaged());
             result.put("enabled", self.gameStreamHost.isEnabled());
             result.put("active", self.gameStreamHost.active());
             result.put("playing", self.gameStreamHost.isPlaying());
@@ -30,10 +31,11 @@ final class CastSessionControl {
             result.put("address", self.gameStreamHost.bindAddress());
             result.put("discovered", self.gameStreamHost.discovered());
             result.put("hevc", self.gameStreamHost.hevcPixels() > 0);
-            var limits = self.gameStreamHost.limits();
-            result.put("maxWidth", limits.maxWidth);
-            result.put("maxHeight", limits.maxHeight);
-            result.put("maxFps", limits.maxFps);
+            var caps = self.gameStreamHost.capabilities();
+            boolean available = caps != null && caps.available();
+            result.put("maxWidth", available ? caps.maxWidth() : 0);
+            result.put("maxHeight", available ? caps.maxHeight() : 0);
+            result.put("maxFps", available ? caps.fpsAtMaxSize() : 0);
             var request = self.gameStreamHost.pending();
             if (request != null) {
                 var pending = new org.json.JSONObject();
@@ -53,7 +55,7 @@ final class CastSessionControl {
         try {
             switch (op) {
                 case 1: {
-                    if (!io.github.lengsukq.opaldesk.daemon.stream.gamestream.GameStreamNativeLibrary.isPackaged()) {
+                    if (!OfficialPluginRuntime.moonlightPackaged()) {
                         System.err.println("OPALDESK_GAMESTREAM_ENABLE_FAILED plugin_unavailable");
                         return "plugin_unavailable";
                     }
@@ -94,7 +96,7 @@ final class CastSessionControl {
             var profile = new ProjectionResources.VideoProfile(width, height, fps, 8000, ProjectionResources.VideoProfile.H264);
             String owner = "plugin/" + id.value;
             return Boolean.TRUE.equals(self.projectionSessions.launch(owner,
-                    () -> self.reserveProjectionDesktop(false, false),
+                    () -> self.reserveProjectionDesktop(false),
                     resources -> {
                         var session = provider.create(resources, profile, media, control, settings, ended -> {
                             self.projectionSessions.ended(owner, ended);
@@ -108,7 +110,7 @@ final class CastSessionControl {
         }
     }
 
-    static ProjectionDesktopResources reserveProjectionDesktop(OpalCastCompositorBridge self, boolean legacyApi, boolean allowDeviceAudio) {
+    static ProjectionDesktopResources reserveProjectionDesktop(OpalCastCompositorBridge self, boolean allowDeviceAudio) {
         final var ownership = io.github.lengsukq.opaldesk.daemon.compositor.DesktopOwnership.INSTANCE;
         long desktopToken = ownership.reserveProjection();
         if (desktopToken == 0) return null;
@@ -119,9 +121,7 @@ final class CastSessionControl {
         }
         try {
             self.mediaDevices.stopAudio();
-            ProjectionDesktopResources desktop = legacyApi
-                    ? new GameStreamDesktopResources(self.server,self.services,self.config,self.sessionHandler,self.inputRouter,self.bridgeImeActiveSupplier,lease,desktopToken,self.compositor,self.inputBindingEngine)
-                    : new ProjectionDesktopResources(self.server,self.services,self.config,self.sessionHandler,self.inputRouter,self.bridgeImeActiveSupplier,lease,desktopToken,self.compositor,self.inputBindingEngine);
+            ProjectionDesktopResources desktop = new ProjectionDesktopResources(self.server,self.services,self.config,self.sessionHandler,self.inputRouter,self.bridgeImeActiveSupplier,lease,desktopToken,self.compositor,self.inputBindingEngine);
             desktop.setTextCommitter(() -> self.directImeCommitter);
             desktop.bindAudioScope(allowDeviceAudio && self.config.getAudioRouteMode() == DaemonConfig.AUDIO_ROUTE_ALL_TO_DEX,
                     self.mediaDevices::collectDexAppUids);
@@ -194,6 +194,25 @@ final class CastSessionControl {
                 g.width,g.height,g.fps*100,base.bitrateKbps,base.wifiEnabled,base.wifiPort,
                 base.certFingerprint,base.activeSessionPermanent,base.trustedCount,base.lanIp,
                 g.displayId,base.usbTetherIp,base.usbTetherInterface,base.tlsBindScope,base.standalonePackagesCsv);
+    }
+
+    static void endDesktopCastByUser(OpalCastCompositorBridge self, int sessionId, int displayId) {
+        ActiveRemoteSession target = self.sessions.get(sessionId);
+        if (target == null || !target.isDesktopOn(displayId)) return;
+        var display = target.vd;
+        if (display == null) return;
+
+        // Execute after any in-flight display transition. A replaced renderer/VirtualDisplay
+        // cannot end the new stream, even if Android has reused its display ID.
+        target.mediaQueue.submit(self.worker, () -> {
+            if (self.desktopSessionId != sessionId || target.vd != display || !target.isDesktopOn(displayId)
+                    || !DesktopOwnership.INSTANCE.isExpected(sessionId, 0, displayId)) return;
+            var state = CastCompanionEvents.deviceState(self, target, "", null);
+            if (self.server.endDesktopCastByUser(sessionId, state)) {
+                synchronized (target.inputStateLock) { target.closed = true; }
+                target.mediaQueue.close();
+            }
+        });
     }
 
     static void disconnectDesktopSession(OpalCastCompositorBridge self, String reason) {

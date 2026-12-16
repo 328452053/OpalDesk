@@ -103,6 +103,11 @@ final class ActiveRemoteSession {
     }
 
     boolean isMirror() { return !standalone && !companion && displayMode == OpalCastProtocol.DISPLAY_MODE_MIRROR; }
+    boolean isDesktopOn(int id) {
+        return id > 0 && !closed && !standalone && !companion
+                && displayMode == OpalCastProtocol.DISPLAY_MODE_DEX && displayId == id;
+    }
+
     void beginGeometryTransition() {
         synchronized (inputStateLock) {
             synchronized (lock) {

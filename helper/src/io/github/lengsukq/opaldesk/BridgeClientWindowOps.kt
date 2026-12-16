@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.view.Surface
 import android.view.MotionEvent
+import io.github.lengsukq.opaldesk.input.WindowMouseLifecycleDiagnostics
 import android.view.KeyEvent
 import io.github.lengsukq.opaldesk.external.AirMouseDispatchScope
 import io.github.lengsukq.opaldesk.external.AirMouseWindowQueue
@@ -11,6 +12,7 @@ import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import io.github.lengsukq.opaldesk.protocol.CompositorScene
 import io.github.lengsukq.opaldesk.protocol.CompositorSceneParser
+import io.github.lengsukq.opaldesk.protocol.WindowRect
 
 @Volatile private var airMouseQueueUsed = false
 private val airMouseWindowQueue by lazy { AirMouseWindowQueue { BridgeClient.inputExec.execute(it) } }
@@ -46,6 +48,11 @@ internal fun BridgeClient.fetchSecondaryUserAppsJsonImpl(): String {
     }?.takeIf { it.isNotBlank() } ?: "[]"
 }
 
+internal fun BridgeClient.openStageWindow(
+    pkg: String, activityClass: String, userId: Int, frame: WindowRect, independent: Boolean = false,
+): Int = openWindowImpl(pkg, activityClass, frame.left, frame.top, frame.right, frame.bottom,
+    userId, independent, stageLaunch = true)
+
 internal fun BridgeClient.openWindowImpl(
     pkg: String,
     activityClass: String,
@@ -58,7 +65,9 @@ internal fun BridgeClient.openWindowImpl(
     grant: DesktopRenderGrant? = DesktopSessionCoordinator.commandGrant(),
     idle: IdleMaintenance? = null,
     geometryInstanceSlot: Int? = null,
+    stageLaunch: Boolean = false,
 ): Int {
+    if (stageLaunch && (idle != null || geometryInstanceSlot != null || userId < 0)) return -1
     val safeUserId = userId.coerceAtLeast(0)
     val svc = grant?.takeIf { DesktopSessionCoordinator.isCurrent(it) }?.daemon ?: idle?.service() ?: run {
         OpalLogStore.w("IPC", "openWindow($pkg, u=$safeUserId) aborted: daemon not connected")
@@ -66,8 +75,12 @@ internal fun BridgeClient.openWindowImpl(
     }
     val winId = transact(
         svc,
-        if (geometryInstanceSlot != null) BridgeProtocol.Tx.RESTORE_WINDOW_INSTANCE
-        else if (independent) BridgeProtocol.Tx.OPEN_INDEPENDENT_WINDOW else BridgeProtocol.Tx.OPEN_WINDOW,
+        when {
+            stageLaunch -> BridgeProtocol.Tx.OPEN_STAGE_WINDOW
+            geometryInstanceSlot != null -> BridgeProtocol.Tx.RESTORE_WINDOW_INSTANCE
+            independent -> BridgeProtocol.Tx.OPEN_INDEPENDENT_WINDOW
+            else -> BridgeProtocol.Tx.OPEN_WINDOW
+        },
         oneway = false,
         writeArgs = { d ->
             d.writeDesktopGrant(grant)
@@ -80,8 +93,8 @@ internal fun BridgeClient.openWindowImpl(
             d.writeInt(safeUserId)
             if (geometryInstanceSlot != null) {
                 d.writeInt(geometryInstanceSlot)
-                d.writeInt(if (independent) 1 else 0)
             }
+            if (stageLaunch || geometryInstanceSlot != null) d.writeInt(if (independent) 1 else 0)
         },
     ) { it.readInt() } ?: -1
     if (winId > 0) {
@@ -200,13 +213,18 @@ internal fun BridgeClient.resizeWindowDisplayOnewayImpl(windowId: Int, contentW:
     }
 }
 
-internal fun BridgeClient.sendWindowActionAsyncImpl(windowId: Int, action: Int) {
-    val grant = DesktopSessionCoordinator.commandGrant() ?: return
+internal fun BridgeClient.sendWindowActionAsyncImpl(
+    windowId: Int, action: Int,
+    grant: DesktopRenderGrant? = DesktopSessionCoordinator.commandGrant(),
+    stillTargets: (CompositorScene) -> Boolean = { true },
+) {
+    if (grant == null || !DesktopSessionCoordinator.isCurrent(grant) || !stillTargets(sceneFlow.value)) return
+    fun submit() = stillTargets(sceneFlow.value) && performWindowActionSync(windowId, action, grant)
     val onMain = android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
     if (onMain && action == BridgeProtocol.WinAction.CLOSE) {
         if (io.github.lengsukq.opaldesk.compositor.WindowCloseMotion.begin(setOf(windowId)) { onFailure ->
                 ioExec.execute {
-                    val success = performWindowActionSync(windowId, action, grant)
+                    val success = submit()
                     if (!success) onFailure()
                     refreshSceneSnapshot()
                 }
@@ -217,9 +235,7 @@ internal fun BridgeClient.sendWindowActionAsyncImpl(windowId: Int, action: Int) 
             io.github.lengsukq.opaldesk.compositor.WindowExitMotionRegistry.capture(it, action)
         }
     }
-    ioExec.execute {
-        performWindowActionSync(windowId, action, grant)
-    }
+    ioExec.execute { submit() }
 }
 
 /** Blocking IPC for ordered workspace transactions; callers must dispatch off the UI thread. */
@@ -247,13 +263,20 @@ internal fun BridgeClient.injectNativeWindowMotionOneway(
     viewHeight: Int,
     cropTop: Int,
 ) {
-    val grant = DesktopSessionCoordinator.commandGrant() ?: return
+    val grant = DesktopSessionCoordinator.commandGrant() ?: run {
+        WindowMouseLifecycleDiagnostics.binder(event, window.windowId, window.displayId, "missing-grant")
+        return
+    }
     val copy = MotionEvent.obtain(event)
     try {
         if (airMouseQueueUsed) airMouseWindowQueue.breakBatch()
         inputExec.execute {
             try {
-                val svc = grant.daemon.takeIf { DesktopSessionCoordinator.isCurrent(grant) } ?: return@execute
+                val svc = grant.daemon.takeIf { DesktopSessionCoordinator.isCurrent(grant) } ?: run {
+                    WindowMouseLifecycleDiagnostics.binder(copy, window.windowId, window.displayId, "stale-grant")
+                    return@execute
+                }
+                WindowMouseLifecycleDiagnostics.binder(copy, window.windowId, window.displayId, "oneway-attempt")
                 transact(svc, BridgeProtocol.Tx.INJECT_NATIVE_WINDOW_MOTION, oneway = true,
                     writeArgs = { d ->
                         d.writeDesktopGrant(grant)
@@ -273,6 +296,7 @@ internal fun BridgeClient.injectNativeWindowMotionOneway(
             }
         }
     } catch (e: RuntimeException) {
+        WindowMouseLifecycleDiagnostics.binder(event, window.windowId, window.displayId, "executor-rejected")
         copy.recycle()
     }
 }

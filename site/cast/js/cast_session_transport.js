@@ -4,9 +4,10 @@
  */
 
 import { probeHttpsHealth } from './activation_client.js';
-import { formatEndpointAuthority } from './endpoint.js';
+import { formatEndpointAuthority, castInputPort } from './endpoint.js';
 import { OpalFileBrowserClient } from './file_browser_client.js';
 import { acquireMediaTarget, mediaTargetKey } from './cast_target_gate.js';
+import { DesktopHeartbeat } from './desktop_heartbeat.js';
 import { createReversePairing, drawReverseQr } from './reverse_pairing.js';
 import {
   computeAdaptiveAutoBitrateStep,
@@ -150,7 +151,9 @@ async function startCastConnectionInternal(app, audioOverride, codecOverride) {
 
   const isUsb = app.transportMode === 'usb';
   const host = isUsb ? '127.0.0.1' : $('castHostInput').value.trim();
-  const port = Number($('castPortInput').value) || 19878;
+  const port = castInputPort($('castPortInput'));
+  if (port === null) return app.setCastError(t('cast.errInvalidPort'));
+  app.activeUsbLocalPort = null;
   if (!host) {
     app.setCastError(t('cast.errMissingHost'));
     return;
@@ -163,7 +166,7 @@ async function startCastConnectionInternal(app, audioOverride, codecOverride) {
   if (app.desktop.enabled) {
     try {
       if (isUsb) {
-        if (app.sessionRole === SESSION_ROLE_STANDALONE_APP && port !== 19878) {
+        if (app.sessionRole === SESSION_ROLE_STANDALONE_APP && app.portSource === 'adb-forward') {
           app.activeHost = '127.0.0.1';
           app.activePort = port;
           app.activeUsbLocalPort = port;
@@ -386,6 +389,7 @@ export async function openCastWebSocket(app, wsUrl, host, port, isUsb, audioOver
     } catch {
       return;
     }
+    app.desktopHeartbeat?.received();
     app.handleDownlinkFrame(frame);
   };
 
@@ -479,13 +483,14 @@ export function handleAutoCodecFallback(app, nextCodec, detail = '') {
   app.hevcFallbackInProgress = true;
   app.diagnostics?.log('W', 'Video', `Auto-downgrading session -> ${nextCodec} (${detail})`);
   const audioOverride = !app.audio.muted;
-  disconnectCast(app, '');
-  app.showToast(t(av1Failure ? 'cast.av1AutoFallbackToast' : 'cast.hevcAutoFallbackToast'));
+  const ws = app.ws;
+  app.showToast(t('cast.hevcAutoFallbackToast'));
   setTimeout(() => {
-    app.hevcFallbackInProgress = false;
-    if (!app.connected) {
-      app.startCastConnection({ audioOverride, codecOverride: nextCodec });
-    }
+    // Let the current socket receive a host exit during the grace period.
+    // If it ended or was replaced, this fallback is no longer wanted.
+    if (app.ws !== ws || !app.connected) return;
+    disconnectCast(app, '');
+    app.startCastConnection({ audioOverride, codecOverride: nextCodec });
   }, 250);
 }
 
@@ -497,6 +502,7 @@ export function applyLiveResizeConfig(app, { bitrateOverrideKbps = null, silent 
     app.sendOpalFrame(TYPE_RESIZE_CONFIG, 0, encodeResizeConfig({ width: 0, height: 0, dpi: 0, fps: 0, bitrateKbps: bitrateOverrideKbps }));
     return;
   }
+  if (app.castPreviewActive) return;
   const isStandalone = app.sessionRole === SESSION_ROLE_STANDALONE_APP;
   const isFullscreenFill = !isStandalone && app.isStageFullscreen();
   let w;
@@ -603,11 +609,11 @@ export async function sendDroppedFiles(app, files) {
   }
 }
 
-export function disconnectCast(app, reasonMessage = '') {
+export function disconnectCast(app, reasonMessage = '', { notifyHost = true } = {}) {
   app.hevcFallbackInProgress = false;
   // Flush held input while the authenticated transport can still deliver releases.
   app.input.setEnabled(false);
-  if (app.ws && app.ws.readyState === WebSocket.OPEN && app.authenticated) {
+  if (notifyHost && app.ws && app.ws.readyState === WebSocket.OPEN && app.authenticated) {
     try {
       app.sendOpalFrame(TYPE_SYSTEM_ACTION, 0, encodeSystemAction(SYS_DISCONNECT));
     } catch {
@@ -661,12 +667,14 @@ export function disconnectCast(app, reasonMessage = '') {
 }
 
 export function teardownCastSocket(app) {
+  app.dismissCastPreview?.();
   app.hevcFallbackInProgress = false;
   app.fileBrowserClient?.reset(t('cast.errDisconnected'));
   if (app.fileBrowserClient && app.fileBrowser?.client === app.fileBrowserClient) app.fileBrowser.clearSessionCaches?.();
   app.input.setEnabled(false);
   clearInterval(app.pingTimer);
   app.pingTimer = null;
+  app.desktopHeartbeat = null;
   clearTimeout(app.toolbarFadeTimer);
   clearTimeout(app.revealHoverTimer);
   app.revealHoverTimer = null;
@@ -685,19 +693,37 @@ export function teardownCastSocket(app) {
   }
 }
 
+const CAST_PING_INTERVAL_MS = 3000;
+
 export function startHeartbeat(app) {
   clearInterval(app.pingTimer);
-  app.pingTimer = setInterval(() => {
-    if (!app.authenticated) return;
+  const socket = app.ws;
+  const watch = app.desktop?.enabled && app.sessionRole === SESSION_ROLE_DESKTOP
+    ? new DesktopHeartbeat(CAST_PING_INTERVAL_MS) : null;
+  app.desktopHeartbeat = watch;
+  const ping = () => {
     const id = app.pingIdSeq++;
     app.pingSentMap.set(id, performance.now());
     if (app.pingSentMap.size > 16) {
       const firstKey = app.pingSentMap.keys().next().value;
       app.pingSentMap.delete(firstKey);
     }
-    app.sendOpalFrame(TYPE_PING, 0, encodePingPong(id));
+    return app.sendOpalFrame(TYPE_PING, 0, encodePingPong(id));
+  };
+  app.pingTimer = setInterval(() => {
+    if (!app.authenticated) return;
+    if (!watch) ping();
+    else {
+      if (app.ws !== socket || app.desktopHeartbeat !== watch) return;
+      if (!watch.probe(socket, ping)) {
+        app.diagnostics?.log('W', 'Transport', 'Desktop heartbeat lost');
+        // A dead local tunnel is not a user request to stop the remote desktop.
+        disconnectCast(app, t('cast.errDisconnected'), { notifyHost: false });
+        return;
+      }
+    }
     evaluateAutoAdaptiveBitrate(app);
-  }, 3000);
+  }, CAST_PING_INTERVAL_MS);
 }
 
 export function evaluateAutoAdaptiveBitrate(app) {

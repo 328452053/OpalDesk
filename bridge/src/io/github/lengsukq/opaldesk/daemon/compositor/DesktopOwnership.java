@@ -181,6 +181,15 @@ public final class DesktopOwnership {
         return expectedRemoteSession == sessionId && lease != null && !lease.disconnected;
     }
 
+    /** Resolve the stream from the releasing renderer grant, not from arbitrary display or client IDs. */
+    public synchronized int remoteDesktopSessionForExit(Object owner, long token, int displayId) {
+        if (!owns(owner, token) || !remoteRenderer || !draining || !cleanupRunning || processCleanup
+                || projection != 0 || displayId <= 0 || rendererDisplayId != displayId) return -1;
+        RemoteLease lease = remote.get(expectedRemoteSession);
+        return expectedRemoteDisplay == displayId && lease != null && lease.desktop && !lease.disconnected
+                ? expectedRemoteSession : -1;
+    }
+
     /** Reject new operations while draining; keep admission closed until daemon cleanup succeeds. */
     public boolean releaseConfirmed(Object owner, long token, Runnable cleanup) {
         synchronized (this) {

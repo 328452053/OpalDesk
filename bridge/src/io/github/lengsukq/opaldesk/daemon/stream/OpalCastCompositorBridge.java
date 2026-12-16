@@ -6,8 +6,8 @@ import io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionResour
 import android.os.Build;
 import android.view.Display;
 
-import io.github.lengsukq.opaldesk.daemon.DaemonConfig;
-import io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil;
+import io.github.lengsukq.opaldesk.daemon.config.DaemonConfig;
+import io.github.lengsukq.opaldesk.daemon.geometry.DisplayGeometryUtil;
 import io.github.lengsukq.opaldesk.daemon.compositor.CompositorEngine;
 import io.github.lengsukq.opaldesk.daemon.input.ExternalMouseRouter;
 import io.github.lengsukq.opaldesk.daemon.input.InputBindingEngine;
@@ -173,8 +173,8 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
         this.mediaDevices = new RemoteMediaDevicesCoordinator(
                 services, config, compositor, displayDriver, server, sessions, () -> desktopSessionId, worker,
                 this::pushAudioSessionStates);
-        this.gameStreamHost = new GameStreamHost(services, config, this::reserveProjectionDesktop,
-                mediaDevices::collectDexAppUids, this::notifyRemoteStateChanged,projectionSessions);
+        this.gameStreamHost = new GameStreamHost(services, config, () -> reserveProjectionDesktop(true),
+                this::notifyRemoteStateChanged,projectionSessions);
         this.appCatalog = new OpalCastAppCatalogBuilder(services, config, displayDriver);
         this.fileManager.setAppStorageStatsProvider(
                 RemoteFileManager.createDefaultAppStorageProvider(appCatalog::resolveCachedHostAppLabel));
@@ -182,8 +182,8 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
             @Override public void sendNotificationEventToSession(int sessionId, byte[] jsonUtf8) {
                 server.sendNotificationEvent(sessionId, jsonUtf8);
             }
-            @Override public void broadcastNotificationEvent(byte[] jsonUtf8) {
-                server.broadcastNotificationEvent(jsonUtf8);
+            @Override public void broadcastNotificationEvent(byte[] jsonUtf8, java.util.List<Integer> audience) {
+                for (int sid : audience) server.sendNotificationEvent(sid, jsonUtf8);
             }
         });
         this.callRelay = new CompanionCallRelay(new CompanionCallRelay.OutboundSender() {
@@ -314,7 +314,9 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
 
     public void onNotificationsSyncedFromHelper(String rawJson) {
         if (rawJson == null || rawJson.trim().isEmpty()) return;
-        worker.execute(() -> notificationRelay.onNotificationsSyncedFromHelper(rawJson));
+        // Freeze the authenticated subscriber set before queueing. Late joiners request a fresh sync.
+        var audience = server.getCompanionEventSubscriberSessionIds();
+        worker.execute(() -> notificationRelay.onNotificationsSyncedFromHelper(rawJson, audience));
     }
 
     public void onCallStateSyncedFromHelper(String rawJson) {
@@ -385,12 +387,8 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
     }
 
     /** Authenticated projection plugins use the same exclusive registry and DeX lifecycle. */
-    private io.github.lengsukq.opaldesk.daemon.plugin.sdk.projection.ProjectionResources reserveProjectionDesktop(boolean legacyApi) {
-        return reserveProjectionDesktop(legacyApi, true);
-    }
-
-    ProjectionDesktopResources reserveProjectionDesktop(boolean legacyApi, boolean allowDeviceAudio) {
-        return CastSessionControl.reserveProjectionDesktop(this, legacyApi, allowDeviceAudio);
+    ProjectionDesktopResources reserveProjectionDesktop(boolean allowDeviceAudio) {
+        return CastSessionControl.reserveProjectionDesktop(this, allowDeviceAudio);
     }
 
     boolean shuttingDown; // sessionLifecycleLock
@@ -436,6 +434,10 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
     public void disconnectActiveClient() {
         projectionSessions.disconnect(3000);
         server.disconnectActiveClient("user_requested");
+    }
+
+    public void endDesktopCastByUser(int sessionId, int displayId) {
+        CastSessionControl.endDesktopCastByUser(this, sessionId, displayId);
     }
 
     public void disconnectDesktopSession(String reason) {

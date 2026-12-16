@@ -3,9 +3,26 @@ package io.github.lengsukq.opaldesk.compositor
 import android.content.Context
 import android.os.SystemClock
 import io.github.lengsukq.opaldesk.BridgeClient
+import io.github.lengsukq.opaldesk.DesktopRenderGrant
 import io.github.lengsukq.opaldesk.prefs.*
 import io.github.lengsukq.opaldesk.protocol.CompositorScene
 import kotlinx.coroutines.*
+
+/**
+ * The dialog is tied to its original desktop, not to an exact canvas size or a ready bit
+ * sampled while opening it. A late ACK or a reflow may update the binding within that scope.
+ */
+internal data class WorkspaceExitOrigin(
+    val grant: DesktopRenderGrant?,
+    val slot: Int,
+    val revision: Long,
+    val target: String,
+    val mode: WorkspaceLaunchMode,
+) {
+    fun accepts(binding: WorkspaceBinding, currentMode: WorkspaceLaunchMode): Boolean =
+        binding.grant == grant && binding.slot == slot && binding.revision == revision &&
+            binding.target == target && currentMode == mode
+}
 
 /** The host console and the in-workspace exit modal share the same actual renderer and transaction. */
 internal object WorkspaceMemoryExit {
@@ -72,26 +89,43 @@ internal object WorkspaceMemoryExit {
         }
     }
 
+    suspend fun saveFromDesktop(ctx: Context, target: Int, include: Boolean, session: WorkspaceMemorySession,
+        origin: WorkspaceExitOrigin): WorkspaceProfileConfig? {
+        val owner = session.binding ?: return failed(ExitSaveFailure.BINDING_NOT_READY, include, origin.mode)
+        if (active !== session || !origin.accepts(owner, session.mode))
+            return failed(ExitSaveFailure.DIALOG_OWNER_CHANGED, include, origin.mode)
+        return save(ctx, target, include, origin.target, owner)
+    }
+
     /** An unavailable, partial or stale renderer never replaces the last good snapshot. */
     suspend fun save(ctx: Context, target: Int, include: Boolean, targetKey: String,
         expected: WorkspaceBinding?): WorkspaceProfileConfig? {
-        if (expected != currentBinding()) return null
+        if (expected != currentBinding()) return failed(ExitSaveFailure.RENDERER_CHANGED, include, active?.mode)
         val session = active
         val owner = session?.binding
         if (session == null || owner == null) {
             // The console may exit with no desktop open. Save configuration only, never old sceneFlow.
-            if (include && BridgeClient.sceneFlow.value.windows.isNotEmpty()) return null
-            return withContext(Dispatchers.IO) {
-                ProfileConfigStore.saveWorkingToSlot(ctx, target, saveCurrentLayout = false,
-                    bindTargetKey = targetKey, workspaceMode = ProfileConfigStore.workingConfig.startupMode)
+            if (include && BridgeClient.sceneFlow.value.windows.isNotEmpty())
+                return failed(ExitSaveFailure.LAYOUT_WITHOUT_RENDERER, include, null)
+            return try {
+                withContext(Dispatchers.IO) {
+                    ProfileConfigStore.saveWorkingToSlot(ctx, target, saveCurrentLayout = false,
+                        bindTargetKey = targetKey, workspaceMode = ProfileConfigStore.workingConfig.startupMode)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                failed(ExitSaveFailure.PROFILE_SAVE_FAILED, include, null)
             }
         }
-        if (!session.current(owner) || !session.settled()) return null
         val mode = session.mode
+        fun reject(reason: ExitSaveFailure): Nothing? = failed(reason, include, mode)
+        if (!session.current(owner)) return reject(ExitSaveFailure.RENDERER_NOT_READY)
+        if (!session.settled()) return reject(ExitSaveFailure.WORKSPACE_NOT_SETTLED)
+        if (include && session.protected()) return reject(ExitSaveFailure.PRIOR_DRAFT_PROTECTED)
         val key = session.key()
         val epoch = session.epoch
         val before = if (include) session.capture(ctx, BridgeClient.sceneFlow.value) else null
-        if (include && session.protected()) return null
         session.exiting = true
         var committed = false
         fun valid() = active === session && session.binding == owner && owner.valid() &&
@@ -99,18 +133,21 @@ internal object WorkspaceMemoryExit {
             !session.ui.stage.busy && !session.ui.multitask.busy
         try {
             session.draftJob?.cancelAndJoin()
-            if (!valid()) return null
-            val scene: CompositorScene? = if (include) owner.fresh() ?: return null else null
-            if (!valid()) return null
+            if (!valid()) return reject(ExitSaveFailure.WORKSPACE_CHANGED_DURING_SAVE)
+            val scene: CompositorScene? = if (include)
+                owner.fresh() ?: return reject(ExitSaveFailure.FRESH_SCENE_UNAVAILABLE) else null
+            if (!valid()) return reject(ExitSaveFailure.WORKSPACE_CHANGED_DURING_SAVE)
             val captured = scene?.let { session.capture(ctx, it) }
-            if (before != captured || scene != null && scene.windows.isNotEmpty() && captured == null) return null
+            if (before != captured) return reject(ExitSaveFailure.SNAPSHOT_CHANGED)
+            if (scene != null && scene.windows.isNotEmpty() && captured == null)
+                return reject(ExitSaveFailure.SNAPSHOT_INCOMPLETE)
             val empty = scene != null && session.close?.confirms(mode, scene, SystemClock.elapsedRealtime()) == true &&
                 captured == null && session.ui.stage.groups?.groups.orEmpty().none { it.deferred.isNotEmpty() }
             val snapshot = captured?.copy(savedAtMs = System.currentTimeMillis())
             val own = session.ownDraft.toMap()
             val result = withContext(Dispatchers.IO) {
                 BridgeClient.pullDaemonWindowBoundsSync()
-                if (!valid()) return@withContext null
+                if (!valid()) return@withContext reject(ExitSaveFailure.WORKSPACE_CHANGED_DURING_SAVE)
                 val expectedDraft = own[WorkspaceMemoryKey(target, mode)]
                 val written = when {
                     !include -> WorkspaceMemoryStore.skipOnce(ctx, target, mode, expectedDraft)
@@ -118,12 +155,14 @@ internal object WorkspaceMemoryExit {
                     snapshot != null -> WorkspaceMemoryStore.saveExplicit(ctx, target, snapshot, expectedDraft)
                     else -> true
                 }
-                if (!written || !valid()) return@withContext null
+                if (!written) return@withContext reject(ExitSaveFailure.MEMORY_WRITE_REJECTED)
+                if (!valid()) return@withContext reject(ExitSaveFailure.WORKSPACE_CHANGED_DURING_SAVE)
                 if (target != owner.slot) own[key]?.let {
                     WorkspaceMemoryStore.settleDraft(ctx, owner.slot, mode, it, promote = false)
                 }
-                if (!settleOthers(ctx, owner, mode, own, promote = include)) return@withContext null
-                if (!valid()) return@withContext null
+                if (!settleOthers(ctx, owner, mode, own, promote = include))
+                    return@withContext reject(ExitSaveFailure.OTHER_MODE_DRAFT_NOT_SETTLED)
+                if (!valid()) return@withContext reject(ExitSaveFailure.WORKSPACE_CHANGED_DURING_SAVE)
                 ProfileConfigStore.saveWorkingToSlot(ctx = ctx, targetSlotId = target,
                     scene = scene.takeIf { mode == WorkspaceLaunchMode.DESKTOP },
                     saveCurrentLayout = include && snapshot != null, bindTargetKey = owner.target.ifBlank { targetKey },
@@ -134,10 +173,15 @@ internal object WorkspaceMemoryExit {
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            return null
+            return reject(ExitSaveFailure.UNEXPECTED_SAVE_FAILURE)
         } finally {
             if (!committed) session.exiting = false
         }
+    }
+
+    private fun failed(reason: ExitSaveFailure, include: Boolean, mode: WorkspaceLaunchMode?): Nothing? {
+        WorkspaceExitSaveLog.failure(reason, include, mode)
+        return null
     }
 }
 

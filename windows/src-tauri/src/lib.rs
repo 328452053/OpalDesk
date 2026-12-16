@@ -150,6 +150,7 @@ pub(crate) fn build_tray_menu(
 ) -> tauri::Result<Menu<tauri::Wry>> {
     let labels = i18n::tray_labels(locale);
     let show_item = MenuItem::with_id(app, "show_main", labels.show_main, true, None::<&str>)?;
+    let toolbar_item = MenuItem::with_id(app, "show_cast_toolbar", labels.show_cast_toolbar, true, None::<&str>)?;
     let companion_item = MenuItem::with_id(app, "connect_companion", labels.connect_companion, true, None::<&str>)?;
     let files_item = MenuItem::with_id(app, "open_files", labels.open_files, true, None::<&str>)?;
     let storage_item = MenuItem::with_id(app, "open_storage", labels.open_storage, true, None::<&str>)?;
@@ -159,6 +160,7 @@ pub(crate) fn build_tray_menu(
         app,
         &[
             &show_item,
+            &toolbar_item,
             &companion_item,
             &files_item,
             &storage_item,
@@ -179,7 +181,7 @@ fn setup_system_tray(app: &tauri::App, language_pref: &str) -> tauri::Result<()>
         .show_menu_on_left_click(false)
         .on_menu_event(|app_handle, event| match event.id.as_ref() {
             "show_main" => focus_main_window(app_handle),
-            "connect_companion" | "open_files" | "open_storage" | "open_dialer" => {
+            "show_cast_toolbar" | "connect_companion" | "open_files" | "open_storage" | "open_dialer" => {
                 focus_main_window(app_handle);
                 let _ = app_handle.emit_to(
                     "main",
@@ -373,6 +375,7 @@ pub fn run() {
             commands::prefs::submit_feedback_report,
             commands::prefs::refresh_feedback_statuses,
             commands::prefs::lookup_feedback_by_code,
+            commands::prefs::mark_feedback_reply_read,
             commands::prefs::remove_feedback_record,
             commands::prefs::clear_feedback_history,
             commands::files::save_binary_file,
@@ -386,6 +389,10 @@ pub fn run() {
             commands::files::reveal_in_explorer,
             commands::files::open_shared_web_link,
             commands::files::open_file_in_os,
+            commands::cast_edge::watch_cast_window,
+            commands::cast_edge::cast_window_bounds,
+            commands::cast_edge::place_cast_window,
+            commands::cast_edge::drag_cast_preview,
             commands::window::set_current_window_size,
             commands::window::set_current_window_fullscreen,
             commands::window::get_current_window_fullscreen,

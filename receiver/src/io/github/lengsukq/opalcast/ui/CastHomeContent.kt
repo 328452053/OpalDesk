@@ -141,6 +141,7 @@ internal fun CastHomeActivity.buildContent() {
         },
     )
     contentColumn.addView(headerBlock)
+    contentColumn.addView(buildFeedbackUnreadBanner(this, pal), cardMargins())
 
     // ---- Android 17 Local Network Permission Banner ----
     localNetBanner = LinearLayout(this).apply {
@@ -584,6 +585,22 @@ internal fun CastHomeActivity.buildContent() {
         topMargin = dp(6)
     })
 
+    val toolbarPrefs = io.github.lengsukq.opaldesk.window.CastDockPreferences(this)
+    val toolbarToggle = android.widget.Switch(this).apply {
+        text = getString(R.string.cast_tools_title)
+        setTextColor(pal.inkPrimary)
+        minHeight = dp(48)
+        isChecked = toolbarPrefs.toolbarVisible
+        setOnCheckedChangeListener { _, shown -> toolbarPrefs.toolbarVisible = shown }
+    }
+    val toolbarHint = TextView(this).apply {
+        text = getString(R.string.cast_tools_hint)
+        setTextColor(pal.inkMuted)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+    }
+    appearanceCard.addView(toolbarToggle, tightCardMargins())
+    appearanceCard.addView(toolbarHint, tightCardMargins())
+
     // 3. Connection & Security Card
     val securitySectionTitle = OpalCastTheme.buildSectionTitle(
         this,
@@ -701,6 +718,7 @@ internal fun CastHomeActivity.buildContent() {
         CastSetting.CODEC to listOf(codecStatusText, codecSelector),
         CastSetting.BITRATE to listOf(bitrateLabel, bitrateSelector),
         CastSetting.THEME to listOf(themeLabel, themeSelector),
+        CastSetting.TOOLBAR to listOf(toolbarToggle, toolbarHint),
         CastSetting.LANGUAGE to listOf(languageLabel, languageSelector),
         CastSetting.USB to listOf(usbToggleRow),
         CastSetting.TRUST to listOf(footerRow),
@@ -709,7 +727,7 @@ internal fun CastHomeActivity.buildContent() {
     val groups = listOf(
         Triple(videoSectionTitle, videoCard, listOf(CastSetting.CODEC, CastSetting.BITRATE)),
         Triple(securitySectionTitle, securityCard, listOf(CastSetting.USB, CastSetting.TRUST)),
-        Triple(appearanceSectionTitle, appearanceCard, listOf(CastSetting.THEME, CastSetting.LANGUAGE)),
+        Triple(appearanceSectionTitle, appearanceCard, listOf(CastSetting.THEME, CastSetting.LANGUAGE, CastSetting.TOOLBAR)),
         Triple(aboutSectionTitle, aboutCard, listOf(CastSetting.ABOUT)),
     )
     settingsSearch.addTextChangedListener(object : TextWatcher {

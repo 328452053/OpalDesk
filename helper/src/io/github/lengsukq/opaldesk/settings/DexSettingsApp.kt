@@ -6,7 +6,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.key
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
@@ -21,7 +20,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import io.github.lengsukq.opaldesk.protocol.CompositorGeometry
 import io.github.lengsukq.opaldesk.ui.WindowTrafficLightCluster
+import io.github.lengsukq.opaldesk.ui.DesktopMotionStyle
+import io.github.lengsukq.opaldesk.ui.LocalDesktopChromeAppearance
 import io.github.lengsukq.opaldesk.ui.desktopPanelEntrance
+import io.github.lengsukq.opaldesk.ui.desktopPanelZoom
 import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -133,6 +135,11 @@ internal fun DexSettingsOverlay(
         phoneInDetail = true
     }
 
+    fun openBarIcons() {
+        searchQuery = ""
+        selectResult(SettingId.BAR_APPEARANCE)
+    }
+
     LaunchedEffect(Unit) {
         AppPrefs.hydrateFlows(ctx)
         ProfileConfigStore.hydrate(ctx)
@@ -147,12 +154,14 @@ internal fun DexSettingsOverlay(
         contentAlignment = Alignment.Center,
     ) {
         val desktopLayout = computeDexSettingsLayoutMode(maxWidth.value)
-        val windowWidth = if (maximized) maxWidth else when (desktopLayout) {
+        val normalWidth = when (desktopLayout) {
             DexSettingsLayoutMode.EXPANDED_PC -> (maxWidth * 0.84f).coerceAtMost(980.dp)
             DexSettingsLayoutMode.MEDIUM_TABLET -> (maxWidth * 0.94f).coerceAtMost(700.dp)
             DexSettingsLayoutMode.COMPACT_PHONE -> maxWidth
         }
-        val windowHeight = if (maximized) maxHeight else (maxHeight * 0.88f).coerceAtMost(680.dp)
+        val normalHeight = (maxHeight * 0.88f).coerceAtMost(680.dp)
+        val windowWidth = if (maximized) maxWidth else normalWidth
+        val windowHeight = if (maximized) maxHeight else normalHeight
         val layoutMode = computeDexSettingsLayoutMode(windowWidth.value / density.fontScale.coerceAtLeast(1f))
         val compact = layoutMode == DexSettingsLayoutMode.COMPACT_PHONE
         val navigateBack: () -> Unit = {
@@ -173,8 +182,14 @@ internal fun DexSettingsOverlay(
             BackHandler(onBack = navigateBack)
         }
         val outerShape = if (maximized) OpalShapes.compact else OpalShapes.panel
-        val limitX = with(density) { ((maxWidth - windowWidth) / 2f).toPx() }.coerceAtLeast(0f)
-        val limitY = with(density) { ((maxHeight - windowHeight) / 2f).toPx() }.coerceAtLeast(0f)
+        val limitX = with(density) { ((maxWidth - normalWidth) / 2f).toPx() }.coerceAtLeast(0f)
+        val limitY = with(density) { ((maxHeight - normalHeight) / 2f).toPx() }.coerceAtLeast(0f)
+        val floatingOffset = {
+            IntOffset(
+                dragOffset.x.coerceIn(-limitX, limitX).roundToInt(),
+                dragOffset.y.coerceIn(-limitY, limitY).roundToInt(),
+            )
+        }
         val containerModifier = Modifier
             .onPreviewKeyEvent { event ->
                 if (uiState.dexSettingsFocused && event.key == Key.Escape) {
@@ -182,14 +197,10 @@ internal fun DexSettingsOverlay(
                     true
                 } else false
             }
-            .offset {
-                if (maximized) IntOffset.Zero else IntOffset(
-                    dragOffset.x.coerceIn(-limitX, limitX).roundToInt(),
-                    dragOffset.y.coerceIn(-limitY, limitY).roundToInt(),
-                )
-            }
+            .offset { if (maximized) IntOffset.Zero else floatingOffset() }
             .width(windowWidth)
             .height(windowHeight)
+            .desktopPanelZoom(maximized, normalWidth / maxWidth, normalHeight / maxHeight, floatingOffset)
             .desktopPanelEntrance()
 
         Column(
@@ -294,6 +305,7 @@ internal fun DexSettingsOverlay(
                                 onToggleWidgetEdit = onToggleWidgetEdit,
                                 onOpenKeyBindings = onOpenKeyBindings,
                                 onOpenFaq = onOpenFaq,
+                                onOpenBarIcons = ::openBarIcons,
                                 onUploadLogs = onUploadLogs,
                                 onDismiss = onDismiss,
                             )
@@ -332,6 +344,7 @@ internal fun DexSettingsOverlay(
                                 onToggleWidgetEdit = onToggleWidgetEdit,
                                 onOpenKeyBindings = onOpenKeyBindings,
                                 onOpenFaq = onOpenFaq,
+                                onOpenBarIcons = ::openBarIcons,
                                 onUploadLogs = onUploadLogs,
                                 onDismiss = onDismiss,
                             )
@@ -435,10 +448,14 @@ private fun DexSettingsDualPaneLayout(
                 .fillMaxHeight()
                 .padding(horizontal = 18.dp, vertical = 14.dp),
         ) {
+            val appearance = LocalDesktopChromeAppearance.current
             val scrolls = DexSettingsCategory.entries.map { rememberScrollState() }
             AnimatedContent(
                 targetState = selectedCategory,
-                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(100)) },
+                transitionSpec = {
+                    fadeIn(DesktopMotionStyle.PANEL_ENTER.spec(appearance)) togetherWith
+                        fadeOut(DesktopMotionStyle.HANDOFF.spec(appearance))
+                },
                 modifier = Modifier.fillMaxSize(),
                 label = "settingsPage",
             ) { page ->
@@ -591,6 +608,7 @@ private fun DexSettingsCategoryContent(
     onToggleWidgetEdit: () -> Unit,
     onOpenKeyBindings: () -> Unit,
     onOpenFaq: () -> Unit,
+    onOpenBarIcons: () -> Unit,
     onUploadLogs: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -604,7 +622,7 @@ private fun DexSettingsCategoryContent(
             onToggleWidgetEdit = onToggleWidgetEdit,
             onDismiss = onDismiss,
         )
-        DexSettingsCategory.THEME -> DexThemeCenter(isZh, uiState, onPickCustomWallpaper)
+        DexSettingsCategory.THEME -> DexThemeCenter(isZh, uiState, onPickCustomWallpaper, onOpenBarIcons)
         DexSettingsCategory.ABOUT -> DexAboutSettingsSection()
         DexSettingsCategory.PLUGINS -> {
             val status by bridge.statusFlow.collectAsState()

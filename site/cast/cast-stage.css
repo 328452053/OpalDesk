@@ -12,6 +12,52 @@
   overscroll-behavior: none;
 }
 
+.receiver-toolbar-hidden :is(#stageToolbar, #stageRevealHandle) {
+  display: none !important;
+}
+.receiver-fullscreen-exits {
+  display: none;
+  position: absolute;
+  z-index: 29;
+  top: max(8px, env(safe-area-inset-top));
+  left: max(8px, env(safe-area-inset-left));
+  max-width: calc(100% - 16px);
+  gap: 6px;
+  flex-wrap: wrap;
+  pointer-events: none;
+}
+.receiver-toolbar-hidden:not(.cast-preview) .receiver-fullscreen-exits { display: flex; }
+.receiver-fullscreen-exits button:not([hidden]) {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid #ffffff45;
+  background: #222234ed;
+  color: #fff;
+  font-size: 12px;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+.receiver-fullscreen-exits:has(button:not([hidden])) + .hidden-toolbar-capture-status {
+  top: calc(max(8px, env(safe-area-inset-top)) + 50px);
+}
+.hidden-toolbar-capture-status {
+  display: none;
+  pointer-events: none;
+  position: absolute;
+  z-index: 12;
+  top: max(12px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  gap: 6px;
+}
+.receiver-toolbar-hidden .hidden-toolbar-capture-status { display: flex; }
+.hidden-toolbar-capture-status span:not([hidden]) {
+  background: #35303e;
+  color: white;
+  border-radius: 999px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
 .stage-reveal-handle {
   position: fixed;
   top: 0;

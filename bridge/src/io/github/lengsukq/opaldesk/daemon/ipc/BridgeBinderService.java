@@ -9,7 +9,7 @@ import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
 import android.view.Surface;
 
-import io.github.lengsukq.opaldesk.daemon.DaemonConfig;
+import io.github.lengsukq.opaldesk.daemon.config.DaemonConfig;
 import io.github.lengsukq.opaldesk.daemon.compositor.CompositorEngine;
 import io.github.lengsukq.opaldesk.daemon.compositor.DesktopOwnership;
 import io.github.lengsukq.opaldesk.daemon.compositor.WindowSession;
@@ -38,6 +38,7 @@ public final class BridgeBinderService extends Binder {
     final Runnable shutdownTrigger;
     private final PeerControlTransactions peers;
     private final WindowProfileTransactions profiles;
+    private final NativeWindowMouseLifecycle nativeMouseLifecycle = new NativeWindowMouseLifecycle();
     private final io.github.lengsukq.opaldesk.daemon.util.WindowLayerFpsSampler layerFps =
             new io.github.lengsukq.opaldesk.daemon.util.WindowLayerFpsSampler();
     private final io.github.lengsukq.opaldesk.daemon.util.DeviceHardwareSampler hardware =
@@ -141,9 +142,9 @@ public final class BridgeBinderService extends Binder {
                     String unique = data.readString();
                     int width = data.readInt(), height = data.readInt();
                     String presentation = data.readString();
-                    var frame = new io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil.IntRect(data.readInt(), data.readInt(), data.readInt(), data.readInt());
-                    var surface = new io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil.IntRect(data.readInt(), data.readInt(), data.readInt(), data.readInt());
-                    var safe = new io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil.IntRect(data.readInt(), data.readInt(), data.readInt(), data.readInt());
+                    var frame = new io.github.lengsukq.opaldesk.daemon.geometry.DisplayGeometryUtil.IntRect(data.readInt(), data.readInt(), data.readInt(), data.readInt());
+                    var surface = new io.github.lengsukq.opaldesk.daemon.geometry.DisplayGeometryUtil.IntRect(data.readInt(), data.readInt(), data.readInt(), data.readInt());
+                    var safe = new io.github.lengsukq.opaldesk.daemon.geometry.DisplayGeometryUtil.IntRect(data.readInt(), data.readInt(), data.readInt(), data.readInt());
                     int targetZ = data.readInt();
                     int count = data.readInt();
                     if (count < 0 || count > 64 || data.dataAvail() < count * 28 + 8) {
@@ -151,13 +152,13 @@ public final class BridgeBinderService extends Binder {
                         if (reply != null) reply.writeInt(0);
                         return true;
                     }
-                    var blockers = new java.util.HashMap<Integer, io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil.IntRect>();
+                    var blockers = new java.util.HashMap<Integer, io.github.lengsukq.opaldesk.daemon.geometry.DisplayGeometryUtil.IntRect>();
                     var orders = new java.util.HashMap<Integer, Integer>();
                     var occluders = new java.util.HashSet<Integer>();
                     orders.put(wid, targetZ);
                     for (int i = 0; i < count; i++) {
                         int id = data.readInt();
-                        blockers.put(id, new io.github.lengsukq.opaldesk.daemon.DisplayGeometryUtil.IntRect(data.readInt(), data.readInt(), data.readInt(), data.readInt()));
+                        blockers.put(id, new io.github.lengsukq.opaldesk.daemon.geometry.DisplayGeometryUtil.IntRect(data.readInt(), data.readInt(), data.readInt(), data.readInt()));
                         orders.put(id, data.readInt());
                         if (data.readInt() != 0) occluders.add(id);
                     }
@@ -198,6 +199,8 @@ public final class BridgeBinderService extends Binder {
             case BridgeProtocol.TX_RELEASE_DESKTOP_OWNERSHIP: {
                 IBinder owner = data.readStrongBinder();
                 long token = data.readLong();
+                // An optional display ID denotes a confirmed user exit, never a lifecycle teardown.
+                int endCastDisplay = data.dataAvail() >= Integer.BYTES ? data.readInt() : -1;
                 boolean ok = DesktopOwnership.INSTANCE.releaseConfirmed(owner, token, () -> {
                     inputRouter.clearRemoteInputHitMap(token);
                     AndroidDisplayDriver driver = displayDriver;
@@ -207,6 +210,10 @@ public final class BridgeBinderService extends Binder {
                         }
                     }
                     compositor.detachAllClientSurfaces();
+                    if (endCastDisplay > 0 && remoteBridge != null) {
+                        int sid = DesktopOwnership.INSTANCE.remoteDesktopSessionForExit(owner, token, endCastDisplay);
+                        if (sid > 0) remoteBridge.endDesktopCastByUser(sid, endCastDisplay);
+                    }
                 });
                 if (reply != null) reply.writeInt(ok ? 1 : 0);
                 return true;
@@ -324,21 +331,32 @@ public final class BridgeBinderService extends Binder {
                 }
                 return true;
             }
+            case BridgeProtocol.TX_OPEN_STAGE_WINDOW:
             case BridgeProtocol.TX_RESTORE_WINDOW_INSTANCE:
             case BridgeProtocol.TX_OPEN_INDEPENDENT_WINDOW:
             case BridgeProtocol.TX_OPEN_WINDOW: {
                 String pkg = data.readString();
                 String cls = data.readString();
                 boolean restoring = code == BridgeProtocol.TX_RESTORE_WINDOW_INSTANCE;
-                if (data.dataAvail() != (restoring ? 28 : 20)) return false;
+                boolean stage = code == BridgeProtocol.TX_OPEN_STAGE_WINDOW;
+                if (data.dataAvail() != (restoring ? 28 : stage ? 24 : 20)) return false;
                 int left = data.readInt();
                 int top = data.readInt();
                 int right = data.readInt();
                 int bottom = data.readInt();
-                int userId = Math.max(0, data.readInt());
-                int winId = restoring ? compositor.restoreWindowInstance(pkg, cls, userId, left, top, right, bottom,
-                        data.readInt(), data.readInt() != 0)
-                        : compositor.openOrFocusWindow(pkg, cls, userId, left, top, right, bottom, code == BridgeProtocol.TX_OPEN_INDEPENDENT_WINDOW);
+                int userId = data.readInt();
+                int winId;
+                if (stage) {
+                    int independent = data.readInt();
+                    if (independent != 0 && independent != 1) return false;
+                    winId = compositor.openStageWindow(pkg, cls, userId, left, top, right, bottom, independent == 1);
+                } else if (restoring) {
+                    winId = compositor.restoreWindowInstance(pkg, cls, Math.max(0, userId), left, top, right, bottom,
+                            data.readInt(), data.readInt() != 0);
+                } else {
+                    winId = compositor.openOrFocusWindow(pkg, cls, Math.max(0, userId), left, top, right, bottom,
+                            code == BridgeProtocol.TX_OPEN_INDEPENDENT_WINDOW);
+                }
                 if (reply != null) reply.writeInt(winId);
                 return true;
             }
@@ -444,9 +462,11 @@ public final class BridgeBinderService extends Binder {
                         && viewWidth > 1 && viewHeight > 1 && viewWidth <= 32768 && viewHeight <= 32768
                         && data.dataAvail() > 0 && data.dataAvail() <= 262144) {
                     android.view.MotionEvent event = null;
+                    String result = "invalid-native-event";
                     try {
                         event = android.view.MotionEvent.CREATOR.createFromParcel(data);
                         if (data.dataAvail() == 0 && inputRouter.isValidNativeWindowMotion(event)) {
+                            result = "target-replaced";
                             if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN && !ws.focused) {
                                 inputRouter.releaseAllHeldKeys();
                                 compositor.performWindowAction(winId, BridgeProtocol.WIN_ACTION_FOCUS, null);
@@ -456,13 +476,20 @@ public final class BridgeBinderService extends Binder {
                                     && java.util.Objects.equals(ws.vdUniqueId, uniqueId)
                                     && ws.contentWidth == width && ws.contentHeight == height) {
                                 ok = inputRouter.injectNativeWindowMotion(ws, event, viewWidth, viewHeight, cropTop);
+                                result = ok ? "accepted" : "input-router-rejected";
                             }
                         }
                     } catch (RuntimeException malformed) {
                         // Never reinterpret an invalid raw event as a different click.
+                        result = "native-dispatch-failed";
                     } finally {
-                        if (event != null) event.recycle();
+                        if (event != null) {
+                            try { nativeMouseLifecycle.resolved(event, winId, displayId, result); }
+                            finally { event.recycle(); }
+                        }
                     }
+                } else {
+                    nativeMouseLifecycle.rejectedEnvelope(winId, displayId);
                 }
                 if (reply != null) reply.writeInt(ok ? 1 : 0);
                 return true;

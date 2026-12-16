@@ -216,6 +216,14 @@ export const castDialogs = String.raw`
       <input id="companionClipboardImageInput" type="file" accept="image/png" hidden />
     </div>
   </dialog>
+  <dialog id="feedbackReplyDialog" class="glass-surface fm-transfer-dialog" aria-labelledby="feedbackReplyTitle">
+    <div class="pop-head">
+      <strong id="feedbackReplyTitle"></strong>
+      <form method="dialog"><button type="submit" class="mini-btn" data-i18n="common.close">Close</button></form>
+    </div>
+    <p id="feedbackReplySummary" class="fb-record-summary"></p>
+    <div id="feedbackReplyNote" class="fb-reply-callout"></div>
+  </dialog>
   <dialog id="fmTransferDialog" class="glass-surface fm-transfer-dialog">
     <div class="pop-head">
       <strong data-i18n="fm.taskTitle">Transfers</strong>
@@ -243,6 +251,7 @@ export const castDialogs = String.raw`
         <strong data-i18n="companion.dialerTitle">Quick Dialer</strong>
         <button id="closeDialerModalBtn" type="button" class="mini-btn" data-i18n="common.close">Close</button>
       </div>
+      <p id="dialerDeviceScope" class="hint-text" hidden></p>
       <div class="dialer-input-row">
         <input id="dialerNumberInput" type="tel" class="dialer-input mono" data-i18n-placeholder="companion.dialerPlaceholder" placeholder="Enter number or tap keypad" autocomplete="off" />
         <button id="dialerBackspaceBtn" type="button" class="mini-btn" data-i18n-title="companion.dialerBackspaceTitle" title="Backspace">⌫</button>

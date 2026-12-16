@@ -237,6 +237,7 @@
     <string name="interconnect_cast_desktop">投屏桌面</string>
     <string name="interconnect_standalone_app">应用小窗</string>
     <string name="interconnect_manual_ip_title">手动输入 IP 地址连接</string>
+    <string name="interconnect_manual_endpoint_error">请检查地址和端口（1–65535）。IPv6 带端口时请用 [地址]:端口。</string>
     <string name="interconnect_manual_ip_placeholder">输入对方 IP:端口 (如 192.168.1.8:%1$d)</string>
     <string name="interconnect_share_switch_title">允许局域网设备连接本机</string>
     <string name="interconnect_share_sub_receiving">正在接收其他设备画面，已暂时锁定共享</string>
@@ -278,10 +279,10 @@
     <string name="interconnect_revoked_all_toast">已撤销所有永久授权设备</string>
     <string name="interconnect_revoke">撤销</string>
     <string name="interconnect_revoked_one_toast">已撤销「%1$s」的永久授权</string>
-    <string name="interconnect_project_dex">投射 DeX</string>
+    <string name="interconnect_project_dex">在此屏开启</string>
     <string name="interconnect_tv_empty">尚未检测到无线电视副屏。先点下方按钮通过系统「无线投屏（Miracast）」连接电视。</string>
     <string name="interconnect_open_miracast">打开系统无线投屏</string>
-    <string name="interconnect_landscape_mirror">横屏镜像 DeX</string>
+    <string name="interconnect_landscape_mirror">横屏镜像桌面</string>
     <string name="interconnect_tv_tips">• 支持 Miracast 独立副屏的机型连上电视后会自动以 Presentation 模式满屏投射 DeX，手机变为触控板。\n• 仅支持主屏镜像的机型，在系统投屏后点击「横屏镜像 DeX」即可横屏满画幅显示在电视上。</string>
 
     <!-- Display Tab & Custom Resolution -->
@@ -452,7 +453,9 @@
     <string name="settings_update_badge_downloading">下载中</string>
     <string name="settings_update_badge_checking">检查中</string>
     <string name="settings_notif_title">DeX 与跨端通知同步</string>
-    <string name="settings_notif_sub_granted">已授权通知使用权 · 手机消息与验证码实时同步到 DeX 与跨端设备</string>
+    <string name="settings_notif_sub_granted">已授权，通知监听已连接。其他设备需连接并订阅通知。</string>
+    <string name="settings_notif_sub_connecting">已授权，正在连接通知服务…</string>
+    <string name="settings_notif_sub_disconnected">已授权，通知服务未连接。可直接重试，无需切换系统权限。</string>
     <string name="settings_notif_sub_denied">开启通知使用权后，可在 DeX 桌面与关联设备实时接收并打开消息</string>
     <string name="settings_notif_manage">管理权限</string>
     <string name="settings_notif_enable">去开启</string>
@@ -541,7 +544,7 @@
     <string name="settings_engine_lowlevel_title">引擎底层：输入路由与虚拟屏配额</string>
     <string name="settings_engine_lowlevel_sub">触摸输入回退策略、活跃虚拟屏并发上限与进程控制</string>
     <string name="settings_engine_lowlevel_summary">%1$s · 配额 %2$d</string>
-    <string name="settings_input_hint">默认系统直通；如遇小米 / 澎湃等机型触摸被拦截，可切换至 Linux /dev/uhid 虚拟外设。</string>
+    <string name="settings_input_hint">建议优先使用自动模式。系统输入需要授权，UHID 也需要设备访问和显示关联权限。</string>
     <string name="settings_input_opt_auto">自动回退 (推荐)</string>
     <string name="settings_input_opt_system">IInputManager 注入</string>
     <string name="settings_input_opt_uhid">Linux /dev/uhid</string>
@@ -676,4 +679,5 @@
     <string name="update_route_proxy1">代理一</string>
     <string name="update_route_proxy2">代理二</string>
     <string name="update_open_releases">在浏览器打开 GitHub Releases ↗</string>
+    <string name="cast_invalid_port">请输入 1 到 65535 之间的端口号。</string>
 </resources>

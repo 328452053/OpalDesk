@@ -114,6 +114,22 @@ case "$( uname )" in                #(
   NONSTOP* )        nonstop=true ;;
 esac
 
+# Local macOS builds should not leave Gradle or Kotlin JVMs resident after a
+# build. A single-use Gradle daemon owns the in-process Kotlin compiler and
+# its workers, so concurrent builds are never stopped by a global kill.
+# Keep CI and other platforms unchanged; developers can opt into warm builds.
+if "$darwin" && [ -z "${CI:-}" ] && [ "${OPALDESK_KEEP_BUILD_DAEMONS:-0}" != 1 ]; then
+    opaldesk_single_use=true
+    for arg do
+        case $arg in
+            --daemon|--status|--stop) opaldesk_single_use=false ;;
+        esac
+    done
+    if "$opaldesk_single_use"; then
+        set -- --no-daemon -Pkotlin.compiler.execution.strategy=in-process "$@"
+    fi
+fi
+
 
 
 # Determine the Java command to use to start the JVM.

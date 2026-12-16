@@ -60,6 +60,8 @@
     <string name="feedback_expand_all">展开全部 %1$d 条反馈</string>
     <string name="feedback_kind_feature">需求</string>
     <string name="feedback_kind_bug">问题</string>
+    <string name="feedback_unread_banner">反馈有新回复（%1$d） · 查看详情</string>
+    <string name="feedback_unread_open">查看未读回复</string>
     <string name="feedback_dev_reply">开发者回复：%1$s</string>
     <string name="feedback_check_update_ver">检查更新至 v%1$s</string>
     <string name="feedback_included_feature">当前运行版本已包含 v%1$s 的功能更新</string>
@@ -292,6 +294,7 @@
     <string name="workspace_app_dpi_applied">已为「%2$s」应用 %1$d DPI（退出时可选择槽位保存）</string>
     <string name="workspace_exit_dex_title">退出 DeX 桌面</string>
     <string name="workspace_exit_dex_sub">可选择将本次调整的 DPI、应用窗口大小/位置与当前桌面布局保存到 1–5 号任意槽位，或直接退出。</string>
+    <string name="workspace_exit_cast_dex_sub">可将 DPI、窗口大小和位置、桌面布局保存到 1–5 号任意槽位，或直接退出。退出会结束本次投屏。</string>
     <string name="workspace_expose_title">调度中心</string>
     <string name="workspace_expose_sub">共 %1$d 个应用窗口 · 点按卡片立即切换或唤醒</string>
     <string name="workspace_expose_tools_open">布局与工具</string>
@@ -426,7 +429,7 @@
     <string name="tile_host_screen_on_sub">亮屏运行中</string>
     <string name="tile_host_screen_off_sub">已请求物理息屏</string>
     <string name="tile_wifi_receiving_sub">接收投屏中</string>
-    <string name="tile_wifi_on_addr_toast">无线共享已开启 (%1$s:%2$d)</string>
+    <string name="tile_wifi_on_addr_toast">无线共享已开启 (%1$s)</string>
     <string name="tile_wifi_on_toast">无线共享已开启</string>
     <string name="tile_wifi_off_toast">已关闭无线共享</string>
 

@@ -286,7 +286,7 @@ public class RemoteStreamServerCompanionTest {
                     }
 
                     @Override
-                    public void broadcastNotificationEvent(byte[] jsonUtf8) {
+                    public void broadcastNotificationEvent(byte[] jsonUtf8, List<Integer> audience) {
                         broadcasts.add(jsonUtf8);
                     }
                 });
@@ -308,7 +308,7 @@ public class RemoteStreamServerCompanionTest {
                 + "\"appLabel\":\"短信\",\"title\":\"验证码\",\"text\":\"您的登录验证码为 618429，5分钟内有效\","
                 + "\"postTimeMs\":1000,\"clearable\":true,\"canReply\":false,\"replyLabel\":\"\",\"otpCode\":\"\","
                 + "\"actions\":[{\"index\":0,\"label\":\"标记已读\"},{\"index\":1,\"label\":\"删除\"}]}]}";
-        relay.onNotificationsSyncedFromHelper(incoming);
+        relay.onNotificationsSyncedFromHelper(incoming, java.util.Collections.singletonList(2));
         assertEquals(1, broadcasts.size());
         OpalCastProtocol.NotificationEventMsg bcastDec = OpalCastProtocol.decodeNotificationEvent(broadcasts.get(0));
         assertEquals("618429", bcastDec.items.get(0).otpCode);
@@ -325,6 +325,22 @@ public class RemoteStreamServerCompanionTest {
         assertEquals(1, snapDec.items.size());
         assertEquals("618429", snapDec.items.get(0).otpCode);
         assertEquals(2, snapDec.items.get(0).actions.size());
+
+        // A new/reconnected peer must not inherit another session's previous notifications.
+        relay.pushInitialSnapshotOrRequestSync(3);
+        assertEquals(3, syncCalls.get());
+        relay.handleRemoteAction(3, new OpalCastProtocol.NotificationActionMsg("sync", "", ""));
+        assertEquals(4, syncCalls.get());
+        assertEquals(1, directPushes.size());
+        // A partial update does not authorize a new session for pre-existing cache entries.
+        relay.onNotificationsSyncedFromHelper(incoming.replace("k1", "k2"), java.util.Arrays.asList(2, 3));
+        assertFalse(relay.pushCachedSnapshotToSession(3));
+        assertTrue(relay.pushCachedSnapshotToSession(2));
+        relay.onNotificationsSyncedFromHelper(incoming.replace("posted", "snapshot"), java.util.Collections.singletonList(3));
+        assertTrue(relay.pushCachedSnapshotToSession(3));
+        assertFalse(relay.pushCachedSnapshotToSession(2));
+        relay.onNotificationsSyncedFromHelper("{\"action\":\"snapshot\",\"items\":[]}", java.util.Collections.singletonList(3));
+        assertFalse(relay.pushCachedSnapshotToSession(3));
 
         // invoke_action forwards actionIndex cleanly
         relay.handleRemoteAction(2, new OpalCastProtocol.NotificationActionMsg("invoke_action", "k1", "", 1));
