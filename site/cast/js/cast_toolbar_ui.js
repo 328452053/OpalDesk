@@ -3,6 +3,7 @@
  * keyboard shortcuts, and recent devices bar for OpalDesk Web Cast.
  */
 
+import { bindCastFullscreenEscape } from './cast_fullscreen_escape.js';
 import { bindCastNativeTitlebar } from './cast_native_titlebar.js';
 import { bindCompactCastToolbar } from './cast_compact_toolbar.js';
 import { bindWorkspaceQuick } from './workspace_quick.js';
@@ -443,6 +444,7 @@ function bindToolbarInteractions(app) {
   bindWorkspaceQuick(app);
   bindCompactCastToolbar(app);
   bindCastNativeTitlebar(app);
+  bindCastFullscreenEscape(app);
   bindGlobalShortcuts(app);
 }
 

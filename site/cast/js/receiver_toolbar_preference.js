@@ -22,6 +22,7 @@ export function syncHiddenFullscreenExits(app) {
   const local = byId('hiddenExitLocalFsBtn');
   if (remote) remote.hidden = !(main && app.remoteDisplayMode === DISPLAY_MODE_DEX && app.remoteFullscreenTitle);
   if (local) local.hidden = !(main && (app.isNativeFullscreen || document.fullscreenElement));
+  app?.syncNativeFullscreenEscape?.();
 }
 
 export function syncReceiverToolbar(app) {

@@ -33,3 +33,60 @@
 @media (forced-colors: active) {
   .cast-native-caption #stageToolbar.cast-toolbar-compact { background: Canvas; }
 }
+
+.native-cast-stage .receiver-fullscreen-exits.native-fullscreen-escape:not([hidden]) {
+  display: flex;
+  inset-inline: 0;
+  max-width: none;
+  top: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.cast-native-caption .receiver-fullscreen-exits.native-fullscreen-escape:not([hidden]) {
+  top: var(--cast-caption-height);
+}
+.native-cast-stage .receiver-fullscreen-exits.native-fullscreen-escape[hidden],
+#nativeFullscreenEscapeActions[hidden] { display: none !important; }
+.native-fullscreen-escape #nativeFullscreenEscapeActions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  max-width: calc(100% - 12px);
+  gap: 5px;
+}
+.native-cast-stage .native-fullscreen-escape .native-fullscreen-escape-handle {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  min-height: 25px;
+  padding: 0;
+  border-radius: 0 0 11px 11px;
+  border: 1px solid #bbcfff50;
+  background: #172234ee;
+  cursor: pointer;
+}
+.native-fullscreen-escape-handle::before {
+  content: "";
+  inline-size: 6px;
+  block-size: 6px;
+  margin-top: -3px;
+  border-bottom: 2px solid currentColor;
+  border-right: 2px solid currentColor;
+  transform: rotate(45deg);
+}
+.native-fullscreen-escape button:focus-visible {
+  outline: 2px solid #b5dfff;
+  outline-offset: 2px;
+}
+.native-cast-stage .native-fullscreen-escape:has(#nativeFullscreenEscapeActions[hidden]) + .hidden-toolbar-capture-status {
+  top: max(12px, env(safe-area-inset-top));
+}
+@media (pointer: coarse) {
+  .native-cast-stage .native-fullscreen-escape .native-fullscreen-escape-handle { min-height: 44px; }
+}
+@media (forced-colors: active) {
+  .native-cast-stage .native-fullscreen-escape button:not([hidden]) {
+    background: ButtonFace; color: ButtonText; border-color: ButtonText; box-shadow: none;
+  }
+}
