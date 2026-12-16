@@ -1,11 +1,20 @@
 package io.github.lengsukq.opaldesk.settings
 
 import io.github.lengsukq.opaldesk.ui.OpalShapes
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import io.github.lengsukq.opaldesk.ui.DesktopMotionStyle
+import io.github.lengsukq.opaldesk.ui.LocalDesktopChromeAppearance
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import io.github.lengsukq.opaldesk.ui.desktopMotionClick
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,7 +33,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,7 +43,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.ui.ChromeGlyph
 import io.github.lengsukq.opaldesk.ui.OpalButton
-import io.github.lengsukq.opaldesk.ui.OpalGlyphButton
 import io.github.lengsukq.opaldesk.ui.OpalGlyphIcon
 import io.github.lengsukq.opaldesk.ui.OpalPalette
 import io.github.lengsukq.opaldesk.ui.OpalText
@@ -68,8 +75,12 @@ internal fun DexSettingsGroupCard(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(12.dp),
     settingId: SettingId? = null,
+    initiallyExpanded: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val group = settingId?.takeIf { it.disclosureGroup == it }
+    val disclosures = LocalDexSettingsDisclosures.current
+    val expanded = group == null || disclosures == null || disclosures.expanded(group, initiallyExpanded)
     val shape = OpalShapes.card
     Column(
         modifier = modifier
@@ -80,13 +91,40 @@ internal fun DexSettingsGroupCard(
             .padding(contentPadding),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            OpalText(text = title, modifier = Modifier.settingSearchHighlight(settingId), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            if (subtitle.isNotEmpty()) {
-                OpalText(text = subtitle, fontSize = 12.sp, color = OpalPalette.TextSecondary)
+        val header = if (group == null || disclosures == null) Modifier else {
+            val isZh = disclosures.isZh
+            Modifier.heightIn(min = 44.dp)
+                .semantics {
+                    role = Role.Button
+                    stateDescription = if (isZh) {
+                        if (expanded) "已展开" else "已收起"
+                    } else if (expanded) "Expanded" else "Collapsed"
+                }
+                .clip(OpalShapes.compact)
+                .desktopMotionClick { disclosures.setExpanded(group, !expanded) }
+        }
+        Row(
+            Modifier.fillMaxWidth().then(header).settingSearchHighlight(settingId),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                OpalText(title, Modifier.semantics { heading() }, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                if (subtitle.isNotEmpty()) OpalText(subtitle, fontSize = 12.sp, color = OpalPalette.TextSecondary)
+            }
+            if (group != null && disclosures != null) {
+                val angle by animateFloatAsState(
+                    if (expanded) 180f else 0f,
+                    DesktopMotionStyle.PANEL_ENTER.spec(LocalDesktopChromeAppearance.current),
+                    label = "settingsDisclosure",
+                )
+                Box(Modifier.size(28.dp).clip(CircleShape).background(OpalPalette.ChipFill), contentAlignment = Alignment.Center) {
+                    Box(Modifier.rotate(angle)) {
+                        OpalGlyphIcon(ChromeGlyph.CHEVRON_DOWN, tint = OpalPalette.TextSecondary, size = 16.dp)
+                    }
+                }
             }
         }
-        content()
+        if (expanded) content()
     }
 }
 
@@ -127,6 +165,7 @@ internal fun DexSettingsActionRow(
     accent: Color = OpalPalette.AccentBlue,
     filled: Boolean = false,
     settingId: SettingId? = null,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     Row(
@@ -145,6 +184,7 @@ internal fun DexSettingsActionRow(
         Spacer(Modifier.width(10.dp))
         OpalButton(
             label = actionLabel,
+            enabled = enabled,
             compact = true,
             filled = filled,
             accent = accent,
@@ -177,8 +217,10 @@ internal fun DexSettingsInlineChip(
             .clip(shape)
             .background(bg)
             .border(0.8.dp, borderCol, shape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 11.dp, vertical = 6.dp),
+            .semantics { this.selected = selected; role = Role.RadioButton }
+            .desktopMotionClick(onClick = onClick)
+            .heightIn(min = 40.dp)
+            .padding(horizontal = 6.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
         OpalText(
@@ -196,10 +238,9 @@ internal fun settingsNavigationGroups(
 ): List<Pair<String, List<DexSettingsCategory>>> =
     if (customOrder && categories.isNotEmpty()) listOf((if (isZh) "分类" else "Categories") to categories)
     else listOf(
-        (if (isZh) "个性化" else "Personalization") to listOf(DexSettingsCategory.APPEARANCE, DexSettingsCategory.THEME, DexSettingsCategory.DOCK),
-        (if (isZh) "工作空间" else "Workspace") to listOf(DexSettingsCategory.WINDOWS, DexSettingsCategory.DISPLAY_CAST, DexSettingsCategory.INPUT_IME, DexSettingsCategory.AUDIO),
-        (if (isZh) "扩展" else "Extensions") to listOf(DexSettingsCategory.PLUGINS),
-        (if (isZh) "系统" else "System") to listOf(DexSettingsCategory.SYSTEM_DIAG, DexSettingsCategory.ABOUT),
+        (if (isZh) "桌面" else "Desktop") to listOf(DexSettingsCategory.APPEARANCE, DexSettingsCategory.THEME, DexSettingsCategory.DOCK, DexSettingsCategory.WINDOWS),
+        (if (isZh) "连接与输入" else "Connections & input") to listOf(DexSettingsCategory.DISPLAY_CAST, DexSettingsCategory.INPUT_IME, DexSettingsCategory.AUDIO),
+        (if (isZh) "系统" else "System") to listOf(DexSettingsCategory.PLUGINS, DexSettingsCategory.SYSTEM_DIAG, DexSettingsCategory.ABOUT),
     ).map { (heading, entries) -> heading to entries.filter { it in categories } }.filter { it.second.isNotEmpty() }
 
 @Composable
@@ -207,16 +248,22 @@ internal fun SettingsSearchField(query: String, onChange: (String) -> Unit, isZh
     OpalTextInput(value = query, onValueChange = onChange,
         placeholder = if (isZh) "搜索设置" else "Search settings", modifier = Modifier.fillMaxWidth(),
         leading = { OpalGlyphIcon(ChromeGlyph.SEARCH, tint = OpalPalette.TextMuted, size = 15.dp) },
-        trailing = if (query.isEmpty()) null else ({ OpalGlyphButton(ChromeGlyph.CLOSE, size = 20.dp, onClick = { onChange("") }) }),
+        trailing = if (query.isEmpty()) null else ({
+            Box(Modifier.size(32.dp).clip(CircleShape)
+                .semantics { contentDescription = if (isZh) "清空搜索" else "Clear search"; role = Role.Button }
+                .desktopMotionClick { onChange("") }, contentAlignment = Alignment.Center) {
+                OpalGlyphIcon(ChromeGlyph.CLOSE, tint = OpalPalette.TextSecondary, size = 14.dp)
+            }
+        }),
     )
 }
 
 @Composable
 internal fun SettingsNavRow(category: DexSettingsCategory, isZh: Boolean, selected: Boolean, compact: Boolean, onClick: () -> Unit) {
     val meta = category.meta()
-    val fill by animateColorAsState(if (selected) OpalPalette.ChipActiveFill else Color.Transparent, tween(160), label = "settingsNavSelection")
+    val fill by animateColorAsState(if (selected) OpalPalette.ChipActiveFill else Color.Transparent, DesktopMotionStyle.PANEL_ENTER.spec(LocalDesktopChromeAppearance.current), label = "settingsNavSelection")
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp)).background(fill)
-        .desktopMotionClick(onClick = onClick).padding(horizontal = 9.dp, vertical = if (compact) 8.dp else 12.dp),
+        .semantics { this.selected = selected }.desktopMotionClick(onClick = onClick).padding(horizontal = 9.dp, vertical = if (compact) 8.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         DexSettingsCategoryIconBadge(meta.glyph, meta.badgeColor, if (compact) 25.dp else 32.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -229,14 +276,16 @@ internal fun SettingsNavRow(category: DexSettingsCategory, isZh: Boolean, select
 }
 
 @Composable
-internal fun SettingsPageHeader(category: DexSettingsCategory, isZh: Boolean) {
+internal fun SettingsPageHeader(category: DexSettingsCategory, isZh: Boolean, onBack: (() -> Unit)? = null) {
     val meta = category.meta()
     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-        DexSettingsCategoryIconBadge(meta.glyph, meta.badgeColor, 40.dp)
+        if (onBack != null) {
+            OpalButton(if (isZh) "← 设置" else "← Settings", onClick = onBack, compact = true, filled = false)
+        } else DexSettingsCategoryIconBadge(meta.glyph, meta.badgeColor, 36.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            OpalText(meta.title(isZh), fontSize = 21.sp, fontWeight = FontWeight.Bold)
-            OpalText(meta.subtitle(isZh), fontSize = 12.sp, color = OpalPalette.TextSecondary, maxLines = 2)
+            OpalText(meta.title(isZh), Modifier.semantics { heading() }, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            if (onBack == null) OpalText(meta.subtitle(isZh), fontSize = 12.sp, color = OpalPalette.TextSecondary, maxLines = 2)
         }
     }
 }

@@ -51,6 +51,10 @@ internal object DexSettingsPersonalizationPolicy {
         SettingId.IME_LOCATION, SettingId.KEY_BINDINGS, SettingId.TRACKPAD_SPEED, SettingId.SHORTCUTS,
         SettingId.MULTI_TOUCH, SettingId.WINDOW_SIZE, SettingId.WINDOW_MEMORY, SettingId.STAGE, SettingId.MULTITASK,
         SettingId.PLUGIN_CENTER, SettingId.VERSION, SettingId.UPDATES,
+        SettingId.AUTO_RESTORE, SettingId.KEEP_LAYOUT, SettingId.CURRENT_MODE, SettingId.STAGE_RAIL,
+        SettingId.BAR_APPEARANCE, SettingId.TOP_VISIBLE, SettingId.DOCK_VISIBLE, SettingId.ORB,
+        SettingId.BLACKOUT_MODE, SettingId.WIRED_ROTATION, SettingId.GLOBAL_PERIPHERAL_BINDING,
+        SettingId.MOUSE_INPUT, SettingId.INPUT_BACKEND, SettingId.WINDOW_QUOTA,
     )
 
     fun decode(categoryNames: String?, shortcutNames: String?): DexSettingsPersonalization {

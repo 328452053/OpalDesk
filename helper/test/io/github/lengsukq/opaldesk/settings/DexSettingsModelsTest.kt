@@ -35,14 +35,14 @@ class DexSettingsModelsTest {
         assertEquals(listOf(DexSettingsCategory.DISPLAY_CAST), filterDexSettingsCategories("分辨率"))
         assertEquals(listOf(DexSettingsCategory.INPUT_IME), filterDexSettingsCategories("输入法"))
         assertEquals(listOf(DexSettingsCategory.AUDIO), filterDexSettingsCategories("扬声器"))
-        assertEquals(listOf(DexSettingsCategory.APPEARANCE), filterDexSettingsCategories("壁纸"))
+        assertEquals(listOf(DexSettingsCategory.THEME), filterDexSettingsCategories("壁纸"))
         assertEquals(listOf(DexSettingsCategory.WINDOWS), filterDexSettingsCategories("虚拟屏"))
         assertEquals(listOf(DexSettingsCategory.SYSTEM_DIAG), filterDexSettingsCategories("守护进程"))
 
         assertEquals(listOf(DexSettingsCategory.DOCK), filterDexSettingsCategories("orb"))
         assertEquals(listOf(DexSettingsCategory.DOCK), filterDexSettingsCategories("  DOCK  "))
         assertEquals(listOf(DexSettingsCategory.SYSTEM_DIAG), filterDexSettingsCategories("Shizuku"))
-        assertEquals(listOf(DexSettingsCategory.APPEARANCE), filterDexSettingsCategories("Wallpaper"))
+        assertEquals(listOf(DexSettingsCategory.THEME), filterDexSettingsCategories("Wallpaper"))
         assertEquals(listOf(DexSettingsCategory.AUDIO), filterDexSettingsCategories("speaker"))
         assertEquals(listOf(DexSettingsCategory.WINDOWS), filterDexSettingsCategories("multitask"))
 

@@ -1,0 +1,222 @@
+package io.github.lengsukq.opaldesk.settings
+
+import io.github.lengsukq.opaldesk.ui.settingSearchHighlight
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.lengsukq.opaldesk.BridgeClient
+import io.github.lengsukq.opaldesk.ui.OpalNumericControl
+import io.github.lengsukq.opaldesk.prefs.AppPrefs
+import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
+import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
+import io.github.lengsukq.opaldesk.ui.CastAudioQualitySetting
+import io.github.lengsukq.opaldesk.ui.PeerAv1Setting
+import io.github.lengsukq.opaldesk.ui.CastBlackoutModeSetting
+import io.github.lengsukq.opaldesk.ui.OpalPalette
+import io.github.lengsukq.opaldesk.ui.OpalSegmentedRow
+import io.github.lengsukq.opaldesk.ui.OpalSwitchRow
+import io.github.lengsukq.opaldesk.ui.OpalText
+import kotlin.math.roundToInt
+
+@Composable
+internal fun DexDisplayCastSettingsSection(bridge: BridgeClient, isZh: Boolean) {
+    val ctx = LocalContext.current
+    val status by bridge.statusFlow.collectAsState()
+    val remoteStatus by bridge.remoteStatusFlow.collectAsState()
+    val profileState by ProfileConfigStore.stateFlow.collectAsState()
+    val activeSlot = profileState.activeSavedSlot
+    val isLocalSlot = activeSlot.isLocalOnlySlot
+    val projectionMode by AppPrefs.externalProjectionModeFlow.collectAsState()
+    val native1To1 = !isLocalSlot && activeSlot.externalNative1To1
+    val autoCustomRes = !isLocalSlot && activeSlot.autoCustomResolutionEnabled
+    val slotCustomRes = activeSlot.effectiveCustomResolution
+    val autoBlackout by AppPrefs.autoBlackoutOnCastFlow.collectAsState()
+    val autoTrackpad by AppPrefs.autoShowPhoneTrackpadFlow.collectAsState()
+    val castBitrateKbps by AppPrefs.castBitrateKbpsFlow.collectAsState()
+
+    val curFps = if (status.connected) status.targetFps else profileState.workingConfig.targetFps
+    val curDpiPct = if (status.connected) status.windowDpiScalePct else profileState.workingConfig.windowDpiScalePct
+    val curGlobalDpi = if (status.connected) status.globalCustomDpi else profileState.workingConfig.globalCustomDpi
+
+    DesktopScaleSettings(isZh)
+    DexSettingsGroupCard(
+        settingId = SettingId.DISPLAY,
+        title = SettingId.DISPLAY.title(isZh),
+        subtitle = when {
+            !status.connected -> if (isZh) "引擎未连接，帧率和窗口缩放将保存在本机。" else "Engine offline. Frame rate and window scale are saved locally."
+            isZh -> "当前槽位 ${activeSlot.id + 1} · ${activeSlot.name} · 窗口缩放 $curDpiPct%"
+            else -> "Slot ${activeSlot.id + 1} · ${activeSlot.name} · Window scale $curDpiPct%"
+        },
+    ) {
+        OpalText(text = SettingId.FPS.title(isZh), modifier = Modifier.settingSearchHighlight(SettingId.FPS), fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
+        val fpsValues = io.github.lengsukq.opaldesk.ui.displayFrameRates
+        val fpsIdx = fpsValues.indexOf(curFps).let { if (it >= 0) it else 0 }
+        OpalSegmentedRow(
+            options = fpsValues.map { if (it == 0) (if (isZh) "自动" else "Auto") else "${it}Hz" },
+            selectedIndex = fpsIdx,
+            onSelect = { idx -> bridge.updateDisplayPrefsAsync(fpsValues[idx], curDpiPct) },
+        )
+
+        OpalText(text = SettingId.WINDOW_DPI.title(isZh), modifier = Modifier.settingSearchHighlight(SettingId.WINDOW_DPI), fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
+        io.github.lengsukq.opaldesk.ui.OpalNumericControl(
+            value = curDpiPct.toFloat(),
+            range = io.github.lengsukq.opaldesk.input.DisplayTuningBounds.MIN_DPI_SCALE_PERCENT.toFloat()..
+                io.github.lengsukq.opaldesk.input.DisplayTuningBounds.MAX_DPI_SCALE_PERCENT.toFloat(),
+            defaultValue = 100f, suffix = "%", step = 1f,
+            onCommit = { bridge.updateDisplayPrefsAsync(curFps, it.roundToInt()) },
+        )
+
+        OpalText(text = SettingId.CUSTOM_DPI.title(isZh), modifier = Modifier.settingSearchHighlight(SettingId.CUSTOM_DPI), fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
+        OpalSegmentedRow(
+            options = if (isZh) listOf("自动", "自定义") else listOf("Auto", "Custom"),
+            selectedIndex = if (curGlobalDpi > 0) 1 else 0,
+            onSelect = { idx -> bridge.setGlobalCustomDpiAsync(ctx, if (idx == 0) 0 else curGlobalDpi.takeIf { it > 0 } ?: 240) },
+        )
+        if (curGlobalDpi > 0) io.github.lengsukq.opaldesk.ui.OpalNumericControl(
+            value = curGlobalDpi.toFloat(), range = ProfileConfigStore.MIN_DPI.toFloat()..ProfileConfigStore.MAX_DPI.toFloat(),
+            defaultValue = 240f, suffix = " DPI", step = 1f,
+            onCommit = { bridge.setGlobalCustomDpiAsync(ctx, it.roundToInt()) },
+        )
+
+        OpalText(text = SettingId.CLARITY.title(isZh), modifier = Modifier.settingSearchHighlight(SettingId.CLARITY), fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
+        val supersampling = if (status.connected) status.windowSupersampleMode
+            else profileState.workingConfig.displayPreferences.windowSupersampleMode ?: status.windowSupersampleMode
+        val ssIdx = supersampling.coerceIn(BridgeProtocol.WindowSupersample.COMPAT, BridgeProtocol.WindowSupersample.NATIVE_1X)
+        OpalSegmentedRow(
+            options = if (isZh) listOf("兼容优先", "均衡清晰", "原生 1:1") else listOf("Compat", "Balanced", "Native 1x"),
+            selectedIndex = ssIdx,
+            onSelect = { idx -> bridge.updateDisplayPrefsAsync(curFps, curDpiPct, idx) },
+        )
+
+    }
+
+    DexSettingsGroupCard(
+        settingId = SettingId.WIRED,
+        title = SettingId.WIRED.title(isZh),
+        subtitle = if (isZh) "显示模式、兼容性、旋转与当前槽位的分辨率"
+            else "Display mode, compatibility, rotation and profile resolution",
+    ) {
+        OpalSegmentedRow(
+            options = if (isZh) listOf("外接屏自动模式", "独立演示模式") else listOf("Auto External", "Presentation"),
+            selectedIndex = projectionMode.coerceIn(AppPrefs.PROJECTION_MODE_AUTO, AppPrefs.PROJECTION_MODE_PRESENTATION),
+            onSelect = { AppPrefs.setExternalProjectionMode(ctx, it) },
+        )
+        Column(Modifier.settingSearchHighlight(SettingId.WIRED_COMPAT)) {
+            io.github.lengsukq.opaldesk.ui.WiredStabilityCompatibilitySetting()
+        }
+        Column(Modifier.settingSearchHighlight(SettingId.WIRED_ROTATION), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            io.github.lengsukq.opaldesk.ui.WiredDisplayRotationOptions()
+        }
+        DexSettingsDivider()
+        if (isLocalSlot) OpalText(
+            if (isZh) "槽位 1 跟随本机主屏。如需修改下方分辨率，请在「桌面与启动」选择槽位 2–5。"
+            else "Profile 1 uses the phone display. Select profiles 2–5 in Desktop & Startup to change resolution.",
+            fontSize = 12.sp, color = OpalPalette.TextSecondary,
+        )
+        OpalSwitchRow(
+            modifier = Modifier.settingSearchHighlight(SettingId.NATIVE_OUTPUT),
+            title = SettingId.NATIVE_OUTPUT.title(isZh),
+            subtitle = if (isLocalSlot) "" else if (isZh) "随槽位 ${activeSlot.id + 1} 保存" else "Saved to profile ${activeSlot.id + 1}",
+            enabled = !isLocalSlot,
+            checked = native1To1,
+            onCheckedChange = { enabled ->
+                if (!isLocalSlot) {
+                    ProfileConfigStore.persistSlotResolutionConfig(
+                        ctx = ctx,
+                        slotId = activeSlot.id,
+                        externalNative1To1 = enabled,
+                    )
+                }
+            },
+        )
+        OpalSwitchRow(
+            modifier = Modifier.settingSearchHighlight(SettingId.AUTO_RESOLUTION),
+            title = SettingId.AUTO_RESOLUTION.title(isZh),
+            enabled = !isLocalSlot,
+            subtitle = if (isLocalSlot) {
+                if (isZh) "本机桌面槽位不可覆写主屏" else "Local slot keeps device native"
+            } else {
+                if (isZh) "槽位 ${activeSlot.id + 1} · ${slotCustomRes.displayText}" else "Slot ${activeSlot.id + 1} · ${slotCustomRes.displayText}"
+            },
+            checked = autoCustomRes,
+            onCheckedChange = { enabled ->
+                if (!isLocalSlot) {
+                    val initSpec = if (enabled && activeSlot.customResolution == null) slotCustomRes else null
+                    ProfileConfigStore.persistSlotResolutionConfig(
+                        ctx = ctx,
+                        slotId = activeSlot.id,
+                        customResolution = initSpec,
+                        autoCustomResolutionEnabled = enabled,
+                    )
+                }
+            },
+        )
+    }
+
+    DexSettingsGroupCard(
+        settingId = SettingId.WIRELESS,
+        title = SettingId.WIRELESS.title(isZh),
+    ) {
+        OpalSwitchRow(
+            modifier = Modifier.settingSearchHighlight(SettingId.WIFI),
+            title = SettingId.WIFI.title(isZh),
+            subtitle = remoteStatus.lanEndpoint,
+            checked = remoteStatus.wifiEnabled,
+            onCheckedChange = { enabled ->
+                bridge.setWifiStreamEnabledAsync(enabled, bindScope = BridgeProtocol.TlsBindScope.ALL)
+            },
+        )
+        OpalText(
+            modifier = Modifier.settingSearchHighlight(SettingId.BITRATE),
+            text = SettingId.BITRATE.title(isZh),
+            fontSize = 12.5.sp,
+            color = OpalPalette.TextSecondary,
+        )
+        val bitratePresets = AppPrefs.CAST_BITRATE_PRESETS_KBPS.toList()
+        val bitrateIdx = bitratePresets.indexOf(castBitrateKbps).let { if (it >= 0) it else 0 }
+        OpalSegmentedRow(
+            options = bitratePresets.map { AppPrefs.formatCastBitrateLabel(it) },
+            selectedIndex = bitrateIdx,
+            onSelect = { idx -> AppPrefs.setCastBitrateKbps(ctx, bitratePresets[idx]) },
+        )
+        Column(Modifier.settingSearchHighlight(SettingId.CAST_AUDIO_QUALITY)) { CastAudioQualitySetting() }
+        PeerAv1Setting()
+    }
+
+    DexSettingsGroupCard(
+        settingId = SettingId.CAST_AUTOMATION,
+        title = SettingId.CAST_AUTOMATION.title(isZh),
+    ) {
+        OpalSwitchRow(
+            modifier = Modifier.settingSearchHighlight(SettingId.BLACKOUT),
+            title = SettingId.BLACKOUT.title(isZh),
+            subtitle = "",
+            checked = autoBlackout,
+            onCheckedChange = { AppPrefs.setAutoBlackoutOnCast(ctx, it) },
+        )
+        Column(Modifier.settingSearchHighlight(SettingId.BLACKOUT_MODE)) { CastBlackoutModeSetting() }
+        if (status.connected) {
+            DexSettingsActionRow(
+                settingId = SettingId.HOST_SCREEN_POWER,
+                title = SettingId.HOST_SCREEN_POWER.title(isZh),
+                subtitle = if (status.hostScreenOff) ctx.getString(io.github.lengsukq.opaldesk.hostScreenStateLabel(status)) else "",
+                actionLabel = if (status.hostScreenOff) (if (isZh) "点亮" else "Wake") else (if (isZh) "息屏" else "Off"),
+                accent = if (status.hostScreenOff) OpalPalette.AccentEmerald else OpalPalette.AccentAmber,
+                onClick = { io.github.lengsukq.opaldesk.ui.toggleHostScreenPowerWithToast(ctx, screenOn = status.hostScreenOff) },
+            )
+        }
+        OpalSwitchRow(
+            modifier = Modifier.settingSearchHighlight(SettingId.TRACKPAD_AUTO),
+            title = SettingId.TRACKPAD_AUTO.title(isZh),
+            subtitle = "",
+            checked = autoTrackpad,
+            onCheckedChange = { AppPrefs.setAutoShowPhoneTrackpadEnabled(ctx, it) },
+        )
+    }
+}

@@ -99,7 +99,7 @@ internal fun DexDockLivePreviewCard(
     val topBarTag = if (topBarVisible) (if (isZh) "顶栏开启 · " else "Top Bar On · ") else ""
 
     DexSettingsGroupCard(
-        title = if (isZh) "实时效果预览" else "Live Preview",
+        title = if (isZh) "DeX 桌面预览" else "DeX desktop preview",
         subtitle = if (config.orbMode) {
             val pct = (config.clampedOrbOpacity() * 100f).roundToInt()
             if (isZh) "${topBarTag}小白点悬浮球模式 · 透明度 $pct%" else "${topBarTag}Floating Orb · Opacity $pct%"

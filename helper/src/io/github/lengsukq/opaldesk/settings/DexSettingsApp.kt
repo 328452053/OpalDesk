@@ -39,7 +39,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.layout.onGloballyPositioned
+import io.github.lengsukq.opaldesk.ui.SettingSearchViewport
+import io.github.lengsukq.opaldesk.ui.LocalSettingSearchViewport
 import androidx.compose.foundation.shape.RoundedCornerShape
 import io.github.lengsukq.opaldesk.ui.desktopVerticalScroll
 import androidx.compose.runtime.Composable
@@ -120,24 +124,36 @@ internal fun DexSettingsOverlay(
 
     val daemonStatus by bridge.statusFlow.collectAsState()
     val searchResults = remember(searchQuery, daemonStatus.connected) {
-        DexSettingsSearchIndex.search(searchQuery, daemonStatus.connected)
+        DexSettingsSearchIndex.destinations(searchQuery, daemonStatus.connected)
     }
     val filteredCategories = remember(searchQuery, searchResults, personalization.categories) {
-        val matches = (filterDexSettingsCategories(searchQuery) + searchResults.map { it.category }).toSet()
-        personalization.categories.filter { it in matches }
+        val matches = filterDexSettingsCategories(searchQuery)
+        personalization.categories.filter { category ->
+            category in matches && searchResults.none { it.category == category }
+        }
     }
+    val disclosures = remember(isZh) { DexSettingsDisclosures(isZh) }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     fun selectResult(result: SettingId) {
         focusManager.clearFocus()
-        selectedCategory = result.category
+        val destination = result.anchor
+        disclosures.reveal(destination)
+        selectedCategory = destination.category
         searchSequence += 1L
-        searchTarget = SettingSearchTarget(result, searchSequence)
+        searchTarget = SettingSearchTarget(destination, searchSequence)
         phoneInDetail = true
     }
 
     fun openBarIcons() {
         searchQuery = ""
         selectResult(SettingId.BAR_APPEARANCE)
+    }
+
+    fun openCategory(category: DexSettingsCategory) {
+        focusManager.clearFocus()
+        selectedCategory = category
+        searchTarget = null
+        phoneInDetail = true
     }
 
     LaunchedEffect(Unit) {
@@ -219,23 +235,16 @@ internal fun DexSettingsOverlay(
                     }
                 },
         ) {
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(CompositorGeometry.HEADER_HEIGHT_DP.dp + 8.dp)
                     .background(if (uiState.dexSettingsFocused) OpalPalette.GlassHeaderFocused else OpalPalette.GlassHeaderUnfocused)
                     .padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                contentAlignment = Alignment.Center,
             ) {
-                if (!swapHeaderButtons) {
-                    WindowTrafficLightCluster(
-                        focused = uiState.dexSettingsFocused, isFullscreen = maximized,
-                        onClose = onDismiss, onMinimize = { uiState.minimizeDexSettings(selectedCategory) },
-                        onToggleFullscreen = { maximized = !maximized },
-                    )
-                }
                 Row(
-                    modifier = Modifier.weight(1f).fillMaxHeight()
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 72.dp)
                         .pointerInput(maximized, limitX, limitY) {
                             detectDragGestures { change, amount ->
                                 if (!maximized) {
@@ -252,16 +261,18 @@ internal fun DexSettingsOverlay(
                 ) {
                     OpalGlyphIcon(glyph = ChromeGlyph.CONTROL_CENTER, tint = OpalPalette.TextSecondary, size = 14.dp)
                     Spacer(Modifier.width(7.dp))
-                    OpalText(text = if (isZh) "设置" else "Settings",
+                    OpalText(text = if (isZh) "DeX 设置" else "DeX Settings",
                         fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
-                if (swapHeaderButtons) {
-                    WindowTrafficLightCluster(
-                        focused = uiState.dexSettingsFocused, isFullscreen = maximized, rightAligned = true,
-                        onClose = onDismiss, onMinimize = { uiState.minimizeDexSettings(selectedCategory) },
-                        onToggleFullscreen = { maximized = !maximized },
-                    )
-                }
+                WindowTrafficLightCluster(
+                    focused = uiState.dexSettingsFocused,
+                    isFullscreen = maximized,
+                    rightAligned = swapHeaderButtons,
+                    modifier = Modifier.align(if (swapHeaderButtons) Alignment.CenterEnd else Alignment.CenterStart),
+                    onClose = onDismiss,
+                    onMinimize = { uiState.minimizeDexSettings(selectedCategory) },
+                    onToggleFullscreen = { maximized = !maximized },
+                )
             }
             Box(Modifier.fillMaxWidth().height(0.8.dp).background(OpalPalette.DividerColor))
             val quickLinks: @Composable () -> Unit = {
@@ -271,87 +282,70 @@ internal fun DexSettingsOverlay(
                     onOpen = ::selectResult,
                 )
             }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (editingPersonalization) {
-                DexSettingsPersonalizationEditor(personalization, isZh, daemonStatus.connected,
-                    ::savePersonalization, onDone = { editingPersonalization = false })
-            } else when (layoutMode) {
-                DexSettingsLayoutMode.EXPANDED_PC,
-                DexSettingsLayoutMode.MEDIUM_TABLET,
-                -> {
-                    val sidebarWidth = if (layoutMode == DexSettingsLayoutMode.EXPANDED_PC) 214.dp else 172.dp
-                    DexSettingsDualPaneLayout(
-                        sidebarWidth = sidebarWidth,
+            val detail: @Composable ColumnScope.(DexSettingsCategory) -> Unit = { page ->
+                CompositionLocalProvider(
+                    LocalSettingSearchTarget provides searchTarget.takeIf { page == selectedCategory },
+                    LocalDexSettingsDisclosures provides disclosures,
+                ) {
+                    DexSettingsCategoryContent(
+                        category = page,
+                        bridge = bridge,
+                        uiState = uiState,
                         isZh = isZh,
-                        searchQuery = searchQuery,
-                        onSearchChange = { searchQuery = it; searchTarget = null },
-                        searchResults = searchResults,
-                        onSelectResult = ::selectResult,
-                        categories = filteredCategories,
-                        customCategoryOrder = customCategoryOrder,
-                        quickLinks = quickLinks,
-                        selectedCategory = selectedCategory,
-                        onSelectCategory = { selectedCategory = it; searchTarget = null; phoneInDetail = true },
+                        onPickCustomWallpaper = onPickCustomWallpaper,
+                        onOpenWidgetStore = onOpenWidgetStore,
+                        onToggleWidgetEdit = onToggleWidgetEdit,
+                        onOpenKeyBindings = onOpenKeyBindings,
+                        onOpenFaq = onOpenFaq,
+                        onOpenBarIcons = ::openBarIcons,
+                        onUploadLogs = onUploadLogs,
                         onDismiss = onDismiss,
-                    ) { page ->
-                        CompositionLocalProvider(LocalSettingSearchTarget provides searchTarget.takeIf { page == selectedCategory }) {
-                            DexSettingsCategoryContent(
-                                category = page,
-                                bridge = bridge,
-                                uiState = uiState,
-                                isZh = isZh,
-                                onPickCustomWallpaper = onPickCustomWallpaper,
-                                onOpenWidgetStore = onOpenWidgetStore,
-                                onToggleWidgetEdit = onToggleWidgetEdit,
-                                onOpenKeyBindings = onOpenKeyBindings,
-                                onOpenFaq = onOpenFaq,
-                                onOpenBarIcons = ::openBarIcons,
-                                onUploadLogs = onUploadLogs,
-                                onDismiss = onDismiss,
-                            )
-                        }
-                    }
-                }
-
-                DexSettingsLayoutMode.COMPACT_PHONE -> {
-                    DexSettingsPhoneLayout(
-                        isZh = isZh,
-                        inDetail = phoneInDetail,
-                        searchQuery = searchQuery,
-                        onSearchChange = { searchQuery = it; searchTarget = null },
-                        searchResults = searchResults,
-                        onSelectResult = ::selectResult,
-                        categories = filteredCategories,
-                        customCategoryOrder = customCategoryOrder,
-                        quickLinks = quickLinks,
-                        selectedCategory = selectedCategory,
-                        onOpenCategory = { cat ->
-                            selectedCategory = cat
-                            searchTarget = null
-                            phoneInDetail = true
-                        },
-                        onBackToList = navigateBack,
-                        onDismiss = onDismiss,
-                    ) {
-                        CompositionLocalProvider(LocalSettingSearchTarget provides searchTarget) {
-                            DexSettingsCategoryContent(
-                                category = selectedCategory,
-                                bridge = bridge,
-                                uiState = uiState,
-                                isZh = isZh,
-                                onPickCustomWallpaper = onPickCustomWallpaper,
-                                onOpenWidgetStore = onOpenWidgetStore,
-                                onToggleWidgetEdit = onToggleWidgetEdit,
-                                onOpenKeyBindings = onOpenKeyBindings,
-                                onOpenFaq = onOpenFaq,
-                                onOpenBarIcons = ::openBarIcons,
-                                onUploadLogs = onUploadLogs,
-                                onDismiss = onDismiss,
-                            )
-                        }
-                    }
+                    )
                 }
             }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                if (editingPersonalization) {
+                    DexSettingsPersonalizationEditor(personalization, isZh, daemonStatus.connected,
+                        ::savePersonalization, onDone = { editingPersonalization = false })
+                } else when (layoutMode) {
+                    DexSettingsLayoutMode.EXPANDED_PC,
+                    DexSettingsLayoutMode.MEDIUM_TABLET,
+                    -> {
+                        val sidebarWidth = if (layoutMode == DexSettingsLayoutMode.EXPANDED_PC) 214.dp else 172.dp
+                        DexSettingsDualPaneLayout(
+                            sidebarWidth = sidebarWidth,
+                            isZh = isZh,
+                            searchQuery = searchQuery,
+                            onSearchChange = { searchQuery = it; searchTarget = null },
+                            searchResults = searchResults,
+                            onSelectResult = ::selectResult,
+                            categories = filteredCategories,
+                            customCategoryOrder = customCategoryOrder,
+                            quickLinks = quickLinks,
+                            selectedCategory = selectedCategory,
+                            onSelectCategory = ::openCategory,
+                            detailContent = detail,
+                        )
+                    }
+
+                    DexSettingsLayoutMode.COMPACT_PHONE -> {
+                        DexSettingsPhoneLayout(
+                            isZh = isZh,
+                            inDetail = phoneInDetail,
+                            searchQuery = searchQuery,
+                            onSearchChange = { searchQuery = it; searchTarget = null },
+                            searchResults = searchResults,
+                            onSelectResult = ::selectResult,
+                            categories = filteredCategories,
+                            customCategoryOrder = customCategoryOrder,
+                            quickLinks = quickLinks,
+                            selectedCategory = selectedCategory,
+                            onOpenCategory = ::openCategory,
+                            onBackToList = navigateBack,
+                            detailContent = detail,
+                        )
+                    }
+                }
             }
         }
     }
@@ -370,7 +364,6 @@ private fun DexSettingsDualPaneLayout(
     quickLinks: @Composable () -> Unit,
     selectedCategory: DexSettingsCategory,
     onSelectCategory: (DexSettingsCategory) -> Unit,
-    onDismiss: () -> Unit,
     detailContent: @Composable ColumnScope.(DexSettingsCategory) -> Unit,
 ) {
     val colors = LocalOpalColors.current
@@ -384,27 +377,9 @@ private fun DexSettingsDualPaneLayout(
                 .width(sidebarWidth)
                 .fillMaxHeight()
                 .background(sidebarBg)
-                .padding(horizontal = 10.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(horizontal = 10.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                DexSettingsCategoryIconBadge(
-                    glyph = ChromeGlyph.CONTROL_CENTER,
-                    accent = OpalPalette.AccentBlue,
-                    size = 28.dp,
-                )
-                OpalText(
-                    text = if (isZh) "DeX 设置" else "DeX Settings",
-                    fontSize = 15.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                )
-            }
-
             SettingsSearchField(searchQuery, onSearchChange, isZh)
 
             Column(
@@ -415,9 +390,9 @@ private fun DexSettingsDualPaneLayout(
             ) {
                 quickLinks()
                 DexSettingResultList(searchResults, isZh, onSelectResult)
-                if (categories.isEmpty()) {
+                if (categories.isEmpty() && searchResults.isEmpty()) {
                     OpalText(
-                        text = if (isZh) "未找到匹配分类" else "No matching categories",
+                        text = if (isZh) "未找到匹配设置" else "No matching settings",
                         fontSize = 12.sp,
                         color = OpalPalette.TextMuted,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
@@ -460,15 +435,29 @@ private fun DexSettingsDualPaneLayout(
                 label = "settingsPage",
             ) { page ->
                 val detailScroll = scrolls[page.ordinal]
-                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SettingsPageHeader(page, isZh)
-                    Column(
-                        modifier = Modifier.weight(1f).fillMaxWidth().desktopVerticalScroll(detailScroll),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                        content = { detailContent(page) },
-                    )
+                    SettingsDetailPane(detailScroll, 14.dp) { detailContent(page) }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.SettingsDetailPane(
+    scroll: ScrollState,
+    spacing: Dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val viewport = remember(scroll) { SettingSearchViewport(scroll) }
+    Box(Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { viewport.bounds = it }) {
+        CompositionLocalProvider(LocalSettingSearchViewport provides viewport) {
+            Column(
+                modifier = Modifier.fillMaxSize().desktopVerticalScroll(scroll),
+                verticalArrangement = Arrangement.spacedBy(spacing),
+                content = content,
+            )
         }
     }
 }
@@ -487,7 +476,6 @@ private fun DexSettingsPhoneLayout(
     selectedCategory: DexSettingsCategory,
     onOpenCategory: (DexSettingsCategory) -> Unit,
     onBackToList: () -> Unit,
-    onDismiss: () -> Unit,
     detailContent: @Composable ColumnScope.(DexSettingsCategory) -> Unit,
 ) {
     val listScroll = rememberScrollState()
@@ -501,97 +489,43 @@ private fun DexSettingsPhoneLayout(
     ) {
         if (!inDetail) {
             Column(Modifier.fillMaxSize().desktopPanelEntrance(travelDp = 4f)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                SettingsSearchField(searchQuery, onSearchChange, isZh)
+                Spacer(Modifier.height(12.dp))
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .desktopVerticalScroll(listScroll),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    DexSettingsCategoryIconBadge(
-                        glyph = ChromeGlyph.CONTROL_CENTER,
-                        accent = OpalPalette.AccentBlue,
-                        size = 30.dp,
-                    )
-                    OpalText(
-                        text = if (isZh) "DeX 设置" else "DeX Settings",
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-            }
-
-            Spacer(Modifier.height(10.dp))
-            SettingsSearchField(searchQuery, onSearchChange, isZh)
-            Spacer(Modifier.height(12.dp))
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .desktopVerticalScroll(listScroll),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                quickLinks()
-                DexSettingResultList(searchResults, isZh, onSelectResult)
-                if (categories.isEmpty()) {
-                    OpalText(
-                        text = if (isZh) "未找到匹配分类，试试其他关键词" else "No matching categories found",
-                        fontSize = 13.sp,
-                        color = OpalPalette.TextMuted,
-                        modifier = Modifier.padding(vertical = 20.dp),
-                    )
-                } else {
-                    settingsNavigationGroups(categories, isZh, customCategoryOrder).forEach { (heading, entries) ->
-                        OpalText(heading, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-                            color = OpalPalette.TextMuted, modifier = Modifier.padding(start = 6.dp, top = 6.dp))
-                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(OpalPalette.GlassSurface)) {
-                            entries.forEachIndexed { index, cat ->
-                                if (index > 0) Box(Modifier.padding(start = 54.dp, end = 12.dp)) { DexSettingsDivider() }
-                                SettingsNavRow(cat, isZh, false, compact = false) { onOpenCategory(cat) }
+                    quickLinks()
+                    DexSettingResultList(searchResults, isZh, onSelectResult)
+                    if (categories.isEmpty() && searchResults.isEmpty()) {
+                        OpalText(
+                            text = if (isZh) "未找到匹配设置，试试其他关键词" else "No matching settings found",
+                            fontSize = 13.sp,
+                            color = OpalPalette.TextMuted,
+                            modifier = Modifier.padding(vertical = 20.dp),
+                        )
+                    } else {
+                        settingsNavigationGroups(categories, isZh, customCategoryOrder).forEach { (heading, entries) ->
+                            OpalText(heading, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                                color = OpalPalette.TextMuted, modifier = Modifier.padding(start = 6.dp, top = 6.dp))
+                            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(OpalPalette.GlassSurface)) {
+                                entries.forEachIndexed { index, cat ->
+                                    if (index > 0) Box(Modifier.padding(start = 54.dp, end = 12.dp)) { DexSettingsDivider() }
+                                    SettingsNavRow(cat, isZh, false, compact = false) { onOpenCategory(cat) }
+                                }
                             }
                         }
                     }
                 }
             }
-            }
         } else {
             Column(Modifier.fillMaxSize().desktopPanelEntrance(travelDp = 4f)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    OpalButton(
-                        label = if (isZh) "← 设置" else "← Settings",
-                        compact = true,
-                        filled = false,
-                        accent = OpalPalette.AccentBlue,
-                        onClick = onBackToList,
-                    )
-
-                }
-                Spacer(Modifier.width(8.dp))
-            }
-
-            Spacer(Modifier.height(16.dp))
-            SettingsPageHeader(selectedCategory, isZh)
-            Spacer(Modifier.height(16.dp))
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .desktopVerticalScroll(detailScroll),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                content = { detailContent(selectedCategory) },
-            )
+                SettingsPageHeader(selectedCategory, isZh, onBack = onBackToList)
+                Spacer(Modifier.height(10.dp))
+                SettingsDetailPane(detailScroll, 12.dp) { detailContent(selectedCategory) }
             }
         }
     }
@@ -617,7 +551,6 @@ private fun DexSettingsCategoryContent(
             bridge = bridge,
             uiState = uiState,
             isZh = isZh,
-            onPickCustomWallpaper = onPickCustomWallpaper,
             onOpenWidgetStore = onOpenWidgetStore,
             onToggleWidgetEdit = onToggleWidgetEdit,
             onDismiss = onDismiss,
@@ -628,7 +561,7 @@ private fun DexSettingsCategoryContent(
             val status by bridge.statusFlow.collectAsState()
             io.github.lengsukq.opaldesk.ui.OfficialPluginsSection(status.connected, isZh)
         }
-        DexSettingsCategory.DOCK -> DexDockSettingsSection(isZh = isZh)
+        DexSettingsCategory.DOCK -> DexDockSettingsSection(uiState, isZh)
         DexSettingsCategory.DISPLAY_CAST -> DexDisplayCastSettingsSection(
             bridge = bridge,
             isZh = isZh,

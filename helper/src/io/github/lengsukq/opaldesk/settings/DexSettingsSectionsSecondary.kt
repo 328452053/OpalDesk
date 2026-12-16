@@ -1,13 +1,10 @@
 package io.github.lengsukq.opaldesk.settings
 
 import io.github.lengsukq.opaldesk.ui.settingSearchHighlight
-import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -19,12 +16,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.BridgeClient
-import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.ui.NotificationAccessControls
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
@@ -94,7 +89,6 @@ internal fun DexInputImeSettingsSection(
         )
     }
 
-    // 1. Converged Input Method (Display Location + Auto/Locked System IME)
     DexSettingsGroupCard(
         settingId = SettingId.IME,
         title = SettingId.IME.title(isZh),
@@ -148,8 +142,13 @@ internal fun DexInputImeSettingsSection(
             color = OpalPalette.TextSecondary,
         )
         DexSettingsDivider()
+        OpalText(SettingId.LOCKED_IME.title(isZh), modifier = Modifier.settingSearchHighlight(SettingId.LOCKED_IME),
+            fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+        val firstChoices = imeOptions.take(3)
+        val selected = imeOptions.find { it.id == lockedImeId }
+        val visible = if (selected != null && selected !in firstChoices) firstChoices.take(2) + selected else firstChoices
         val displayChoices = listOf("" to (if (isZh) "自动（推荐）" else "Auto")) +
-            imeOptions.take(3).map { it.id to it.label }
+            visible.map { it.id to it.label }
         val selectedImeIdx = displayChoices.indexOfFirst { it.first == lockedImeId }.let { if (it >= 0) it else 0 }
         OpalSegmentedRow(
             options = displayChoices.map { it.second.take(8) },
@@ -167,16 +166,6 @@ internal fun DexInputImeSettingsSection(
         )
     }
 
-    val desktopTheme by androidx.compose.runtime.remember(ctx) { io.github.lengsukq.opaldesk.prefs.DesktopThemePrefs.observe(ctx) }.collectAsState()
-    DexSettingsGroupCard(settingId = SettingId.TOUCH_GESTURES, title = SettingId.TOUCH_GESTURES.title(isZh),
-        subtitle = if (isZh) "仅在桌面空白区域生效，不拦截应用内手势" else "Works on empty desktop space without intercepting app gestures") {
-        OpalSwitchRow(modifier = Modifier.settingSearchHighlight(SettingId.MULTI_TOUCH), title = SettingId.MULTI_TOUCH.title(isZh),
-            subtitle = if (isZh) "三指上滑：调度中心 · 左右滑：切换任务组 · 捏合：显示桌面" else "Three fingers: up for overview, sideways for stages, pinch for desktop",
-            checked = desktopTheme.desktopGestures,
-            onCheckedChange = { enabled -> io.github.lengsukq.opaldesk.prefs.DesktopThemePrefs.update(ctx) { it.copy(desktopGestures = enabled) } })
-    }
-
-    // 2. Key Bindings, Pointer & Trackpad
     DexSettingsGroupCard(
         settingId = SettingId.PERIPHERALS,
         title = SettingId.PERIPHERALS.title(isZh),
@@ -193,6 +182,16 @@ internal fun DexInputImeSettingsSection(
             },
         )
         DexSettingsDivider()
+        OpalSwitchRow(
+            modifier = Modifier.settingSearchHighlight(SettingId.SHORTCUTS),
+            title = SettingId.SHORTCUTS.title(isZh),
+            subtitle = "",
+            checked = globalShortcuts,
+            onCheckedChange = { AppPrefs.setGlobalShortcutsEnabled(ctx, it) },
+        )
+    }
+
+    DexSettingsGroupCard(settingId = SettingId.POINTER, title = SettingId.POINTER.title(isZh)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -215,6 +214,57 @@ internal fun DexInputImeSettingsSection(
             selectedIndex = mouseTarget.coerceIn(AppPrefs.MOUSE_TARGET_LOCAL, AppPrefs.MOUSE_TARGET_EXTERNAL),
             onSelect = { AppPrefs.setMouseTarget(ctx, it) },
         )
+    }
+
+    val desktopTheme by androidx.compose.runtime.remember(ctx) { io.github.lengsukq.opaldesk.prefs.DesktopThemePrefs.observe(ctx) }.collectAsState()
+    DexSettingsGroupCard(settingId = SettingId.TOUCH_GESTURES, title = SettingId.TOUCH_GESTURES.title(isZh),
+        subtitle = if (isZh) "仅在桌面空白区域生效，不拦截应用内手势" else "Works on empty desktop space without intercepting app gestures") {
+        OpalSwitchRow(modifier = Modifier.settingSearchHighlight(SettingId.MULTI_TOUCH), title = SettingId.MULTI_TOUCH.title(isZh),
+            subtitle = if (isZh) "三指上滑：调度中心 · 左右滑：切换任务组 · 捏合：显示桌面" else "Three fingers: up for overview, sideways for stages, pinch for desktop",
+            checked = desktopTheme.desktopGestures,
+            onCheckedChange = { enabled -> io.github.lengsukq.opaldesk.prefs.DesktopThemePrefs.update(ctx) { it.copy(desktopGestures = enabled) } })
+        DexSettingsDivider()
+        OpalSwitchRow(
+            modifier = Modifier.settingSearchHighlight(SettingId.EXTERNAL_GESTURES),
+            title = SettingId.EXTERNAL_GESTURES.title(isZh),
+            subtitle = if (isZh) "默认关闭。左右边缘内滑返回，底部上滑回桌面，上滑停留打开任务总览，底部横滑切换窗口。"
+                else "Off by default. Swipe in to go back, up for desktop, hold for overview, sideways to switch windows.",
+            checked = desktopTheme.externalNavigationGestures,
+            onCheckedChange = { enabled -> io.github.lengsukq.opaldesk.prefs.DesktopThemePrefs.update(ctx) { it.copy(externalNavigationGestures = enabled) } },
+        )
+        if (desktopTheme.externalNavigationGestures) {
+            var edgeDraft by remember { mutableStateOf<Float?>(null) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                OpalText(text = if (isZh) "边缘触发宽度" else "Edge Gesture Width", fontSize = 12.5.sp)
+                Spacer(Modifier.weight(1f))
+                OpalText(text = "${(edgeDraft ?: desktopTheme.externalNavigationEdgeDp.toFloat()).toInt()} dp",
+                    fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
+            }
+            OpalGlassSlider(
+                value = desktopTheme.externalNavigationEdgeDp.toFloat(),
+                valueRange = 4f..24f,
+                onDraft = { edgeDraft = it },
+                onCommit = { width -> io.github.lengsukq.opaldesk.prefs.DesktopThemePrefs.update(ctx) {
+                    it.copy(externalNavigationEdgeDp = kotlin.math.round(width).toInt())
+                } },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OpalText(text = if (isZh) "宽度越小，留白越少，但更难从边缘触发。默认 8 dp；顶部不额外留白。"
+                else "Narrower rails save space but are harder to trigger. Default 8 dp; no extra top margin.",
+                fontSize = 11.5.sp, color = OpalPalette.TextSecondary)
+            OpalButton(label = if (isZh) "恢复默认宽度" else "Reset Width", compact = true, filled = false,
+                onClick = { io.github.lengsukq.opaldesk.prefs.DesktopThemePrefs.update(ctx) { it.copy(externalNavigationEdgeDp = 8) } })
+            OpalSwitchRow(
+                title = if (isZh) "四指下滑退出全屏" else "Four-finger Swipe Down to Exit Fullscreen",
+                subtitle = if (isZh) "仅在全屏窗口内生效，恢复原窗口，不关闭应用。可能与应用自己的四指手势冲突，默认关闭。"
+                    else "Only in fullscreen; restores the window without closing the app. May conflict with app four-finger gestures. Off by default.",
+                checked = desktopTheme.externalFourFingerExit,
+                onCheckedChange = { enabled -> io.github.lengsukq.opaldesk.prefs.DesktopThemePrefs.update(ctx) { it.copy(externalFourFingerExit = enabled) } },
+            )
+        }
+    }
+
+    DexSettingsGroupCard(settingId = SettingId.EXTERNAL_INPUT, title = SettingId.EXTERNAL_INPUT.title(isZh)) {
         val betaPeripheral by io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.state.collectAsState()
         val daemonStatus by bridge.statusFlow.collectAsState()
         LaunchedEffect(daemonStatus.connected, betaPeripheral.enabled, betaPeripheral.transitioning, betaPeripheral.recovery) {
@@ -254,45 +304,6 @@ internal fun DexInputImeSettingsSection(
             OpalText(text = if (isZh) "键盘沿用原有路由，手柄跟随焦点；同一复合 HID 接口无法拆分，优先使用数位笔目标屏。"
                 else "Keyboard routing is unchanged; gamepads follow focus. A composite HID interface uses one target, prioritizing the pen.", fontSize = 11.5.sp, color = OpalPalette.TextSecondary)
         }
-        val navigationPrefs by remember(ctx) { io.github.lengsukq.opaldesk.prefs.DesktopThemePrefs.observe(ctx) }.collectAsState()
-        OpalSwitchRow(
-            modifier = Modifier.settingSearchHighlight(SettingId.EXTERNAL_GESTURES),
-            title = SettingId.EXTERNAL_GESTURES.title(isZh),
-            subtitle = if (isZh) "默认关闭。左右边缘内滑返回，底部上滑回桌面，上滑停留打开任务总览，底部横滑切换窗口。"
-                else "Off by default. Swipe in to go back, up for desktop, hold for overview, sideways to switch windows.",
-            checked = navigationPrefs.externalNavigationGestures,
-            onCheckedChange = { enabled -> io.github.lengsukq.opaldesk.prefs.DesktopThemePrefs.update(ctx) { it.copy(externalNavigationGestures = enabled) } },
-        )
-        if (navigationPrefs.externalNavigationGestures) {
-            var edgeDraft by remember { mutableStateOf<Float?>(null) }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                OpalText(text = if (isZh) "边缘触发宽度" else "Edge Gesture Width", fontSize = 12.5.sp)
-                Spacer(Modifier.weight(1f))
-                OpalText(text = "${(edgeDraft ?: navigationPrefs.externalNavigationEdgeDp.toFloat()).toInt()} dp",
-                    fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
-            }
-            OpalGlassSlider(
-                value = navigationPrefs.externalNavigationEdgeDp.toFloat(),
-                valueRange = 4f..24f,
-                onDraft = { edgeDraft = it },
-                onCommit = { width -> io.github.lengsukq.opaldesk.prefs.DesktopThemePrefs.update(ctx) {
-                    it.copy(externalNavigationEdgeDp = kotlin.math.round(width).toInt())
-                } },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OpalText(text = if (isZh) "宽度越小，留白越少，但更难从边缘触发。默认 8 dp；顶部不额外留白。"
-                else "Narrower rails save space but are harder to trigger. Default 8 dp; no extra top margin.",
-                fontSize = 11.5.sp, color = OpalPalette.TextSecondary)
-            OpalButton(label = if (isZh) "恢复默认宽度" else "Reset Width", compact = true, filled = false,
-                onClick = { io.github.lengsukq.opaldesk.prefs.DesktopThemePrefs.update(ctx) { it.copy(externalNavigationEdgeDp = 8) } })
-            OpalSwitchRow(
-                title = if (isZh) "四指下滑退出全屏" else "Four-finger Swipe Down to Exit Fullscreen",
-                subtitle = if (isZh) "仅在全屏窗口内生效，恢复原窗口，不关闭应用。可能与应用自己的四指手势冲突，默认关闭。"
-                    else "Only in fullscreen; restores the window without closing the app. May conflict with app four-finger gestures. Off by default.",
-                checked = navigationPrefs.externalFourFingerExit,
-                onCheckedChange = { enabled -> io.github.lengsukq.opaldesk.prefs.DesktopThemePrefs.update(ctx) { it.copy(externalFourFingerExit = enabled) } },
-            )
-        }
         var showInputDiagnostics by remember { mutableStateOf(false) }
         DexSettingsActionRow(
             settingId = SettingId.PERIPHERAL_DIAG,
@@ -325,146 +336,20 @@ internal fun DexInputImeSettingsSection(
                 onClick = { io.github.lengsukq.opaldesk.BridgeService.requestExternalDisplayRescan(0L) },
             )
         }
-        OpalSwitchRow(
-            modifier = Modifier.settingSearchHighlight(SettingId.SHORTCUTS),
-            title = SettingId.SHORTCUTS.title(isZh),
-            subtitle = "",
-            checked = globalShortcuts,
-            onCheckedChange = { AppPrefs.setGlobalShortcutsEnabled(ctx, it) },
-        )
     }
+
+    InputCompatibilitySettings(bridge, isZh)
 }
 
 @Composable
-internal fun DexWindowsSettingsSection(
-    bridge: BridgeClient,
-    uiState: io.github.lengsukq.opaldesk.compositor.WorkspaceUiState,
-    isZh: Boolean,
-) {
-    val ctx = LocalContext.current
+private fun InputCompatibilitySettings(bridge: BridgeClient, isZh: Boolean) {
     val status by bridge.statusFlow.collectAsState()
     val profileState by ProfileConfigStore.stateFlow.collectAsState()
-    val sortByUsage by AppPrefs.sortAppsByUsageFlow.collectAsState()
-    val showGuideIcon by AppPrefs.showDesktopGuideIconFlow.collectAsState()
-    val showDexSettingsIcon by AppPrefs.showDesktopDexSettingsIconFlow.collectAsState()
-    val swapHeaderButtons by AppPrefs.swapWindowHeaderButtonsFlow.collectAsState()
-
     val working = profileState.workingConfig
-    val effectiveQuota = status.maxVdCount.takeIf { it > 0 } ?: working.maxVdCount
-    val scene by bridge.sceneFlow.collectAsState()
-
-    // 1. Multitasking & Layout Memory
     DexSettingsGroupCard(
-        settingId = SettingId.WINDOWS,
-        title = SettingId.WINDOWS.title(isZh),
+        settingId = SettingId.INPUT_COMPAT, title = SettingId.INPUT_COMPAT.title(isZh),
+        subtitle = if (isZh) "鼠标触摸模拟、系统直通与 UHID" else "Mouse emulation, system passthrough and UHID",
     ) {
-        OpalText(SettingId.WINDOW_SIZE.title(isZh), modifier = Modifier.settingSearchHighlight(SettingId.WINDOW_SIZE), fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
-        OpalSegmentedRow(
-            options = if (isZh) listOf("竖屏", "平板", "桌面") else listOf("Portrait", "Tablet", "Desktop"),
-            selectedIndex = status.defaultWindowPreset,
-            disabledIndices = if (status.connected && !status.restartRequired) emptySet() else setOf(0, 1, 2),
-            onSelect = { bridge.updateDefaultWindowPresetAsync(it) },
-        )
-        OpalText(
-            if (isZh) "竖屏 9:16 · 平板 4:3 · 桌面 16:10。仅用于没有窗口记忆的新应用，已记住的位置和大小优先。"
-            else "Portrait 9:16 · Tablet 4:3 · Desktop 16:10. Applies to apps without saved bounds; remembered size and position take priority.",
-            fontSize = 11.sp, color = OpalPalette.TextSecondary,
-        )
-        OpalSwitchRow(
-            modifier = Modifier.settingSearchHighlight(SettingId.ORIENTATION),
-            title = SettingId.ORIENTATION.title(isZh),
-            subtitle = if (isZh) "应用请求横竖屏时自动调整浮动窗口；手动调整优先，不改变长期窗口记忆。" else "Adapt floating windows to app orientation requests; manual changes take priority and saved bounds stay intact.",
-            checked = status.followAppOrientation,
-            enabled = status.connected && !status.restartRequired,
-            onCheckedChange = { bridge.updateFollowAppOrientationAsync(it) },
-        )
-        DexSettingsDivider()
-        OpalText(
-            if (isZh) "窗口记忆：自动保存单个应用的位置、大小和窗口模式。"
-            else "Remember App Window: automatically saves each app's position, size and window mode.",
-            modifier = Modifier.settingSearchHighlight(SettingId.WINDOW_MEMORY), fontSize = 11.sp, color = OpalPalette.TextSecondary,
-        )
-        OpalSwitchRow(
-            modifier = Modifier.settingSearchHighlight(SettingId.MULTITASK),
-            title = SettingId.MULTITASK.title(isZh),
-            subtitle = stringResource(R.string.multitask_hint),
-            checked = uiState.multitaskRequested,
-            enabled = status.connected && !uiState.stage.busy,
-            onCheckedChange = { if (status.connected && !uiState.stage.busy) uiState.multitaskRequested = it },
-        )
-        OpalSwitchRow(
-            modifier = Modifier.settingSearchHighlight(SettingId.STAGE),
-            title = SettingId.STAGE.title(isZh),
-            subtitle = if (isZh) "在桌面侧边切换任务组；也可在控制中心快速开启" else "Switch groups from desktop thumbnails; also available in Control Center",
-            checked = uiState.stageRequested,
-            enabled = status.connected && !uiState.stage.busy,
-            onCheckedChange = { if (status.connected && !uiState.stage.busy) uiState.stageRequested = it },
-        )
-        val stagePrefs by remember(ctx) { io.github.lengsukq.opaldesk.prefs.StageModePrefs.observe(ctx) }.collectAsState(initial = io.github.lengsukq.opaldesk.prefs.StageModePrefs.current(ctx))
-        val bars = io.github.lengsukq.opaldesk.prefs.StageBarVisibility.entries
-        OpalText(if (isZh) "台前调度 · 顶部菜单栏" else "Stage Manager · Menu bar", fontSize = 12.sp, color = OpalPalette.TextSecondary)
-        OpalSegmentedRow(options = if (isZh) listOf("跟随桌面", "显示", "隐藏") else listOf("Follow", "Show", "Hide"),
-            selectedIndex = stagePrefs.top.ordinal.coerceIn(0, 2), onSelect = { i -> io.github.lengsukq.opaldesk.prefs.StageModePrefs.update(ctx) { it.copy(top = bars[i]) } })
-        OpalText(if (isZh) "台前调度 · Dock 栏" else "Stage Manager · Dock", fontSize = 12.sp, color = OpalPalette.TextSecondary)
-        OpalSegmentedRow(options = if (isZh) listOf("自动隐藏", "始终显示") else listOf("Auto-hide", "Always show"),
-            selectedIndex = if (stagePrefs.dock == io.github.lengsukq.opaldesk.prefs.StageBarVisibility.SHOW) 1 else 0,
-            onSelect = { i -> io.github.lengsukq.opaldesk.prefs.StageModePrefs.update(ctx) { it.copy(dock = if (i == 1) io.github.lengsukq.opaldesk.prefs.StageBarVisibility.SHOW else io.github.lengsukq.opaldesk.prefs.StageBarVisibility.AUTO_HIDE) } })
-        OpalText(if (isZh) "台前调度 · 预览栏位置" else "Stage Manager · Preview rail", fontSize = 12.sp, color = OpalPalette.TextSecondary)
-        OpalSegmentedRow(options = if (isZh) listOf("自动", "左", "右", "上", "下") else listOf("Auto", "Left", "Right", "Top", "Bottom"),
-            selectedIndex = stagePrefs.railPosition.ordinal,
-            onSelect = { i -> io.github.lengsukq.opaldesk.prefs.StageModePrefs.update(ctx) {
-                it.copy(railPosition = io.github.lengsukq.opaldesk.prefs.StageRailPosition.entries[i])
-            } })
-        OpalSwitchRow(title = if (isZh) "自动隐藏任务组缩略图" else "Auto-hide recent groups",
-            subtitle = if (isZh) "扩大工作区，轻触边缘的把手显示预览栏" else "Expand the workspace and tap the edge handle to reveal groups",
-            checked = stagePrefs.autoHideRail, onCheckedChange = { enabled -> io.github.lengsukq.opaldesk.prefs.StageModePrefs.update(ctx) { it.copy(autoHideRail = enabled) } })
-        DexSettingsDivider()
-        OpalSwitchRow(
-            modifier = Modifier.settingSearchHighlight(SettingId.SWAP_HEADER),
-            title = SettingId.SWAP_HEADER.title(isZh),
-            subtitle = "",
-            checked = swapHeaderButtons,
-            onCheckedChange = { AppPrefs.setSwapWindowHeaderButtons(ctx, it) },
-        )
-        OpalSwitchRow(
-            modifier = Modifier.settingSearchHighlight(SettingId.KEEP_LAYOUT),
-            title = SettingId.KEEP_LAYOUT.title(isZh),
-            subtitle = if (isZh) "保存整套桌面布局；单个应用窗口大小和位置会自动记忆。" else "Save the whole desktop layout; individual app size and position are remembered automatically.",
-            checked = working.keepLayoutOnExit,
-            onCheckedChange = { ProfileConfigStore.setWorkingKeepLayoutOnExit(it) },
-        )
-        DexSettingsDivider()
-        OpalText(text = SettingId.WINDOW_QUOTA.title(isZh), modifier = Modifier.settingSearchHighlight(SettingId.WINDOW_QUOTA), fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
-        val quotaOptions = listOf(4, 6, 8, 10)
-        val quotaIdx = quotaOptions.indexOf(effectiveQuota).let { if (it >= 0) it else 1 }
-        OpalSegmentedRow(
-            options = quotaOptions.map { if (isZh) "$it 窗口" else "$it Wins" },
-            selectedIndex = quotaIdx,
-            onSelect = { idx ->
-                val nextQuota = quotaOptions[idx]
-                ProfileConfigStore.setWorkingMaxVdCount(nextQuota)
-                bridge.updateCompositorConfigAsync(maxVdCount = nextQuota)
-            },
-        )
-        OpalText(text = if (isZh) "智能资源调度" else "Smart resource management", fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
-        OpalSegmentedRow(
-            options = if (isZh) listOf("自动", "性能优先", "省内存") else listOf("Auto", "Performance", "Memory"),
-            selectedIndex = scene.resourceMode,
-            onSelect = { mode -> if (status.connected) bridge.updateCompositorConfigAsync(resourceMode = mode) },
-        )
-        val pressureLabel = if (isZh) listOf("充足", "偏紧", "紧张")[scene.memoryPressure]
-            else listOf("Normal", "Elevated", "High")[scene.memoryPressure]
-        OpalText(text = if (isZh) "内存 · $pressureLabel    活跃窗口 ${scene.activeVdCount} / ${scene.softVdBudget}（软预算）"
-            else "Memory · $pressureLabel    Active ${scene.activeVdCount} / ${scene.softVdBudget} (soft budget)",
-            fontSize = 11.sp, color = OpalPalette.TextSecondary)
-        val sleeping = scene.windows.count { it.isMinimized && it.displayId <= 0 || it.isHibernated }
-        OpalText(if (isZh) "深度休眠 $sleeping · 已回收 ${scene.reclaimedCount} 次 · 配额恢复 ${scene.quotaRecoveryCount} 次"
-            else "Sleeping $sleeping · Reclaimed ${scene.reclaimedCount} · Quota recovery ${scene.quotaRecoveryCount}",
-            fontSize = 11.sp, color = OpalPalette.TextSecondary)
-        if (scene.resourceProtected) OpalText(if (isZh) "重要业务运行中，已暂停额外回收" else "Active media/session protected; extra reclamation paused",
-            fontSize = 11.sp, color = OpalPalette.TextSecondary)
-        OpalText(text = if (isZh) "仅对长时间最小化的窗口进行额外回收；性能优先关闭软预算。" else "Extra reclamation applies only to long-minimized windows. Performance disables the soft budget.",
-            fontSize = 11.sp, color = OpalPalette.TextSecondary)
         val strictSystem = (if (status.connected) status.inputBackendMode else working.inputBackendMode) == BridgeProtocol.InputBackend.SYSTEM
         OpalText(text = SettingId.MOUSE_INPUT.title(isZh), modifier = Modifier.settingSearchHighlight(SettingId.MOUSE_INPUT), fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
         OpalSegmentedRow(
@@ -501,43 +386,6 @@ internal fun DexWindowsSettingsSection(
         OpalText(text = if (isZh) "系统直通优先保留原生输入事件，不自动回退 UHID；若系统拒绝注入或原生事件不可用，请切回智能自动或 UHID。"
             else "System preserves original input without automatic UHID fallback. If injection is blocked or native events are unavailable, switch to Auto or UHID.",
             fontSize = 11.sp, color = OpalPalette.TextSecondary)
-    }
-
-    // 2. App Drawer & Quick Maintenance
-    DexSettingsGroupCard(
-        settingId = SettingId.MAINTENANCE,
-        title = SettingId.MAINTENANCE.title(isZh),
-    ) {
-        OpalSwitchRow(
-            modifier = Modifier.settingSearchHighlight(SettingId.SORT_APPS),
-            title = SettingId.SORT_APPS.title(isZh),
-            subtitle = "",
-            checked = sortByUsage,
-            onCheckedChange = { AppPrefs.setSortAppsByUsage(ctx, it) },
-        )
-        OpalSwitchRow(
-            modifier = Modifier.settingSearchHighlight(SettingId.GUIDE_ICON),
-            title = SettingId.GUIDE_ICON.title(isZh),
-            subtitle = "",
-            checked = showGuideIcon,
-            onCheckedChange = { AppPrefs.setDesktopGuideIconVisible(ctx, it) },
-        )
-        OpalSwitchRow(
-            title = stringResource(R.string.settings_dex_settings_icon_title),
-            subtitle = stringResource(R.string.settings_dex_settings_icon_sub),
-            checked = showDexSettingsIcon,
-            onCheckedChange = { AppPrefs.setDesktopDexSettingsIconVisible(ctx, it) },
-        )
-        if (status.connected) {
-            DexSettingsDivider()
-            DexSettingsActionRow(
-                title = if (isZh) "关闭全部窗口" else "Close All Windows",
-                subtitle = if (isZh) "${status.windowCount} 个运行中" else "${status.windowCount} open",
-                actionLabel = if (isZh) "全部关闭" else "Close All",
-                accent = OpalPalette.AccentAmber,
-                onClick = { bridge.closeAllWindowsAsync(removeTasks = false) },
-            )
-        }
     }
 }
 
