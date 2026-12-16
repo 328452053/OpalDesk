@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.zIndex
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -61,7 +62,7 @@ import io.github.lengsukq.opaldesk.ui.*
 @Composable
 internal fun StageTaskRail(ui: WorkspaceUiState, scene: CompositorScene, connected: Boolean,
     showPanel: Boolean, rail: StageRailPlan, canvasW: Int, canvasH: Int, modifier: Modifier = Modifier,
-    onRemove: (StageTaskGroups, Int) -> Unit) {
+    scroll: ScrollState = rememberScrollState(), onRemove: (StageTaskGroups, Int) -> Unit) {
     val towardRight = rail.right
     val autoHideRail = rail.overlay
     val ctx = LocalContext.current
@@ -102,7 +103,6 @@ internal fun StageTaskRail(ui: WorkspaceUiState, scene: CompositorScene, connect
     val actionsPlan = StageRailActionLayout.resolve(rail)
     var manageAnchor by remember { mutableStateOf(Offset.Zero) }
     val originRef = remember { mutableStateOf(Offset.Zero) }
-    val scroll = rememberScrollState()
     val reveal = ui.stage.railRevealed || ui.showAppDrawer || ui.stage.catalogDragging || draggingId != null || ui.stage.hoverId != null || ui.stage.menuGroupId != null
     val activeOverlaps = scene.visibleWindows.any { rail.overlaps(it.frame, density.density) }
     // A window may intentionally occupy the rail area. Keep a small edge handle
