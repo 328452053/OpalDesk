@@ -50,7 +50,7 @@ class OpalCastClient(
     private val reqHeight: Int,
     private val reqDpi: Int,
     private val reqFps: Int,
-    private val sessionRole: String = SESSION_ROLE_DESKTOP,
+    internal val sessionRole: String = SESSION_ROLE_DESKTOP,
     private val appPackage: String = "",
     private val appActivity: String = "",
     private val appUserId: Int = 0,
@@ -113,6 +113,7 @@ class OpalCastClient(
     }
 
     interface Listener {
+        fun onWorkspaceQuick(available: Boolean, reply: JSONObject?) {}
         fun onWaitingForApproval() {}
         fun onNotificationEvent(payload: ByteArray) {}
         fun onMediaState(payload: ByteArray) {}

@@ -26,6 +26,11 @@ extension AppModel {
         showToast(OpalL10n.format("app.controls.reloading_dpi_fmt", name))
     }
 
+    func sendWorkspaceQuick(_ request: WorkspaceQuickRequest) -> Bool {
+        guard isAuthenticated, displayMode == .dex, workspaceQuick.available else { return false }
+        return streamBridge.sendWorkspaceQuick(request)
+    }
+
     public func setInputBackend(_ backend: OpalCastInputBackend) {
         preferences.inputBackend = backend
         streamBridge.sendWindowAction(.setInputBackend(backend), isAuthenticated: isAuthenticated)

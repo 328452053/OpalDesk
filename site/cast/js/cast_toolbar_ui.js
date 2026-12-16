@@ -3,6 +3,7 @@
  * keyboard shortcuts, and recent devices bar for OpalDesk Web Cast.
  */
 
+import { bindWorkspaceQuick } from './workspace_quick.js';
 import { captureCanvasScreenshot } from './media_capture.js';
 import {
   encodeSystemAction,
@@ -437,6 +438,7 @@ function bindToolbarInteractions(app) {
     if (e.target === $('fmPreviewOverlay')) $('fmPreviewCloseBtn')?.click();
   });
 
+  bindWorkspaceQuick(app);
   bindGlobalShortcuts(app);
 }
 
@@ -447,7 +449,7 @@ function consumeShortcutEvent(e) {
 
 function bindGlobalShortcuts(app) {
   window.addEventListener('keydown', (e) => {
-    if (app.castPreviewActive) return;
+    if (app.castPreviewActive || $('workspaceQuickDialog')?.open) return;
     if ($('fmTransferDialog')?.open || $('companionClipboardDialog')?.open || $('deviceDashboardDialog')?.open) return;
     const targetTag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
     const isImeBridge = e.target?.id === 'imeBridge';

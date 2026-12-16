@@ -6,6 +6,7 @@
  *  - Persisted manual override in `localStorage` (`opaldesk-cast-lang-v1`).
  */
 
+import { workspaceQuickLocales } from './locales/workspace_quick.js';
 import enDict from './locales/en.js';
 import zhCnDict from './locales/zh-CN.js';
 
@@ -15,8 +16,8 @@ export const LANG_ZH_CN = 'zh-CN';
 export const STORAGE_LANGUAGE_PREF = 'opaldesk-cast-lang-v1';
 
 export const LOCALE_DICTS = Object.freeze({
-  [LANG_EN]: enDict,
-  [LANG_ZH_CN]: zhCnDict,
+  [LANG_EN]: Object.freeze({ ...enDict, ...workspaceQuickLocales.en }),
+  [LANG_ZH_CN]: Object.freeze({ ...zhCnDict, ...workspaceQuickLocales['zh-CN'] }),
 });
 
 const SMS_REJECT_TEMPLATES = Object.freeze({

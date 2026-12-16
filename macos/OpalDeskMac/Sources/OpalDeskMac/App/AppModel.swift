@@ -64,6 +64,7 @@ public final class AppModel {
     public var isAuthenticated: Bool = false
     public var isConnectingFlow: Bool = false
     var isCastTransitionInProgress = false
+    let workspaceQuick = WorkspaceQuickState()
     public var deviceState = DeviceStatePayload()
     public var videoMetrics = VideoRendererMetrics()
     public var rttMs: Double = 0

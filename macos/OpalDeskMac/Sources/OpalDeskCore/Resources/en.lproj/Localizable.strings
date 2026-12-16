@@ -739,3 +739,27 @@
 "workspace.grid" = "Grid";
 "workspace.large" = "Large cards";
 "workspace.no_matches" = "No matching settings";
+
+"quick.title" = "Desktop shortcuts";
+"quick.refresh" = "Refresh";
+"quick.empty" = "Nothing available in this workspace";
+"quick.windows" = "Open windows";
+"quick.apps" = "Open an app";
+"quick.groups" = "Stage groups";
+"quick.layouts" = "Saved layouts";
+"quick.restore" = "Restore layout";
+"quick.cancel" = "Cancel";
+"quick.restore_message" = "Restore “%@” on this desktop.";
+"quick.mode.dex" = "DeX desktop";
+"quick.mode.stage" = "Stage";
+"quick.mode.multitask" = "Multitask";
+"quick.status.ok" = "Desktop updated";
+"quick.status.partial" = "Partially completed. Check the desktop.";
+"quick.status.busy" = "Desktop is busy. Refresh and try again.";
+"quick.status.stale" = "Workspace changed. Refresh and try again.";
+"quick.status.unsupported" = "Action unavailable on this desktop";
+"quick.status.failed" = "Action not completed. Refresh and check the desktop.";
+"quick.status.timeout" = "No response. Check the desktop before retrying.";
+"quick.loading" = "Waiting for the desktop…";
+"quick.search" = "Search desktop apps";
+"quick.no_results" = "No matching apps";

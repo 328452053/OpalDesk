@@ -3,6 +3,7 @@
  * & file drop transfer for OpalDesk Web Cast.
  */
 
+import { resetWorkspaceQuick } from './workspace_quick.js';
 import { probeHttpsHealth } from './activation_client.js';
 import { formatEndpointAuthority, castInputPort } from './endpoint.js';
 import { OpalFileBrowserClient } from './file_browser_client.js';
@@ -667,6 +668,7 @@ export function disconnectCast(app, reasonMessage = '', { notifyHost = true } = 
 }
 
 export function teardownCastSocket(app) {
+  resetWorkspaceQuick(app);
   app.dismissCastPreview?.();
   app.hevcFallbackInProgress = false;
   app.fileBrowserClient?.reset(t('cast.errDisconnected'));

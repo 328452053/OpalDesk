@@ -156,6 +156,7 @@ extension AppModel {
                 displayMode = mode
             }
             if !state.deviceName.isEmpty { activeConnection?.deviceName = state.deviceName }
+            workspaceQuick.receive(frame.payload, eligible: isAuthenticated && displayMode == .dex)
             handleDeviceStateHostTopApp(state)
 
         case .clipboardPush:
@@ -456,6 +457,7 @@ extension AppModel {
         sessionState = .idle
         rttMs = 0
         videoMetrics = VideoRendererMetrics()
+        workspaceQuick.reset()
         deviceState = DeviceStatePayload()
         lastRequestedConfig = nil
         activeTransfers.removeAll { deviceUploadChannels[$0.transferId]?.isCompanion != true }

@@ -29,6 +29,7 @@ internal data class CastViewerChromeViews(
     val statusLabel: TextView,
     val modeBtn: CastControlChip,
     val compactMode: CastControlChip,
+    val quickWorkspaceBtn: TextView,
     val floatMirrorBtn: TextView,
     val bitrateBtn: CastControlChip,
     val bitratePickerBar: HorizontalScrollView,
@@ -60,6 +61,7 @@ internal data class CastViewerToolbarCallbacks(
     val onToggleMic: () -> Unit,
     val onToggleCamera: () -> Unit,
     val onFlipCamera: () -> Unit,
+    val onOpenWorkspaceQuick: () -> Unit = {},
     val onOpenAppPicker: () -> Unit,
     val onRefreshKeyFrame: () -> Unit,
     val onTogglePerformance: () -> Unit,
@@ -279,6 +281,8 @@ internal object CastViewerToolbarHelper {
         heading(if (zh) "应用与窗口" else "Apps & windows")
         val apps = pair()
         tool(apps, R.string.viewer_chip_app_window, CastToolbarGlyph.APPS, action = callbacks.onOpenAppPicker)
+        val quickWorkspaceBtn = tool(apps, R.string.quick_title, CastToolbarGlyph.APPS, action = callbacks.onOpenWorkspaceQuick)
+            .apply { visibility = View.GONE }
         val floatMirrorBtn = tool(apps, R.string.viewer_chip_float_window, CastToolbarGlyph.FLOAT, action = callbacks.onPopOutMirror)
         heading(if (zh) "设备控制" else "Device controls")
         val blackoutBtn = tool(pair(), R.string.viewer_chip_screen_off, CastToolbarGlyph.POWER, pal.amber, callbacks.onToggleBlackout)
@@ -450,6 +454,7 @@ internal object CastViewerToolbarHelper {
             panel = panel,
             performanceBtn = performanceBtn,
             updateImeLabel = { imeBtn.setAction(it, CastToolbarGlyph.KEYBOARD) },
+            quickWorkspaceBtn = quickWorkspaceBtn,
             floatMirrorBtn = floatMirrorBtn,
             bitrateBtn = bitrateBtn,
             bitratePickerBar = bitratePickerBar,

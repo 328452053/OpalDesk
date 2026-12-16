@@ -77,6 +77,7 @@ class CastViewerActivity : Activity() {
     internal var reqFps = 60
 
     internal var peerName = ""
+    internal val workspaceQuick by lazy { createWorkspaceQuickController() }
     internal var connected = false
     internal var videoW = 1920
     internal var videoH = 1080
@@ -262,7 +263,7 @@ class CastViewerActivity : Activity() {
         }
     }
 
-    private fun releaseHeldKeysAndResetIme() {
+    internal fun releaseHeldKeysAndResetIme() {
         if (heldForwardedKeyCodes.isNotEmpty()) {
             val snapshot = ArrayList(heldForwardedKeyCodes)
             heldForwardedKeyCodes.clear()
@@ -371,6 +372,7 @@ class CastViewerActivity : Activity() {
                 onToggleMic = ::toggleRemoteMic,
                 onToggleCamera = ::toggleRemoteCamera,
                 onFlipCamera = ::flipRemoteCamera,
+                onOpenWorkspaceQuick = ::openWorkspaceQuick,
                 onOpenAppPicker = {
                     if (usbAdbFingerprint.isEmpty()) {
                     setToolbarExpanded(false)
@@ -465,7 +467,7 @@ class CastViewerActivity : Activity() {
         client?.sendSystemAction(OpalCastClient.SYS_HOME, OpalCastClient.SYS_HOME_EXIT_FULLSCREEN_ONLY)
     }
 
-    private fun setToolbarExpanded(expanded: Boolean) = toolbarControls.setExpanded(expanded)
+    internal fun setToolbarExpanded(expanded: Boolean) = toolbarControls.setExpanded(expanded)
 
     internal fun scheduleAutoCollapse(delayMs: Long) {
         mainHandler.removeCallbacks(autoCollapseRunnable)
@@ -772,6 +774,7 @@ class CastViewerActivity : Activity() {
     }
 
     override fun onDestroy() {
+        workspaceQuick.reset()
         if (::toolbarControls.isInitialized) toolbarControls.dispose()
         activeAppPicker?.dismiss()
         activeAppPicker = null

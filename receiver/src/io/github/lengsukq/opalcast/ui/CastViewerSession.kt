@@ -17,6 +17,7 @@ internal fun CastViewerActivity.startPeerSession() {
     fun updateSession(action: () -> Unit) = runOnUiThread {
         if (generation == sessionGeneration && !isDestroyed && !isFinishing) action()
     }
+    resetWorkspaceQuick()
     chrome.resetSecondaryControls()
     client?.stop()
     client = null
@@ -172,6 +173,12 @@ internal fun CastViewerActivity.startPeerSession() {
                 }
             }
 
+            override fun onWorkspaceQuick(available: Boolean, reply: org.json.JSONObject?) = updateSession {
+                val enabled = connected && available
+                chrome.quickWorkspaceBtn.visibility = if (enabled) View.VISIBLE else View.GONE
+                workspaceQuick.receive(enabled, reply)
+            }
+
             override fun onDisplayModeChanged(displayMode: Int) {
                 updateSession {
                     this@startPeerSession.displayMode = displayMode
@@ -203,6 +210,7 @@ internal fun CastViewerActivity.startPeerSession() {
             }
 
             override fun onRemoteDesktopEnded() = updateSession {
+                resetWorkspaceQuick()
                 connected = false
                 Toast.makeText(this@startPeerSession, R.string.cast_desktop_ended, Toast.LENGTH_SHORT).show()
                 if (usbAdbFingerprint.isNotEmpty()) {
@@ -214,6 +222,7 @@ internal fun CastViewerActivity.startPeerSession() {
 
             override fun onDisconnected(reason: String) {
                 updateSession {
+                    resetWorkspaceQuick()
                     if (usbAdbFingerprint.isNotEmpty()) {
                         if (!isFinishing && !isDestroyed) {
                             Toast.makeText(this@startPeerSession, R.string.viewer_disconnected_title, Toast.LENGTH_SHORT).show()
@@ -244,4 +253,9 @@ internal fun CastViewerActivity.startPeerSession() {
     client = peerClient
     activeSurface?.let { s -> if (s.isValid) peerClient.attachSurface(s) }
     peerClient.start()
+}
+
+private fun CastViewerActivity.resetWorkspaceQuick() {
+    chrome.quickWorkspaceBtn.visibility = View.GONE
+    workspaceQuick.reset()
 }

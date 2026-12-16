@@ -35,7 +35,7 @@ public struct DisplayWindowView: View {
     }
 
     private var shouldShowToolbar: Bool {
-        model.preferences.showCastToolbar && toolbar.isVisible(forceVisible: !model.isAuthenticated || windowDock.isDraggingWindow)
+        model.preferences.showCastToolbar && toolbar.isVisible(forceVisible: !model.isAuthenticated || windowDock.isDraggingWindow || model.workspaceQuick.isPanelOpen)
             && !isModalOverlayPresented && !windowDock.isPreview
     }
 
@@ -143,7 +143,7 @@ public struct DisplayWindowView: View {
                     mapCommandToCtrl: model.preferences.mapCommandToCtrl,
                     isCanvasInteractive: model.isAuthenticated
                         && model.videoMetrics.totalFramesDecoded > 0
-                        && !isModalOverlayPresented && !windowDock.isPreview,
+                        && !isModalOverlayPresented && !windowDock.isPreview && !model.workspaceQuick.isPanelOpen,
                     focusGeneration: canvasFocusGeneration,
                     hideLocalCursor: model.preferences.hideLocalCursor,
                     enableEdgeNavigationGestures: model.preferences.enableEdgeNavigationGestures
@@ -172,6 +172,9 @@ public struct DisplayWindowView: View {
                 if wasShowing && !isShowing && !isModalOverlayPresented && !windowDock.isPreview {
                     canvasFocusGeneration &+= 1
                 }
+            }
+            .onChange(of: model.workspaceQuick.isPanelOpen) { wasOpen, isOpen in
+                if wasOpen && !isOpen { canvasFocusGeneration &+= 1 }
             }
             .onChange(of: isModalOverlayPresented) { wasPresented, isPresented in
                 if isPresented {
@@ -411,6 +414,11 @@ public struct DisplayWindowView: View {
 
     @ViewBuilder
     private var workspaceAndDisplayControls: some View {
+        if model.isAuthenticated && model.displayMode == .dex && model.workspaceQuick.available {
+            WorkspaceQuickButton(state: model.workspaceQuick, target: model.deviceState.deviceName) {
+                model.sendWorkspaceQuick($0)
+            }
+        }
         if model.displayMode == .dex && !model.deviceState.fullscreenWindowTitle.isEmpty {
             Button {
                 model.exitAndroidAppFullscreen()

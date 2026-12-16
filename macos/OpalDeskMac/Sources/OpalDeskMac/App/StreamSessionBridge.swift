@@ -160,6 +160,12 @@ public final class StreamSessionBridge {
         session.send(.resizeConfig(payload))
     }
 
+    func sendWorkspaceQuick(_ request: WorkspaceQuickRequest) -> Bool {
+        guard let payload = try? JSONEncoder().encode(request) else { return false }
+        session.send(OpalCastFrame(type: .windowAction, payload: payload))
+        return true
+    }
+
     public func sendWindowAction(_ payload: WindowActionPayload, isAuthenticated: Bool) {
         guard isAuthenticated else { return }
         do {

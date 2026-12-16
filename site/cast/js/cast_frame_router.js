@@ -2,6 +2,7 @@
  * OPD1 Downlink frame router and remote clipboard handler for OpalDesk Web Cast.
  */
 
+import { syncWorkspaceQuickState } from './workspace_quick.js';
 import {
   decodeAppList,
   decodeAudioConfig,
@@ -254,6 +255,7 @@ export function handleDownlinkFrame(app, frame) {
             app.inputBlockedWarned = false;
           }
         }
+        syncWorkspaceQuickState(app, st);
         app.companion.handleDeviceState(st);
       } catch {
         // Ignore malformed telemetry

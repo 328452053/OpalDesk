@@ -128,10 +128,17 @@ internal class OpalCastWireCodec {
             return sb.toString()
         }
 
+        fun workspaceQuickAvailable(displayMode: Int, version: Int): Boolean =
+            version == 1 && displayMode == OpalCastClient.DISPLAY_MODE_DEX
+
         fun routeDeviceState(payload: ByteArray, listener: OpalCastClient.Listener) {
             if (payload.isEmpty()) return
             try {
                 val obj = JSONObject(String(payload, StandardCharsets.UTF_8))
+                listener.onWorkspaceQuick(
+                    workspaceQuickAvailable(obj.optInt("displayMode", -1), obj.optInt("workspaceQuickVersion")),
+                    obj.optJSONObject("workspaceQuick"),
+                )
                 if (obj.has("chargingState")) listener.onDeviceStatus(obj)
                 if (obj.has("blackout")) listener.onRemoteBlackoutChanged(obj.optBoolean("blackout", false))
                 if (obj.has("fullscreenWindowTitle")) {
