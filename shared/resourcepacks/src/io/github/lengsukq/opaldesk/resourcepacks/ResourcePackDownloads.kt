@@ -4,7 +4,9 @@ import java.net.URI
 import javax.net.ssl.HttpsURLConnection
 
 /** The caller supplies a build-configured directory; no pack can supply a URL or redirect. */
-class ResourcePackDownloads(private val origin: URI, private val store: ResourcePackStore) {
+class ResourcePackDownloads(
+    private val origin: URI, private val store: ResourcePackStore, private val remoteVerifier: ResourcePackVerifier,
+) {
     init {
         require(origin.scheme == "https" && origin.host != null && origin.port in setOf(-1, 443))
         require(origin.userInfo == null && origin.rawQuery == null && origin.rawFragment == null)
@@ -22,6 +24,7 @@ class ResourcePackDownloads(private val origin: URI, private val store: Resource
                 200 -> {
                     val bytes = response(connection, MAX_ENVELOPE_BYTES)
                     val etag = connection.getHeaderField("ETag")
+                    remoteVerifier.verifyCatalog(bytes)
                     store.acceptCatalog(bytes, etag)
                 }
                 else -> error("Resource catalog request failed (${connection.responseCode})")
@@ -36,7 +39,9 @@ class ResourcePackDownloads(private val origin: URI, private val store: Resource
         val connection = connect(entry.path)
         try {
             check(connection.responseCode == 200) { "Resource package request failed (${connection.responseCode})" }
-            return store.install(response(connection, entry.size), track, entry)
+            val bytes = response(connection, entry.size)
+            remoteVerifier.verifyPack(bytes)
+            return store.install(bytes, track, entry)
         } finally {
             connection.disconnect()
         }

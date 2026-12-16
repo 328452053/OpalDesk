@@ -7,10 +7,13 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.net.URI
+import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.Signature
 import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
+import java.security.spec.X509EncodedKeySpec
 import kotlin.io.encoding.Base64
 
 class ResourcePackCoreTest {
@@ -113,6 +116,44 @@ class ResourcePackCoreTest {
         }
         val bounded = "{\"a\":" + "[".repeat(16) + "0" + "]".repeat(16) + "}"
         assertFails { ResourceJson.parse(bounded.toByteArray()) }
+    }
+
+    @Test fun bundledExamplesVerifyAndInstallForCorrectTargets() {
+        val relative = "shared/resourcepacks/assets/resourcepacks/samples"
+        val assets = generateSequence(File(".").canonicalFile, File::getParentFile)
+            .map { File(it, relative) }.first(File::isDirectory)
+        val pins = JSONObject(File(assets, "pin.json").readText())
+        val key = KeyFactory.getInstance("EC").generatePublic(
+            X509EncodedKeySpec(Base64.decode(pins.getString("publicKey")))) as ECPublicKey
+        val keyName = pins.getString("keyId")
+        val digests = pins.getJSONArray("sha256")
+        val allowlist = (0 until digests.length()).map(digests::getString).toSet()
+        val samples = ResourcePackVerifier(mapOf(keyName to key), mapOf(keyName to allowlist))
+        val catalogBytes = File(assets, "catalog.json").readBytes()
+        val catalog = samples.verifyCatalog(catalogBytes)
+        assertEquals(setOf("language", "theme", "component"), catalog.entries.map { it.metadata.type }.toSet())
+        assertFails { verifier.verifyCatalog(catalogBytes) }
+        val hostStore = ResourcePackStore(temp.newFolder(), samples, target)
+        val receiverStore = ResourcePackStore(temp.newFolder(), samples, "android-cast")
+        catalog.entries.forEach { entry ->
+            val bytes = File(assets, entry.path).readBytes()
+            assertEquals(entry.sha256, sha256(bytes))
+            hostStore.install(bytes, "stable")
+            if ("android-cast" in entry.metadata.targets) receiverStore.install(bytes, "stable")
+            else assertFails { receiverStore.install(bytes, "stable") }
+        }
+        assertEquals(3, hostStore.state.value.installed.size)
+        assertEquals("language", receiverStore.state.value.installed.single().pack.metadata.type)
+    }
+
+    @Test fun remoteCatalogRejectsUnapprovedOriginShapesWithoutConnecting() {
+        val store = ResourcePackStore(temp.newFolder(), verifier, target)
+        ResourcePackDownloads(URI("https://example.invalid/community/"), store, verifier)
+        listOf("http://example.invalid/community/", "https://example.invalid:123/community/",
+            "https://example.invalid/community/?query", "https://example.invalid/community/%2f/",
+            "https://example.invalid/community/../", "https://example.invalid/community").forEach {
+            assertFails { ResourcePackDownloads(URI(it), store, verifier) }
+        }
     }
 
     private fun assertFails(action: () -> Unit) {

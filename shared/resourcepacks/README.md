@@ -81,3 +81,11 @@ are retained for a local rollback, without lowering the installed version floor.
 Revoked versions never activate; their removal from a future index is rejected.
 Disabling or uninstalling does not rewrite workspaces; the layout layer owns
 missing-resource placeholders and preserves user placement/configuration.
+
+For an integrated Android build, supply both Gradle properties
+`-PopalResourcePackOrigin=https://<approved-origin>/<directory>/`
+and `-PopalResourcePackPublicAnchor=<key-id>=<padded-base64-SPKI-DER>`.
+These are public configuration inputs only. Do not supply a private key.
+Wire `AndroidResourcePacks.configure` before opening installed resources.
+The two empty default values disable remote downloads. The network verifier
+only has the separately configured public key; fixture keys are bundled-only.

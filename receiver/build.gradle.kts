@@ -125,6 +125,8 @@ android {
         targetSdk = 37
         versionCode = 10043
         versionName = "1.0.43"
+        buildConfigField("String", "RESOURCE_PACK_PUBLIC_ANCHOR", receiverConfigString(providers.gradleProperty("opalResourcePackPublicAnchor").orNull.orEmpty()))
+        buildConfigField("String", "RESOURCE_PACK_CATALOG_ORIGIN", receiverConfigString(providers.gradleProperty("opalResourcePackOrigin").orNull.orEmpty()))
         buildConfigField("String", "RECEIVER_CERT_SHA256", "\"$receiverCertSha256\"")
         buildConfigField("String", "SENTRY_DSN", receiverConfigString(resolveReceiverFeedbackConfig("sentryDsn", "opaldesk.sentry.dsn", "OPALDESK_SENTRY_DSN", "SENTRY_DSN")))
         buildConfigField("String", "SENTRY_TUNNEL_URL", receiverConfigString(resolveReceiverFeedbackConfig("sentryTunnelUrl", "opaldesk.sentry.tunnelUrl", "OPALDESK_SENTRY_TUNNEL_URL", "SENTRY_TUNNEL_URL")))

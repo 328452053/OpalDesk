@@ -71,6 +71,8 @@ android {
         versionCode = 10043
         versionName = "1.0.43"
         providers.gradleProperty("gameStreamPreviewVersion").orNull?.let { versionName = it }
+        buildConfigField("String", "RESOURCE_PACK_PUBLIC_ANCHOR", escapeBuildConfigString(providers.gradleProperty("opalResourcePackPublicAnchor").orNull.orEmpty()))
+        buildConfigField("String", "RESOURCE_PACK_CATALOG_ORIGIN", escapeBuildConfigString(providers.gradleProperty("opalResourcePackOrigin").orNull.orEmpty()))
         buildConfigField("String", "OFFICIAL_PLUGIN_PUBLIC_KEY", escapeBuildConfigString(officialPluginKey))
         buildConfigField("String", "SENTRY_DSN", escapeBuildConfigString(resolvedSentryDsn))
         buildConfigField("String", "OPAL_BUILD_BATCH", escapeBuildConfigString(providers.gradleProperty("opalBuildBatch").orNull.orEmpty()))

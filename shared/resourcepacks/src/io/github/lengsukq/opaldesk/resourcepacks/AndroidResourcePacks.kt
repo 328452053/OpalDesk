@@ -2,6 +2,7 @@ package io.github.lengsukq.opaldesk.resourcepacks
 
 import android.content.Context
 import java.io.File
+import java.net.URI
 import java.security.KeyFactory
 import java.security.interfaces.ECPublicKey
 import java.security.spec.X509EncodedKeySpec
@@ -13,15 +14,50 @@ private const val SAMPLE_CATALOG_FILE = "$SAMPLE_DIRECTORY/catalog.json"
 
 /** The sample key can authorize only exact hashes shipped in the app's own assets. */
 object AndroidResourcePacks {
-    private data class Bundled(val verifier: ResourcePackVerifier, val entries: List<ResourceCatalogEntry>)
+    private data class Bundled(
+        val keyId: String, val key: ECPublicKey, val hashes: Set<String>, val entries: List<ResourceCatalogEntry>,
+    )
+    private data class Deployment(val origin: URI, val keyId: String, val key: ECPublicKey) {
+        fun verifier() = ResourcePackVerifier(mapOf(keyId to key))
+    }
 
     private var bundled: Bundled? = null
     private val stores = mutableMapOf<File, ResourcePackStore>()
+    private val deployments = mutableMapOf<File, Deployment>()
+    private val downloads = mutableMapOf<File, ResourcePackDownloads>()
+
+    /** Supply only compile-time public configuration; blank defaults use bundled assets only. */
+    @Synchronized fun configure(context: Context, target: String, origin: String, publicAnchor: String) {
+        if (origin.isEmpty() && publicAnchor.isEmpty()) return
+        require(origin.isNotBlank() && publicAnchor.isNotBlank())
+        val keyId = publicAnchor.substringBefore('=')
+        require(keyId.matches(Regex("[a-zA-Z][a-zA-Z0-9_.-]{0,63}")))
+        val key = publicKey(publicAnchor.substringAfter('=', ""))
+        val sample = bundled(context)
+        require(keyId != sample.keyId && !key.encoded.contentEquals(sample.key.encoded))
+        val directory = directory(context, target)
+        val existing = deployments[directory]
+        val deployment = Deployment(URI(origin), keyId, key)
+        require(existing == deployment || (existing == null && directory !in stores)) {
+            "Configure resource trust before opening the store"
+        }
+        deployments[directory] = deployment
+    }
+
+    @Synchronized fun getDownloads(context: Context, target: String): ResourcePackDownloads? {
+        val directory = directory(context, target)
+        val config = deployments[directory] ?: return null
+        return downloads.getOrPut(directory) { ResourcePackDownloads(config.origin, get(context, target), config.verifier()) }
+    }
 
     @Synchronized fun get(context: Context, target: String): ResourcePackStore {
-        require(target == "android-host" || target == "android-cast")
-        val directory = File(context.filesDir, "opal-resource-packs/$target")
-        return stores.getOrPut(directory) { ResourcePackStore(directory, bundled(context).verifier, target) }
+        val directory = directory(context, target)
+        return stores.getOrPut(directory) {
+            val sample = bundled(context)
+            val keys = mutableMapOf(sample.keyId to sample.key)
+            deployments[directory]?.let { keys[it.keyId] = it.key }
+            ResourcePackStore(directory, ResourcePackVerifier(keys, mapOf(sample.keyId to sample.hashes)), target)
+        }
     }
 
     @Synchronized fun samples(context: Context, target: String): List<ResourceCatalogEntry> =
@@ -40,8 +76,7 @@ object AndroidResourcePacks {
         val pins = ResourceJson.parse(asset(context, SAMPLE_PIN_FILE, 4096))
         pins.fields(setOf("keyId", "publicKey", "sha256"))
         val key = pins.text("keyId", 64)
-        val publicKey = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(
-            Base64.decode(pins.text("publicKey", 256)))) as ECPublicKey
+        val publicKey = publicKey(pins.text("publicKey", 256))
         val hashes = pins.getJSONArray("sha256")
         require(hashes.length() in 1..64)
         val allowed = (0 until hashes.length()).map {
@@ -49,9 +84,19 @@ object AndroidResourcePacks {
         }.toSet()
         val verifier = ResourcePackVerifier(mapOf(key to publicKey), mapOf(key to allowed))
         val catalog = verifier.verifyCatalog(asset(context, SAMPLE_CATALOG_FILE, MAX_ENVELOPE_BYTES))
-        return Bundled(verifier, catalog.entries.filter {
+        return Bundled(key, publicKey, allowed, catalog.entries.filter {
             ResourcePackVersion(it.metadata.id, it.metadata.versionCode) !in catalog.revoked
         }).also { bundled = it }
+    }
+
+    private fun directory(context: Context, target: String): File {
+        require(target == "android-host" || target == "android-cast")
+        return File(context.filesDir, "opal-resource-packs/$target")
+    }
+
+    private fun publicKey(encoded: String): ECPublicKey {
+        require(encoded.length in 1..256)
+        return KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(Base64.decode(encoded))) as ECPublicKey
     }
 
     private fun asset(context: Context, path: String, limit: Int): ByteArray =
