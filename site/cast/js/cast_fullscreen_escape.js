@@ -5,7 +5,7 @@ const REVEAL_MS = 3200;
 const $ = id => document.getElementById(id);
 
 export function shouldMountFullscreenEscape({ main, hasExit, nativeFullscreen, nativeCaption, toolbarHidden, toolbarDimmed }) {
-  return main && hasExit && (nativeFullscreen || nativeCaption || toolbarHidden || toolbarDimmed);
+  return Boolean(main && hasExit && (nativeFullscreen || nativeCaption || toolbarHidden || toolbarDimmed));
 }
 
 export function bindCastFullscreenEscape(app) {
