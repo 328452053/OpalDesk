@@ -250,6 +250,9 @@ final class WindowActions {
                         self.markDirtyAndNotifyLocked();
                     } else newTid = LAUNCH_REJECTED;
                 }
+                System.out.println("OPALDESK_DISPLAY_DIAG stage=user_reload wid=" + windowId
+                        + " display=" + reloadDisplayId + " previousTid=" + reloadOldTaskId + " resolvedTid=" + newTid
+                        + " independent=" + independentReload + " forceStopRequested=" + !independentReload);
                 if (independentReload && newTid <= 0) return false;
             }
         }

@@ -9,6 +9,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.View;
@@ -22,7 +23,6 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Attaches an invisible, non-interactive AOSP {@code TYPE_STATUS_BAR} inset window to a managed
@@ -38,15 +38,16 @@ public final class VirtualDisplayStatusBarInset {
      * crash asynchronously on the main Looper ~1s after VirtualDisplay creation.
      */
     public static final int MIN_SUPPORTED_SDK = 34;
-    private static final int ITYPE_STATUS_BAR = 0;
     private static final long ATTACH_WAIT_MS = 800L;
+    private static final long INSET_LOG_INTERVAL_MS = 1_000L;
 
     public static boolean isSdkSupported(int sdkInt) {
         return io.github.lengsukq.opaldesk.daemon.geometry.DisplayGeometryUtil.isVirtualDisplayStatusBarInsetSupported(sdkInt);
     }
 
-    boolean requiresTaskLocalFallback() {
-        return windowAddUnsupported && isSdkSupported(Build.VERSION.SDK_INT);
+    boolean requiresTaskLocalFallback(int displayId) {
+        Attachment request = requestedByDisplay.get(displayId);
+        return request != null && request.safeFallback;
     }
 
     /**
@@ -68,20 +69,28 @@ public final class VirtualDisplayStatusBarInset {
         return io.github.lengsukq.opaldesk.daemon.geometry.DisplayGeometryUtil.shouldDisableStatusBarInsetOnError(t);
     }
 
+    private static final class Attachment {
+        volatile boolean safeFallback;
+        // The application main looper owns the following callback state.
+        int lastStatus = -1;
+        int lastCaption = -1;
+        int lastNav = -1;
+        long lastLogMs;
+    }
+
     private static final class Entry {
         final WindowManager wm;
         final View view;
-        final int heightPx;
 
-        Entry(WindowManager wm, View view, int heightPx) {
+        Entry(WindowManager wm, View view) {
             this.wm = wm;
             this.view = view;
-            this.heightPx = heightPx;
         }
     }
 
     private final Context baseContext;
     private final Handler mainHandler;
+    private final Map<Integer, Attachment> requestedByDisplay = new ConcurrentHashMap<>();
     private final Map<Integer, Entry> activeByDisplay = new ConcurrentHashMap<>();
     private volatile boolean windowAddUnsupported = false;
 
@@ -95,148 +104,176 @@ public final class VirtualDisplayStatusBarInset {
      * Returns {@code true} if WindowManager accepted the inset window.
      */
     public boolean attach(Display display, int heightPx) {
-        if (!isSdkSupported(Build.VERSION.SDK_INT)
-                || windowAddUnsupported
-                || baseContext == null
-                || display == null
-                || heightPx <= 0) {
+        if (!isSdkSupported(Build.VERSION.SDK_INT) || baseContext == null || display == null || heightPx <= 0) {
             return false;
         }
         int displayId = display.getDisplayId();
         if (displayId <= 0) return false;
         detach(displayId);
-
-        AtomicBoolean ok = new AtomicBoolean(false);
-        CountDownLatch latch = new CountDownLatch(1);
+        Attachment request = new Attachment();
+        requestedByDisplay.put(displayId, request);
+        CountDownLatch completed = new CountDownLatch(1);
         Runnable task = () -> {
             try {
-                if (windowAddUnsupported) return;
-                if (Build.VERSION.SDK_INT >= 37 && !hasInitializedApplicationSharedMemory()) {
-                    windowAddUnsupported = true;
-                    System.out.println("OPALDESK_STATUS_INSET_DISABLED reason=uninitialized-app-process-shared-memory");
-                    return;
-                }
-                Context dispCtx = baseContext.createDisplayContext(display);
-                dispCtx = AndroidServices.fixShellContext(dispCtx);
-                WindowManager wm = (WindowManager) dispCtx.getSystemService(Context.WINDOW_SERVICE);
-                if (wm == null) return;
-
-                View view = new View(dispCtx);
-                view.setBackgroundColor(Color.TRANSPARENT);
-
-                WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
-                        WindowManager.LayoutParams.MATCH_PARENT,
-                        heightPx,
-                        WindowManager.LayoutParams.TYPE_STATUS_BAR,
-                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                                | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                                | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-                                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                        PixelFormat.TRANSLUCENT);
-                lp.gravity = Gravity.TOP | Gravity.FILL_HORIZONTAL;
-                // The provider itself must not fit the very insets it publishes.
-                lp.setFitInsetsTypes(0);
-                lp.setTitle("OpalDeskStatusInset-" + displayId);
-                if (!configureStatusBarInsetProvider(lp, heightPx)) {
-                    System.err.println("OPALDESK_STATUS_INSET_PROVIDER_UNAVAILABLE displayId=" + displayId);
-                    return;
-                }
-
-                view.setOnApplyWindowInsetsListener((v, insets) -> {
-                    // The provider's own inset snapshot is diagnostic, not an app crop amount.
-                    int status = insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top;
-                    int caption = insets.getInsetsIgnoringVisibility(WindowInsets.Type.captionBar()).top;
-                    int nav = insets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom;
-                    if (status > heightPx || caption > 0 || nav > 0) {
-                        System.out.println("OPALDESK_VD_INSET_DIAG displayId=" + displayId
-                                + " status=" + status + " caption=" + caption + " nav=" + nav);
-                    }
-                    return insets;
-                });
-                wm.addView(view, lp);
-                activeByDisplay.put(displayId, new Entry(wm, view, heightPx));
-                ok.set(true);
-                System.out.println("OPALDESK_STATUS_INSET_ATTACHED displayId=" + displayId + " h=" + heightPx);
-            } catch (Throwable t) {
-                if (shouldDisableInsetAttachment(t)) {
-                    windowAddUnsupported = true;
-                }
-                System.err.println("OPALDESK_STATUS_INSET_WARN displayId=" + displayId + ": " + t);
+                if (requestedByDisplay.get(displayId) == request) attachOnMain(display, displayId, heightPx, request);
             } finally {
-                latch.countDown();
+                completed.countDown();
             }
         };
+        if (Looper.myLooper() == mainHandler.getLooper()) task.run();
+        else if (mainHandler.post(task)) awaitAttach(completed, displayId);
+        else logUnavailable(displayId, "main_looper_unavailable");
+        return requestedByDisplay.get(displayId) == request && activeByDisplay.containsKey(displayId);
+    }
 
-        if (Looper.myLooper() == mainHandler.getLooper()) {
-            task.run();
-        } else {
-            mainHandler.post(task);
-            try {
-                latch.await(ATTACH_WAIT_MS, TimeUnit.MILLISECONDS);
-            } catch (InterruptedException ignored) {
-                Thread.currentThread().interrupt();
+    private void attachOnMain(Display display, int displayId, int heightPx, Attachment request) {
+        if (windowAddUnsupported || (Build.VERSION.SDK_INT >= 37 && !hasInitializedApplicationSharedMemory())) {
+            windowAddUnsupported = true;
+            allowTaskFallback(displayId, request, "shell_window_unavailable");
+            return;
+        }
+        try {
+            WindowManager.LayoutParams params = makeLayoutParams(displayId, heightPx);
+            if (configureProvider(displayId, request, params, heightPx)) {
+                attachProviderView(display, displayId, request, params);
+            }
+        } catch (Throwable failure) {
+            if (shouldDisableInsetAttachment(failure)) {
+                windowAddUnsupported = true;
+                allowTaskFallback(displayId, request, "shell_window_rejected");
+            } else {
+                // An arbitrary permission error or ambiguous WM result is not a fallback grant.
+                logUnavailable(displayId, failure.getClass().getSimpleName());
             }
         }
-        return ok.get();
+    }
+
+    private static boolean configureProvider(int displayId, Attachment request,
+            WindowManager.LayoutParams params, int heightPx) throws ReflectiveOperationException {
+        try {
+            configureStatusBarInsetProvider(params, heightPx);
+            return true;
+        } catch (ReflectiveOperationException failure) {
+            if (!io.github.lengsukq.opaldesk.daemon.geometry.DisplayGeometryUtil.isMissingStatusBarProviderApi(failure)) {
+                throw failure;
+            }
+            allowTaskFallback(displayId, request, "provider_api_missing");
+            return false;
+        }
+    }
+
+    private static WindowManager.LayoutParams makeLayoutParams(int displayId, int heightPx) {
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT, heightPx, WindowManager.LayoutParams.TYPE_STATUS_BAR,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT);
+        params.gravity = Gravity.TOP | Gravity.FILL_HORIZONTAL;
+        // The provider itself must not fit the status insets it publishes.
+        params.setFitInsetsTypes(0);
+        params.setTitle("OpalDeskStatusInset-" + displayId);
+        return params;
+    }
+
+    private void attachProviderView(Display display, int displayId, Attachment request,
+            WindowManager.LayoutParams params) {
+        Context context = AndroidServices.fixShellContext(baseContext.createDisplayContext(display));
+        WindowManager wm = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
+        if (wm == null) {
+            logUnavailable(displayId, "window_manager_unavailable");
+            return;
+        }
+        View view = new View(context);
+        view.setBackgroundColor(Color.TRANSPARENT);
+        view.setOnApplyWindowInsetsListener((v, insets) -> {
+            logProviderInsets(displayId, request, insets);
+            return insets;
+        });
+        if (requestedByDisplay.get(displayId) != request) return;
+        wm.addView(view, params);
+        Entry entry = new Entry(wm, view);
+        activeByDisplay.put(displayId, entry);
+        if (requestedByDisplay.get(displayId) != request) {
+            if (activeByDisplay.remove(displayId, entry)) removeProviderView(entry);
+        } else {
+            System.out.println("OPALDESK_STATUS_INSET_ATTACHED displayId=" + displayId
+                    + " heightPx=" + params.height + " path=display");
+        }
+    }
+
+    private void logProviderInsets(int displayId, Attachment request, WindowInsets insets) {
+        if (requestedByDisplay.get(displayId) != request) return;
+        int status = insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top;
+        int caption = insets.getInsetsIgnoringVisibility(WindowInsets.Type.captionBar()).top;
+        int nav = insets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom;
+        long now = SystemClock.uptimeMillis();
+        if (request.lastStatus >= 0 && (now - request.lastLogMs < INSET_LOG_INTERVAL_MS
+                || (status == request.lastStatus && caption == request.lastCaption && nav == request.lastNav))) return;
+        request.lastStatus = status;
+        request.lastCaption = caption;
+        request.lastNav = nav;
+        request.lastLogMs = now;
+        // This sample is from the provider view, not the application's delivered WindowInsets.
+        System.out.println("OPALDESK_VD_INSET_DIAG displayId=" + displayId + " source=provider_view"
+                + " status=" + status + " caption=" + caption + " nav=" + nav);
+    }
+
+    private static void awaitAttach(CountDownLatch completed, int displayId) {
+        try {
+            if (!completed.await(ATTACH_WAIT_MS, TimeUnit.MILLISECONDS)) logUnavailable(displayId, "attach_pending");
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            logUnavailable(displayId, "attach_interrupted");
+        }
+    }
+
+    private static void allowTaskFallback(int displayId, Attachment request, String reason) {
+        request.safeFallback = true;
+        System.out.println("OPALDESK_STATUS_INSET_FALLBACK displayId=" + displayId + " reason=" + reason);
+    }
+
+    private static void logUnavailable(int displayId, String reason) {
+        System.err.println("OPALDESK_STATUS_INSET_UNAVAILABLE displayId=" + displayId + " reason=" + reason);
     }
 
     public void detach(int displayId) {
         if (displayId <= 0) return;
+        requestedByDisplay.remove(displayId);
         Entry removed = activeByDisplay.remove(displayId);
         if (removed == null) return;
-        Runnable task = () -> {
-            try {
-                removed.wm.removeViewImmediate(removed.view);
-            } catch (Throwable ignored) {
-            }
-        };
-        if (Looper.myLooper() == mainHandler.getLooper()) {
-            task.run();
-        } else {
-            mainHandler.post(task);
+        if (Looper.myLooper() == mainHandler.getLooper()) removeProviderView(removed);
+        else if (!mainHandler.post(() -> removeProviderView(removed))) logUnavailable(displayId, "detach_looper_unavailable");
+    }
+
+    private static void removeProviderView(Entry entry) {
+        try {
+            entry.wm.removeViewImmediate(entry.view);
+        } catch (RuntimeException failure) {
+            System.err.println("OPALDESK_STATUS_INSET_REMOVE_WARN error=" + failure.getClass().getSimpleName());
         }
     }
 
     public void detachAll() {
-        for (Integer displayId : activeByDisplay.keySet()) {
-            detach(displayId);
-        }
+        for (Integer displayId : requestedByDisplay.keySet()) detach(displayId);
     }
 
-    private static boolean configureStatusBarInsetProvider(WindowManager.LayoutParams lp, int heightPx) {
-        // Android 14+ (API 34+): LayoutParams.providedInsets = new InsetsFrameProvider[]{ ... }
-        if (Build.VERSION.SDK_INT >= 34) {
-            try {
-                Class<?> providerCls = Class.forName("android.view.InsetsFrameProvider");
-                Constructor<?> ctor;
-                try {
-                    ctor = providerCls.getConstructor(IBinder.class, int.class, int.class);
-                } catch (NoSuchMethodException ignored) {
-                    ctor = providerCls.getConstructor(Object.class, int.class, int.class);
-                }
-                Object provider = ctor.newInstance(new Binder(), 0, WindowInsets.Type.statusBars());
-                // Explicit frame-relative top inset, never a full display/container frame.
-                providerCls.getMethod("setSource", int.class).invoke(provider,
-                        providerCls.getField("SOURCE_FRAME").getInt(null));
-                providerCls.getMethod("setInsetsSize", Insets.class).invoke(provider,
-                        Insets.of(0, heightPx, 0, 0));
-                Object arr = Array.newInstance(providerCls, 1);
-                Array.set(arr, 0, provider);
-                Field f = WindowManager.LayoutParams.class.getField("providedInsets");
-                f.set(lp, arr);
-                return true;
-            } catch (Throwable t) {
-                System.err.println("OPALDESK_STATUS_INSET_PROVIDER_WARN " + t);
-                return false;
-            }
-        }
-        // Android 12-13 (API 31-33): LayoutParams.providesInsetsTypes = new int[]{ ITYPE_STATUS_BAR }
+    private static void configureStatusBarInsetProvider(WindowManager.LayoutParams params, int heightPx)
+            throws ReflectiveOperationException {
+        Class<?> providerClass = Class.forName("android.view.InsetsFrameProvider");
+        Constructor<?> constructor;
         try {
-            Field f = WindowManager.LayoutParams.class.getField("providesInsetsTypes");
-            f.set(lp, new int[]{ITYPE_STATUS_BAR});
-            return true;
-        } catch (Throwable ignored) {
-            return false;
+            constructor = providerClass.getConstructor(IBinder.class, int.class, int.class);
+        } catch (NoSuchMethodException older) {
+            constructor = providerClass.getConstructor(Object.class, int.class, int.class);
         }
+        Object provider = constructor.newInstance(new Binder(), 0, WindowInsets.Type.statusBars());
+        // Explicit frame-relative top inset, never a full display/container frame.
+        providerClass.getMethod("setSource", int.class).invoke(provider,
+                providerClass.getField("SOURCE_FRAME").getInt(null));
+        providerClass.getMethod("setInsetsSize", Insets.class).invoke(provider,
+                Insets.of(0, heightPx, 0, 0));
+        Object sources = Array.newInstance(providerClass, 1);
+        Array.set(sources, 0, provider);
+        WindowManager.LayoutParams.class.getField("providedInsets").set(params, sources);
     }
 }

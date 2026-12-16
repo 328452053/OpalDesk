@@ -1,164 +1,217 @@
 package io.github.lengsukq.opaldesk.daemon.platform;
 
-import android.graphics.Rect;
-import android.os.Binder;
-import android.os.IBinder;
-import android.view.WindowInsets;
-
-import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.function.IntPredicate;
+import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 
-/**
- * Task-scoped compatibility inset for devices that reject a shell-owned
- * status-bar window. No ViewRoot, global display override or task reparenting.
- * The binder owner and explicit removal bound the source to the managed task.
- */
+/** Owns one fallback status inset per trusted managed display and confirmed live task. */
 final class TaskLocalStatusInset {
-    private final TaskApiAdapter taskApi;
-    private final Map<Integer, Entry> entries = new HashMap<>();
-    private boolean unsupported;
+    private static final long TOKEN_WAIT_NS = TimeUnit.SECONDS.toNanos(12);
+    private static final long REMOVE_RETRY_NS = TimeUnit.MILLISECONDS.toNanos(500);
+
+    interface Source {
+        void submit(Object taskToken, int width) throws ReflectiveOperationException;
+        void remove(Object taskToken) throws ReflectiveOperationException;
+    }
 
     private static final class Entry {
         final int taskId;
-        final Object token;
-        final IBinder owner = new Binder();
+        final Object taskToken;
+        final Source source;
         int width;
         boolean removalPending;
+        long lastRemovalNs;
 
-        Entry(int taskId, Object token) {
+        Entry(int taskId, Object taskToken, Source source) {
             this.taskId = taskId;
-            this.token = token;
+            this.taskToken = taskToken;
+            this.source = source;
+        }
+
+        boolean matches(int taskId, Object taskToken) {
+            return this.taskId == taskId && this.taskToken.equals(taskToken);
         }
     }
 
-    /** Revalidate task-scoped sources after a system task-stack event, even without a resize. */
+    private static final class Target {
+        final int taskId;
+        final long startedNs;
+        int width;
+
+        Target(int taskId, int width, long startedNs) {
+            this.taskId = taskId;
+            this.width = width;
+            this.startedNs = startedNs;
+        }
+    }
+
+    private final Supplier<List<?>> readTasks;
+    private final Supplier<Source> newSource;
+    private final IntPredicate canAttach;
+    private final LongSupplier nanoTime;
+    private final Map<Integer, Entry> entries = new HashMap<>();
+    private final Map<Integer, Target> pending = new HashMap<>();
+    private boolean unsupported;
+
+    TaskLocalStatusInset(TaskApiAdapter taskApi, IntPredicate canAttach) {
+        this(taskApi::getTasks, TaskWindowStatusInsetSource::new, canAttach, System::nanoTime);
+    }
+
+    TaskLocalStatusInset(Supplier<List<?>> readTasks, Supplier<Source> newSource,
+            IntPredicate canAttach, LongSupplier nanoTime) {
+        this.readTasks = readTasks;
+        this.newSource = newSource;
+        this.canAttach = canAttach;
+        this.nanoTime = nanoTime;
+    }
+
+    /** Retry pending token resolution on existing task-stack events and the normal task tick. */
     synchronized void reconcileTaskLocations() {
-        if (entries.isEmpty()) return;
-        List<?> tasks = taskApi.getTasks();
-        if (tasks == null) return;
-        for (Integer displayId : new java.util.ArrayList<>(entries.keySet())) {
+        if (entries.isEmpty() && pending.isEmpty()) return;
+        List<?> tasks = readTasks.get();
+        for (Integer displayId : new ArrayList<>(entries.keySet())) {
             Entry entry = entries.get(displayId);
-            if (entry == null) continue;
-            if (entry.removalPending) {
-                detach(displayId);
-                continue;
+            Object task = findTask(tasks, entry.taskId);
+            Object token = TaskApiAdapter.readObjField(task, "token");
+            boolean sameDisplay = readDisplayId(task) == displayId;
+            boolean tokenChanged = token != null && !entry.matches(entry.taskId, token);
+            if (sameDisplay && tokenChanged && !entry.removalPending && canInstall(displayId)) {
+                pending.putIfAbsent(displayId, new Target(entry.taskId, entry.width, nanoTime.getAsLong()));
             }
-            for (Object task : tasks) {
-                if (TaskApiAdapter.extractTaskId(task) != entry.taskId) continue;
-                int actualDisplay = TaskApiAdapter.readIntField(task, "displayId", -1);
-                Object token = TaskApiAdapter.readObjField(task, "token");
-                if (actualDisplay >= 0 && (actualDisplay != displayId
-                        || (token != null && !entry.token.equals(token)))) {
-                    System.out.println("OPALDESK_TASK_INSET_OWNER_CHANGED tid=" + entry.taskId
-                            + " from=" + displayId + " to=" + actualDisplay);
-                    detach(displayId);
-                }
-                break;
+            if (entry.removalPending || isOnOtherDisplay(task, displayId) || tokenChanged) removeSource(displayId);
+        }
+        for (Integer displayId : new ArrayList<>(pending.keySet())) {
+            Target target = pending.get(displayId);
+            if (target == null) continue; // A platform error can clear pending installations.
+            boolean expired = nanoTime.getAsLong() - target.startedNs >= TOKEN_WAIT_NS;
+            if (expired) log("EXPIRED", displayId, target.taskId, "");
+            if (expired || applyTarget(displayId, target, findTask(tasks, target.taskId))) {
+                pending.remove(displayId);
             }
         }
-    }
-
-    TaskLocalStatusInset(TaskApiAdapter taskApi) {
-        this.taskApi = taskApi;
     }
 
     synchronized void reconcile(int displayId, int taskId, int width) {
-        if (unsupported || displayId <= 0 || taskId <= 0 || width <= 0) return;
-        Entry old = entries.get(displayId);
-        if (old != null && old.removalPending) {
-            if (!detach(displayId)) return;
-            old = null;
+        if (!canInstall(displayId) || taskId <= 0 || width <= 0) return;
+        Object task = findTask(readTasks.get(), taskId);
+        // A stale launch acknowledgement for another display cannot replace the current target.
+        if (isOnOtherDisplay(task, displayId)) return;
+        Target target = pending.get(displayId);
+        boolean newTarget = target == null || target.taskId != taskId;
+        if (newTarget) target = new Target(taskId, width, nanoTime.getAsLong());
+        target.width = width;
+        if (applyTarget(displayId, target, task)) {
+            pending.remove(displayId);
+        } else {
+            pending.put(displayId, target);
+            if (newTarget) log("DEFERRED", displayId, taskId, "");
         }
-        if (old != null && old.width == width) return;
-        // Resolve the exact live task on the owned display, never a recent task
-        // or a task belonging to the physical desktop.
-        Object token = findToken(displayId, taskId);
-        if (token == null) {
-            if (old != null) detach(displayId);
-            return;
+    }
+
+    private boolean canInstall(int displayId) {
+        return !unsupported && displayId > 0 && canAttach.test(displayId);
+    }
+
+    /** Returns false only while the verified task token or old-source cleanup is pending. */
+    private boolean applyTarget(int displayId, Target target, Object task) {
+        if (!canInstall(displayId) || isOnOtherDisplay(task, displayId)) return true;
+        if (readDisplayId(task) != displayId) return false;
+        Object token = TaskApiAdapter.readObjField(task, "token");
+        if (token == null) return false;
+
+        Entry entry = entries.get(displayId);
+        if (entry != null && (entry.removalPending || !entry.matches(target.taskId, token))) {
+            if (!removeSource(displayId)) return false;
+            entry = null;
         }
-        if (old != null && (old.taskId != taskId || !old.token.equals(token))) {
-            // Never overwrite an owner whose removal failed; its task may have moved to Display 0.
-            if (!detach(displayId)) return;
-            old = null;
-        }
-        Entry entry = old != null ? old : new Entry(taskId, token);
+        // Width is only a fast path after ownership has been confirmed.
+        if (entry != null && entry.width == target.width) return true;
+        submitSource(displayId, target, token, entry);
+        return true;
+    }
+
+    private void submitSource(int displayId, Target target, Object token, Entry existing) {
+        if (!canInstall(displayId)) return;
         try {
-            Class<?> transaction = Class.forName("android.window.WindowContainerTransaction");
-            Class<?> containerToken = Class.forName("android.window.WindowContainerToken");
-            Object wct = transaction.getConstructor().newInstance();
-            Rect frame = new Rect(0, 0, width, 1);
-            try {
-                Method add = transaction.getMethod("addInsetsSource", containerToken, IBinder.class,
-                        int.class, int.class, Rect.class, Rect[].class, int.class);
-                add.invoke(wct, token, entry.owner, 0, WindowInsets.Type.statusBars(), frame, null, 0);
-            } catch (NoSuchMethodException older) {
-                Method add = transaction.getMethod("addInsetsSource", containerToken, IBinder.class,
-                        int.class, int.class, Rect.class);
-                add.invoke(wct, token, entry.owner, 0, WindowInsets.Type.statusBars(), frame);
-            }
-            apply(transaction, wct);
-            entry.width = width;
+            Entry entry = existing != null ? existing : new Entry(target.taskId, token, newSource.get());
+            entry.source.submit(token, target.width);
+            entry.width = target.width;
             entries.put(displayId, entry);
-            System.out.println("OPALDESK_TASK_INSET_SUBMITTED displayId=" + displayId
-                    + " taskId=" + taskId + " width=" + width);
+            log("SUBMITTED", displayId, target.taskId, " width=" + target.width);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
             unsupported = true;
-            System.err.println("OPALDESK_TASK_INSET_UNAVAILABLE " + failure);
+            pending.clear();
+            log("UNAVAILABLE", displayId, target.taskId, " error=" + failure.getClass().getSimpleName());
         }
     }
 
     synchronized void resize(int displayId, int width) {
+        Target target = pending.get(displayId);
+        if (target != null) {
+            target.width = width;
+            return; // A later task observation will use the newest geometry, not the old task.
+        }
         Entry entry = entries.get(displayId);
-        if (entry != null) reconcile(displayId, entry.taskId, width);
+        if (entry != null && !entry.removalPending) reconcile(displayId, entry.taskId, width);
     }
 
-    synchronized boolean detach(int displayId) {
+    synchronized void detach(int displayId) {
+        pending.remove(displayId);
+        removeSource(displayId);
+    }
+
+    private boolean removeSource(int displayId) {
         Entry entry = entries.get(displayId);
         if (entry == null) return true;
+        long now = nanoTime.getAsLong();
+        if (entry.removalPending && now - entry.lastRemovalNs < REMOVE_RETRY_NS) return false;
+        entry.lastRemovalNs = now;
         try {
-            Class<?> transaction = Class.forName("android.window.WindowContainerTransaction");
-            Class<?> containerToken = Class.forName("android.window.WindowContainerToken");
-            Object wct = transaction.getConstructor().newInstance();
-            transaction.getMethod("removeInsetsSource", containerToken, IBinder.class, int.class, int.class)
-                    .invoke(wct, entry.token, entry.owner, 0, WindowInsets.Type.statusBars());
-            apply(transaction, wct);
+            // Use the original token AND source owner even when the task has moved.
+            entry.source.remove(entry.taskToken);
             entries.remove(displayId);
-            System.out.println("OPALDESK_TASK_INSET_REMOVED displayId=" + displayId + " taskId=" + entry.taskId);
+            log("REMOVED", displayId, entry.taskId, "");
             return true;
         } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
             entry.removalPending = true;
-            System.err.println("OPALDESK_TASK_INSET_REMOVE_WARN displayId=" + displayId + " " + failure);
+            log("REMOVE_WARN", displayId, entry.taskId, " error=" + failure.getClass().getSimpleName());
             return false;
         }
     }
 
     synchronized void retryFailedDetach(int displayId) {
         Entry entry = entries.get(displayId);
-        if (entry != null && entry.removalPending) detach(displayId);
+        if (entry != null && entry.removalPending) removeSource(displayId);
     }
 
     synchronized void detachAll() {
-        for (Integer id : new java.util.ArrayList<>(entries.keySet())) detach(id);
+        pending.clear();
+        for (Integer displayId : new ArrayList<>(entries.keySet())) removeSource(displayId);
     }
 
-    private Object findToken(int displayId, int taskId) {
-        List<?> tasks = taskApi.getTasks();
+    private static Object findTask(List<?> tasks, int taskId) {
         if (tasks == null) return null;
         for (Object task : tasks) {
-            if (TaskApiAdapter.extractTaskId(task) == taskId
-                    && TaskApiAdapter.readIntField(task, "displayId", -1) == displayId) {
-                return TaskApiAdapter.readObjField(task, "token");
-            }
+            if (TaskApiAdapter.extractTaskId(task) == taskId) return task;
         }
         return null;
     }
 
-    private static void apply(Class<?> transaction, Object wct) throws ReflectiveOperationException {
-        Class<?> organizer = Class.forName("android.window.WindowOrganizer");
-        organizer.getMethod("applyTransaction", transaction)
-                .invoke(organizer.getConstructor().newInstance(), wct);
+    private static int readDisplayId(Object task) {
+        return TaskApiAdapter.readIntField(task, "displayId", -1);
+    }
+
+    private static boolean isOnOtherDisplay(Object task, int displayId) {
+        int observed = readDisplayId(task);
+        return observed >= 0 && observed != displayId;
+    }
+
+    private static void log(String result, int displayId, int taskId, String detail) {
+        System.out.println("OPALDESK_TASK_INSET_" + result + " displayId=" + displayId + " taskId=" + taskId + detail);
     }
 }

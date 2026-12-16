@@ -68,6 +68,39 @@ class SentryFeedbackTest {
     }
 
     @Test
+    fun feedbackKeepsFirstFrameAndInsetSamplesPastTheOrdinaryTail() {
+        val firstFrame = OpalLogEntry(
+            seq = 1L,
+            timestampMs = 0L,
+            timeText = "09:00:00.000",
+            level = OpalLogLevel.INFO,
+            tag = "DisplayDiag",
+            message = "surface=first_frame wid=9 requestedCropPx=0 appliedCropPx=0",
+        )
+        val daemonLines = buildList {
+            add("09:00:00.000 I/Daemon: OPALDESK_STATUS_INSET_FALLBACK displayId=4 reason=provider_api_missing")
+            add("09:00:00.001 I/Daemon: OPALDESK_VD_INSET_DIAG displayId=5 source=provider_view status=1")
+            add("09:00:00.002 I/Daemon: OPALDESK_DISPLAY_DIAG stage=launch_route route=reparent_attempt display=4")
+            add("09:00:00.003 I/Daemon: OPALDESK_DISPLAY_DIAG stage=user_reload display=4 forceStopRequested=true")
+            for (i in 1..350) add("09:01:00.000 I/Daemon: noise-$i")
+        }
+        val report = DiagnosticSanitizer.buildSanitizedReportText(
+            appVersion = "1.0.43-r3", deviceSummary = "fixture", reporterName = "",
+            problemDescription = "", status = DaemonStatus(), scene = CompositorScene(),
+            remote = RemoteStreamStatus(), helperEntries = emptyList(),
+            daemonLogText = daemonLines.joinToString("\n"), generatedAtText = "now",
+            displayDiagnosticEntries = listOf(firstFrame),
+        )
+        val diagnostics = report.substringAfter("=== 显示配置专项诊断 (TaskInfo 非应用进程 Resources) ===")
+        assertTrue(diagnostics.contains("surface=first_frame wid=9"))
+        assertTrue(diagnostics.contains("reason=provider_api_missing"))
+        assertTrue(diagnostics.contains("source=provider_view status=1"))
+        assertTrue(diagnostics.contains("stage=launch_route route=reparent_attempt"))
+        assertTrue(diagnostics.contains("stage=user_reload display=4 forceStopRequested=true"))
+        assertFalse(diagnostics.contains("noise-350"))
+    }
+
+    @Test
     fun rateLimiterEnforcesFivePerDayAndResetsNextNaturalDay() {
         var currentDay = "2026-11-24"
         val storage = InMemoryQuotaStorage("anon-device-001")

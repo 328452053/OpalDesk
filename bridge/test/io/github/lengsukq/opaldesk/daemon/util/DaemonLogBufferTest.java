@@ -43,6 +43,20 @@ public class DaemonLogBufferTest {
     }
 
     @Test
+    public void statusInsetPathAndProviderSampleSurviveOrdinaryTailOverflow() {
+        DaemonLogBuffer.recordLine(false, "OPALDESK_STATUS_INSET_FALLBACK displayId=4 reason=provider_api_missing");
+        DaemonLogBuffer.recordLine(false, "OPALDESK_TASK_INSET_SUBMITTED displayId=4 taskId=7 width=526");
+        DaemonLogBuffer.recordLine(false, "OPALDESK_VD_INSET_DIAG displayId=8 source=provider_view status=1");
+        for (int i = 0; i < DaemonLogBuffer.DEFAULT_MAX_LINES + 1; i++) {
+            DaemonLogBuffer.recordLine(false, "noise-" + i);
+        }
+        String tail = DaemonLogBuffer.snapshotTail(200);
+        assertTrue(tail.contains("reason=provider_api_missing"));
+        assertTrue(tail.contains("taskId=7 width=526"));
+        assertTrue(tail.contains("source=provider_view status=1"));
+    }
+
+    @Test
     public void displayDiagnosticsDoNotDuplicateWhenStillInNormalTail() {
         DaemonLogBuffer.recordLine(false, "OPALDESK_DISPLAY_DIAG sample=unique");
         DaemonLogBuffer.recordLine(false, "normal-tail");

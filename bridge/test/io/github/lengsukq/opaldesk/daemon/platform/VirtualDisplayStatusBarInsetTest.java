@@ -22,6 +22,17 @@ public class VirtualDisplayStatusBarInsetTest {
     }
 
     @Test
+    public void missingProviderApiDoesNotTreatPermissionAndInvocationFailureAsFallbackSignals() {
+        assertTrue(DisplayGeometryUtil.isMissingStatusBarProviderApi(new ClassNotFoundException()));
+        assertTrue(DisplayGeometryUtil.isMissingStatusBarProviderApi(new NoSuchFieldException()));
+        assertTrue(DisplayGeometryUtil.isMissingStatusBarProviderApi(new NoSuchMethodException()));
+        assertFalse(DisplayGeometryUtil.isMissingStatusBarProviderApi(new SecurityException("Permission denied")));
+        assertFalse(DisplayGeometryUtil.isMissingStatusBarProviderApi(new IllegalAccessException()));
+        assertFalse(DisplayGeometryUtil.isMissingStatusBarProviderApi(
+                new java.lang.reflect.InvocationTargetException(new NoSuchMethodException())));
+    }
+
+    @Test
     public void disablesInsetAttachmentForUnknownPidAndAndroid14ShellSecurityException() {
         assertTrue(DisplayGeometryUtil.shouldDisableStatusBarInsetOnError(
                 new IllegalStateException("Unknown pid=2840 uid=2000")));

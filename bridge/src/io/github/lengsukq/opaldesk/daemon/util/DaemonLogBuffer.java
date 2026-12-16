@@ -109,6 +109,8 @@ public final class DaemonLogBuffer {
         return line.startsWith("OPALDESK_DISPLAY_DIAG ")
                 || line.startsWith("OPALDESK_HOST_TASK_CONFIG")
                 || line.startsWith("OPALDESK_TASK_INSET_")
+                || line.startsWith("OPALDESK_STATUS_INSET_")
+                || line.startsWith("OPALDESK_VD_INSET_DIAG ")
                 || line.startsWith("OPALDESK_TASK_DISPLAY_EVENTS")
                 || line.startsWith("OPALDESK_DENSITY ");
     }

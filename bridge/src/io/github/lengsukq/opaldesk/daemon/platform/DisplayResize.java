@@ -92,7 +92,7 @@ final class DisplayResize {
             boolean verified = displayMatchesSpec(disp, width, height, dpi);
             if (verified && self.trustedByDisplayId.containsKey(displayId)) {
                 self.services.verifyVirtualDisplayDecorPolicy(displayId);
-                self.ownedDisplayWidths.put(displayId, width);
+                self.ownedDisplayWidths.computeIfPresent(displayId, (id, previous) -> width);
                 self.taskLocalStatusInset.resize(displayId, width);
             }
             System.out.println("OPALDESK_DISPLAY_DIAG stage=resize display=" + displayId
@@ -107,7 +107,7 @@ final class DisplayResize {
         }
     }
 
-    private static String describeDisplay(Display display) {
+    static String describeDisplay(Display display) {
         if (display == null) return "unavailable";
         try {
             android.util.DisplayMetrics metrics = new android.util.DisplayMetrics();

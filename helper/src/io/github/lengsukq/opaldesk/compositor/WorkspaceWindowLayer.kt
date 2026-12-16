@@ -233,6 +233,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
             CompositionLocalProvider(LocalWindowVisualGeometry provides visualGeometry) {
                 CompositorWindowFrameNode(
                     window = if (win.title == displayTitle) win else win.copy(title = displayTitle),
+                    workspaceMode = ui.workMode,
                     canvasW = canvasW,
                     canvasH = canvasH,
                     dockInsetDp = effectiveDockInsetDp,

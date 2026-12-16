@@ -252,6 +252,15 @@ final class WindowSurfaceLifecycle {
             ws.contentHeight = ch;
             ws.contentDpi = dpi;
             if (ws.displayId != lease.displayId) {
+                String densitySource = ws.renderResolutionPinned ? "pinned_spec"
+                        : reqDpi > 0 ? "caller" : useCommittedGeometry ? "committed_window"
+                        : customDpi > 0 ? "absolute_dpi" : "workspace_scaled";
+                System.out.println("OPALDESK_DISPLAY_DIAG stage=attach_spec wid=" + ws.windowId
+                        + " display=" + lease.displayId + " content=" + cw + "x" + ch + "@" + dpi
+                        + " densitySource=" + densitySource + " configuredAbsoluteDpi=" + customDpi
+                        + " appBaseDpi=" + self.config.getCanvasAppBaseDpi()
+                        + " scalePct=" + self.config.resolveEffectiveWindowScalePct(ws.pkg)
+                        + " supersampleMode=" + self.config.getWindowSupersampleMode());
                 ws.taskConfirmedDisplayId = -1;
                 ws.orientationActivityKey = "";
                 ws.orientationRequest = Integer.MIN_VALUE;
@@ -322,6 +331,11 @@ final class WindowSurfaceLifecycle {
             launchedTid = self.runtimeBridge.launchOrMoveFullscreenApp(pkgToLaunch, clsToLaunch, userIdToLaunch, assignedDisplayId, prevTaskId);
         }
         if (launchedTid > 0) {
+            if (reattachingHelper || existingTopTid == launchedTid) {
+                System.out.println("OPALDESK_DISPLAY_DIAG stage=surface_reuse wid=" + windowId
+                        + " display=" + assignedDisplayId + " currentTid=" + launchedTid + " previousTid=" + prevTaskId
+                        + " helperReattach=" + reattachingHelper + " liveTaskObserved=" + (existingTopTid == launchedTid));
+            }
             synchronized (self.lock) {
                 WindowSession ws = self.sessionsById.get(windowId);
                 if (ws != null && ws.displayId == assignedDisplayId && ws.surfaceGeneration == attachmentGeneration

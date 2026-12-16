@@ -81,8 +81,9 @@ import kotlin.math.roundToInt
  * 8-way live resize handles, and hardware `TextureView` move & resize in strict GPU lockstep.
  */
 @Composable
-fun CompositorWindowFrameNode(
+internal fun CompositorWindowFrameNode(
     window: CompositorWindow,
+    workspaceMode: WorkspaceMode,
     canvasW: Int,
     canvasH: Int,
     dockInsetDp: Float = CompositorGeometry.DOCK_INSET_DP,
@@ -642,6 +643,7 @@ fun CompositorWindowFrameNode(
                     window.copy(renderResolutionPinned = true) else window
                 WindowSurfaceHost(
                     window = surfaceWindow,
+                    workspaceMode = workspaceMode,
                     headerHeightPx = headerHeightPx,
                     onTouchFocusRequested = {
                         BridgeClient.sendWindowActionAsync(window.windowId, BridgeProtocol.WinAction.FOCUS)

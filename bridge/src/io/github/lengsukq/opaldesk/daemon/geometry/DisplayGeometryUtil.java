@@ -536,6 +536,12 @@ public final class DisplayGeometryUtil {
                     && msg.contains("(pid=") && msg.endsWith("when getting content provider settings"))));
     }
 
+    /** A structural reflection failure is known before WM registration; a denial is not. */
+    public static boolean isMissingStatusBarProviderApi(Throwable failure) {
+        return failure instanceof ClassNotFoundException || failure instanceof NoSuchFieldException
+                || failure instanceof NoSuchMethodException;
+    }
+
     public static int clampBitrateKbps(int bitrateKbps, int minKbps, int maxKbps) {
         int lo = Math.max(500, minKbps);
         int hi = Math.max(lo, maxKbps);

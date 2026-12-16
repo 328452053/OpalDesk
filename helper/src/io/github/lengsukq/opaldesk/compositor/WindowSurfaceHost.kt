@@ -44,6 +44,8 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 
+private const val WINDOW_SURFACE_DIAGNOSTIC_SETTLE_MS = 300L
+
 internal val LocalDesktopRenderGrant = staticCompositionLocalOf<DesktopRenderGrant?> { null }
 
 @androidx.compose.runtime.Composable
@@ -80,8 +82,9 @@ internal fun windowSurfaceTopCropPx(
  */
 @SuppressLint("ClickableViewAccessibility")
 @Composable
-fun WindowSurfaceHost(
+internal fun WindowSurfaceHost(
     window: CompositorWindow,
+    workspaceMode: WorkspaceMode,
     headerHeightPx: Int,
     onTouchFocusRequested: () -> Unit,
     occludedByFullscreen: Boolean = false,
@@ -96,8 +99,9 @@ fun WindowSurfaceHost(
     val renderGrant = LocalDesktopRenderGrant.current
     val visualGeometry = LocalWindowVisualGeometry.current
     val profileState by ProfileConfigStore.stateFlow.collectAsState()
+    val savedCropDp = profileState.workingConfig.appTopCropDps[window.pkg]
     val cropTopDisplayPx = windowSurfaceTopCropPx(
-        multitaskCard, topCropPreviewDp, profileState.workingConfig.appTopCropDps[window.pkg],
+        multitaskCard, topCropPreviewDp, savedCropDp,
         window.contentDpi, window.contentHeight,
     )
 
@@ -120,6 +124,14 @@ fun WindowSurfaceHost(
         }
     }
     var surfaceContainer by remember(window.windowId) { mutableStateOf<WindowSurfaceContainerView?>(null) }
+    val diagnostics = remember(window.windowId) { WindowSurfaceDiagnostics() }
+    val diagnosticSetup = WindowSurfaceDiagnosticSetup(workspaceMode, savedCropDp, topCropPreviewDp, cropTopDisplayPx)
+    val currentDiagnosticSetup by rememberUpdatedState(diagnosticSetup)
+    LaunchedEffect(diagnosticSetup, surfaceEpoch) {
+        delay(WINDOW_SURFACE_DIAGNOSTIC_SETTLE_MS)
+        val view = surfaceContainer?.textureView ?: return@LaunchedEffect
+        if (hasRenderedLiveFrame) diagnostics.settledSetup(currentWin, view, diagnosticSetup)
+    }
     var resizeBridgeGen by remember(window.windowId) { mutableLongStateOf(0L) }
     var resizeBridgeSettleMs by remember(window.windowId) { mutableLongStateOf(ResizeBridgePolicy.SHRINK_MIN_SETTLE_MS) }
     var lastHandledCommitToken by remember(window.windowId) { mutableLongStateOf(resizeCommitToken) }
@@ -359,6 +371,7 @@ fun WindowSurfaceHost(
                                     val ch = currentWin.contentHeight.coerceAtLeast(200)
                                     tv.forceSyncBufferSize(cw, ch)
                                     hasRenderedLiveFrame = true
+                                    diagnostics.firstFrame(currentWin, tv, currentDiagnosticSetup)
                                     OpalLogStore.i("Surface", "First live frame rendered wid=${currentWin.windowId} pkg=${currentWin.pkg}")
                                 }
                             }

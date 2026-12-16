@@ -130,6 +130,8 @@ internal class FixedBufferTextureView(context: android.content.Context) : Textur
     internal var lastAppliedCropContentH: Int = 0
     internal var lastAppliedCropViewH: Int = 0
 
+    fun requestedBufferSize(): String = "${targetBufferWidth}x${targetBufferHeight}"
+
     fun syncBufferSize(w: Int, h: Int) {
         if (w <= 0 || h <= 0) return
         val changed = (targetBufferWidth != w || targetBufferHeight != h)
