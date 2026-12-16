@@ -33,12 +33,12 @@ internal class StageGhostTransition(val owner: DesktopRenderGrant, val windows: 
     }
 
     fun handoff(ghost: StageWindowGhost, windowsById: Map<Int, CompositorWindow>, now: Long): StageGhostHandoff {
+        val window = windowsById[ghost.key.id]?.takeIf { it.appKey == ghost.key.appKey }
+            ?: return StageGhostHandoff.LOST_WINDOW
         if (now - (committedAt ?: requestedAt) >= DesktopMotion.SURFACE_HANDOFF_TIMEOUT_MS) {
             return StageGhostHandoff.STATIC_FALLBACK
         }
         if (!committed) return StageGhostHandoff.WAIT
-        val window = windowsById[ghost.key.id]?.takeIf { it.appKey == ghost.key.appKey }
-            ?: return StageGhostHandoff.LOST_WINDOW
         val watch = frameWatch ?: return StageGhostHandoff.WAIT
         return if (StageSwitchMotionPolicy.atTarget(window, ghost.frame) &&
             LiveWindowPreviewRegistry.hasStageFrame(watch, window, owner.generation))

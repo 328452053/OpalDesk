@@ -90,6 +90,7 @@ internal class StageSessionState {
             frameRequest == null && snapRequest == null && tilingRequest == null && splitSelection == null
 
     fun clearTransientRequests() {
+        clearGhosts()
         addAppPicker = false
         newGroupPicker = false
         pickerSplitAssist = null

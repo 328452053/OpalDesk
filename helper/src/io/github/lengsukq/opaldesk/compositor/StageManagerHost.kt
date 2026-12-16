@@ -191,6 +191,7 @@ internal fun StageManagerHost(
         val managed = ui.stage.managedWindows.toSet()
         val priorFocus = latest.focusedWindow?.windowId
         val savedFocus = focusId ?: ui.stage.savedLayouts[target]?.focusId
+        val visualSlotRevision = ui.stage.slotRevision
         scope.launch {
             var motion: StageGhostTransition? = null
             try {
@@ -199,7 +200,7 @@ internal fun StageManagerHost(
             if (animate && renderGrant != null) motion = StageGhostTransition.prepare(
                 renderGrant, latest, change, next, target, targetFrames, anchors,
             )
-            ui.stage.presentGhosts(motion)
+            if (ui.stage.slotRevision == visualSlotRevision && ui.stage.groups === current) ui.stage.presentGhosts(motion)
             val outcome = withContext(Dispatchers.IO) {
                 val stageApplied = mutableSetOf<Int>()
                 val minimized = mutableSetOf<Int>()
