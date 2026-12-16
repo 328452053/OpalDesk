@@ -1,28 +1,4 @@
 import AppKit
-import Observation
-
-/// Triggers native menu validation when the key window changes, including AppKit
-/// standalones that are not SwiftUI scenes. It never claims first responder.
-@MainActor
-@Observable
-final class CastMenuFocus {
-    private(set) var revision: UInt64 = 0
-    @ObservationIgnored
-    nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
-
-    init() {
-        let center = NotificationCenter.default
-        observers = [
-            NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification, NSWindow.willCloseNotification
-        ].map { name in
-            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor [weak self] in self?.revision &+= 1 }
-            }
-        }
-    }
-
-    deinit { observers.forEach(NotificationCenter.default.removeObserver) }
-}
 
 enum CastMenuWindowScope: Equatable {
     case desktop

@@ -70,6 +70,28 @@ struct NativeCastCommandsTests {
         #expect(!state.isPanelOpen && !state.waiting)
     }
 
+    @Test func appKitMenuRoutesClicksAndRetainsStandardKeyEquivalents() throws {
+        _ = NSApplication.shared
+        var clicks = 0
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        let enabled = NativeCastMenuAction.make("Back", icon: "chevron.backward", enabled: true, checked: false,
+                                                shortcut: "[", modifiers: [.command]) { clicks += 1 }
+        let disabled = NativeCastMenuAction.make("No cast", icon: nil, enabled: false, checked: false,
+                                                 shortcut: "+", modifiers: [.command]) { clicks += 100 }
+        menu.items = [enabled, disabled]
+        menu.performActionForItem(at: 0)
+        #expect(clicks == 1)
+        let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+                                                timestamp: 0, windowNumber: 0, context: nil,
+                                                characters: "[", charactersIgnoringModifiers: "[",
+                                                isARepeat: false, keyCode: 33))
+        #expect(menu.performKeyEquivalent(with: event))
+        #expect(clicks == 2)
+        menu.performActionForItem(at: 1)
+        #expect(clicks == 2)
+    }
+
     @Test func nativeMenuUsesBothLanguagesAndFullscreenExitLabelsAreDistinct() {
         for language: AppLanguage in [.en, .zhHans] {
             #expect(OpalL10n.text("cast.edge.menu_open_quick", language: language) != "cast.edge.menu_open_quick")

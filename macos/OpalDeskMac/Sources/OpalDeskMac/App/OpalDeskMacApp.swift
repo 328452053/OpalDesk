@@ -12,6 +12,7 @@ enum WindowID {
 @MainActor
 final class OpalDeskAppDelegate: NSObject, NSApplicationDelegate {
     var onTerminate: (@MainActor () -> Void)?
+    var castMenu: NativeCastMenuController?
 
     var onOpenURLs: (@MainActor ([URL]) -> Void)? {
         didSet {
@@ -29,6 +30,7 @@ final class OpalDeskAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         registerServicesProviderIfAvailable()
+        castMenu?.install()
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -67,7 +69,6 @@ final class OpalDeskAppDelegate: NSObject, NSApplicationDelegate {
 struct OpalDeskMacApp: App {
     @NSApplicationDelegateAdaptor(OpalDeskAppDelegate.self) private var appDelegate
     @State private var model = AppModel()
-    @State private var castMenuFocus = CastMenuFocus()
 
     var body: some Scene {
         let resolvedLocale = model.preferences.resolvedLocale
@@ -76,8 +77,8 @@ struct OpalDeskMacApp: App {
                 .environment(\.locale, resolvedLocale)
         }
         .defaultSize(width: 1180, height: 740)
-        .commands {
-            NativeCastCommands(model: model, focus: castMenuFocus)
+        .onChange(of: model.preferences.appLanguage) { _, _ in
+            appDelegate.castMenu?.install()
         }
 
         Window(OpalL10n.text("hub.dashboard.title"), id: WindowID.deviceDashboard) {
@@ -176,6 +177,14 @@ private func wireSharedAppIntegration(
         model.handleIncomingURLs(urls)
     }
     appDelegate.servicesProvider = model.finderServicesProvider
+    if appDelegate.castMenu == nil {
+        appDelegate.castMenu = NativeCastMenuController(model: model) { id, device in
+            if let device { openWindow(id: id, value: device) }
+            else { openWindow(id: id) }
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+    appDelegate.castMenu?.install()
 }
 
 /// Shared APK installer sheet modifier so `MainWindowRootView` and `FileBrowserWindowHostView` stay DRY.
