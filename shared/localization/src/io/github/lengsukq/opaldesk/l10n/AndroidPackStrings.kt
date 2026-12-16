@@ -23,7 +23,8 @@ internal object AndroidPackStrings {
     fun permittedResource(name: String): Boolean = !protectedNames.containsMatchIn(name)
 
     fun permittedSemantic(key: String): Boolean =
-        permittedResource(key) && !key.contains(".secure.") && !key.startsWith("trust.")
+        key == "extensions.installed" ||
+            (permittedResource(key) && !key.contains(".secure.") && !key.startsWith("trust."))
 
     data class Arguments(val template: String, val values: Map<String, Any>)
 

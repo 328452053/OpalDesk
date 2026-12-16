@@ -77,5 +77,7 @@ class LanguagePriorityTest {
         assertNull(AndroidPackStrings.arguments("Battery %d", arrayOf("wrong type")))
         assertFalse(AndroidPackStrings.permittedResource("confirm_install_plugin"))
         assertTrue(AndroidPackStrings.permittedResource("widget_store_title"))
+        assertTrue(AndroidPackStrings.permittedSemantic("extensions.installed"))
+        assertFalse(AndroidPackStrings.permittedSemantic("extensions.confirm_install"))
     }
 }

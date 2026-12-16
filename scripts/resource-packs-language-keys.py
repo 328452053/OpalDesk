@@ -251,7 +251,7 @@ def export_schema(dictionary):
     blocked = protected_names()
     ordinary = {}
     for key, text in dictionary.items():
-        if blocked.search(key.split(".res.", 1)[1] if ".res." in key else key):
+        if not key.endswith(".extensions.installed") and blocked.search(key.split(".res.", 1)[1] if ".res." in key else key):
             continue
         template, arguments = format_schema(text) if ".res." in key else (
             text, dict.fromkeys(ARGUMENT.findall(text), "text-or-number"))
