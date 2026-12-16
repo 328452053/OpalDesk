@@ -130,6 +130,8 @@ public struct OpalUdpFrameAssembler: Sendable {
     private static let maxInFlightBuckets: Int = 64
     private static let maxCompletedHistory: Int = 256
 
+    private(set) var authenticatedSequence: UInt32 = 0
+
     private struct BucketKey: Hashable, Sendable {
         let mediaType: UInt8
         let frameSeq: UInt32
@@ -197,8 +199,9 @@ public struct OpalUdpFrameAssembler: Sendable {
 
         // Fast path: unfragmented single-shard frame.
         if dataCount == 1 && parityCount == 0 {
+            let frame = try decodeFramedPayload(framed: shardPayload, header: header)
             markCompleted(bucketKey)
-            return try decodeFramedPayload(framed: shardPayload, header: header)
+            return frame
         }
 
         var bucket = buckets[bucketKey] ?? FrameBucket(
@@ -207,6 +210,7 @@ public struct OpalUdpFrameAssembler: Sendable {
             frameFlags: header.flags & ~OpalUdpProtocol.flagParity,
             shards: [Data?](repeating: nil, count: totalCount)
         )
+        guard bucket.dataShards == dataCount, bucket.parityShards == parityCount else { return nil }
         if buckets[bucketKey] == nil {
             bucketOrder.append(bucketKey)
             evictOldBucketsIfNeeded()
@@ -226,7 +230,6 @@ public struct OpalUdpFrameAssembler: Sendable {
         }
 
         buckets.removeValue(forKey: bucketKey)
-        markCompleted(bucketKey)
 
         let normalized: [Data?] = bucket.shards.map { shard in
             guard let shard else { return nil }
@@ -244,7 +247,9 @@ public struct OpalUdpFrameAssembler: Sendable {
         }
         var resolvedHeader = header
         resolvedHeader.flags = bucket.frameFlags
-        return try decodeFramedPayload(framed: assembled, header: resolvedHeader)
+        let frame = try decodeFramedPayload(framed: assembled, header: resolvedHeader)
+        markCompleted(bucketKey)
+        return frame
     }
 
     private mutating func cachedCodec(dataShards: Int, parityShards: Int) throws -> ReedSolomonFec {
@@ -295,6 +300,7 @@ public struct OpalUdpFrameAssembler: Sendable {
     }
 
     private mutating func markCompleted(_ key: BucketKey) {
+        authenticatedSequence = key.frameSeq
         completedKeys.insert(key)
         completedOrder.append(key)
         while completedOrder.count > Self.maxCompletedHistory {
@@ -322,22 +328,30 @@ public final class OpalCastUdpMediaReceiver: @unchecked Sendable {
     private let port: UInt16
     private let sessionId: UInt32
     private let queue = DispatchQueue(label: "io.github.lengsukq.opaldesk.mac.udp-media", qos: .userInteractive)
-    private let onFrame: @Sendable (OpalCastFrame) -> Void
+    private let onSequencedFrame: @Sendable (OpalCastFrame, UInt32) -> Void
     private let state = OSAllocatedUnfairLock(initialState: MutableState())
 
     // Strictly confined to `queue` (never touched under `state` unfair lock).
     private var assembler: OpalUdpFrameAssembler
     private var consecutiveReceiveErrors: Int = 0
 
-    public init(
+    public convenience init(
         host: String, port: UInt16, sessionId: UInt32, keyData: Data,
         onFrame: @escaping @Sendable (OpalCastFrame) -> Void
+    ) throws {
+        try self.init(host: host, port: port, sessionId: sessionId, keyData: keyData,
+                      onSequencedFrame: { frame, _ in onFrame(frame) })
+    }
+
+    init(
+        host: String, port: UInt16, sessionId: UInt32, keyData: Data,
+        onSequencedFrame: @escaping @Sendable (OpalCastFrame, UInt32) -> Void
     ) throws {
         self.assembler = try OpalUdpFrameAssembler(sessionId: sessionId, keyData: keyData)
         self.host = host
         self.port = port
         self.sessionId = sessionId
-        self.onFrame = onFrame
+        self.onSequencedFrame = onSequencedFrame
     }
 
     deinit { stop() }
@@ -410,7 +424,7 @@ public final class OpalCastUdpMediaReceiver: @unchecked Sendable {
             if let data = content, !data.isEmpty {
                 // Runs exclusively on serial `queue` — zero lock held during RS FEC & AES-GCM crypto.
                 if let frame = try? self.assembler.ingest(datagram: data) {
-                    self.onFrame(frame)
+                    self.onSequencedFrame(frame, self.assembler.authenticatedSequence)
                 }
             }
 

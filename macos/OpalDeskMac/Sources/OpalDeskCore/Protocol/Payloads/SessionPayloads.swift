@@ -147,6 +147,7 @@ public struct AuthResultPayload: Decodable, Sendable, Equatable {
     public var udpSessionId: UInt32?
     public var udpKeyBase64: String?
     public var udpFecPct: Int?
+    public var udpFrameAck: Bool?
 
     public init(
         ok: Bool,
@@ -158,7 +159,8 @@ public struct AuthResultPayload: Decodable, Sendable, Equatable {
         udpMediaPort: Int? = nil,
         udpSessionId: UInt32? = nil,
         udpKeyBase64: String? = nil,
-        udpFecPct: Int? = nil
+        udpFecPct: Int? = nil,
+        udpFrameAck: Bool? = nil
     ) {
         self.ok = ok
         self.authToken = authToken
@@ -170,11 +172,12 @@ public struct AuthResultPayload: Decodable, Sendable, Equatable {
         self.udpSessionId = udpSessionId
         self.udpKeyBase64 = udpKeyBase64
         self.udpFecPct = udpFecPct
+        self.udpFrameAck = udpFrameAck
     }
 
     private enum CodingKeys: String, CodingKey {
         case ok, authToken, permanent, message, deviceName, certFingerprint
-        case udpMediaPort, udpSessionId, udpKeyBase64, udpFecPct
+        case udpMediaPort, udpSessionId, udpKeyBase64, udpFecPct, udpFrameAck
     }
 
     public init(from decoder: Decoder) throws {
@@ -191,6 +194,7 @@ public struct AuthResultPayload: Decodable, Sendable, Equatable {
         }
         udpKeyBase64 = try c.decodeIfPresent(String.self, forKey: .udpKeyBase64)
         udpFecPct = try c.decodeIfPresent(Int.self, forKey: .udpFecPct)
+        udpFrameAck = try? c.decode(Bool.self, forKey: .udpFrameAck)
     }
 
     public static func decode(from data: Data) throws -> AuthResultPayload {
@@ -305,6 +309,7 @@ public struct HelloPayload: Encodable, Sendable, Equatable {
     public var appUserId: Int?
     public var udpMediaPort: Int?
     public var udpFecPct: Int?
+    public var udpFrameAck: Bool?
 
     public init(
         protocolVersion: Int = OpalCastProtocol.version,
@@ -328,7 +333,8 @@ public struct HelloPayload: Encodable, Sendable, Equatable {
         companionEvents: Bool = false,
         appUserId: Int? = nil,
         udpMediaPort: Int? = nil,
-        udpFecPct: Int? = nil
+        udpFecPct: Int? = nil,
+        udpFrameAck: Bool? = nil
     ) {
         self.protocolVersion = protocolVersion
         self.clientName = clientName
@@ -353,6 +359,7 @@ public struct HelloPayload: Encodable, Sendable, Equatable {
         self.appUserId = (appUserId ?? 0) > 0 ? appUserId : nil
         self.udpMediaPort = udpMediaPort
         self.udpFecPct = udpFecPct
+        self.udpFrameAck = udpFrameAck
     }
 
     public func encode() throws -> Data {

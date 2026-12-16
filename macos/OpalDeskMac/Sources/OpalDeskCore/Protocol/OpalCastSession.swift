@@ -34,6 +34,7 @@ public final class OpalCastSession: @unchecked Sendable {
         var heartbeatTask: Task<Void, Never>?
         var reconnectTask: Task<Void, Never>?
         var udpReceiver: OpalCastUdpMediaReceiver?
+        var offeredUdp = false
     }
 
     private let handshakeDeadline: DispatchTimeInterval?
@@ -44,6 +45,7 @@ public final class OpalCastSession: @unchecked Sendable {
     // Strictly confined to serial `networkQueue` (never accessed under `state` unfair lock).
     private var decoder = OpalCastStreamDecoder(skipUnknownFrameTypes: true)
     private var activeDecoderGeneration: UInt64 = 0
+    private var udpGate: OpalUdpVideoGate?
 
     public convenience init(trustStore: TrustStore? = nil) {
         self.init(trustStore: trustStore, handshakeDeadline: nil)
@@ -144,6 +146,7 @@ public final class OpalCastSession: @unchecked Sendable {
             case notConnected
         }
 
+        let offeredUdp = OpalUdpDesktopOffer.accepts(frame)
         let decision: EnqueueDecision = state.withLock { s in
             guard s.sessionState == .connected, let conn = s.connection else {
                 return .notConnected
@@ -155,6 +158,7 @@ public final class OpalCastSession: @unchecked Sendable {
             if !allowDropOnCongestion && projected > Self.maxHardInFlightBytes {
                 return .bufferOverflow(currentBytes: s.inFlightBytes)
             }
+            if frame.type == .hello { s.offeredUdp = offeredUdp }
             s.inFlightBytes = projected
             return .send(conn)
         }
@@ -325,6 +329,7 @@ public final class OpalCastSession: @unchecked Sendable {
         switch newState {
         case .ready:
             decoder.reset()
+            udpGate = nil
             activeDecoderGeneration = generation
             state.withLock {
                 if handshakeDeadline == nil { $0.reconnectAttempt = 0 }
@@ -397,6 +402,7 @@ public final class OpalCastSession: @unchecked Sendable {
         // Runs exclusively on serial `networkQueue` — zero lock held during stream decoding/allocation.
         if activeDecoderGeneration != generation {
             decoder.reset()
+            udpGate = nil
             activeDecoderGeneration = generation
         }
         decoder.append(data)
@@ -418,6 +424,9 @@ public final class OpalCastSession: @unchecked Sendable {
                         $0.lastInboundActivityNs = DispatchTime.now().uptimeNanoseconds
                     }
                     configureUdpMediaIfNegotiated(from: frame.payload, generation: generation)
+                }
+                if udpGate?.consumeReliable(frame, send: { self.sendDeviceFrame($0, generation: generation) }) == true {
+                    continue
                 }
                 if frame.type == .pong {
                     handlePongFrame(frame)
@@ -443,20 +452,11 @@ public final class OpalCastSession: @unchecked Sendable {
     }
 
     private func configureUdpMediaIfNegotiated(from authPayload: Data, generation: UInt64) {
-        guard let auth = try? AuthResultPayload.decode(from: authPayload),
-              auth.ok,
-              let rawPort = auth.udpMediaPort,
-              rawPort > 0, rawPort <= Int(UInt16.max),
-              let sessionId = auth.udpSessionId,
-              let keyB64 = auth.udpKeyBase64,
-              let keyData = Data(base64Encoded: keyB64),
-              keyData.count == OpalUdpProtocol.aes128KeySize
-        else {
-            return
-        }
+        guard let agreement = OpalUdpAgreement(authPayload) else { return }
+        let sessionId = agreement.sessionId
         let resolvedHost: String? = state.withLock { s in
-            guard s.connectionGeneration == generation,
-                  !s.isExplicitDisconnect,
+            guard s.connectionGeneration == generation, s.offeredUdp, s.inboundAuthenticated,
+                  !s.isExplicitDisconnect, s.udpReceiver == nil,
                   let endpoint = s.endpoint,
                   endpoint.security != .wiredLocalhostPlaintext
             else {
@@ -472,24 +472,21 @@ public final class OpalCastSession: @unchecked Sendable {
         do {
             let receiver = try OpalCastUdpMediaReceiver(
                 host: remoteHost,
-                port: UInt16(rawPort),
+                port: agreement.port,
                 sessionId: sessionId,
-                keyData: keyData,
-                onFrame: { [weak self] frame in
-                    guard let self else { return }
-                    // Funnel recovered UDP media frames onto `networkQueue` so they stay serialized
-                    // with TCP `VIDEO_CONFIG` / `AUDIO_CONFIG` frames and respect connection generation.
-                    self.networkQueue.async { [weak self] in
-                        guard let self else { return }
-                        let isCurrent: Bool = self.state.withLock { s in
-                            guard s.connectionGeneration == generation, !s.isExplicitDisconnect else {
-                                return false
+                keyData: agreement.key,
+                onSequencedFrame: { [weak self] frame, seq in
+                    self?.networkQueue.async { [weak self] in
+                        guard let self, self.connectedGeneration == generation,
+                              self.udpGate?.sessionId == sessionId else { return }
+                        self.udpGate?.authenticated(frame, sequence: seq, deliver: { accepted in
+                            let handler: (@Sendable (OpalCastSessionEvent) -> Void)? = self.state.withLock { s in
+                                guard s.connectionGeneration == generation else { return nil }
+                                s.lastInboundActivityNs = DispatchTime.now().uptimeNanoseconds
+                                return s.eventHandler
                             }
-                            s.lastInboundActivityNs = DispatchTime.now().uptimeNanoseconds
-                            return true
-                        }
-                        guard isCurrent else { return }
-                        self.emit(.frame(frame))
+                            handler?(.frame(accepted))
+                        }, send: { self.sendDeviceFrame($0, generation: generation) })
                     }
                 }
             )
@@ -503,6 +500,7 @@ public final class OpalCastSession: @unchecked Sendable {
             }
             installed.previous?.stop()
             if installed.accepted {
+                udpGate = OpalUdpVideoGate(sessionId: sessionId)
                 receiver.start()
             } else {
                 receiver.stop()
@@ -722,6 +720,7 @@ public final class OpalCastSession: @unchecked Sendable {
             s.connection = nil
             s.heartbeatTask = nil
             s.udpReceiver = nil
+            s.offeredUdp = false
             s.inFlightBytes = 0
             s.pendingPings.removeAll()
             s.hasReceivedAuthResult = false

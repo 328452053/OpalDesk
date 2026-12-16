@@ -136,8 +136,8 @@ extension AppModel {
             transportHint: (activeConnection?.transport.transportHint ?? .usb).rawValue,
             sessionRole: OpalCastSessionRole.desktop.rawValue,
             companionEvents: true,
-            udpMediaPort: isWifiDirect ? 0 : nil,
-            udpFecPct: isWifiDirect ? OpalUdpProtocol.defaultFecPct : nil
+            udpFecPct: isWifiDirect ? OpalUdpProtocol.defaultFecPct : nil,
+            udpFrameAck: isWifiDirect ? true : nil
         ))
     }
 
