@@ -155,12 +155,33 @@ public final class PreferencesStore {
     public var appLanguage: AppLanguage {
         didSet {
             defaults.set(appLanguage.rawValue, forKey: Key.appLanguage)
-            OpalL10n.currentPreference = appLanguage
+            languagePriorities = appLanguage == .system ? [] : [appLanguage.rawValue]
         }
     }
 
+    public var languagePriorities: [String] {
+        didSet {
+            defaults.set(languagePriorities, forKey: "opaldesk.pref.languagePriorities")
+            applyLanguagePriorities()
+        }
+    }
+
+    public var traditionalChineseInstalled: Bool {
+        didSet {
+            defaults.set(traditionalChineseInstalled, forKey: "opaldesk.pref.traditionalChineseInstalled")
+            applyLanguagePriorities()
+        }
+    }
+
+    private func applyLanguagePriorities() {
+        MacLanguagePacks.update(priorities: languagePriorities, traditionalChinese: traditionalChineseInstalled)
+        OpalL10n.currentPreference = MacLanguagePacks.displayLocale.map {
+            $0.language.languageCode?.identifier == "zh" ? .zhHans : .en
+        } ?? appLanguage
+    }
+
     public var resolvedLocale: Locale {
-        OpalL10n.resolveLanguage(preference: appLanguage).locale
+        MacLanguagePacks.displayLocale ?? OpalL10n.resolveLanguage(preference: appLanguage).locale
     }
 
     public init(defaults: UserDefaults = .standard) {
@@ -221,6 +242,9 @@ public final class PreferencesStore {
         let langRaw = defaults.string(forKey: Key.appLanguage) ?? AppLanguage.system.rawValue
         let resolvedPref = AppLanguage(rawValue: langRaw) ?? .system
         self.appLanguage = resolvedPref
-        OpalL10n.currentPreference = resolvedPref
+        self.languagePriorities = MacLanguagePacks.normalized(defaults.stringArray(forKey: "opaldesk.pref.languagePriorities")
+            ?? (resolvedPref == .system ? [] : [resolvedPref.rawValue]))
+        self.traditionalChineseInstalled = defaults.bool(forKey: "opaldesk.pref.traditionalChineseInstalled")
+        self.applyLanguagePriorities()
     }
 }

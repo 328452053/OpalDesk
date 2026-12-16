@@ -141,13 +141,8 @@ struct OpalSettingsContentView: View {
                 iconTint: OpalFluidPalette.brandBlue,
                 showsDivider: false
             ) {
-                OpalSegmentedControl(
-                    selection: $prefs.appLanguage,
-                    options: AppLanguage.allCases.map {
-                        OpalSegmentOption(value: $0, label: $0.displayName)
-                    },
-                    compact: true
-                )
+                LanguagePriorityControls(preferences: prefs)
+                    .frame(minWidth: 220)
             }
         }
 
