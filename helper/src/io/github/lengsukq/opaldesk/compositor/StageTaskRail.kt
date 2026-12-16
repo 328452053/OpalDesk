@@ -74,6 +74,7 @@ internal fun StageTaskRail(ui: WorkspaceUiState, scene: CompositorScene, connect
     var dragPosition by remember { mutableStateOf(Offset.Zero) }
     var dragTargetId by remember { mutableStateOf<Int?>(null) }
     var mergeTargeted by remember { mutableStateOf(false) }
+    var browsingId by remember { mutableStateOf<Int?>(null) }
     val density = LocalDensity.current
     val appearance = LocalDesktopChromeAppearance.current
     val state = ui.stage.groups
@@ -94,6 +95,7 @@ internal fun StageTaskRail(ui: WorkspaceUiState, scene: CompositorScene, connect
             draggingId = null
             dragTargetId = null
             mergeTargeted = false
+            browsingId = null
         }
     }
     if (!railVisible) { LaunchedEffect(Unit) { ui.stage.menuGroupId = null; draggingId = null }; return }
@@ -119,7 +121,7 @@ internal fun StageTaskRail(ui: WorkspaceUiState, scene: CompositorScene, connect
     }
     val currentMemoryPressure by rememberUpdatedState(scene.memoryPressure)
     val paused = busy || ui.stage.menuGroupId != null || ui.stage.ghosts.isNotEmpty() || draggingId != null ||
-        ui.stage.catalogDragging || scroll.isScrollInProgress
+        ui.stage.catalogDragging || browsingId != null || scroll.isScrollInProgress
     LaunchedEffect(previewIds, collapsed, paused) {
         livePreviews.keys.retainAll(previewIds.map { it.second }.toSet())
         if (collapsed || paused || previewIds.isEmpty()) return@LaunchedEffect
@@ -195,7 +197,6 @@ internal fun StageTaskRail(ui: WorkspaceUiState, scene: CompositorScene, connect
                     fun activate() {
                         if (!canSelect) return
                         ui.stage.menuGroupId = null
-                        ui.stage.railRevealed = false
                         ui.stage.switchRequest = StageGroupSwitchRequest(group.id)
                     }
                     fun showMenu(anchor: Offset) {
@@ -269,7 +270,11 @@ internal fun StageTaskRail(ui: WorkspaceUiState, scene: CompositorScene, connect
                                     mergeTargeted = result == StageRailDrop.Merge
                                     ui.stage.menuGroupId = null
                                 }
-                            }, onDrop = ::drop, onMove = { step -> inactive.getOrNull(index + step)?.let { move(it) } })
+                            }, onDrop = ::drop, onMove = { step -> inactive.getOrNull(index + step)?.let { move(it) } },
+                            onBrowse = { browsing ->
+                                if (browsing) browsingId = group.id
+                                else if (browsingId == group.id) browsingId = null
+                            })
                     StagePreviewTile(rail, group, name, members, livePreviews,
                         highlighted = hovered || ui.stage.menuGroupId == group.id || ui.stage.switchRequest?.groupId == group.id,
                         dragging = draggingId == group.id, lowMemory = scene.memoryPressure >= 2, modifier = tile,
