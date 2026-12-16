@@ -3,6 +3,8 @@ package io.github.lengsukq.opaldesk.resourcepacks
 import android.content.Context
 import java.io.File
 import java.net.URI
+import java.net.URISyntaxException
+import java.security.GeneralSecurityException
 import java.security.KeyFactory
 import java.security.interfaces.ECPublicKey
 import java.security.spec.X509EncodedKeySpec
@@ -32,12 +34,16 @@ object AndroidResourcePacks {
         require(origin.isNotBlank() && publicAnchor.isNotBlank())
         val keyId = publicAnchor.substringBefore('=')
         require(keyId.matches(Regex("[a-zA-Z][a-zA-Z0-9_.-]{0,63}")))
-        val key = publicKey(publicAnchor.substringAfter('=', ""))
+        val approvedOrigin = try { URI(origin).also(::validateResourceOrigin) }
+        catch (failure: URISyntaxException) { throw IllegalArgumentException("Invalid resource directory origin", failure) }
+        val key = try { publicKey(publicAnchor.substringAfter('=', "")) }
+        catch (failure: GeneralSecurityException) { throw IllegalArgumentException("Invalid resource verification key", failure) }
+        val deployment = Deployment(approvedOrigin, keyId, key)
+        deployment.verifier()
         val sample = bundled(context)
-        require(keyId != sample.keyId && !key.encoded.contentEquals(sample.key.encoded))
+        require(keyId != sample.keyId && key.w != sample.key.w)
         val directory = directory(context, target)
         val existing = deployments[directory]
-        val deployment = Deployment(URI(origin), keyId, key)
         require(existing == deployment || (existing == null && directory !in stores)) {
             "Configure resource trust before opening the store"
         }

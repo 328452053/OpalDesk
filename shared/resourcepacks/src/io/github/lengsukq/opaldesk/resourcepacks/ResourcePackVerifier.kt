@@ -44,6 +44,14 @@ class ResourcePackVerifier(
         init(ECGenParameterSpec("secp256r1"))
     }.getParameterSpec(ECParameterSpec::class.java)
 
+    init {
+        require(trustedKeys.values.all { key ->
+            val curve = key.params ?: return@all false
+            curve.curve == supportedCurve.curve && curve.generator == supportedCurve.generator &&
+                curve.order == supportedCurve.order && curve.cofactor == supportedCurve.cofactor
+        }) { "Resource verification requires a P-256 public key" }
+    }
+
     fun verifyPack(envelope: ByteArray): ResourcePack {
         val payload = verifiedPayload(envelope, PACK_DOMAIN)
         payload.fields(entryFields + setOf("schemaVersion", "content"))
@@ -96,9 +104,6 @@ class ResourcePackVerifier(
         sampleDigests[keyId]?.let {
             require(sha256(envelope) in it) { "Not a bundled sample" }
         }
-        val curve = trusted.params
-        require(curve.curve == supportedCurve.curve && curve.generator == supportedCurve.generator &&
-            curve.order == supportedCurve.order && curve.cofactor == supportedCurve.cofactor)
         val payload = decode(frame.text("payload", MAX_ENVELOPE_BYTES))
         val signature = decode(frame.text("signature", 88))
         require(signature.size == SIG_BYTES && payload.size in 1..MAX_PAYLOAD_BYTES)

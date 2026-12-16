@@ -7,12 +7,7 @@ import javax.net.ssl.HttpsURLConnection
 class ResourcePackDownloads(
     private val origin: URI, private val store: ResourcePackStore, private val remoteVerifier: ResourcePackVerifier,
 ) {
-    init {
-        require(origin.scheme == "https" && origin.host != null && origin.port in setOf(-1, 443))
-        require(origin.userInfo == null && origin.rawQuery == null && origin.rawFragment == null)
-        require(origin.path == origin.rawPath && origin.path.startsWith('/') && origin.path.endsWith('/'))
-        require(origin.normalize() == origin)
-    }
+    init { validateResourceOrigin(origin) }
 
     /** Call from IO. On transport failure, keep the last verified catalog in store.state. */
     @Synchronized fun refresh(): ResourceCatalog {
@@ -24,8 +19,9 @@ class ResourcePackDownloads(
                 200 -> {
                     val bytes = response(connection, MAX_ENVELOPE_BYTES)
                     val etag = connection.getHeaderField("ETag")
-                    remoteVerifier.verifyCatalog(bytes)
-                    store.acceptCatalog(bytes, etag)
+                    val catalog = remoteVerifier.verifyCatalog(bytes)
+                    validateRemoteCatalogScope(catalog)
+                    store.acceptCatalog(bytes, etag?.takeIf { it.length <= 256 && it.none(Char::isISOControl) })
                 }
                 else -> error("Resource catalog request failed (${connection.responseCode})")
             }
@@ -35,6 +31,7 @@ class ResourcePackDownloads(
     }
 
     @Synchronized fun install(entry: ResourceCatalogEntry, track: String): ResourcePack {
+        require(!entry.metadata.id.startsWith(BUNDLED_RESOURCE_PREFIX))
         require(store.load().catalog?.entries?.contains(entry) == true)
         val connection = connect(entry.path)
         try {
@@ -72,4 +69,21 @@ class ResourcePackDownloads(
         const val CONNECT_TIMEOUT_MS = 10_000
         const val READ_TIMEOUT_MS = 15_000
     }
+}
+
+
+internal const val BUNDLED_RESOURCE_PREFIX = "opaldesk.sample."
+
+internal fun validateRemoteCatalogScope(catalog: ResourceCatalog) {
+    require(catalog.entries.none { it.metadata.id.startsWith(BUNDLED_RESOURCE_PREFIX) } &&
+        catalog.revoked.none { it.id.startsWith(BUNDLED_RESOURCE_PREFIX) }) {
+        "Remote catalogs cannot claim or revoke app-bundled resource IDs"
+    }
+}
+
+internal fun validateResourceOrigin(origin: URI) {
+    require(origin.scheme == "https" && origin.host != null && origin.port in setOf(-1, 443))
+    require(origin.userInfo == null && origin.rawQuery == null && origin.rawFragment == null)
+    require(origin.path == origin.rawPath && origin.path.startsWith('/') && origin.path.endsWith('/'))
+    require(origin.normalize() == origin)
 }

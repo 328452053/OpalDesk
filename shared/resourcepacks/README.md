@@ -89,3 +89,6 @@ These are public configuration inputs only. Do not supply a private key.
 Wire `AndroidResourcePacks.configure` before opening installed resources.
 The two empty default values disable remote downloads. The network verifier
 only has the separately configured public key; fixture keys are bundled-only.
+
+The namespace `opaldesk.sample.*` belongs to the built-in fixture catalog.
+Remote catalogs cannot publish entries or revocations in that namespace.

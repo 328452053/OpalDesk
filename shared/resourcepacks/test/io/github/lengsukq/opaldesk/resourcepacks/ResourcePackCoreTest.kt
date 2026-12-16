@@ -156,6 +156,22 @@ class ResourcePackCoreTest {
         }
     }
 
+    @Test fun remoteTrustRejectsUnsupportedCurveAndProtectsSampleNamespace() {
+        val mismatched = KeyPairGenerator.getInstance("EC").apply {
+            initialize(ECGenParameterSpec("secp384r1"))
+        }.generateKeyPair()
+        assertFails { ResourcePackVerifier(mapOf("remote" to mismatched.public as ECPublicKey)) }
+
+        val bytes = envelope("Pack", pack(1))
+        val catalog = verifier.verifyCatalog(catalog(1, pack(1), bytes))
+        validateRemoteCatalogScope(catalog)
+        val entry = catalog.entries.single()
+        val sampleId = "opaldesk.sample.example"
+        assertFails { validateRemoteCatalogScope(catalog.copy(entries = listOf(
+            entry.copy(metadata = entry.metadata.copy(id = sampleId))))) }
+        assertFails { validateRemoteCatalogScope(catalog.copy(revoked = setOf(ResourcePackVersion(sampleId, 1)))) }
+    }
+
     private fun assertFails(action: () -> Unit) {
         val failure = runCatching(action).exceptionOrNull()
         assertNotNull(failure)
