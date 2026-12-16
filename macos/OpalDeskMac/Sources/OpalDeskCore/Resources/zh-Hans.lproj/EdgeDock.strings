@@ -9,3 +9,12 @@
 "cast.edge.toolbar_visibility_help" = "可从投屏控制菜单恢复，或按 ⌘⌥⇧U。";
 "cast.edge.desktop_ended" = "远程桌面已结束";
 "cast.edge.exit_local_fullscreen" = "退出本机全屏";
+
+/* Compact cast toolbar */
+"cast.toolbar.more" = "更多投屏操作";
+"cast.toolbar.device" = "设备";
+"cast.toolbar.display" = "画面";
+"cast.toolbar.capture" = "声音与录制";
+"cast.toolbar.screenshot" = "截取画面";
+"cast.toolbar.connected" = "已连接";
+"cast.toolbar.connecting" = "连接中";

@@ -1,15 +1,21 @@
 import OpalDeskCore
 import SwiftUI
 
-private enum CastToolbarLayout {
+enum CastToolbarLayout {
     static let edgeMargin: CGFloat = 7
     static let topHitPadding: CGFloat = 4
-    static let gripSize: CGFloat = 25
+    static let controlSize = OpalControlSize.iconButtonCompact
+    static let spacing = OpalSpacing.xxs
+    static let insets = OpalSpacing.sm
+
+    static func controlsWidth(in availableWidth: CGFloat, canCollapse: Bool) -> CGFloat {
+        let fixedControls: CGFloat = canCollapse ? 2 : 1
+        return max(0, availableWidth - (controlSize + spacing) * fixedControls - insets * 2)
+    }
     static let grabberLength: CGFloat = 50
     static let grabberTouchThickness: CGFloat = 28
     static let grabberBodyThickness: CGFloat = 18
     static let edgeBodyThickness: CGFloat = 12
-    static let cornerRadius: CGFloat = 16
 }
 
 /// The toolbar and its collapsed handle share one portable anchor. Only the actual chrome
@@ -30,22 +36,22 @@ struct CastFloatingToolbar<Controls: View>: View {
             let bounds = availableSpace(in: proxy.size)
             if isExpanded {
                 let element = expandedSize == .zero ? CGSize(width: bounds.width, height: 36) : expandedSize
-                HStack(spacing: OpalSpacing.xxs) {
+                HStack(spacing: CastToolbarLayout.spacing) {
                     dragGrip(bounds: bounds, element: element)
-                    controls(bounds.width)
+                    controls(CastToolbarLayout.controlsWidth(in: bounds.width, canCollapse: canCollapse))
                     if canCollapse {
                         OpalGlassIconButton(
-                            systemName: "minus",
+                            systemName: "chevron.down",
                             tint: .white,
-                            size: CastToolbarLayout.gripSize,
+                            size: CastToolbarLayout.controlSize,
                             iconSize: 10,
                             helpText: OpalL10n.text("cast.edge.toolbar_collapse")
                         ) { controller.collapse() }
                     }
                 }
-                .padding(.horizontal, OpalSpacing.sm)
+                .padding(.horizontal, CastToolbarLayout.insets)
                 .padding(.vertical, OpalSpacing.xxs)
-                .opalGlassSurface(.floatingBar, cornerRadius: CastToolbarLayout.cornerRadius)
+                .opalFloatingGlassCapsule()
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { expandedSize = $0 }
                 .onHover { controller.handleToolbarHover($0) }
                 .position(renderedCenter(in: bounds, element: element))
@@ -85,10 +91,10 @@ struct CastFloatingToolbar<Controls: View>: View {
     }
 
     private func dragGrip(bounds: CGRect, element: CGSize) -> some View {
-        Image(systemName: "line.3.horizontal")
+        Image(systemName: "circle.grid.2x3.fill")
             .font(.system(size: 12, weight: .semibold))
             .foregroundStyle(.white.opacity(0.74))
-            .frame(width: CastToolbarLayout.gripSize, height: CastToolbarLayout.grabberTouchThickness)
+            .frame(width: CastToolbarLayout.controlSize, height: CastToolbarLayout.grabberTouchThickness)
             .contentShape(Rectangle())
             .help(OpalL10n.text("display.toolbar_drag"))
             .accessibilityLabel(OpalL10n.text("display.toolbar_drag"))

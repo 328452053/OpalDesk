@@ -10,11 +10,13 @@ struct WorkspaceQuickButton: View {
     @State private var layout: WorkspaceQuickSnapshot.Row?
 
     var body: some View {
-        OpalGlassIconButton(systemName: "square.grid.2x2", tint: .white, helpText: OpalL10n.text("quick.title")) {
+        OpalGlassIconButton(systemName: "square.grid.2x2", tint: shown ? OpalFluidPalette.brandCyan : .white,
+                            isActive: shown, helpText: OpalL10n.text("quick.title")) {
             shown.toggle()
             state.isPanelOpen = shown
             if shown { state.request(.snapshot, send: send) }
         }
+        .accessibilityIdentifier("cast.display.toolbar.workspace")
         .popover(isPresented: $shown, arrowEdge: .top) { panel }
         .onChange(of: shown) { _, opened in if !opened { state.dismiss(); layout = nil; search = "" } }
         .onChange(of: state.available) { _, online in if !online { shown = false } }

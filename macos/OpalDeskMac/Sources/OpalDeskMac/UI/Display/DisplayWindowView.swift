@@ -206,15 +206,8 @@ public struct DisplayWindowView: View {
             hiddenToolbarFullscreenExits
         }
 
-        if model.isMainWindowRecording && !shouldShowToolbar {
-            VStack {
-                HStack {
-                    recordingStatusPill
-                    Spacer()
-                }
-                Spacer()
-            }
-            .padding(OpalSpacing.md)
+        if model.isMainWindowRecording || model.isMicEnabled || model.isCameraEnabled {
+            captureStatus
         }
 
         if model.preferences.showHUDStats && model.isAuthenticated {
@@ -280,253 +273,43 @@ public struct DisplayWindowView: View {
             topPadding: model.isWindowFullscreen ? ToolbarLayout.fullscreenTopPadding : ToolbarLayout.windowedTopPadding,
             canCollapse: model.isAuthenticated
         ) { width in
-            displayToolbarControls(maxWidth: width)
+            CastDisplayToolbarControls(
+                model: model,
+                maxWidth: width,
+                canDockWindow: canDockWindow,
+                videoAspect: videoAspect
+            )
         }
         .allowsHitTesting(!isModalOverlayPresented)
     }
 
-    private func displayToolbarControls(maxWidth: CGFloat) -> some View {
-        HStack(spacing: 5) {
-            OpalGlassIconButton(systemName: "chevron.left", tint: .white, helpText: OpalL10n.text("display.app_back")) {
-                model.sendAndroidBack()
-            }
-            .disabled(!model.isAuthenticated)
-
-            if let conn = model.activeConnection {
-                toolbarDeviceTitle(conn.deviceName)
-                OpalGlassIconButton(systemName: "macbook.and.iphone", tint: .white,
-                                    helpText: OpalL10n.text("hub.dashboard.title")) {
-                    openWindow(id: WindowID.deviceDashboard)
-                    NSApp.activate(ignoringOtherApps: true)
-                }
-                topBarDivider
-            }
-            if canDockWindow {
-                OpalGlassIconButton(
-                    systemName: "pip.enter", tint: .white,
-                    helpText: OpalL10n.text("cast.edge.preview_enter")
-                ) {
-                    windowDock.dockNearest(aspect: videoAspect, reduceMotion: reduceMotion, onWillPreview: cancelCanvasResize)
+    private var captureStatus: some View {
+        HStack(spacing: OpalSpacing.xxs) {
+            if model.isMainWindowRecording { recordingStatusPill }
+            if model.isMicEnabled {
+                activeCaptureButton(systemName: "mic.fill", help: OpalL10n.text("display.mic.off_help")) {
+                    model.toggleMicrophone()
                 }
             }
-            ScrollView(.horizontal, showsIndicators: true) {
-                HStack(spacing: 5) {
-                    mediaAndCaptureControls
-                    OpalGlassIconButton(
-                        systemName: "waveform.path.ecg",
-                        tint: model.preferences.showHUDStats ? OpalFluidPalette.brandBlue : .white,
-                        helpText: OpalL10n.text("settings.hud.title")
-                    ) { model.preferences.showHUDStats.toggle() }
-                    topBarDivider
-                    workspaceAndDisplayControls
+            if model.isCameraEnabled {
+                activeCaptureButton(systemName: "video.fill", help: OpalL10n.text("display.cam.off_help")) {
+                    model.toggleCamera()
                 }
-                .fixedSize(horizontal: true, vertical: false)
-            }
-            .frame(maxWidth: max(60, maxWidth - (canDockWindow ? 334 : 294)))
-            topBarDivider
-            sessionExitControls
-        }
-    }
-
-    private func toolbarDeviceTitle(_ name: String) -> some View {
-        HStack(spacing: 6) {
-            Circle()
-                .fill(model.isAuthenticated ? Color.green : Color.orange)
-                .frame(width: 6, height: 6)
-            Text(name)
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.92))
-                .lineLimit(1)
-                .frame(maxWidth: 100)
-        }
-        .padding(.leading, 4)
-        .overlay {
-            if canDockWindow {
-                CastWindowDragArea(dock: windowDock, canDock: true, aspect: videoAspect,
-                                   reduceMotion: reduceMotion, onWillPreview: cancelCanvasResize)
-                    .help(OpalL10n.text("cast.edge.preview_drag"))
             }
         }
+        .padding(OpalSpacing.md)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
     }
 
-    private func cancelCanvasResize() {
-        model.resizeDebounceTask?.cancel()
-    }
-
-    @ViewBuilder
-    private var mediaAndCaptureControls: some View {
+    private func activeCaptureButton(systemName: String, help: String, action: @escaping () -> Void) -> some View {
         OpalGlassIconButton(
-            systemName: model.isMicEnabled ? "mic.fill" : "mic.slash",
-            tint: model.isMicEnabled ? .green : .white,
-            isActive: model.isMicEnabled,
-            helpText: model.isMicEnabled ? OpalL10n.text("display.mic.off_help") : OpalL10n.text("display.mic.on_help")
-        ) { model.toggleMicrophone() }
-
-        OpalGlassIconButton(
-            systemName: model.isCameraEnabled ? "video.fill" : "video.slash",
-            tint: model.isCameraEnabled ? .green : .white,
-            isActive: model.isCameraEnabled,
-            helpText: model.isCameraEnabled ? OpalL10n.text("display.cam.off_help") : OpalL10n.text("display.cam.on_help")
-        ) { model.toggleCamera() }
-
-        OpalGlassIconButton(
-            systemName: "camera",
-            tint: .white,
-            helpText: OpalL10n.text("display.screenshot_help")
-        ) { model.captureMainWindowScreenshot() }
-            .disabled(!model.isAuthenticated || model.videoMetrics.totalFramesDecoded == 0)
-
-        Button {
-            model.toggleMainWindowRecording()
-        } label: {
-            if model.isMainWindowRecording {
-                HStack(spacing: 4) {
-                    Circle().fill(Color.red).frame(width: 7, height: 7)
-                    Text(model.formattedRecordingDuration)
-                        .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                }
-                .padding(.horizontal, 8)
-                .frame(height: OpalControlSize.iconButtonCompact)
-                .background(Color.red.opacity(0.24), in: Capsule())
-                .foregroundStyle(.red)
-            } else {
-                Image(systemName: "record.circle")
-                    .font(.system(size: 12, weight: .semibold))
-                    .frame(width: OpalControlSize.iconButtonCompact, height: OpalControlSize.iconButtonCompact)
-                    .foregroundStyle(.white.opacity(0.92))
-            }
-        }
-        .buttonStyle(.plain)
-        .disabled(!model.isAuthenticated || (!model.isMainWindowRecording && model.videoMetrics.totalFramesDecoded == 0))
-        .help(model.isMainWindowRecording ? OpalL10n.text("display.rec.stop_help") : OpalL10n.text("display.rec.start_help"))
-        .accessibilityLabel(model.isMainWindowRecording ? OpalL10n.text("display.rec.stop_a11y") : OpalL10n.text("display.rec.start_a11y"))
-
-        OpalGlassIconButton(
-            systemName: "folder",
-            tint: .white,
-            helpText: OpalL10n.text("hub.tool.files_help")
-        ) {
-            openWindow(id: WindowID.fileBrowser)
-            NSApp.activate(ignoringOtherApps: true)
-        }
-        .disabled(!model.isAnyChannelConnected)
-    }
-
-    @ViewBuilder
-    private var workspaceAndDisplayControls: some View {
-        if model.isAuthenticated && model.displayMode == .dex && model.workspaceQuick.available {
-            WorkspaceQuickButton(state: model.workspaceQuick, target: model.deviceState.deviceName) {
-                model.sendWorkspaceQuick($0)
-            }
-        }
-        if model.displayMode == .dex && !model.deviceState.fullscreenWindowTitle.isEmpty {
-            Button {
-                model.exitAndroidAppFullscreen()
-            } label: {
-                Label(OpalL10n.text("display.exit_fullscreen"), systemImage: "arrow.down.right.and.arrow.up.left")
-            }
-            .buttonStyle(OpalLiquidButtonStyle(variant: .prominent, size: .mini, isPill: true))
-            .help(OpalL10n.format("display.exit_fullscreen_help_fmt", model.deviceState.fullscreenWindowTitle))
-        }
-
-        floatingTextPillButton(
-            title: model.activePopoutCount > 0
-                ? OpalL10n.format("display.popout_count_fmt", model.activePopoutCount, PopoutWindowManager.maxConcurrentWindows)
-                : OpalL10n.text("hub.row.standalone_window"),
-            systemImage: "macwindow.on.rectangle",
-            isActive: model.activePopoutCount > 0,
-            tint: .cyan,
-            help: OpalL10n.text("display.popout_help")
-        ) { model.openRemoteAppPicker(for: .activeDesktop) }
-            .disabled(!model.isAuthenticated)
-
-        floatingTextPillButton(
-            title: model.displayMode == .dex ? OpalL10n.text("hub.mode.mirror") : OpalL10n.text("hub.mode.dex"),
-            systemImage: model.displayMode == .dex ? "rectangle.on.rectangle" : "macwindow",
-            isActive: false,
-            tint: .white,
-            help: model.displayMode == .dex ? OpalL10n.text("display.mode.to_mirror_help") : OpalL10n.text("display.mode.to_dex_help")
-        ) { model.toggleDisplayMode() }
-
-        floatingTextPillButton(
-            title: model.isBlackoutActive ? OpalL10n.text("display.screen_on_short") : OpalL10n.text("display.screen_off_short"),
-            systemImage: model.isBlackoutActive ? "iphone" : "iphone.slash",
-            isActive: model.isBlackoutActive,
-            tint: .blue,
-            help: model.isBlackoutActive ? OpalL10n.text("display.screen_on_help") : OpalL10n.text("display.screen_off_help")
-        ) { model.toggleBlackout() }
-
-        floatingTextPillButton(
-            title: model.preferences.hideLocalCursor ? OpalL10n.text("display.cursor.single") : OpalL10n.text("display.cursor.local"),
-            systemImage: model.preferences.hideLocalCursor ? "cursorarrow.slash" : "cursorarrow",
-            isActive: model.preferences.hideLocalCursor,
-            tint: .cyan,
-            help: OpalL10n.text("display.cursor.help")
-        ) {
-            model.preferences.hideLocalCursor.toggle()
-            model.popoutManager.updateHideLocalCursor(model.preferences.hideLocalCursor)
-        }
-
-        floatingTextPillButton(
-            title: model.isWindowFullscreen ? OpalL10n.text("display.window_exit_fullscreen_short") : OpalL10n.text("display.window_fullscreen_short"),
-            systemImage: model.isWindowFullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-            isActive: model.isWindowFullscreen,
-            tint: .cyan,
-            help: model.isWindowFullscreen ? OpalL10n.text("display.window_exit_fullscreen_help") : OpalL10n.text("display.window_fullscreen_help")
-        ) { model.toggleMainWindowFullscreen() }
-
-        Menu {
-            ForEach(DisplayPresets.bitrateOptionsKbps, id: \.self) { kbps in
-                Button {
-                    model.applyBitrateKbps(kbps)
-                } label: {
-                    let label = kbps == 0 ? OpalL10n.text("settings.bitrate.auto_option") : "\(kbps / 1000) Mbps"
-                    if model.preferences.bitrateKbps == kbps {
-                        Label(label, systemImage: "checkmark")
-                    } else {
-                        Text(label)
-                    }
-                }
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "waveform.path")
-                    .font(.system(size: 11, weight: .medium))
-                Text(model.preferences.bitrateKbps <= 0 ? OpalL10n.text("common.auto") : "\(model.preferences.bitrateKbps / 1000)M")
-                    .font(.system(size: 11, weight: .medium))
-            }
-            .padding(.horizontal, 9)
-            .frame(height: OpalControlSize.iconButtonCompact)
-            .background(Color.white.opacity(0.10), in: Capsule())
-            .foregroundStyle(.white.opacity(0.92))
-        }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
-        .help(OpalL10n.text("display.bitrate.help"))
-    }
-
-    @ViewBuilder
-    private var sessionExitControls: some View {
-        floatingTextPillButton(
-            title: OpalL10n.text("display.disconnect"),
-            systemImage: nil,
-            isActive: false,
-            tint: .white,
-            help: OpalL10n.text("display.disconnect_help")
-        ) { model.forceDisconnectAndReturnHome() }
-
-        Button(role: .destructive) {
-            model.forceTerminateApp()
-        } label: {
-            Text(OpalL10n.text("display.quit"))
-                .font(.system(size: 11, weight: .semibold))
-                .padding(.horizontal, 9)
-                .frame(height: OpalControlSize.iconButtonCompact)
-                .background(Color.red.opacity(0.84), in: Capsule())
-                .foregroundStyle(.white)
-        }
-        .buttonStyle(.plain)
-        .help(OpalL10n.text("display.quit_help"))
+            systemName: systemName,
+            tint: OpalFluidPalette.brandEmerald,
+            isActive: true,
+            helpText: help,
+            action: action
+        )
+        .opalFloatingGlassCapsule()
     }
 
     private func floatingTextPillButton(
@@ -558,13 +341,6 @@ public struct DisplayWindowView: View {
         .help(help)
     }
 
-    private var topBarDivider: some View {
-        Rectangle()
-            .fill(.white.opacity(0.18))
-            .frame(width: 1, height: 14)
-            .padding(.horizontal, 2)
-    }
-
     private var recordingStatusPill: some View {
         Button {
             model.stopMainWindowRecording()
@@ -579,7 +355,7 @@ public struct DisplayWindowView: View {
                     .foregroundStyle(.red)
             }
             .padding(.horizontal, 11)
-            .padding(.vertical, 5)
+            .frame(minHeight: OpalControlSize.iconButtonCompact)
             .opalFloatingGlassCapsule(strokeColor: Color.red.opacity(0.68))
         }
         .buttonStyle(.plain)
