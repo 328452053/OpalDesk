@@ -87,7 +87,10 @@ internal fun WorkspaceShortcutPrompt(id: String?, dismiss: () -> Unit, launch: (
         loaded = true
     }
     if (!loaded) return
-    val item = memory.templates.singleOrNull { it.id == id && it.sourceSlot == profiles.activeSlotId }
+    val localTarget = remember { ProfileConfigStore.resolveDisplayTarget(isExternalMonitor = false, remoteConnected = false) }
+    val slotId = if (profiles.autoMatchTargetSlot) ProfileConfigStore.resolveSlotIdForTarget(localTarget, profiles)
+        else profiles.activeSlotId
+    val item = memory.templates.singleOrNull { it.id == id && it.sourceSlot == slotId }
     if (item == null || lock.locked || remote.connected || !status.engineReady) {
         Dialog(onDismissRequest = dismiss) {
             WorkspaceDialogCard {
@@ -99,7 +102,7 @@ internal fun WorkspaceShortcutPrompt(id: String?, dismiss: () -> Unit, launch: (
     }
     RestoreHomeDialog(item.name, item.snapshot, dismiss) {
         dismiss()
-        launch(HomeWorkspaceChoice(profiles.activeSlotId, item.snapshot.mode, item.id))
+        launch(HomeWorkspaceChoice(slotId, item.snapshot.mode, item.id))
     }
 }
 
