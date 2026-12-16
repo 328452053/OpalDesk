@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk.settings
 
+import io.github.lengsukq.opaldesk.ui.packText
+
 import io.github.lengsukq.opaldesk.ui.settingSearchHighlight
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
@@ -28,12 +30,12 @@ import io.github.lengsukq.opaldesk.compositor.DockAppearancePolicy
 import io.github.lengsukq.opaldesk.ui.OpalNumericControl
 import io.github.lengsukq.opaldesk.external.SlotResolutionPolicy
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
-import androidx.compose.ui.res.stringResource
+import io.github.lengsukq.opaldesk.ui.packStringResource as stringResource
 import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.prefs.DockCustomizationStore
 import io.github.lengsukq.opaldesk.prefs.DockPosition
 import io.github.lengsukq.opaldesk.prefs.DockSizePreset
-import io.github.lengsukq.opaldesk.prefs.OpalLocalePolicy
+import io.github.lengsukq.opaldesk.ui.LanguagePriorityPanel
 import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
 import io.github.lengsukq.opaldesk.ui.OpalButton
 import io.github.lengsukq.opaldesk.ui.OpalPalette
@@ -111,7 +113,7 @@ internal fun DexAppearanceSettingsSection(
                 )
             }
             OpalButton(
-                label = if (isZh) "保存到当前槽位" else "Save Slot",
+                label = packText("ui.dex_settings_sections_primary.save_slot.479b3037", "Save Slot", "保存到当前槽位", isZh),
                 compact = true,
                 filled = profileState.hasUnsavedChanges,
                 enabled = !uiState.stage.busy,
@@ -164,14 +166,14 @@ internal fun DexAppearanceSettingsSection(
         OpalSwitchRow(
             modifier = Modifier.settingSearchHighlight(SettingId.KEEP_LAYOUT),
             title = SettingId.KEEP_LAYOUT.title(isZh),
-            subtitle = if (isZh) "当前槽位的整套布局；单个窗口的位置和大小会自动记忆。" else "Save this profile’s layout. Individual app size and position are remembered separately.",
+            subtitle = packText("ui.dex_settings_sections_primary.save_this_profile_s_layout.cb86d3de", "Save this profile’s layout. Individual app size and position are remembered separately.", "当前槽位的整套布局；单个窗口的位置和大小会自动记忆。", isZh),
             checked = profileState.workingConfig.keepLayoutOnExit,
             onCheckedChange = { ProfileConfigStore.setWorkingKeepLayoutOnExit(it) },
         )
     }
     DexSettingsGroupCard(
-        title = if (isZh) "自动启动与匹配" else "Automatic startup",
-        subtitle = if (isZh) "所有槽位共用" else "Shared across profiles",
+        title = packText("ui.dex_settings_sections_primary.automatic_startup.e76f4faf", "Automatic startup", "自动启动与匹配", isZh),
+        subtitle = packText("ui.dex_settings_sections_primary.shared_across_profiles.aea8b867", "Shared across profiles", "所有槽位共用", isZh),
     ) {
         OpalSwitchRow(
             modifier = Modifier.settingSearchHighlight(SettingId.AUTO_MATCH),
@@ -193,14 +195,14 @@ internal fun DexAppearanceSettingsSection(
     DexSettingsGroupCard(
         settingId = SettingId.WIDGETS,
         title = SettingId.WIDGETS.title(isZh),
-        subtitle = if (canEdit) "" else if (isZh) "切回 DeX 桌面后可编辑桌面小组件。" else "Switch to DeX desktop to edit widgets.",
+        subtitle = if (canEdit) "" else packText("ui.dex_settings_sections_primary.switch_to_dex_desktop_to.ba07d912", "Switch to DeX desktop to edit widgets.", "切回 DeX 桌面后可编辑桌面小组件。", isZh),
     ) {
         DexSettingsActionRow(
             settingId = SettingId.WIDGET_STORE,
             title = SettingId.WIDGET_STORE.title(isZh),
             subtitle = "",
             enabled = !uiState.stageRequested,
-            actionLabel = if (isZh) "打开" else "Open",
+            actionLabel = packText("ui.dex_settings_sections_primary.open.b86f2d31", "Open", "打开", isZh),
             filled = true,
             onClick = {
                 onDismiss()
@@ -214,9 +216,9 @@ internal fun DexAppearanceSettingsSection(
             subtitle = "",
             enabled = canEdit || uiState.isWidgetEditMode,
             actionLabel = if (uiState.isWidgetEditMode) {
-                if (isZh) "退出编辑" else "Done"
+                packText("ui.dex_settings_sections_primary.done.4275f673", "Done", "退出编辑", isZh)
             } else {
-                if (isZh) "开始编辑" else "Edit"
+                packText("ui.dex_settings_sections_primary.edit.cab78042", "Edit", "开始编辑", isZh)
             },
             accent = if (uiState.isWidgetEditMode) OpalPalette.AccentEmerald else OpalPalette.AccentCyan,
             onClick = {
@@ -232,18 +234,7 @@ internal fun DexAppearanceSettingsSection(
         settingId = SettingId.LANGUAGE,
         title = SettingId.LANGUAGE.title(isZh),
     ) {
-        val langOptions = listOf(OpalLocalePolicy.LANG_SYSTEM, OpalLocalePolicy.LANG_ZH_CN, OpalLocalePolicy.LANG_EN)
-        val selectedIdx = langOptions.indexOf(OpalLocalePolicy.normalizeLanguagePref(languagePref)).coerceAtLeast(0)
-        OpalSegmentedRow(
-            options = if (isZh) listOf("跟随系统", "简体中文", "English") else listOf("System", "简体中文", "English"),
-            selectedIndex = selectedIdx,
-            onSelect = { idx ->
-                val chosen = langOptions.getOrElse(idx) { OpalLocalePolicy.LANG_SYSTEM }
-                if (chosen != OpalLocalePolicy.normalizeLanguagePref(languagePref)) {
-                    OpalLocalePolicy.applyRuntimeLocale(ctx, chosen)
-                }
-            },
-        )
+        LanguagePriorityPanel(isZh)
     }
 }
 
@@ -299,11 +290,9 @@ internal fun DexDockSettingsSection(uiState: WorkspaceUiState, isZh: Boolean) {
         settingId = SettingId.DOCK_POSITION,
         title = SettingId.DOCK_POSITION.title(isZh),
         subtitle = when {
-            uiState.stageRequested -> if (isZh) "台前调度可单独控制顶栏与 Dock，见「窗口与多任务」中的台前调度布局。"
-                else "Stage Manager overrides bar visibility. See Stage Manager layout in Windows & Multitasking."
-            uiState.multitaskRequested -> if (isZh) "多任务模式不显示 Dock。这里调整的是 DeX 桌面。"
-                else "Multitasking hides the Dock. These changes apply to the DeX desktop."
-            else -> if (isZh) "所有槽位共用" else "Shared across profiles"
+            uiState.stageRequested -> packText("ui.dex_settings_sections_primary.stage_manager_overrides_bar_visibili.ae108846", "Stage Manager overrides bar visibility. See Stage Manager layout in Windows & Multitasking.", "台前调度可单独控制顶栏与 Dock，见「窗口与多任务」中的台前调度布局。", isZh)
+            uiState.multitaskRequested -> packText("ui.dex_settings_sections_primary.multitasking_hides_the_dock_these.3d6b9c01", "Multitasking hides the Dock. These changes apply to the DeX desktop.", "多任务模式不显示 Dock。这里调整的是 DeX 桌面。", isZh)
+            else -> packText("ui.dex_settings_sections_primary.shared_across_profiles.aea8b867", "Shared across profiles", "所有槽位共用", isZh)
         },
     ) {
         OpalSwitchRow(
@@ -332,15 +321,15 @@ internal fun DexDockSettingsSection(uiState: WorkspaceUiState, isZh: Boolean) {
             if (!canChangePosition) {
                 OpalStatusBadge(
                     label = if (!dockVisible) {
-                        if (isZh) "请先开启 Dock" else "Enable Dock first"
+                        packText("ui.dex_settings_sections_primary.enable_dock_first.78952755", "Enable Dock first", "请先开启 Dock", isZh)
                     } else {
-                        if (isZh) "小白点模式已启用" else "Orb mode active"
+                        packText("ui.dex_settings_sections_primary.orb_mode_active.633daefd", "Orb mode active", "小白点模式已启用", isZh)
                     },
                     color = OpalPalette.AccentAmber,
                 )
             } else if (topBarVisible) {
                 OpalStatusBadge(
-                    label = if (isZh) "顶栏开启时不可置顶" else "Top edge in use",
+                    label = packText("ui.dex_settings_sections_primary.top_edge_in_use.9f90944d", "Top edge in use", "顶栏开启时不可置顶", isZh),
                     color = OpalPalette.AccentAmber,
                 )
             }
@@ -354,8 +343,7 @@ internal fun DexDockSettingsSection(uiState: WorkspaceUiState, isZh: Boolean) {
                     if (!canChangePosition) return@OpalSegmentedRow
                     Toast.makeText(
                         ctx,
-                        if (isZh) "已开启顶部菜单栏，Dock 不可置顶（关闭顶栏后可选择）"
-                        else "Top Bar is active — turn it off to place Dock at Top",
+                        packText("ui.dex_settings_sections_primary.top_bar_is_active_turn.a062bd3e", "Top Bar is active — turn it off to place Dock at Top", "已开启顶部菜单栏，Dock 不可置顶（关闭顶栏后可选择）", isZh),
                         Toast.LENGTH_SHORT,
                     ).show()
                 },
@@ -365,8 +353,7 @@ internal fun DexDockSettingsSection(uiState: WorkspaceUiState, isZh: Boolean) {
                     if (!DockCustomizationStore.setPositionIfAllowed(ctx, pos, topBarVisible)) {
                         Toast.makeText(
                             ctx,
-                            if (isZh) "已开启顶部菜单栏，Dock 不可置顶（关闭顶栏后可选择）"
-                            else "Top Bar is active — turn it off to place Dock at Top",
+                            packText("ui.dex_settings_sections_primary.top_bar_is_active_turn.a062bd3e", "Top Bar is active — turn it off to place Dock at Top", "已开启顶部菜单栏，Dock 不可置顶（关闭顶栏后可选择）", isZh),
                             Toast.LENGTH_SHORT,
                         ).show()
                     }
@@ -428,7 +415,7 @@ internal fun DexDockSettingsSection(uiState: WorkspaceUiState, isZh: Boolean) {
     }
 
     DexSettingsGroupCard(
-        title = if (isZh) "Dock 行为" else "Dock Behavior",
+        title = packText("ui.dex_settings_sections_primary.dock_behavior.c552922b", "Dock Behavior", "Dock 行为", isZh),
     ) {
         OpalSwitchRow(
             modifier = Modifier.settingSearchHighlight(SettingId.DOCK_HIDE),
@@ -448,7 +435,7 @@ internal fun DexDockSettingsSection(uiState: WorkspaceUiState, isZh: Boolean) {
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 OpalText(
-                    text = if (isZh) "自动隐藏时长（2–10 秒）" else "Auto-hide Delay (2–10s)",
+                    text = packText("ui.dex_settings_sections_primary.auto_hide_delay_2_10s.2f339bca", "Auto-hide Delay (2–10s)", "自动隐藏时长（2–10 秒）", isZh),
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.Medium,
                 )
@@ -496,8 +483,8 @@ internal fun DexDockSettingsSection(uiState: WorkspaceUiState, isZh: Boolean) {
         settingId = SettingId.ORB,
         title = SettingId.ORB.title(isZh),
         subtitle = if (config.orbMode) {
-            if (isZh) "已开启 · 关闭后恢复 Dock" else "On · Turn off to restore the Dock"
-        } else if (isZh) "用悬浮球代替 Dock" else "Replace the Dock with a floating orb",
+            packText("ui.dex_settings_sections_primary.on_turn_off_to_restore.387dd622", "On · Turn off to restore the Dock", "已开启 · 关闭后恢复 Dock", isZh)
+        } else packText("ui.dex_settings_sections_primary.replace_the_dock_with_a.508c4c50", "Replace the Dock with a floating orb", "用悬浮球代替 Dock", isZh),
     ) {
         OpalSwitchRow(
             modifier = Modifier.settingSearchHighlight(SettingId.ORB_ENABLE),
@@ -558,21 +545,21 @@ internal fun DexDockSettingsSection(uiState: WorkspaceUiState, isZh: Boolean) {
     }
 
     DexSettingsGroupCard(
-        title = if (isZh) "恢复 Dock 设置" else "Restore Dock Settings",
+        title = packText("ui.dex_settings_sections_primary.restore_dock_settings.751abb15", "Restore Dock Settings", "恢复 Dock 设置", isZh),
     ) {
         var confirmReset by remember { mutableStateOf(false) }
         if (!confirmReset) {
             DexSettingsActionRow(
                 settingId = SettingId.DOCK_RESET,
                 title = SettingId.DOCK_RESET.title(isZh),
-                subtitle = if (isZh) "将替换当前 Dock 的布局和外观。" else "Replaces your current Dock layout and appearance.",
+                subtitle = packText("ui.dex_settings_sections_primary.replaces_your_current_dock_layout.8d4c8235", "Replaces your current Dock layout and appearance.", "将替换当前 Dock 的布局和外观。", isZh),
                 actionLabel = if (isZh) "恢复默认…" else "Reset…",
                 accent = OpalPalette.AccentAmber,
                 onClick = { confirmReset = true },
             )
         } else {
             OpalText(
-                text = if (isZh) "确定用默认设置替换当前 Dock 配置？" else "Replace the current Dock configuration with its defaults?",
+                text = packText("ui.dex_settings_sections_primary.replace_the_current_dock_configurati.a0f73df4", "Replace the current Dock configuration with its defaults?", "确定用默认设置替换当前 Dock 配置？", isZh),
                 color = OpalPalette.TextSecondary,
                 fontSize = 13.sp,
             )

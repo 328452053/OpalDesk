@@ -1,6 +1,7 @@
 package io.github.lengsukq.opaldesk.widgets
 
 import android.graphics.Bitmap
+import io.github.lengsukq.opaldesk.protocol.AppProfileKey
 
 enum class DesktopWidgetCategory {
     MEDIA,
@@ -25,6 +26,7 @@ enum class DesktopWidgetType {
     QUICK_ACTION_TILES,
     SYSTEM_APP_WIDGET,
     DISPLAY_CARD,
+    COMMUNITY_COMPONENT,
 }
 
 enum class WidgetSizeClass {
@@ -85,7 +87,9 @@ data class WidgetAppShortcut(
     val label: String,
     val userId: Int = 0,
     val profileType: String = "",
-)
+) {
+    val appKey: String get() = AppProfileKey.format(packageName, userId)
+}
 
 data class WidgetWorkstationSnapshot(
     val batteryPercent: Int,
@@ -116,6 +120,7 @@ data class DesktopWidgetCallbacks(
     val onOpenNotifications: () -> Unit = {},
     val onOpenNotificationAccess: () -> Unit = {},
     val onOpenSettings: () -> Unit = {},
+    val onLaunchCommunityApps: (List<String>) -> Unit = {},
 )
 
 object DesktopWidgetCatalog {
@@ -333,7 +338,13 @@ object DesktopWidgetCatalog {
         minColSpan = 2, minRowSpan = 2, maxColSpan = 12, maxRowSpan = 7,
         accentColorHex = 0xFF32ADE6L,
     )
-    private val specMap: Map<DesktopWidgetType, DesktopWidgetSpec> = (specs + systemSpec).associateBy { it.type }
+    private val communitySpec = DesktopWidgetSpec(
+        type = DesktopWidgetType.COMMUNITY_COMPONENT, category = DesktopWidgetCategory.INFO,
+        titleZh = "社区组件", titleEn = "Community component",
+        subtitleZh = "声明式资源", subtitleEn = "Data-only resource", defaultColSpan = 4, defaultRowSpan = 2,
+        minColSpan = 2, minRowSpan = 2, maxColSpan = 8, maxRowSpan = 5, accentColorHex = 0xFF58D6C4L,
+    )
+    private val specMap = (specs + systemSpec + communitySpec).associateBy { it.type }
 
     fun specOf(type: DesktopWidgetType): DesktopWidgetSpec =
         specMap[type] ?: specs.first()

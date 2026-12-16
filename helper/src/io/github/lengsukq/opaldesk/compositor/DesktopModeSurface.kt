@@ -37,7 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
+import io.github.lengsukq.opaldesk.ui.packStringResource as stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -232,6 +232,15 @@ internal fun DesktopModeSurface(
                     BridgeClient.openWindow(pkg1, e1?.activityClass.orEmpty(), userId = e1?.userId ?: 0)
                     delay(180L)
                     BridgeClient.openWindow(pkg2, e2?.activityClass.orEmpty(), userId = e2?.userId ?: 0)
+                }
+            },
+            onLaunchCommunityApps = { keys ->
+                val entries = keys.take(2).mapNotNull { key -> ui.allApps.firstOrNull { it.appKey == key } }
+                if (entries.size == keys.size && entries.isNotEmpty()) scope.launch(Dispatchers.IO) {
+                    entries.forEachIndexed { index, entry ->
+                        if (index > 0) delay(180L)
+                        BridgeClient.openWindow(entry.pkg, entry.activityClass, userId = entry.userId)
+                    }
                 }
             },
             onUpdateWidgetConfig = { id, json -> DesktopWidgetStore.updateWidgetConfig(ctx, id, json) },

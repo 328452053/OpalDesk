@@ -25,7 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
+import io.github.lengsukq.opaldesk.ui.packStringResource as stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -34,7 +34,6 @@ import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.cast.BleNearbyService
 import io.github.lengsukq.opaldesk.notifications.OpalCallControlBridge
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
-import io.github.lengsukq.opaldesk.prefs.OpalLocalePolicy
 import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import io.github.lengsukq.opaldesk.protocol.CompositorScene
@@ -124,14 +123,8 @@ fun ConsoleEngineSettingsTab(
     val effectiveCameraEnabled = canUseRootCamera && remoteCameraEnabled
     val splitAudioOn = audioRouteMode == BridgeProtocol.AudioRoute.SPLIT_BY_APP
 
-    val languageOptions = listOf(OpalLocalePolicy.LANG_SYSTEM, OpalLocalePolicy.LANG_ZH_CN, OpalLocalePolicy.LANG_EN)
-    val languageNames = listOf(
-        stringResource(R.string.lang_option_system),
-        stringResource(R.string.lang_option_zh_cn),
-        stringResource(R.string.lang_option_en),
-    )
-    val selectedLanguage = languageOptions.indexOf(OpalLocalePolicy.normalizeLanguagePref(languagePref)).coerceAtLeast(0)
     val zh = io.github.lengsukq.opaldesk.settings.isDexSettingsZh(languagePref)
+    val languageSummary = LanguagePrioritySummary(zh)
     fun text(cn: String, en: String) = if (zh) cn else en
     fun open(page: Page) = navController.openSettingsLink(2, page.sections.first())
     val fps = if (status.connected) status.targetFps else profileState.workingConfig.targetFps
@@ -186,7 +179,7 @@ fun ConsoleEngineSettingsTab(
             ConsoleSectionTitle(text("个性化", "Personalization"))
             MacGlassSectionCard(contentPadding = PaddingValues(6.dp)) {
                 SettingsLink(ChromeGlyph.APPS_GRID, text("外观与壁纸", "Appearance & wallpaper")) { navController.openSettingsLink(1, Keys.APPEARANCE) }
-                SettingsLink(ChromeGlyph.ORIENTATION, Page.LANGUAGE.title(zh), languageNames[selectedLanguage]) { open(Page.LANGUAGE) }
+                SettingsLink(ChromeGlyph.ORIENTATION, Page.LANGUAGE.title(zh), languageSummary) { open(Page.LANGUAGE) }
             }
             ConsoleSectionTitle(text("系统", "System"))
             MacGlassSectionCard(contentPadding = PaddingValues(6.dp)) {
@@ -257,18 +250,9 @@ fun ConsoleEngineSettingsTab(
                 title = stringResource(R.string.lang_section_title),
                 sectionKey = Keys.LANGUAGE,
                 controller = navController,
-                summaryText = languageNames[selectedLanguage],
+                summaryText = languageSummary,
             ) {
-                OpalSegmentedRow(
-                    options = languageNames,
-                    selectedIndex = selectedLanguage,
-                    onSelect = { index ->
-                        val chosen = languageOptions.getOrElse(index) { OpalLocalePolicy.LANG_SYSTEM }
-                        if (chosen != OpalLocalePolicy.normalizeLanguagePref(languagePref)) {
-                            OpalLocalePolicy.applyRuntimeLocale(ctx, chosen)
-                        }
-                    },
-                )
+                LanguagePriorityPanel(zh)
             }
         }
         if (page == Page.COMPANION) {
