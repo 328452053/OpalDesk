@@ -39,7 +39,7 @@ public struct SettingsView: View {
     }
 
     public var body: some View {
-        let _ = model.preferences.appLanguage
+        let _ = model.preferences.localizationRevision
         ScrollView {
             OpalSettingsContentView(model: model, isEmbeddedInHub: false)
                 .padding(OpalSpacing.xl)
@@ -76,7 +76,7 @@ struct OpalSettingsContentView: View {
     }
 
     var body: some View {
-        let _ = model.preferences.appLanguage
+        let _ = model.preferences.localizationRevision
         VStack(alignment: .leading, spacing: OpalSpacing.xl) {
             OpalSearchField(placeholder: OpalL10n.text("workspace.settings_search"), text: $settingsQuery)
             ViewThatFits(in: .horizontal) {

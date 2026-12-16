@@ -346,7 +346,7 @@ private struct OpalDeskCommands: Commands {
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
-        let _ = model.preferences.appLanguage
+        let _ = model.preferences.localizationRevision
         let _ = model.popoutManager.focusedControllerId
         let activePopout = model.popoutManager.activeKeyController
         let activeIsAuthenticated = activePopout?.isAuthenticated ?? model.isAuthenticated

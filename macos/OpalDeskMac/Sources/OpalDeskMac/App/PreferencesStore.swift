@@ -160,6 +160,8 @@ public final class PreferencesStore {
         }
     }
 
+    public private(set) var localizationRevision = 0
+
     public var languagePriorities: [String] {
         didSet {
             defaults.set(languagePriorities, forKey: "opaldesk.pref.languagePriorities")
@@ -206,10 +208,12 @@ public final class PreferencesStore {
         OpalL10n.currentPreference = MacLanguagePacks.displayLocale.map {
             $0.language.languageCode?.identifier == "zh" ? .zhHans : .en
         } ?? appLanguage
+        localizationRevision &+= 1
     }
 
     public var resolvedLocale: Locale {
-        MacLanguagePacks.displayLocale ?? OpalL10n.resolveLanguage(preference: appLanguage).locale
+        let _ = localizationRevision
+        return MacLanguagePacks.displayLocale ?? OpalL10n.resolveLanguage(preference: appLanguage).locale
     }
 
     public init(defaults: UserDefaults = .standard) {
