@@ -198,6 +198,24 @@ public final class HelperClientBridge {
         return verified;
     }
 
+    public String requestWorkspaceQuick(int sessionId, int displayId, long generation,
+            io.github.lengsukq.opaldesk.daemon.stream.WorkspaceQuickRequest request) {
+        if (!isHelperAlive()) return null;
+        Bundle extras = new Bundle();
+        extras.putInt("sessionId", sessionId);
+        extras.putInt("displayId", displayId);
+        extras.putLong("generation", generation);
+        extras.putString("requestId", request.requestId);
+        extras.putString("op", request.op);
+        extras.putString("scope", request.scope);
+        extras.putString("id", request.targetId);
+        extras.putBoolean("confirmed", request.confirmed);
+        Bundle result = callHelperProvider(BridgeProtocol.PROVIDER_METHOD_WORKSPACE_QUICK, extras);
+        String reply = result == null ? null : result.getString("result");
+        return reply != null && reply.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <=
+                io.github.lengsukq.opaldesk.daemon.stream.WorkspaceQuickRequest.MAX_REPLY_BYTES ? reply : null;
+    }
+
     public Bundle callHelperProvider(String method, Bundle extras) {
         if (services.context == null || method == null || !isVerifiedHelperProviderOwner()) return null;
         int helperUserId = verifiedHelperUserId;

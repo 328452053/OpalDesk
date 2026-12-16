@@ -47,6 +47,7 @@ public final class RemoteStreamServer {
         void onFileTransferChunk(int sessionId, OpalCastProtocol.FileTransferChunkMsg msg);
         void onListApps(int sessionId);
         void onWindowAction(int sessionId, OpalCastProtocol.WindowActionMsg msg);
+        default void onWorkspaceQuickRequest(int sessionId, WorkspaceQuickRequest request) {}
         default void onMicConfig(int sessionId, OpalCastProtocol.MicConfigMsg msg) {}
         default void onMicFrame(int sessionId, byte[] pcmData, long timestampUs) {}
         default void onCameraConfig(int sessionId, OpalCastProtocol.CameraConfigMsg msg) {}
@@ -301,10 +302,16 @@ public final class RemoteStreamServer {
     }
 
     void sendDeviceState(int sessionId, OpalCastProtocol.DeviceState state, CompanionDeviceStatus status) {
+        sendDeviceState(sessionId, state, status, false, null);
+    }
+
+    void sendDeviceState(int sessionId, OpalCastProtocol.DeviceState state, CompanionDeviceStatus status,
+            boolean workspaceQuick, String workspaceQuickReply) {
         ClientSession s = sessions.getSession(sessionId);
-        if (s != null && !s.isClosed() && state != null) {
-            s.enqueue(OpalCastProtocol.TYPE_DEVICE_STATE, 0, nowTimestampUs(), OpalCastSessionPayloads.encodeDeviceState(state, status));
-        }
+        if (s == null || s.isClosed() || state == null) return;
+        boolean eligible = workspaceQuick && OpalCastProtocol.SESSION_ROLE_DESKTOP.equals(s.sessionRole);
+        s.enqueue(OpalCastProtocol.TYPE_DEVICE_STATE, 0, nowTimestampUs(),
+                OpalCastSessionPayloads.encodeDeviceState(state, status, false, eligible, eligible ? workspaceQuickReply : null));
     }
 
     public void sendClipboardPush(int sessionId, long seq, String text) {

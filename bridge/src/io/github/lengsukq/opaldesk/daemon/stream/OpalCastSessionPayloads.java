@@ -101,15 +101,15 @@ public final class OpalCastSessionPayloads {
     }
 
     static byte[] encodeDeviceState(OpalCastProtocol.DeviceState s, CompanionDeviceStatus status) {
-        return encodeDeviceState(s, status, false);
+        return encodeDeviceState(s, status, false, false, null);
     }
 
     static byte[] encodeDesktopUserExit(OpalCastProtocol.DeviceState s) {
-        return encodeDeviceState(s, null, true);
+        return encodeDeviceState(s, null, true, false, null);
     }
 
-    private static byte[] encodeDeviceState(
-            OpalCastProtocol.DeviceState s, CompanionDeviceStatus status, boolean desktopUserExit) {
+    static byte[] encodeDeviceState(OpalCastProtocol.DeviceState s, CompanionDeviceStatus status,
+            boolean desktopUserExit, boolean workspaceQuick, String workspaceQuickReply) {
         SimpleJson.ArrayBuilder slotsArr = new SimpleJson.ArrayBuilder();
         for (String slot : s.tilingSlots) {
             slotsArr.add(slot != null ? slot : "");
@@ -143,6 +143,8 @@ public final class OpalCastSessionPayloads {
                 .putRaw("tilingSlots", slotsArr.build())
                 .putRaw("tilingRatios", ratiosArr.build());
         if (desktopUserExit) json.put("sessionEndReason", END_REASON_DEX_USER_EXIT);
+        if (workspaceQuick) json.put("workspaceQuickVersion", WorkspaceQuickRequest.VERSION);
+        if (workspaceQuick && workspaceQuickReply != null) json.putRaw("workspaceQuick", workspaceQuickReply);
         if (status != null) {
             json.put("chargingState", status.charging)
                 .put("networkType", status.networkType)

@@ -117,7 +117,11 @@ final class RemoteUplinkFrameDispatcher {
             }
             case OpalCastProtocol.TYPE_WINDOW_ACTION: {
                 OpalCastProtocol.WindowActionMsg msg = OpalCastProtocol.decodeWindowAction(f.payload);
-                if (listener != null) listener.onWindowAction(sid, msg);
+                if (listener == null) break;
+                if (WorkspaceQuickRequest.ACTION.equals(msg.action)) {
+                    if (OpalCastProtocol.SESSION_ROLE_DESKTOP.equals(session.sessionRole))
+                        listener.onWorkspaceQuickRequest(sid, WorkspaceQuickRequest.decode(f.payload));
+                } else listener.onWindowAction(sid, msg);
                 break;
             }
             case OpalCastProtocol.TYPE_MIC_CONFIG: {

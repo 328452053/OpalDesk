@@ -267,7 +267,14 @@ final class CastCompanionEvents {
         String fsTitle = (s.standalone || s.companion || mirror) ? "" : self.compositor.getFullscreenWindowTitle();
         s.lastPushedFullscreenTitle = fsTitle;
         CompanionDeviceStatus status = s.companion ? CompanionDeviceStatus.cached(self.services.context) : null;
-        self.server.sendDeviceState(s.sessionId, deviceState(self, s, fsTitle, status), status);
+        self.server.sendDeviceState(s.sessionId, deviceState(self, s, fsTitle, status), status,
+                self.workspaceQuick.readyGeneration(self, s) > 0L, null);
+    }
+
+    static void pushWorkspaceQuickReply(OpalCastCompositorBridge self, ActiveRemoteSession s, String reply) {
+        if (s.closed || self.workspaceQuick.readyGeneration(self, s) <= 0L) return;
+        self.server.sendDeviceState(s.sessionId, deviceState(self, s, self.compositor.getFullscreenWindowTitle(), null),
+                null, true, reply);
     }
 
     static OpalCastProtocol.DeviceState deviceState(

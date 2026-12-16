@@ -6,6 +6,31 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public class DesktopOwnershipTest {
+    @Test public void workspaceQuickRequiresTheActualReadyDesktopCastRenderer() {
+        DesktopOwnership gate = new DesktopOwnership();
+        final int desktop = 10, standalone = 11, display = 35;
+        Object owner = new Object();
+        assertTrue(gate.reserveRemote(desktop, true));
+        assertTrue(gate.reserveRemote(standalone, false));
+        assertTrue(gate.expectRemoteDisplay(desktop, display));
+        long generation = gate.acquireRemoteRenderer(owner, display);
+        assertTrue(generation > 0L);
+        assertEquals(0L, gate.remoteDesktopRendererGeneration(desktop, display));
+        assertTrue(gate.rendererReady(owner, generation, 0));
+        assertEquals(0L, gate.remoteDesktopRendererGeneration(desktop, display));
+        assertTrue(gate.rendererReady(owner, generation, display));
+        assertEquals(generation, gate.remoteDesktopRendererGeneration(desktop, display));
+        assertEquals(0L, gate.remoteDesktopRendererGeneration(desktop, display + 1));
+        assertEquals(0L, gate.remoteDesktopRendererGeneration(standalone, display));
+        gate.invalidateRemoteDisplay(desktop, display);
+        assertEquals(0L, gate.remoteDesktopRendererGeneration(desktop, display));
+        assertTrue(gate.expectRemoteDisplay(desktop, display));
+        assertEquals(0L, gate.remoteDesktopRendererGeneration(desktop, display));
+        assertTrue(gate.rendererReady(owner, generation, display));
+        gate.finishRemoteDisconnect(desktop);
+        assertEquals(0L, gate.remoteDesktopRendererGeneration(desktop, display));
+    }
+
     @Test public void physicalBlackoutRequiresCurrentReadyExtendedRenderer() {
         DesktopOwnership gate = new DesktopOwnership();
         Object owner = new Object();

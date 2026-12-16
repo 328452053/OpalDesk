@@ -394,6 +394,7 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
     boolean shuttingDown; // sessionLifecycleLock
 
     public void shutdown() {
+        workspaceQuick.close();
         CastSessionControl.shutdown(this);
     }
 
@@ -772,6 +773,23 @@ public final class OpalCastCompositorBridge implements RemoteStreamServer.Sessio
         for (ActiveRemoteSession s : new ArrayList<>(sessions.values())) {
             if (s != null && !s.closed && !s.companion) pushDeviceState(s);
         }
+    }
+
+    final CastWorkspaceQuickActions workspaceQuick = new CastWorkspaceQuickActions();
+
+    public void setWorkspaceQuickRenderer(WorkspaceQuickRenderer renderer) { workspaceQuick.bind(renderer); }
+
+    @FunctionalInterface public interface WorkspaceQuickRenderer {
+        String request(int sessionId, int displayId, long generation, WorkspaceQuickRequest request);
+    }
+
+    public void onWorkspaceRendererReady(int displayId) {
+        ActiveRemoteSession s = sessions.get(desktopSessionId);
+        if (s != null && s.displayId == displayId && workspaceQuick.readyGeneration(this, s) > 0L) pushDeviceState(s);
+    }
+
+    @Override public void onWorkspaceQuickRequest(int sessionId, WorkspaceQuickRequest request) {
+        workspaceQuick.request(this, sessionId, request);
     }
 
     void pushDeviceState(ActiveRemoteSession s) {

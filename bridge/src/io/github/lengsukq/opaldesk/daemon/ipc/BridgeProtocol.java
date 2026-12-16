@@ -45,6 +45,7 @@ public final class BridgeProtocol {
     public static final String PROVIDER_METHOD_CALL_ACTION = "callAction";
     public static final String PROVIDER_METHOD_INPUT_ACTION = "inputAction";
     public static final String PROVIDER_METHOD_HOST_BLACKOUT = "hostBlackout";
+    public static final String PROVIDER_METHOD_WORKSPACE_QUICK = "workspaceQuick";
 
     public static final String EXTRA_SYNC_SCENE_JSON = "sceneJson";
     public static final String EXTRA_SYNC_STATE_SEQ = "stateSeq";

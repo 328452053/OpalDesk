@@ -15,6 +15,29 @@ OpalCast v2 的 `DEVICE_STATE`（0x10）仍使用原有 JSON。主机确认用�
 会话消费这个原因，返回设备页并取消该会话的重连。其他设备状态、独立应用、镜像与陪伴通道
 不受影响。旧客户端可忽略可选字段，不需要提升协议版本或修改帧编号。
 
+## 桌面快捷操作（可选，v2）
+
+当前认证的主桌面连接只有在**虚拟桌面渲染器已确认**后才在完整
+`DEVICE_STATE` 中声明 `workspaceQuickVersion: 1`。镜像、独立应用、仅设备互联、
+仅应用目录、其他投屏插件和旧主机不会声明此版本。客户端不主动探测旧主机，不自动重放命令。
+
+- 使用既有可靠流 `WINDOW_ACTION`，不新增帧编号。首次打开面板发
+  `{"action":"workspace_quick","requestId":"<唯一 ID>","op":"snapshot"}`。
+- 主机只对原会话回复完整 `DEVICE_STATE`，另含
+  `workspaceQuick:{requestId,status,snapshot?}`；普通设备状态帧不含回执。
+  `snapshot` 有 `scope`、`mode`（`dex` / `stage` / `multitask`）、
+  可选 `slotLabel` 和分开的 `apps` / `windows` / `groups` / `layouts` 列表。
+  行为 `{id,label,detail?,active?}`，不含窗口画面、文档标题或启动组件。
+- 像 `launch`、`focus`、`switch_group`、`restore_layout`、`minimize` 一样发送
+  `scope` 和已签发的行 `id`，严格对应当前展示。恢复布局还必须经用户确认后发送
+  `confirmed:true`；不会修改默认模式或自动重试。仅真实的台前任务组支持切换组。
+- `ok` 表示状态已确认，`busy` / `stale` 建议刷新后自行决定是否重试；
+  `partial` 表示有变更尚未确认，`failed` / `unsupported` 则不是成功。断线、
+  不再声明能力或连接被替换时，客户端应丢弃面板和待处理请求。
+- 仅允许从当前桌面发出的绑定请求：认证会话、实际显示、renderer generation、
+  槽位/revision 与当前工作区模式必须一致。一次只执行一条请求；不通过此通道
+  启动手机本机应用、关闭其他客户端、分享私密空间或授予系统权限。
+
 在仓库根目录执行：
 
 ```sh

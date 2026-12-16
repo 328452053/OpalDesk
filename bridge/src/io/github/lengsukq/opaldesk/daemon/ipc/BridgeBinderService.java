@@ -223,6 +223,7 @@ public final class BridgeBinderService extends Binder {
                 long token = data.readLong();
                 int actualDisplayId = data.dataAvail() >= 4 ? data.readInt() : -1;
                 boolean ok = DesktopOwnership.INSTANCE.rendererReady(owner, token, actualDisplayId);
+                if (ok && remoteBridge != null && actualDisplayId > 0) remoteBridge.onWorkspaceRendererReady(actualDisplayId);
                 if (reply != null) reply.writeInt(ok ? 1 : 0);
                 return true;
             }

@@ -80,6 +80,7 @@ final class CastSessionEvents {
         }
         boolean wasCompanion = (s != null && s.companion)
                 || OpalCastProtocol.SESSION_ROLE_COMPANION.equalsIgnoreCase(sessionRole);
+        self.workspaceQuick.disconnect(s);
         if (s != null) {
             synchronized (s.inputStateLock) { s.closed = true; }
             s.mediaQueue.close();

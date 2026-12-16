@@ -16,6 +16,7 @@ public final class DesktopOwnership {
     private int expectedRemoteDisplay = -1;
     private int expectedRemoteSession = -1;
     private boolean rendererReady;
+    private int readyDisplayId = -1;
     private boolean physicalRendererReady;
     private int operations;
     private boolean draining, cleanupRunning, processCleanup;
@@ -143,6 +144,7 @@ public final class DesktopOwnership {
                 || (remoteRenderer && rendererDisplayId != expectedRemoteDisplay)) return false;
         physicalRendererReady = !remoteRenderer && rendererDisplayId > 0 && actualDisplayId == rendererDisplayId;
         rendererReady = true;
+        readyDisplayId = actualDisplayId;
         notifyAll();
         return true;
     }
@@ -179,6 +181,13 @@ public final class DesktopOwnership {
         if (projectionToken != 0) return projection == projectionToken;
         RemoteLease lease = remote.get(sessionId);
         return expectedRemoteSession == sessionId && lease != null && !lease.disconnected;
+    }
+
+    public synchronized long remoteDesktopRendererGeneration(int sessionId, int displayId) {
+        RemoteLease lease = remote.get(sessionId);
+        return lease != null && lease.desktop && !lease.disconnected && projection == 0 && displayId > 0
+                && isExpected(sessionId, 0, displayId) && remoteRenderer && rendererDisplayId == displayId && readyDisplayId == displayId
+                && replayReady(helperGeneration) ? helperGeneration : 0L;
     }
 
     /** Resolve the stream from the releasing renderer grant, not from arbitrary display or client IDs. */
@@ -249,6 +258,7 @@ public final class DesktopOwnership {
         helperGeneration = 0;
         remoteRenderer = false;
         rendererDisplayId = -1;
+        readyDisplayId = -1;
         rendererReady = false;
         physicalRendererReady = false;
         draining = false;
