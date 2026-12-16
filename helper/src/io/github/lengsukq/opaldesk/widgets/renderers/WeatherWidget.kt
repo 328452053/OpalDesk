@@ -314,7 +314,7 @@ private fun WeatherMainView(
                         text = if (snapshot.isLoading) {
                             packText("ui.weather_widget.updating.46613a86", "Updating…", "更新中…", isZh)
                         } else {
-                            if (snapshot.failed) (if (isZh) "$conditionText · 缓存" else "$conditionText · Cached") else conditionText
+                            if (snapshot.failed) (packText("ui.weather_widget.arg1_cached.c4277058", "{arg1} · Cached", "{arg1} · 缓存", isZh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(conditionText)))) else conditionText
                         },
                         color = colors.textSecondary,
                         fontSize = if (isCompact) 10.5.sp else 12.sp,

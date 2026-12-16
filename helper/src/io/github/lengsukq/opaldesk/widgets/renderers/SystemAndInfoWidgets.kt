@@ -80,7 +80,7 @@ fun WorkstationStatusWidgetContent(
             packText("ui.system_and_info_widgets.offline.2e0b78b4", "Offline", "未连接", isZh)
         }
     }
-    val windowLabel = if (isZh) "${status.activeWindowCount} 窗口" else "${status.activeWindowCount} Win"
+    val windowLabel = packText("ui.system_and_info_widgets.arg1_win.1fa9b8be", "{arg1} Win", "{arg1} 窗口", isZh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(status.activeWindowCount)))
     val batteryLabel = if (status.batteryPercent in 0..100) "${status.batteryPercent}%" else "—"
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -550,7 +550,7 @@ fun NotificationOtpWidgetContent(
                             leadingIcon = { tint -> WidgetGlyphIcon(WidgetGlyph.BELL, tint, 11.dp) },
                         )
                         OpalText(
-                            text = if (isZh) "${sorted.size} 条" else "${sorted.size}",
+                            text = packText("ui.system_and_info_widgets.arg1.50007968", "{arg1}", "{arg1} 条", isZh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(sorted.size))),
                             color = colors.textMuted,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
@@ -650,15 +650,15 @@ private fun formatRelativeTime(timestampMs: Long, isZh: Boolean): String {
         diffSec < 60L -> packText("ui.system_and_info_widgets.now.629514f8", "now", "刚刚", isZh)
         diffSec < 3600L -> {
             val m = diffSec / 60L
-            if (isZh) "${m}分钟前" else "${m}m"
+            packText("ui.system_and_info_widgets.arg1_m.c7e155e1", "{arg1}m", "{arg1}分钟前", isZh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(m)))
         }
         diffSec < 86400L -> {
             val h = diffSec / 3600L
-            if (isZh) "${h}小时前" else "${h}h"
+            packText("ui.system_and_info_widgets.arg1_h.3c153716", "{arg1}h", "{arg1}小时前", isZh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(h)))
         }
         else -> {
             val d = diffSec / 86400L
-            if (isZh) "${d}天前" else "${d}d"
+            packText("ui.system_and_info_widgets.arg1_d.aceb8ef4", "{arg1}d", "{arg1}天前", isZh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(d)))
         }
     }
 }

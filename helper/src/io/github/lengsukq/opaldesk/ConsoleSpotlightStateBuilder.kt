@@ -29,6 +29,7 @@ import io.github.lengsukq.opaldesk.ui.WorkstationShortcutCatalog
 import io.github.lengsukq.opaldesk.ui.formatCompactResolutionBadge
 import java.util.Locale
 import kotlin.math.roundToInt
+import io.github.lengsukq.opaldesk.l10n.packString
 
 @Composable
 internal fun buildConsoleSpotlightState(
@@ -138,7 +139,7 @@ internal fun ConsoleBlackoutWakeOverlay() {
                     onDoubleTap = {
                         BridgeClient.setHostScreenPowerAsync(true) { ok ->
                             if (ok) {
-                                Toast.makeText(ctx, ctx.getString(R.string.toast_host_screen_on), Toast.LENGTH_SHORT).show()
+                                Toast.makeText(ctx, ctx.packString(R.string.toast_host_screen_on), Toast.LENGTH_SHORT).show()
                             }
                         }
                     },

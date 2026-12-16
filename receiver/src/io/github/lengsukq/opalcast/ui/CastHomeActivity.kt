@@ -732,8 +732,7 @@ class CastHomeActivity : Activity() {
             val zh = resources.configuration.locale.language == "zh"
             android.app.AlertDialog.Builder(this)
                 .setTitle(packText("ui.cast_home_activity.switch_casting_session.fe5bae13", "Switch casting session", "切换投屏", zh))
-                .setMessage(if (zh) "结束 ${current.peerName} 的悬浮投屏，连接 $label？"
-                    else "End the floating session on ${current.peerName} and connect to $label?")
+                .setMessage(packText("ui.cast_home_activity.end_the_floating_session_on.8f8aa776", "End the floating session on {arg1} and connect to {arg2}?", "结束 {arg1} 的悬浮投屏，连接 {arg2}？", zh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(current.peerName), "arg2" to io.github.lengsukq.opaldesk.l10n.packArgument(label))))
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(android.R.string.ok) { _, _ ->
                     if (activeFloating == current) {

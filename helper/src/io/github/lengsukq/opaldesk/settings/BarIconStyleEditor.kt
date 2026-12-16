@@ -66,7 +66,7 @@ internal fun BarIconStyleEditor(
     val selected = if (kind != null && item != null) icons.style(kind, item.id) else icons.preset
     val tabs = listOf(null, BarKind.TOP, BarKind.DOCK)
     OpalSegmentedRow(
-        if (isZh) listOf("整套", "顶栏", "Dock") else listOf("Set", "Top bar", "Dock"),
+        listOf(packText("ui.bar_icon_style_editor.set.3e67fb2a", "Set", "整套", isZh), packText("ui.bar_icon_style_editor.top_bar.881f612e", "Top bar", "顶栏", isZh), packText("ui.bar_icon_style_editor.dock.88447b63", "Dock", "Dock", isZh)),
         tabs.indexOf(kind), onSelect = { target = tabs[it] },
     )
     if (kind != null && item != null) {
@@ -126,7 +126,7 @@ internal fun BarIconStyleEditor(
     }
     ChoiceGrid(68.dp) { index ->
         val option = BatteryDisplay.entries[index]
-        val label = if (isZh) listOf("纯文字", "仅图标", "电池内", "电池外") else listOf("Text", "Icon", "Inside", "Outside")
+        val label = listOf(packText("ui.bar_icon_style_editor.text.24f2873b", "Text", "纯文字", isZh), packText("ui.bar_icon_style_editor.icon.d0c93944", "Icon", "仅图标", isZh), packText("ui.bar_icon_style_editor.inside.5c3b8176", "Inside", "电池内", isZh), packText("ui.bar_icon_style_editor.outside.8503c050", "Outside", "电池外", isZh))
         IconChoice(label[index], option == appearance.battery, onSelect = {
             update { it.copy(battery = option) }
         }) {

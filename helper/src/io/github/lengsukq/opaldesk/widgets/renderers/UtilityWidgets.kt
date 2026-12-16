@@ -410,7 +410,7 @@ fun CalendarWidgetContent(
         )
     }
     val weekHeaders = remember(isZh, mondayFirst) {
-        val headers = if (isZh) listOf("一","二","三","四","五","六","日") else listOf("M","T","W","T","F","S","S")
+        val headers = listOf(packText("ui.utility_widgets.m.662e4a96", "M", "一", isZh), packText("ui.utility_widgets.t.d7ed46ce", "T", "二", isZh), packText("ui.utility_widgets.w.0b3fe8b7", "W", "三", isZh), packText("ui.utility_widgets.t.d7ed46ce", "T", "四", isZh), packText("ui.utility_widgets.f.9f1447f1", "F", "五", isZh), packText("ui.utility_widgets.s.f9e3a98c", "S", "六", isZh), packText("ui.utility_widgets.s.f9e3a98c", "S", "日", isZh))
         if (mondayFirst) headers else listOf(headers.last()) + headers.dropLast(1)
     }
     val monthTitle = remember(displayYear, displayMonth, isZh) {

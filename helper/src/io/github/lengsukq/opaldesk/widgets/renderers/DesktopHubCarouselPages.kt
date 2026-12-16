@@ -344,7 +344,7 @@ internal fun HubAlertsOtpPage(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             OpalText(
-                text = if (isZh) "共 ${sorted.size} 条通知" else "${sorted.size} alerts",
+                text = packText("ui.desktop_hub_carousel_pages.arg1_alerts.3605aa75", "{arg1} alerts", "共 {arg1} 条通知", isZh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(sorted.size))),
                 color = colors.textMuted,
                 fontSize = 10.5.sp,
             )

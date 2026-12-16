@@ -50,6 +50,7 @@ import io.github.lengsukq.opaldesk.ui.OpalText
 import io.github.lengsukq.opaldesk.ui.QuickSlotSwitcherStrip
 import io.github.lengsukq.opaldesk.ui.WiredDisplayRotationOptions
 import kotlin.math.abs
+import io.github.lengsukq.opaldesk.l10n.packString
 
 /**
  * Tab 1 (`Windows`) of the 4-Tab Workstation Control Center:
@@ -610,7 +611,7 @@ internal fun ControlCenterDesktopTab(
                         if (canChangePos && topBarVisible && idx == topIndex) {
                             Toast.makeText(
                                 ctx,
-                                ctx.getString(R.string.topbar_blocks_top_dock_toast),
+                                ctx.packString(R.string.topbar_blocks_top_dock_toast),
                                 Toast.LENGTH_SHORT,
                             ).show()
                         }

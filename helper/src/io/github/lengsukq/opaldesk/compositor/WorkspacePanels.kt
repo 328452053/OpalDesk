@@ -43,6 +43,7 @@ import io.github.lengsukq.opaldesk.ui.LocalDesktopChromeAppearance
 import io.github.lengsukq.opaldesk.ui.OpalPalette
 import io.github.lengsukq.opaldesk.ui.PairingConsentModal
 import kotlinx.coroutines.launch
+import io.github.lengsukq.opaldesk.l10n.packString
 
 @Composable
 internal fun BoxScope.WorkspaceNotificationsHost(
@@ -346,7 +347,7 @@ internal fun BoxScope.WorkspaceUtilityModalsHost(
                             Toast.makeText(ctx, R.string.wm_failed, Toast.LENGTH_SHORT).show()
                         } else {
                             ui.showExitSlotModal = false
-                            Toast.makeText(ctx, ctx.getString(R.string.slot_saved_toast, slotId + 1, saved.name), Toast.LENGTH_SHORT).show()
+                            Toast.makeText(ctx, ctx.packString(R.string.slot_saved_toast, slotId + 1, saved.name), Toast.LENGTH_SHORT).show()
                             onExitDesktop()
                         }
                     }

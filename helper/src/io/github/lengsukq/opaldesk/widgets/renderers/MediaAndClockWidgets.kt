@@ -718,9 +718,9 @@ fun ClockTimerWidgetContent(
                         dateText = dateText,
                         quote = quote,
                         pomodoroSummary = if (isTimerRunning) {
-                            if (isZh) "专注中 $timerText" else "Focus $timerText"
+                            packText("ui.media_and_clock_widgets.focus_arg1.a7478fa9", "Focus {arg1}", "专注中 {arg1}", isZh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(timerText)))
                         } else {
-                            if (isZh) "番茄专注 $timerText" else "Focus $timerText"
+                            packText("ui.media_and_clock_widgets.focus_arg1.a7478fa9", "Focus {arg1}", "番茄专注 {arg1}", isZh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(timerText)))
                         },
                         accent = accent,
                         sizeClass = sizeClass,

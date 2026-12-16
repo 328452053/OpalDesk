@@ -36,6 +36,7 @@ import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
 import io.github.lengsukq.opaldesk.protocol.CompositorScene
 import io.github.lengsukq.opaldesk.protocol.DaemonStatus
+import io.github.lengsukq.opaldesk.l10n.packString
 
 /**
  * Flat inner content for [OpalCollapsibleSectionCard] in Tab 2 ("系统设置") combining 5-slot
@@ -90,7 +91,7 @@ fun ConsoleSlotsAndLayoutContent(
                         )
                         .clickable {
                             BridgeClient.switchProfileSlotAndApplyDisplayAsync(ctx, slot.id) { loaded ->
-                                Toast.makeText(ctx, ctx.getString(R.string.slot_loaded_toast, slot.id + 1, loaded.name), Toast.LENGTH_SHORT).show()
+                                Toast.makeText(ctx, ctx.packString(R.string.slot_loaded_toast, slot.id + 1, loaded.name), Toast.LENGTH_SHORT).show()
                             }
                         }
                         .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -159,7 +160,7 @@ fun ConsoleSlotsAndLayoutContent(
                     onClick = {
                         ProfileConfigStore.renameSlot(ctx, activeSlot.id, editingProfileName)
                         showRenameRow = false
-                        Toast.makeText(ctx, ctx.getString(R.string.slot_name_updated_toast), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(ctx, ctx.packString(R.string.slot_name_updated_toast), Toast.LENGTH_SHORT).show()
                     },
                 )
             }
@@ -265,7 +266,7 @@ fun QuickSlotSwitcherStrip(
                         )
                         .clickable {
                             BridgeClient.switchProfileSlotAndApplyDisplayAsync(ctx, slot.id) { loaded ->
-                                Toast.makeText(ctx, ctx.getString(R.string.slot_switched_toast, slot.id + 1, loaded.name), Toast.LENGTH_SHORT).show()
+                                Toast.makeText(ctx, ctx.packString(R.string.slot_switched_toast, slot.id + 1, loaded.name), Toast.LENGTH_SHORT).show()
                             }
                             onSlotSelected?.invoke(slot.id)
                         }

@@ -25,7 +25,7 @@ internal enum class ConsoleSettingsPage(val zh: String, val en: String, vararg v
     MAINTENANCE("诊断与维护", "Diagnostics & maintenance", Keys.MAINTENANCE),
     ABOUT("关于与更新", "About & updates", Keys.APP_UPDATE_GUIDE);
 
-    fun title(isZh: Boolean) = if (isZh) zh else en
+    fun title(isZh: Boolean) = packText("console.settings." + name.lowercase(java.util.Locale.ROOT), en, zh, isZh)
 
     companion object {
         fun forSection(key: String) = entries.firstOrNull { key in it.sections }

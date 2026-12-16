@@ -17,7 +17,9 @@
 审查可以从内置样例的构建脚本和导出的词条表开始：
 
 ```sh
-python3 scripts/resource-packs-language-keys.py --export /tmp/opaldesk-language-reference.json
+python3 scripts/resource-packs-language-keys.py --schema /tmp/opaldesk-android-language-schema.json
+node scripts/resource-packs-web-schema.mjs
+python3 macos/OpalDeskMac/export-language-keys.py --check
 ```
 
 Android 可通过构建参数配置单独的 HTTPS 资源目录和 **公开** P-256 验证钥匙。未配置时只显示随应用分发、精确摘要固定的样例。签名私钥离线管理，不分发给客户端。Web/Windows 内置样例和管理员预置公钥的签名文件导入，不替换网页代码；macOS 审核包导入还要求精确摘要。此次开发未发布新的公共目录，不改现有功能插件信任。GitHub 等承载作者源码的仓库不能自动向客户端授予权限。
@@ -27,7 +29,8 @@ Android 可通过构建参数配置单独的 HTTPS 资源目录和 **公开** P-
 - 使用文件导出的稳定键名；共享 `language.*`、`extensions.*` 及各端独立的 `android-host`、`android-cast`、`mac`、`windows`、`web` 命名空间。原 APK 的资源名也是稳定键（例如 `android-host.res.widget_store_title`）。
 - 用具名参数而不是 printf；Android 旧资源的编号参数映射为 `{arg1}`、`{arg2}`，在各形态中保留同一组名字。缺字段、类型不符、空词条、非法格式都会跳过该候选翻译。
 - 纯文本通过原生或页面文本节点绘制。模板不控制链接、动作、授权提示、安装来源、设备信任等受信的安全文案。系统弹窗、原生确认和固定的应用标识仍由编译资源/系统提供。
-- 语言包详情中的缺项数指扩展中心的基础界面，不是整套应用的翻译完成率。新增页面应使用稳定的资源键；尚未迁走的旧版硬编码文案继续使用内置中英。可查看 `I18N_SPEC.md` 的旧术语表。
+- Android 贡献工具从实际应用资源、普通静态/参数化文案、设置、菜单和小组件注册表导出键与格式。Web/Windows 从编译词典导出普通键；Windows 原生托盘只开放 4 个普通入口标题，退出/配对等敏感动作保留内置文字。macOS 从四张编译词表导出普通菜单、状态和多类格式参数。各端只解析已存在且可安全翻译的键，未覆盖的旧硬编码或系统层保留可信中英文。
+- 语言包详情中的缺项数只指扩展中心的基础界面，不是整套应用的翻译完成率。离线样例是部分译文，作者能按普通键 schema 扩充。新增页面应使用稳定的资源键。日期、路径、URI、系统正则及格式程序由代码和本地化系统控制，不能引用翻译文本作为表达式。
 - 主端 Android 和新 Android Cast 用平台 ICU 的复数规则；老 Android Cast API 21–23 降级为 one/other。Web 使用浏览器 Intl；macOS 样例覆盖实际引入的、受限的具名数量词。接收桌面画面不需要给每个 Cast 客户端再安装桌面组件。
 
 ## 回归范围

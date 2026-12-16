@@ -180,7 +180,7 @@ internal fun DexInputImeSettingsSection(
         DexSettingsActionRow(
             settingId = SettingId.KEY_BINDINGS,
             title = SettingId.KEY_BINDINGS.title(isZh),
-            subtitle = if (isZh) "${inputBindings.size} 条规则" else "${inputBindings.size} rules",
+            subtitle = packText("ui.dex_settings_sections_secondary.arg1_rules.049ed489", "{arg1} rules", "{arg1} 条规则", isZh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(inputBindings.size))),
             actionLabel = packText("ui.dex_settings_sections_secondary.edit.9ecefb29", "Edit", "编辑", isZh),
             filled = true,
             onClick = {
@@ -217,7 +217,7 @@ internal fun DexInputImeSettingsSection(
         DexSettingsDivider()
         OpalText(text = SettingId.MOUSE_TARGET.title(isZh), modifier = Modifier.settingSearchHighlight(SettingId.MOUSE_TARGET), fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
         OpalSegmentedRow(
-            options = if (isZh) listOf("手机本机屏", "外接 DeX 屏") else listOf("Host Screen", "External DeX"),
+            options = listOf(packText("ui.dex_settings_sections_secondary.host_screen.c82c9a4a", "Host Screen", "手机本机屏", isZh), packText("ui.dex_settings_sections_secondary.external_dex.cb1862bb", "External DeX", "外接 DeX 屏", isZh)),
             selectedIndex = mouseTarget.coerceIn(AppPrefs.MOUSE_TARGET_LOCAL, AppPrefs.MOUSE_TARGET_EXTERNAL),
             onSelect = { AppPrefs.setMouseTarget(ctx, it) },
         )
@@ -289,7 +289,7 @@ private fun InputCompatibilitySettings(bridge: BridgeClient, isZh: Boolean) {
         val strictSystem = (if (status.connected) status.inputBackendMode else working.inputBackendMode) == BridgeProtocol.InputBackend.SYSTEM
         OpalText(text = SettingId.MOUSE_INPUT.title(isZh), modifier = Modifier.settingSearchHighlight(SettingId.MOUSE_INPUT), fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
         OpalSegmentedRow(
-            options = if (isZh) listOf("原生鼠标", "触摸兼容") else listOf("Native Mouse", "Touch Compatibility"),
+            options = listOf(packText("ui.dex_settings_sections_secondary.native_mouse.6a87b320", "Native Mouse", "原生鼠标", isZh), packText("ui.dex_settings_sections_secondary.touch_compatibility.b2ad49cf", "Touch Compatibility", "触摸兼容", isZh)),
             selectedIndex = if (!strictSystem && status.mouseTouchCompatibility) 1 else 0,
             disabledIndices = if (status.connected && !status.restartRequired && !strictSystem) emptySet() else setOf(0, 1),
             onSelect = { bridge.updateMouseTouchCompatibilityAsync(it == 1) },
@@ -305,7 +305,7 @@ private fun InputCompatibilitySettings(bridge: BridgeClient, isZh: Boolean) {
             else -> 0
         }
         OpalSegmentedRow(
-            options = if (isZh) listOf("智能自动", "系统直通", "UHID 虚拟外设") else listOf("Auto", "System", "UHID"),
+            options = listOf(packText("ui.dex_settings_sections_secondary.auto.fbf0882e", "Auto", "智能自动", isZh), packText("ui.dex_settings_sections_secondary.system.d5287588", "System", "系统直通", isZh), packText("ui.dex_settings_sections_secondary.uhid.9d371e7b", "UHID", "UHID 虚拟外设", isZh)),
             selectedIndex = backendIdx,
             onSelect = { idx ->
                 val mode = when (idx) {
@@ -453,12 +453,12 @@ private fun GlobalPeripheralBindingRow(
         !connected -> packText("ui.dex_settings_sections_secondary.connect_the_engine_to_use.b0fe39ad", "Connect the engine to use this on a wired desktop.", "连接引擎后可使用，仅适用于有线外接桌面。", zh)
         !state.globalSupported -> packText("ui.dex_settings_sections_secondary.reactivate_opaldesk_to_update_the.2f6ca6b1", "Reactivate OpalDesk to update the engine.", "当前引擎不支持，请重新激活以更新引擎。", zh)
         state.enabled && !state.global -> packText("ui.dex_settings_sections_secondary.turn_off_native_peripheral_routing.e9e694db", "Turn off Native Peripheral Routing in Labs first.", "请先在实验室关闭原生外设路由。", zh)
-        state.global && state.transitioning > 0 -> if (zh) "正在切换 · 已验证 ${state.bound} 个" else "Switching · ${state.bound} verified"
+        state.global && state.transitioning > 0 -> packText("ui.dex_settings_sections_secondary.switching_arg1_verified.68cf58e5", "Switching · {arg1} verified", "正在切换 · 已验证 {arg1} 个", zh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(state.bound)))
         state.global && state.globalTarget == GlobalTarget.WAITING -> packText("ui.dex_settings_sections_secondary.waiting_for_a_wired_desktop.d05fe1e8", "Waiting for a wired desktop. Exiting the desktop releases bindings.", "等待有线外接桌面；退出桌面后自动解除绑定。", zh)
-        state.global && state.globalTarget == GlobalTarget.SYSTEM_CONFLICT -> if (zh) "已验证 ${state.bound} 个 · 有外设无法验证或已由系统绑定" else "${state.bound} verified · Some devices are unverified or already bound"
+        state.global && state.globalTarget == GlobalTarget.SYSTEM_CONFLICT -> packText("ui.dex_settings_sections_secondary.arg1_verified_some_devices_are.b63a7e9f", "{arg1} verified · Some devices are unverified or already bound", "已验证 {arg1} 个 · 有外设无法验证或已由系统绑定", zh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(state.bound)))
         state.global && state.globalTarget == GlobalTarget.UNSUPPORTED_DISPLAY -> packText("ui.dex_settings_sections_secondary.could_not_verify_the_physical.12f3a1c3", "Could not verify the physical display. No binding was applied.", "当前外接屏无法验证物理身份，未应用绑定。", zh)
-        state.global && state.unsupported > 0 -> if (zh) "已验证 ${state.bound} 个 · ${state.unsupported} 个失败或重试中" else "${state.bound} verified · ${state.unsupported} failed or retrying"
-        state.global -> if (zh) "已验证绑定 ${state.bound} 个外设" else "${state.bound} verified peripheral bindings"
+        state.global && state.unsupported > 0 -> packText("ui.dex_settings_sections_secondary.arg1_verified_arg2_failed_or.65b2a26b", "{arg1} verified · {arg2} failed or retrying", "已验证 {arg1} 个 · {arg2} 个失败或重试中", zh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(state.bound), "arg2" to io.github.lengsukq.opaldesk.l10n.packArgument(state.unsupported)))
+        state.global -> packText("ui.dex_settings_sections_secondary.arg1_verified_peripheral_bindings.dec4700f", "{arg1} verified peripheral bindings", "已验证绑定 {arg1} 个外设", zh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(state.bound)))
         else -> packText("ui.dex_settings_sections_secondary.routes_supported_external_keyboards_.e5e1970f", "Routes supported external keyboards, pointers, touch, and pens to the wired desktop. Releases on exit. System shortcuts and gamepads are unchanged.", "将支持的外接键鼠、触控和笔切到有线桌面。关闭或退出时解除；不接管系统快捷键，手柄保持原路由。", zh)
     }
     OpalSwitchRow(

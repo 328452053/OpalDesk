@@ -1,6 +1,8 @@
 package io.github.lengsukq.opaldesk.widgets
 
 import android.graphics.Bitmap
+import io.github.lengsukq.opaldesk.ui.packText
+import java.util.Locale
 import io.github.lengsukq.opaldesk.protocol.AppProfileKey
 
 enum class DesktopWidgetCategory {
@@ -50,7 +52,10 @@ data class DesktopWidgetSpec(
     val maxRowSpan: Int,
     val accentColorHex: Long,
     val allowMultiple: Boolean = true,
-)
+) {
+    fun title(isZh: Boolean): String = packText("widget." + type.name.lowercase(Locale.ROOT) + ".title", titleEn, titleZh, isZh)
+    fun subtitle(isZh: Boolean): String = packText("widget." + type.name.lowercase(Locale.ROOT) + ".subtitle", subtitleEn, subtitleZh, isZh)
+}
 
 data class DesktopWidgetInstance(
     val id: String,

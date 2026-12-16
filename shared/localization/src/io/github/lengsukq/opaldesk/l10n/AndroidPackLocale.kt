@@ -95,7 +95,8 @@ class AndroidPackLocale private constructor(
         values: Map<String, Any> = emptyMap(),
         trustedOnly: Boolean = false,
         snapshot: AndroidLanguageSnapshot = state.value,
-    ): String = lookup(snapshot, key, english, chinese, values, trustedOnly) {
+    ): String = lookup(snapshot, key, english, chinese, values,
+        trustedOnly || !AndroidPackStrings.permittedSemantic(key)) {
         if (it == "zh-CN") chinese.ifBlank { null } else english
     } ?: polish(english, values, "en") ?: english
 

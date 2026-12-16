@@ -95,7 +95,7 @@ internal fun DexBarLayoutEditor(isZh: Boolean) {
         subtitle = packText("ui.dex_bar_layout_editor.menu_bar_window_controls_and.1b9cdd44", "Menu bar, window controls and Dock. Drag to reorder live.", "顶栏、窗口栏与 Dock · 拖动排序，即时生效。", isZh),
     ) {
         OpalSegmentedRow(
-            options = if (isZh) listOf("桌面顶栏","窗口栏","Dock") else listOf("Menu bar","Window","Dock"),
+            options = listOf(packText("ui.dex_bar_layout_editor.menu_bar.6c057a3f", "Menu bar", "桌面顶栏", isZh), packText("ui.dex_bar_layout_editor.window.7fd043cd", "Window", "窗口栏", isZh), packText("ui.dex_bar_layout_editor.dock.774d7284", "Dock", "Dock", isZh)),
             selectedIndex = kind.ordinal,
             onSelect = { selectKind(BarKind.entries[it]) },
         )
@@ -206,7 +206,7 @@ internal fun DexTopBarAppearanceSettings(isZh: Boolean) {
             textStyle = TextStyle(color = OpalPalette.TextPrimary, fontSize = 13.sp),
             cursorBrush = SolidColor(OpalPalette.AccentBlue))
         OpalText(packText("ui.dex_bar_layout_editor.time_format.d38448ab", "Time format", "时间格式", isZh), fontSize = 12.sp)
-        OpalSegmentedRow(if (isZh) listOf("默认","系统","24 小时","12 小时") else listOf("Default","System","24-hour","12-hour"),
+        OpalSegmentedRow(listOf(packText("ui.dex_bar_layout_editor.default.fb40f5c4", "Default", "默认", isZh), packText("ui.dex_bar_layout_editor.system.a633f2b9", "System", "系统", isZh), packText("ui.dex_bar_layout_editor.24_hour.3bcebad8", "24-hour", "24 小时", isZh), packText("ui.dex_bar_layout_editor.12_hour.93ebf348", "12-hour", "12 小时", isZh)),
             appearance.clock.ordinal, onSelect = { i -> TopBarAppearanceStore.update(ctx) { it.copy(clock = ClockDisplay.entries[i]) } })
         OpalSwitchRow(packText("ui.dex_bar_layout_editor.show_date.6933698b", "Show date", "显示日期", isZh), "", appearance.showDate, onCheckedChange = { v -> TopBarAppearanceStore.update(ctx) { it.copy(showDate = v) } })
         OpalSwitchRow(packText("ui.dex_bar_layout_editor.show_weekday.36f597a0", "Show weekday", "显示星期", isZh), "", appearance.showWeekday, onCheckedChange = { v -> TopBarAppearanceStore.update(ctx) { it.copy(showWeekday = v) } })

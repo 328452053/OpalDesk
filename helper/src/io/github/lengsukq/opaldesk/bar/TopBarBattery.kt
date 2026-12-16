@@ -44,7 +44,7 @@ internal data class BatteryReading(val percent: Int?, val charging: Boolean) {
             low -> packText("ui.top_bar_battery.low.d8913239", ", low", "，电量低", zh)
             else -> ""
         }
-        return if (zh) "电池 $level$state" else "Battery $level$state"
+        return packText("ui.top_bar_battery.battery_arg1_arg2.9c381596", "Battery {arg1}{arg2}", "电池 {arg1}{arg2}", zh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(level), "arg2" to io.github.lengsukq.opaldesk.l10n.packArgument(state)))
     }
 
     companion object {

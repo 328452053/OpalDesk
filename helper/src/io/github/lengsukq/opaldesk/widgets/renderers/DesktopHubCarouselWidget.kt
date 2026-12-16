@@ -242,7 +242,7 @@ private fun HubOverviewPage(
         SimpleDateFormat("a", Locale.US).format(Date(nowMs))
     }
     val dateText = remember(nowMs / 60_000L, isZh) {
-        SimpleDateFormat(packText("ui.desktop_hub_carousel_widget.eee_mmm_d.82a339d3", "EEE, MMM d", "M月d日 · EEEE", isZh), locale).format(Date(nowMs))
+        SimpleDateFormat(if (isZh) "M月d日 · EEEE" else "EEE, MMM d", locale).format(Date(nowMs))
     }
     val pulse = if (status.isConnected) 0.96f else 0.68f
     val connAccent = if (status.isConnected) colors.accentEmerald else colors.accentAmber
@@ -315,7 +315,7 @@ private fun HubOverviewPage(
                         },
                     )
                     WidgetGlassBadge(
-                        text = if (isZh) "${status.activeWindowCount} 窗口" else "${status.activeWindowCount} Win",
+                        text = packText("ui.desktop_hub_carousel_widget.arg1_win.6d7172ab", "{arg1} Win", "{arg1} 窗口", isZh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(status.activeWindowCount))),
                     )
                 }
             }

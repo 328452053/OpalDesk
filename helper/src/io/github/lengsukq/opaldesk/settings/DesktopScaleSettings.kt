@@ -41,7 +41,7 @@ internal fun DesktopScaleSettings(isZh: Boolean) {
     val dark = OpalPalette.isDark
     DexSettingsGroupCard(title = SettingId.DESKTOP_SCALE.title(isZh), settingId = SettingId.DESKTOP_SCALE,
         subtitle = packText("ui.desktop_scale_settings.adjust_desktop_chrome_separately_fro.43a0c708", "Adjust desktop chrome separately from app DPI and output resolution", "仅调节桌面界面大小；应用 DPI 与输出分辨率独立设置", isZh)) {
-        OpalSegmentedRow(options = if (isZh) listOf("本机桌面", "外接桌面") else listOf("Local", "External"),
+        OpalSegmentedRow(options = listOf(packText("ui.desktop_scale_settings.local.ed6f130d", "Local", "本机桌面", isZh), packText("ui.desktop_scale_settings.external.0bdbd997", "External", "外接桌面", isZh)),
             selectedIndex = if (showExternal) 1 else 0, onSelect = { showExternal = it == 1 })
         Box(Modifier.fillMaxWidth().height(140.dp).clip(RoundedCornerShape(14.dp))) {
             WallpaperPreview(preset, dark)

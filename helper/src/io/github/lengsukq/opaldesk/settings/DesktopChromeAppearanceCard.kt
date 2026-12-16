@@ -115,7 +115,7 @@ private fun ChromeValue(isZh: Boolean, id: SettingId, detail: String, value: Int
         OpalText(detail, fontSize = 11.sp, color = OpalPalette.TextSecondary)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OpalButton(label = "−", filled = false, compact = true, enabled = value > 0, modifier = Modifier.semantics {
-                contentDescription = if (isZh) "减小$title" else "Decrease $title"
+                contentDescription = packText("ui.desktop_chrome_appearance_card.decrease_arg1.f9c90428", "Decrease {arg1}", "减小{arg1}", isZh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(title)))
             }, onClick = { onChange((value - step).coerceAtLeast(0)) })
             OpalGlassSlider(value = (value / step).toFloat(), valueRange = 0f..(max / step).toFloat(),
                 modifier = Modifier.weight(1f).semantics {
@@ -124,7 +124,7 @@ private fun ChromeValue(isZh: Boolean, id: SettingId, detail: String, value: Int
                 },
                 onDraft = { draft = it?.let(::snapped); preview(draft) }, onCommit = { onChange(snapped(it)) })
             OpalButton(label = "+", filled = false, compact = true, enabled = value < max, modifier = Modifier.semantics {
-                contentDescription = if (isZh) "增加$title" else "Increase $title"
+                contentDescription = packText("ui.desktop_chrome_appearance_card.increase_arg1.8bb408b8", "Increase {arg1}", "增加{arg1}", isZh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(title)))
             }, onClick = { onChange((value + step).coerceAtMost(max)) })
         }
     }

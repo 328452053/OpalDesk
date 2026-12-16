@@ -32,6 +32,7 @@ import io.github.lengsukq.opaldesk.prefs.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import io.github.lengsukq.opaldesk.l10n.packString
 
 private val policyNames = listOf(R.string.wm_position, R.string.wm_resume, R.string.wm_template)
 
@@ -243,7 +244,7 @@ internal suspend fun saveWorkspaceTemplate(ctx: Context, slotId: Int, snapshot: 
             R.string.wm_limit else R.string.wm_failed)
         return false
     }
-    Toast.makeText(ctx, ctx.getString(R.string.workspace_task_layout_saved_toast, item.name, item.windows.size), Toast.LENGTH_SHORT).show()
+    Toast.makeText(ctx, ctx.packString(R.string.workspace_task_layout_saved_toast, item.name, item.windows.size), Toast.LENGTH_SHORT).show()
     return true
 }
 

@@ -70,6 +70,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import io.github.lengsukq.opaldesk.l10n.packString
 
 /** Owns desktop-only content, lifecycle and edit operations. Never composed in stage mode. */
 @Composable
@@ -310,17 +311,17 @@ internal fun DesktopModeSurface(
                 DesktopGridShortcutItem.BuiltinDexSettings -> {
                     AppPrefs.setDesktopDexSettingsIconVisible(ctx, false)
                     io.github.lengsukq.opaldesk.widgets.DesktopPlacementStore.remove(ctx, activeSlotId, item.stableKey)
-                    Toast.makeText(ctx, ctx.getString(R.string.workspace_dex_settings_hidden_toast), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(ctx, ctx.packString(R.string.workspace_dex_settings_hidden_toast), Toast.LENGTH_SHORT).show()
                 }
                 DesktopGridShortcutItem.BuiltinGuide -> {
                     AppPrefs.setDesktopGuideIconVisible(ctx, false)
                     io.github.lengsukq.opaldesk.widgets.DesktopPlacementStore.remove(ctx, activeSlotId, item.stableKey)
-                    Toast.makeText(ctx, ctx.getString(R.string.workspace_guide_hidden_toast), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(ctx, ctx.packString(R.string.workspace_guide_hidden_toast), Toast.LENGTH_SHORT).show()
                 }
                 is DesktopGridShortcutItem.App -> {
                     if (AppPrefs.removeDesktopShortcut(ctx, item.entry.appKey)) {
                         io.github.lengsukq.opaldesk.widgets.DesktopPlacementStore.remove(ctx, activeSlotId, item.stableKey)
-                        Toast.makeText(ctx, ctx.getString(R.string.workspace_desktop_unpinned), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(ctx, ctx.packString(R.string.workspace_desktop_unpinned), Toast.LENGTH_SHORT).show()
                     }
                 }
             }

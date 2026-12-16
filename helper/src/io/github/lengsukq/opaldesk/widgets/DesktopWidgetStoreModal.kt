@@ -122,7 +122,7 @@ fun DesktopWidgetStoreModal(
             base
         } else {
             base.filter { spec ->
-                spec.titleZh.lowercase(Locale.ROOT).contains(q) ||
+                spec.title(isZh).lowercase(Locale.ROOT).contains(q) || spec.titleZh.lowercase(Locale.ROOT).contains(q) ||
                     spec.titleEn.lowercase(Locale.ROOT).contains(q) ||
                     spec.subtitleZh.lowercase(Locale.ROOT).contains(q) ||
                     spec.subtitleEn.lowercase(Locale.ROOT).contains(q)
@@ -410,13 +410,13 @@ private fun StoreCategoryStrip(
         StoreFilterTab.ALL to (packText("ui.desktop_widget_store_modal.all.67b4bb20", "All", "全部", isZh)),
         StoreFilterTab.NATIVE to (packText("ui.desktop_widget_store_modal.app_widgets.c3c9421a", "App widgets", "应用小组件", isZh)),
         StoreFilterTab.COMMUNITY to (packText("ui.desktop_widget_store_modal.community.8fe95cbb", "Community", "社区组件", isZh)),
-        StoreFilterTab.DOCK to (if (isZh) "Dock 专属 ($dockActiveCount)" else "Dock ($dockActiveCount)"),
+        StoreFilterTab.DOCK to (packText("ui.desktop_widget_store_modal.dock_arg1.bbccc4fd", "Dock ({arg1})", "Dock 专属 ({arg1})", isZh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(dockActiveCount)))),
         StoreFilterTab.MEDIA to (packText("ui.desktop_widget_store_modal.media.75fbb0c8", "Media", "媒体", isZh)),
         StoreFilterTab.TIME to (packText("ui.desktop_widget_store_modal.time.103eede4", "Time", "时间", isZh)),
         StoreFilterTab.SYSTEM to (packText("ui.desktop_widget_store_modal.system.cd0b3416", "System", "系统", isZh)),
         StoreFilterTab.INFO to (packText("ui.desktop_widget_store_modal.info.c9d239dd", "Info", "资讯", isZh)),
         StoreFilterTab.PRODUCTIVITY to (packText("ui.desktop_widget_store_modal.productivity.97f4f9a7", "Productivity", "效率", isZh)),
-        StoreFilterTab.INSTALLED to (if (isZh) "已添加管理 ($installedCount)" else "Installed ($installedCount)"),
+        StoreFilterTab.INSTALLED to (packText("ui.desktop_widget_store_modal.installed_arg1.2141a15a", "Installed ({arg1})", "已添加管理 ({arg1})", isZh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(installedCount)))),
     )
     Row(
         modifier = Modifier
@@ -484,7 +484,7 @@ private fun StoreWidgetCard(
             WidgetBadgeIcon(type = spec.type, accent = accent)
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 OpalText(
-                    text = if (isZh) spec.titleZh else spec.titleEn,
+                    text = spec.title(isZh),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                     color = OpalPalette.TextPrimary,
@@ -507,7 +507,7 @@ private fun StoreWidgetCard(
                             .padding(horizontal = 7.dp, vertical = 3.dp),
                     ) {
                         OpalText(
-                            text = if (isZh) "已添加 $installedCount" else "Added $installedCount",
+                            text = packText("ui.desktop_widget_store_modal.added_arg1.27f19ca2", "Added {arg1}", "已添加 {arg1}", isZh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(installedCount))),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = OpalPalette.AccentEmerald,
@@ -536,7 +536,7 @@ private fun StoreWidgetCard(
         WidgetMiniPreview(type = spec.type, accent = accent)
 
         OpalText(
-            text = if (isZh) spec.subtitleZh else spec.subtitleEn,
+            text = spec.subtitle(isZh),
             fontSize = 12.sp,
             lineHeight = 16.5.sp,
             color = OpalPalette.TextSecondary,
@@ -591,7 +591,7 @@ private fun InstalledWidgetsSection(
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         OpalText(
-            text = if (isZh) "桌面共有 ${instances.size} 个运行中的组件" else "${instances.size} active widgets on desktop",
+            text = packText("ui.desktop_widget_store_modal.arg1_active_widgets_on_desktop.8536250d", "{arg1} active widgets on desktop", "桌面共有 {arg1} 个运行中的组件", isZh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(instances.size))),
             fontSize = 12.5.sp,
             fontWeight = FontWeight.SemiBold,
             color = OpalPalette.TextPrimary,
@@ -656,8 +656,8 @@ private fun InstalledWidgetsSection(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 OpalText(
                     text = if (item.type == DesktopWidgetType.SYSTEM_APP_WIDGET)
-                        item.options().optString("providerLabel").ifBlank { if (isZh) spec.titleZh else spec.titleEn }
-                        else if (isZh) spec.titleZh else spec.titleEn,
+                        item.options().optString("providerLabel").ifBlank { spec.title(isZh) }
+                        else spec.title(isZh),
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = OpalPalette.TextPrimary,

@@ -80,7 +80,7 @@ internal fun DexAppearanceSettingsSection(
                         bridge.switchProfileSlotAndApplyDisplayAsync(ctx, slot.id) { loaded ->
                             Toast.makeText(
                                 ctx,
-                                if (isZh) "已切换到槽位 ${loaded.id + 1} · ${loaded.name}" else "Switched to Slot ${loaded.id + 1} · ${loaded.name}",
+                                packText("ui.dex_settings_sections_primary.switched_to_slot_arg1_arg2.702b846e", "Switched to Slot {arg1} · {arg2}", "已切换到槽位 {arg1} · {arg2}", isZh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(loaded.id + 1), "arg2" to io.github.lengsukq.opaldesk.l10n.packArgument(loaded.name))),
                                 Toast.LENGTH_SHORT,
                             ).show()
                         }
@@ -98,15 +98,15 @@ internal fun DexAppearanceSettingsSection(
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 OpalText(
-                    text = if (isZh) "当前槽位：${activeSlot.id + 1} · ${activeSlot.name}" else "Active Slot: ${activeSlot.id + 1} · ${activeSlot.name}",
+                    text = packText("ui.dex_settings_sections_primary.active_slot_arg1_arg2.5a643ddc", "Active Slot: {arg1} · {arg2}", "当前槽位：{arg1} · {arg2}", isZh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(activeSlot.id + 1), "arg2" to io.github.lengsukq.opaldesk.l10n.packArgument(activeSlot.name))),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                 )
                 OpalText(
                     text = if (profileState.hasUnsavedChanges) {
-                        if (isZh) "$slotResBadge · 有未保存的实时调整" else "$slotResBadge · Unsaved live tweaks"
+                        packText("ui.dex_settings_sections_primary.arg1_unsaved_live_tweaks.21dcea0f", "{arg1} · Unsaved live tweaks", "{arg1} · 有未保存的实时调整", isZh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(slotResBadge)))
                     } else {
-                        if (isZh) "$slotResBadge · 已保存 ${activeSlot.savedLayout.size} 个窗口布局" else "$slotResBadge · ${activeSlot.savedLayout.size} saved windows"
+                        packText("ui.dex_settings_sections_primary.arg1_arg2_saved_windows.f20f1a7f", "{arg1} · {arg2} saved windows", "{arg1} · 已保存 {arg2} 个窗口布局", isZh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(slotResBadge), "arg2" to io.github.lengsukq.opaldesk.l10n.packArgument(activeSlot.savedLayout.size)))
                     },
                     fontSize = 11.5.sp,
                     color = if (profileState.hasUnsavedChanges) OpalPalette.AccentAmber else OpalPalette.TextSecondary,
@@ -135,7 +135,7 @@ internal fun DexAppearanceSettingsSection(
                     )
                     Toast.makeText(
                         ctx,
-                        if (isZh) "已保存到槽位 ${profileState.activeSlotId + 1}" else "Saved to Slot ${profileState.activeSlotId + 1}",
+                        packText("ui.dex_settings_sections_primary.saved_to_slot_arg1.d7a4ba74", "Saved to Slot {arg1}", "已保存到槽位 {arg1}", isZh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(profileState.activeSlotId + 1))),
                         Toast.LENGTH_SHORT,
                     ).show()
                 },
@@ -336,7 +336,7 @@ internal fun DexDockSettingsSection(uiState: WorkspaceUiState, isZh: Boolean) {
         }
         Box(modifier = Modifier.fillMaxWidth().alpha(if (canChangePosition) 1f else 0.42f)) {
             OpalSegmentedRow(
-                options = if (isZh) listOf("底部", "顶部", "左侧", "右侧") else listOf("Bottom", "Top", "Left", "Right"),
+                options = listOf(packText("ui.dex_settings_sections_primary.bottom.508ad2c1", "Bottom", "底部", isZh), packText("ui.dex_settings_sections_primary.top.ee8347da", "Top", "顶部", isZh), packText("ui.dex_settings_sections_primary.left.d2d4f162", "Left", "左侧", isZh), packText("ui.dex_settings_sections_primary.right.b4a512b7", "Right", "右侧", isZh)),
                 selectedIndex = DockPosition.entries.indexOf(effectivePos).coerceAtLeast(0),
                 disabledIndices = disabledPositionIndices,
                 onDisabledSelect = {
@@ -376,7 +376,7 @@ internal fun DexDockSettingsSection(uiState: WorkspaceUiState, isZh: Boolean) {
             color = OpalPalette.TextSecondary,
         )
         OpalSegmentedRow(
-            options = if (isZh) listOf("紧凑", "标准", "大号") else listOf("Compact", "Standard", "Large"),
+            options = listOf(packText("ui.dex_settings_sections_primary.compact.8d45c5a9", "Compact", "紧凑", isZh), packText("ui.dex_settings_sections_primary.standard.cb612cf6", "Standard", "标准", isZh), packText("ui.dex_settings_sections_primary.large.92829d22", "Large", "大号", isZh)),
             selectedIndex = DockSizePreset.entries.indexOf(config.sizePreset),
             onSelect = { idx ->
                 val preset = DockSizePreset.entries.getOrElse(idx) { DockSizePreset.STANDARD }

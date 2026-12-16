@@ -79,7 +79,7 @@ internal fun DexDisplayCastSettingsSection(bridge: BridgeClient, isZh: Boolean, 
 
         OpalText(text = SettingId.CUSTOM_DPI.title(isZh), modifier = Modifier.settingSearchHighlight(SettingId.CUSTOM_DPI), fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
         OpalSegmentedRow(
-            options = if (isZh) listOf("自动", "自定义") else listOf("Auto", "Custom"),
+            options = listOf(packText("ui.dex_display_cast_settings.auto.cd2e755c", "Auto", "自动", isZh), packText("ui.dex_display_cast_settings.custom.85fd9c66", "Custom", "自定义", isZh)),
             selectedIndex = if (curGlobalDpi > 0) 1 else 0,
             onSelect = { idx -> bridge.setGlobalCustomDpiAsync(ctx, if (idx == 0) 0 else curGlobalDpi.takeIf { it > 0 } ?: 240) },
         )
@@ -94,7 +94,7 @@ internal fun DexDisplayCastSettingsSection(bridge: BridgeClient, isZh: Boolean, 
             else profileState.workingConfig.displayPreferences.windowSupersampleMode ?: status.windowSupersampleMode
         val ssIdx = supersampling.coerceIn(BridgeProtocol.WindowSupersample.COMPAT, BridgeProtocol.WindowSupersample.NATIVE_1X)
         OpalSegmentedRow(
-            options = if (isZh) listOf("兼容优先", "均衡清晰", "原生 1:1") else listOf("Compat", "Balanced", "Native 1x"),
+            options = listOf(packText("ui.dex_display_cast_settings.compat.560feefc", "Compat", "兼容优先", isZh), packText("ui.dex_display_cast_settings.balanced.d6bad4b6", "Balanced", "均衡清晰", isZh), packText("ui.dex_display_cast_settings.native_1x.7233fe1b", "Native 1x", "原生 1:1", isZh)),
             selectedIndex = ssIdx,
             onSelect = { idx -> bridge.updateDisplayPrefsAsync(curFps, curDpiPct, idx) },
         )
@@ -107,7 +107,7 @@ internal fun DexDisplayCastSettingsSection(bridge: BridgeClient, isZh: Boolean, 
         subtitle = packText("ui.dex_display_cast_settings.display_mode_compatibility_rotation_.d1ad950c", "Display mode, compatibility, rotation and profile resolution", "显示模式、兼容性、旋转与当前槽位的分辨率", isZh),
     ) {
         OpalSegmentedRow(
-            options = if (isZh) listOf("外接屏自动模式", "独立演示模式") else listOf("Auto External", "Presentation"),
+            options = listOf(packText("ui.dex_display_cast_settings.auto_external.362b32d2", "Auto External", "外接屏自动模式", isZh), packText("ui.dex_display_cast_settings.presentation.655cefa3", "Presentation", "独立演示模式", isZh)),
             selectedIndex = projectionMode.coerceIn(AppPrefs.PROJECTION_MODE_AUTO, AppPrefs.PROJECTION_MODE_PRESENTATION),
             onSelect = { AppPrefs.setExternalProjectionMode(ctx, it) },
         )
@@ -125,7 +125,7 @@ internal fun DexDisplayCastSettingsSection(bridge: BridgeClient, isZh: Boolean, 
         OpalSwitchRow(
             modifier = Modifier.settingSearchHighlight(SettingId.NATIVE_OUTPUT),
             title = SettingId.NATIVE_OUTPUT.title(isZh),
-            subtitle = if (isLocalSlot) "" else if (isZh) "随槽位 ${activeSlot.id + 1} 保存" else "Saved to profile ${activeSlot.id + 1}",
+            subtitle = if (isLocalSlot) "" else packText("ui.dex_display_cast_settings.saved_to_profile_arg1.9b6b5561", "Saved to profile {arg1}", "随槽位 {arg1} 保存", isZh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(activeSlot.id + 1))),
             enabled = !isLocalSlot,
             checked = native1To1,
             onCheckedChange = { enabled ->
@@ -145,7 +145,7 @@ internal fun DexDisplayCastSettingsSection(bridge: BridgeClient, isZh: Boolean, 
             subtitle = if (isLocalSlot) {
                 packText("ui.dex_display_cast_settings.local_slot_keeps_device_native.547cecc9", "Local slot keeps device native", "本机桌面槽位不可覆写主屏", isZh)
             } else {
-                if (isZh) "槽位 ${activeSlot.id + 1} · ${slotCustomRes.displayText}" else "Slot ${activeSlot.id + 1} · ${slotCustomRes.displayText}"
+                packText("ui.dex_display_cast_settings.slot_arg1_arg2.e65e70ae", "Slot {arg1} · {arg2}", "槽位 {arg1} · {arg2}", isZh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(activeSlot.id + 1), "arg2" to io.github.lengsukq.opaldesk.l10n.packArgument(slotCustomRes.displayText)))
             },
             checked = autoCustomRes,
             onCheckedChange = { enabled ->

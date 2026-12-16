@@ -35,6 +35,7 @@ import io.github.lengsukq.opaldesk.protocol.DaemonStatus
 import io.github.lengsukq.opaldesk.protocol.RemoteStreamStatus
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import io.github.lengsukq.opaldesk.l10n.packString
 
 /**
  * Tab 1: Display & Peripherals — keeps Appearance and Quick FPS/Scale cards compact and expanded
@@ -115,7 +116,7 @@ fun ConsoleDisplaySettingsTab(
                     } else if (remote.connected) {
                         BridgeClient.setExternalDisplayModeAsync(-1, 0, 0, 0f)
                     }
-                    Toast.makeText(ctx, ctx.getString(R.string.display_smart_adapt_toast), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(ctx, ctx.packString(R.string.display_smart_adapt_toast), Toast.LENGTH_SHORT).show()
                 },
                 modifier = Modifier.weight(1f),
             )
@@ -133,7 +134,7 @@ fun ConsoleDisplaySettingsTab(
                     if (status.connected) {
                         toggleHostScreenPowerWithToast(ctx, screenOn = status.hostScreenOff)
                     } else {
-                        Toast.makeText(ctx, ctx.getString(R.string.toast_activate_engine_first), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(ctx, ctx.packString(R.string.toast_activate_engine_first), Toast.LENGTH_SHORT).show()
                     }
                 },
                 modifier = Modifier.weight(1f),

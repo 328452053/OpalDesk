@@ -118,11 +118,10 @@ internal fun CommunityPackPreview(pack: ResourcePack, zh: Boolean) {
             val messages = pack.content.getJSONObject("messages")
             val count = messages.keys().asSequence().count { it.startsWith("android-host.") }
             OpalText(pack.content.getString("nativeName") + " · " +
-                if (zh) "主端 $count 条译文" else "$count host translations",
+                packText("ui.community_widget_views.arg1_host_translations.bac1d9aa", "{arg1} host translations", "主端 {arg1} 条译文", zh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(count))),
                 fontSize = 12.sp, color = OpalPalette.TextSecondary)
             val missing = extensionLanguageKeys.count { messages.optString("android-host.$it").isBlank() }
-            if (missing > 0) OpalText(if (zh) "扩展中心基础词条缺 $missing 项，将按优先顺序回退。" else
-                "$missing Extension Center labels use the next language.", fontSize = 11.sp,
+            if (missing > 0) OpalText(packText("ui.community_widget_views.arg1_extension_center_labels_use.a70b7452", "{arg1} Extension Center labels use the next language.", "扩展中心基础词条缺 {arg1} 项，将按优先顺序回退。", zh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(missing))), fontSize = 11.sp,
                 color = OpalPalette.TextMuted)
         }
         else -> communityWidgets(pack).take(6).forEach { widget ->

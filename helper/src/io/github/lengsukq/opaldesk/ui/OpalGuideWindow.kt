@@ -58,10 +58,11 @@ import io.github.lengsukq.opaldesk.guide.OpalGuidePolicy
 import io.github.lengsukq.opaldesk.guide.OpalGuideStore
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.widgets.desktopIconGlassShadow
+import io.github.lengsukq.opaldesk.l10n.packString
 
 fun openAllowedGuideUrl(ctx: Context, url: String) {
     if (!OpalGuidePolicy.isAllowedExternalLinkUrl(url)) {
-        Toast.makeText(ctx, ctx.getString(R.string.guide_url_untrusted), Toast.LENGTH_SHORT).show()
+        Toast.makeText(ctx, ctx.packString(R.string.guide_url_untrusted), Toast.LENGTH_SHORT).show()
         return
     }
     val ok = runCatching {
@@ -71,7 +72,7 @@ fun openAllowedGuideUrl(ctx: Context, url: String) {
         true
     }.getOrDefault(false)
     if (!ok) {
-        Toast.makeText(ctx, ctx.getString(R.string.guide_no_browser, url), Toast.LENGTH_LONG).show()
+        Toast.makeText(ctx, ctx.packString(R.string.guide_no_browser, url), Toast.LENGTH_LONG).show()
     }
 }
 

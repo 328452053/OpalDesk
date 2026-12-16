@@ -58,6 +58,7 @@ import io.github.lengsukq.opaldesk.ui.OpalBrandIcon
 import io.github.lengsukq.opaldesk.ui.OpalPalette
 import io.github.lengsukq.opaldesk.ui.desktopMenuBarFilm
 import io.github.lengsukq.opaldesk.ui.OpalText
+import io.github.lengsukq.opaldesk.l10n.packString
 
 data class TrayNetworkState(
     val wifiEnabled: Boolean = false,
@@ -120,7 +121,7 @@ object TopMenuBarPolicy {
         if (migratedTopDock) {
             Toast.makeText(
                 ctx,
-                ctx.getString(R.string.topbar_migrated_top_dock_toast),
+                ctx.packString(R.string.topbar_migrated_top_dock_toast),
                 Toast.LENGTH_SHORT,
             ).show()
         }

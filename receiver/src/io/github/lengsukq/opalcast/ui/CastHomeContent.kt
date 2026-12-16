@@ -546,8 +546,7 @@ internal fun CastHomeActivity.buildContent() {
     val rate = ReceiverPrefs.getPreferredBitrateKbps(this)
     val value = if (rate == 0) packString(R.string.workspace_auto) else "${rate / 1000} Mbps"
     val bitrateLabel = TextView(this).apply {
-        text = if (chinese) "默认码率 · $value\n下次投屏生效。网络不稳定时可降低码率。"
-            else "Default bitrate · $value\nApplies next session. Lower it on unstable networks."
+        text = packText("ui.cast_home_content.default_bitrate_arg1_applies_next.0d067a56", "Default bitrate · {arg1}\nApplies next session. Lower it on unstable networks.", "默认码率 · {arg1}\n下次投屏生效。网络不稳定时可降低码率。", chinese, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(value)))
         setTextColor(pal.inkSecondary)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
     }

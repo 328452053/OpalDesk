@@ -14,12 +14,16 @@ internal object AndroidPackStrings {
     private val protectedNames = Regex(
         "(permission|perm_|trust|auth|pair|install|uninstall|reset|remove|delete|clear|confirm|risk|safety|" +
             "certificate|private|privacy|credential|token|pin_|password|screen_off|blackout|unlock|denied|" +
-            "network_public|public_|send_|share_|usb_|adb_|shizuku|sentry|feedback|channel)",
+            "network_public|public_|send_|share_|usb_|adb_|shizuku|sentry|feedback|channel|root|ipv6_|scan_hint|camera_error|" +
+            "common_(ok|cancel|yes|no|continue|apply|done|save|quit|close|agree|accept|allow|deny)$)",
     )
     private val specs = Regex("%(?:(\\d+)\\$)?[-+# 0,(<]*\\d*(?:\\.\\d+)?([sdif])|%%")
     private val percentMarker = Regex("%[^ %\\s]")
 
     fun permittedResource(name: String): Boolean = !protectedNames.containsMatchIn(name)
+
+    fun permittedSemantic(key: String): Boolean =
+        permittedResource(key) && !key.contains(".secure.") && !key.startsWith("trust.")
 
     data class Arguments(val template: String, val values: Map<String, Any>)
 
@@ -33,7 +37,7 @@ internal object AndroidPackStrings {
             val index = match.groupValues[1].toIntOrNull()?.minus(1) ?: position++
             val value = args.getOrNull(index)
             val type = match.groupValues[2]
-            if (value == null || (type != "s" && value !is Number)) {
+            if (value == null || !matchesFormatType(type, value)) {
                 invalid = true
                 return@replace match.value
             }
@@ -43,6 +47,14 @@ internal object AndroidPackStrings {
         }
         if (invalid || values.size != args.size || percentMarker.containsMatchIn(specs.replace(base, ""))) return null
         return Arguments(template, values)
+    }
+
+    private fun matchesFormatType(type: String, value: Any): Boolean = when (type) {
+        "s" -> true
+        "d", "i" -> value is Byte || value is Short || value is Int || value is Long ||
+            value is java.math.BigInteger
+        "f" -> value is Float || value is Double || value is java.math.BigDecimal
+        else -> false
     }
 
     fun plural(number: Double, locale: Locale): String =
@@ -77,4 +89,13 @@ fun packText(
     values: Map<String, Any> = emptyMap(),
     trustedOnly: Boolean = false,
 ): String = AndroidPackLocale.current()?.text(key, english, chinese, values, trustedOnly)
-    ?: (if (isChinese) chinese else english)
+    ?: builtinTemplate(if (isChinese) chinese else english, values)
+
+private fun builtinTemplate(pattern: String, values: Map<String, Any>): String =
+    NamedMessages.render(NamedMessage.Plain(pattern), values.keys, values, "en",
+        { _, _ -> "other" }, { value, _ -> value.toString() }) ?: pattern
+
+fun packArgument(value: Any?): Any = when (value) {
+    is Number, is CharSequence, is Boolean -> value
+    else -> value.toString()
+}

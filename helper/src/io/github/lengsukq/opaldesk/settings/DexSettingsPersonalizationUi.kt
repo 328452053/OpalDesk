@@ -102,8 +102,7 @@ internal fun DexSettingsPersonalizationEditor(
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             when (page) {
                 PersonalizationPage.QUICK_LINKS -> DexSettingsGroupCard(
-                    title = if (isZh) "常用设置 · ${value.shortcuts.size}/${DexSettingsPersonalizationPolicy.MAX_SHORTCUTS}"
-                        else "Quick links · ${value.shortcuts.size}/${DexSettingsPersonalizationPolicy.MAX_SHORTCUTS}",
+                    title = packText("ui.dex_settings_personalization_ui.quick_links_arg1_arg2.2e458d24", "Quick links · {arg1}/{arg2}", "常用设置 · {arg1}/{arg2}", isZh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(value.shortcuts.size), "arg2" to io.github.lengsukq.opaldesk.l10n.packArgument(DexSettingsPersonalizationPolicy.MAX_SHORTCUTS))),
                     subtitle = packText("ui.dex_settings_personalization_ui.drag_the_handle_or_use.ac85d885", "Drag the handle or use arrows to reorder. Quick links only open settings.", "拖动手柄或用箭头调整顺序。快捷功能只定位到设置项。", isZh),
                 ) {
                     OpalButton(packText("ui.dex_settings_personalization_ui.add_link.a14f2a37", "+ Add link", "＋ 添加功能", isZh),
@@ -187,8 +186,8 @@ private fun PersonalizationOrderRow(
     }
     val actions: @Composable () -> Unit = {
         Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            PersonalizationOrderButton("↑", if (isZh) "上移：$title" else "Move up: $title", canMoveUp && actionsEnabled) { onMove(-1) }
-            PersonalizationOrderButton("↓", if (isZh) "下移：$title" else "Move down: $title", canMoveDown && actionsEnabled) { onMove(1) }
+            PersonalizationOrderButton("↑", packText("ui.dex_settings_personalization_ui.move_up_arg1.db101a99", "Move up: {arg1}", "上移：{arg1}", isZh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(title))), canMoveUp && actionsEnabled) { onMove(-1) }
+            PersonalizationOrderButton("↓", packText("ui.dex_settings_personalization_ui.move_down_arg1.afecb0fb", "Move down: {arg1}", "下移：{arg1}", isZh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(title))), canMoveDown && actionsEnabled) { onMove(1) }
             if (onRemove != null)
                 PersonalizationOrderButton("−", if (isZh) "移除：$title" else "Remove: $title", actionsEnabled, onRemove)
         }
@@ -198,7 +197,7 @@ private fun PersonalizationOrderRow(
         val narrow = maxWidth < 280.dp && onRemove != null
         Row(Modifier.fillMaxWidth().heightIn(min = 44.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            DexSettingsReorderHandle(id, if (isZh) "拖动排序：$title" else "Drag to reorder: $title",
+            DexSettingsReorderHandle(id, packText("ui.dex_settings_personalization_ui.drag_to_reorder_arg1.276088bb", "Drag to reorder: {arg1}", "拖动排序：{arg1}", isZh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(title))),
                 canDrag, reorder, viewport, onDrop)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 titleContent()
