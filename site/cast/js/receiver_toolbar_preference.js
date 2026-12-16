@@ -1,3 +1,4 @@
+import { defaultFloatingToolbar } from './cast_native_titlebar.js';
 import { DISPLAY_MODE_DEX, SESSION_ROLE_DESKTOP } from './protocol.js';
 
 const STORAGE_KEY = 'opalcast.receiver.toolbarVisible.v1';
@@ -47,7 +48,8 @@ export function clearReceiverToolbarOverride(app) {
 }
 
 export function revealReceiverToolbar(app) {
-  if (!app.authenticated || !app.ws || app.sessionRole !== SESSION_ROLE_DESKTOP || app.castPreviewActive) return false;
+  if (!app.authenticated || !app.ws || app.sessionRole !== SESSION_ROLE_DESKTOP
+      || app.castPreviewActive || app.hasNativeCastTitlebar) return false;
   app.receiverToolbarOverride = app.ws;
   syncReceiverToolbar(app);
   app.bumpToolbarVisibility();
@@ -67,15 +69,24 @@ export function revealReceiverToolbar(app) {
 }
 
 export function bindReceiverToolbarPreference(app) {
-  try { app.receiverToolbarVisible = localStorage.getItem(STORAGE_KEY) !== '0'; }
-  catch { app.receiverToolbarVisible = true; }
+  try { app.savedReceiverToolbar = localStorage.getItem(STORAGE_KEY); }
+  catch { app.savedReceiverToolbar = null; }
   const check = byId('castToolbarVisibleCheck');
+  const refresh = () => {
+    app.receiverToolbarVisible = defaultFloatingToolbar(
+      app.savedReceiverToolbar, app.hasNativeCastTitlebar, app.desktop?.enabled && app.isNativeFullscreen);
+    if (check) check.checked = app.receiverToolbarVisible;
+    clearReceiverToolbarOverride(app);
+  };
+  app.refreshReceiverToolbarPreference = refresh;
+  refresh();
   if (check) {
     check.checked = app.receiverToolbarVisible;
     check.addEventListener('change', () => {
-      app.receiverToolbarVisible = check.checked;
-      try { localStorage.setItem(STORAGE_KEY, check.checked ? '1' : '0'); } catch {}
-      clearReceiverToolbarOverride(app);
+      app.savedReceiverToolbar = check.checked ? '1' : '0';
+      try { localStorage.setItem(STORAGE_KEY, app.savedReceiverToolbar); } catch {}
+      refresh();
+      app.syncNativeCastTitlebar?.();
     });
   }
   syncReceiverToolbar(app);

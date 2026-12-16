@@ -52,7 +52,7 @@ export function bindDesktopToolbar(app, reveal) {
   }
 
   function layout() {
-    if (!bar.offsetWidth || !bar.offsetHeight) return;
+    if (app.hasNativeCastTitlebar || !bar.offsetWidth || !bar.offsetHeight) return;
     const screen = viewport();
     const collapsed = bar.classList.contains('dimmed');
     bar.inert = collapsed;
@@ -93,7 +93,7 @@ export function bindDesktopToolbar(app, reveal) {
   }
 
   function start(e) {
-    if (gesture || e.isPrimary === false || e.button !== 0 || app.castPreviewActive) return;
+    if (app.hasNativeCastTitlebar || gesture || e.isPrimary === false || e.button !== 0 || app.castPreviewActive) return;
     e.preventDefault();
     e.stopPropagation();
     const source = e.currentTarget;

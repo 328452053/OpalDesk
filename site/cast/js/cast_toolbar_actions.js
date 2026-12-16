@@ -224,6 +224,11 @@ export function syncAudioUi(app, st) {
 }
 
 export function syncFullscreenUi(app = null) {
+  if (app?.desktop?.enabled && Boolean(app.isNativeFullscreen) !== Boolean(app.toolbarWasNativeFullscreen)) {
+    app.toolbarWasNativeFullscreen = Boolean(app.isNativeFullscreen);
+    app.refreshReceiverToolbarPreference?.();
+  }
+  app?.syncNativeCastTitlebar?.();
   syncHiddenFullscreenExits(app);
   const btn = $('tbFullscreenBtn');
   const docFs = typeof document !== 'undefined' ? Boolean(document.fullscreenElement) : false;
@@ -253,7 +258,7 @@ export function syncRemoteFullscreenUi(app) {
 }
 
 export function bumpToolbarVisibility(app) {
-  if (app.collapsedDragActive || app.castPreviewActive || isReceiverToolbarHidden(app)) return;
+  if (app.hasNativeCastTitlebar || app.collapsedDragActive || app.castPreviewActive || isReceiverToolbarHidden(app)) return;
   const tb = $('stageToolbar');
   if (!tb) return;
   tb.classList.remove('dimmed');
@@ -285,6 +290,7 @@ export async function toggleFullscreen(app = null, { exitOnly = false } = {}) {
     if (exitOnly && !current) return;
     const next = exitOnly ? false : !current;
     try {
+      if (next) await app.syncNativeCastTitlebar?.({ suspend: true });
       const actual = await app.desktop.setCurrentWindowFullscreen(next);
       app.isNativeFullscreen = Boolean(actual);
       syncFullscreenUi(app);

@@ -394,6 +394,7 @@ pub fn run() {
             commands::cast_edge::place_cast_window,
             commands::cast_edge::drag_cast_preview,
             commands::window::set_current_window_size,
+            commands::cast_titlebar::set_cast_titlebar,
             commands::window::set_current_window_fullscreen,
             commands::window::get_current_window_fullscreen,
             commands::window::update_call_hud_state,

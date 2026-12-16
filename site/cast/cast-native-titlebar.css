@@ -1,0 +1,35 @@
+.cast-native-caption #stageToolbar.cast-toolbar-compact {
+  --cast-control-size: var(--cast-caption-height, 28px);
+  position: absolute;
+  inset: 0 auto auto 0 !important;
+  display: flex !important;
+  width: max-content;
+  height: var(--cast-caption-height);
+  max-width: calc(100% - var(--cast-caption-inset));
+  transform: none;
+  box-shadow: none;
+  border: 0;
+  padding: 0 2px;
+  opacity: 1;
+  pointer-events: auto;
+  border-radius: 0;
+  background: #151d2b;
+  backdrop-filter: none;
+}
+.cast-native-caption .stage-toolbar .tb-left,
+.cast-native-caption #stageRevealHandle { display: none !important; }
+.cast-native-caption .stage-toolbar .tb-btn { border-radius: 6px; }
+.cast-native-caption .stage-toolbar .tb-btn:focus-visible { outline-offset: -2px; }
+.cast-native-caption .canvas-wrap {
+  top: var(--cast-caption-height);
+  height: calc(100% - var(--cast-caption-height));
+}
+.cast-native-caption .hidden-toolbar-capture-status { top: calc(var(--cast-caption-height) + 8px); }
+.native-cast-stage .receiver-fullscreen-exits button:not([hidden]) {
+  backdrop-filter: blur(18px) saturate(145%);
+  box-shadow: 0 6px 22px #080b1544;
+}
+.cast-native-caption .receiver-fullscreen-exits { top: calc(var(--cast-caption-height) + 8px); }
+@media (forced-colors: active) {
+  .cast-native-caption #stageToolbar.cast-toolbar-compact { background: Canvas; }
+}

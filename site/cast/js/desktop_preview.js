@@ -84,6 +84,7 @@ export function bindDesktopPreview(app) {
   function setPreview(active) {
     app.cancelToolbarDrag?.();
     app.castPreviewActive = active;
+    app.syncNativeCastTitlebar?.();
     clearTimeout(app.resizeDebounceTimer);
     clearTimeout(app.standalone?.windowSizeSaveTimer);
     stage.classList.toggle('cast-preview', active);

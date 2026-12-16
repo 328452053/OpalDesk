@@ -101,7 +101,7 @@ function bindCastMoreEvents({ app, stage, toolbar, trigger, dialog, heading, dis
     if (restoreFocus) trigger.focus({ preventScroll: true });
   };
   trigger.addEventListener('click', () => {
-    if (dialog.open || stage.hidden || stage.classList.contains('receiver-toolbar-hidden')) return;
+    if (dialog.open || stage.hidden || (stage.classList.contains('receiver-toolbar-hidden') && !app.hasNativeCastTitlebar)) return;
     app.input?.releaseAllInputs?.();
     for (const id of ['qualityPopover', 'appsPopover']) if ($(id)) $(id).hidden = true;
     heading.textContent = [$('stagePeerName')?.textContent, $('stageTelemetry')?.textContent].filter(Boolean).join(' · ');
@@ -129,7 +129,7 @@ function bindCastMoreEvents({ app, stage, toolbar, trigger, dialog, heading, dis
     if (control && control !== dismiss && !control.closest('#tbStandalonePrefsGroup')) close(true);
   }, true);
   new MutationObserver(() => {
-    if (stage.hidden || stage.classList.contains('receiver-toolbar-hidden') || app.castPreviewActive) close(false);
+    if (stage.hidden || (stage.classList.contains('receiver-toolbar-hidden') && !app.hasNativeCastTitlebar) || app.castPreviewActive) close(false);
   }).observe(stage, { attributes: true, attributeFilter: ['hidden', 'class'] });
   window.addEventListener('resize', () => close(true));
 }

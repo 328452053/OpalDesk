@@ -3,6 +3,7 @@
  * keyboard shortcuts, and recent devices bar for OpalDesk Web Cast.
  */
 
+import { bindCastNativeTitlebar } from './cast_native_titlebar.js';
 import { bindCompactCastToolbar } from './cast_compact_toolbar.js';
 import { bindWorkspaceQuick } from './workspace_quick.js';
 import { captureCanvasScreenshot } from './media_capture.js';
@@ -441,6 +442,7 @@ function bindToolbarInteractions(app) {
 
   bindWorkspaceQuick(app);
   bindCompactCastToolbar(app);
+  bindCastNativeTitlebar(app);
   bindGlobalShortcuts(app);
 }
 
@@ -491,6 +493,16 @@ function bindGlobalShortcuts(app) {
         $('appsPopover').hidden = true;
         app.input.focusIme();
         return;
+      }
+      if (!isTyping && app.desktop?.enabled && app.isNativeFullscreen && app.receiverToolbarVisible === false) {
+        const remote = $('hiddenExitRemoteFsBtn');
+        const local = $('hiddenExitLocalFsBtn');
+        const exit = remote && !remote.hidden ? remote : local;
+        if (exit && !exit.hidden) {
+          consumeShortcutEvent(e);
+          exit.click();
+          return;
+        }
       }
     }
 
