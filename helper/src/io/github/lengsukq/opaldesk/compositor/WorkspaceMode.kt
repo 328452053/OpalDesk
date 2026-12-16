@@ -16,6 +16,7 @@ internal class WorkspaceLaunchRequest(
     val sequence: Long,
     val mode: io.github.lengsukq.opaldesk.prefs.WorkspaceLaunchMode?,
     val allowAutomatic: Boolean = true,
+    val explicit: io.github.lengsukq.opaldesk.prefs.HomeWorkspaceChoice? = null,
 ) {
     // The Activity owns the ticket. Replacing a renderer/composition must not replay it.
     private var consumed = false
