@@ -167,6 +167,9 @@ public enum OpalL10n {
         arguments: [CVarArg]
     ) -> String {
         let resolved = resolveLanguage(preference: language ?? currentPreference)
+        if language == nil, let translated = MacLanguagePacks.formatted(key, args: arguments, trusted: { locale in
+            bundledText(key, locale).map { String(format: $0, locale: locale.locale, arguments: arguments) }
+        }) { return translated }
         let template = trustedText(key, language: language)
         return String(format: template, locale: resolved.locale, arguments: arguments)
     }

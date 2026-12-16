@@ -23,7 +23,7 @@ public enum MacLanguagePacks {
         let content: Content
     }
 
-    private struct Pin: Decodable {
+    struct Pin: Decodable {
         let keyId: String
         let publicKey: Data
         let sha256: String
@@ -41,7 +41,7 @@ public enum MacLanguagePacks {
     public static var sampleAvailable: Bool { sample != nil }
 
     public static func update(priorities: [String]?, traditionalChinese: Bool, reviewed: Data? = nil) {
-        let verified = reviewed.flatMap(reviewedPack)
+        let verified = reviewed.flatMap { reviewedPack($0, pins: reviewedPins) }
         state.withLock {
             $0 = State(priorities: priorities.map(normalized), traditionalChinese: traditionalChinese, reviewed: verified)
         }
@@ -56,7 +56,11 @@ public enum MacLanguagePacks {
     }
 
     public static func inspectReviewed(_ bytes: Data) -> ReviewedMetadata? {
-        guard let pack = reviewedPack(bytes) else { return nil }
+        inspectReviewed(bytes, trustedPins: reviewedPins)
+    }
+
+    static func inspectReviewed(_ bytes: Data, trustedPins: [Pin]) -> ReviewedMetadata? {
+        guard let pack = reviewedPack(bytes, pins: trustedPins) else { return nil }
         return ReviewedMetadata(id: pack.id, locale: pack.content.locale, version: pack.versionCode)
     }
 
@@ -153,10 +157,10 @@ public enum MacLanguagePacks {
         return pins
     }()
 
-    private static func reviewedPack(_ bytes: Data) -> Pack? {
-        guard bytes.count <= 524_288, !reviewedPins.isEmpty else { return nil }
+    private static func reviewedPack(_ bytes: Data, pins: [Pin]) -> Pack? {
+        guard bytes.count <= 524_288, !pins.isEmpty else { return nil }
         let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
-        guard let pin = reviewedPins.first(where: { $0.sha256 == digest }),
+        guard let pin = pins.first(where: { $0.sha256 == digest }),
               let pack = verifiedPack(bytes, pin, digest: digest), pack.id != sample?.id,
               pack.versionCode > 0 && pack.versionCode <= 999_999_999,
               pack.id.range(of: #"^[a-z][a-z0-9.-]{2,79}$"#, options: .regularExpression) != nil,
@@ -191,13 +195,48 @@ public enum MacLanguagePacks {
               publicKey.isValidSignature(signature, for: Data("OpalDeskResourcePack/1\n".utf8) + envelope.payload),
               let pack = try? JSONDecoder().decode(Pack.self, from: envelope.payload),
               pack.schemaVersion == 1, pack.type == "language", pack.targets.contains("mac"),
-              pack.content.messages.allSatisfy({ allowedKeys.contains($0.key) && $0.value.isValid(names: $0.key == "mac.lang.priority_count" ? ["count"] : []) })
+              pack.content.messages.allSatisfy({ key, message in
+                  if !key.hasPrefix("mac.") { return true }
+                  guard let spec = translationKeys[key] else { return false }
+                  return message.isValid(names: Set(spec.keys))
+              })
         else { return nil }
         return pack
     }
 
-    private static let allowedKeys: Set<String> = [
-        "mac.lang.title", "mac.lang.footer", "mac.lang.system", "mac.settings.section.codec_fps", "mac.lang.priority_count"
-    ]
+    static let translationKeys: [String: [String: String]] = {
+        guard let url = OpalL10n.resourceBundle.url(forResource: "MacTranslationKeys", withExtension: "json"),
+              let bytes = try? Data(contentsOf: url),
+              let result = try? JSONDecoder().decode([String: [String: String]].self, from: bytes)
+        else { return [:] }
+        return result
+    }()
 
+    static func formatted(_ key: String, args: [CVarArg], trusted: (ResolvedLanguage) -> String?) -> String? {
+        let current = state.withLock { $0 }
+        let fullKey = "mac." + key
+        guard let spec = translationKeys[fullKey], args.count == spec.count, let ordered = candidates(current)
+        else { return nil }
+        var values: [String: MacMessageArgument] = [:]
+        for (idx, argument) in args.enumerated() {
+            let label = "arg" + String(idx + 1)
+            switch spec[label] {
+            case "string":
+                guard let value = argument as? String else { return nil }
+                values[label] = .text(value)
+            case "integer":
+                guard let value = argument as? Int else { return nil }
+                values[label] = .integer(value)
+            default:
+                return nil
+            }
+        }
+        for tag in ordered {
+            if let translated = localizedPack(tag, current)?.content.messages[fullKey]?.render(locale: tag, values: values) {
+                return translated
+            }
+            if let lang = builtin(for: tag), let result = trusted(lang) { return result }
+        }
+        return nil
+    }
 }

@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 @testable import OpalDeskCore
 
@@ -39,6 +40,27 @@ final class MacLanguagePackTests: XCTestCase {
         let plural = MacLanguageMessage.plural(selector: "count", forms: ["one": "{count} item", "other": "{count} items"])
         XCTAssertEqual(plural.render(locale: "en", count: 1), "1 item")
         XCTAssertEqual(plural.render(locale: "en", count: 2), "2 items")
+    }
+
+    func testReviewedSignatureAcceptsOrdinaryMenuAndRejectsSecurityKey() throws {
+        let key = P256.Signing.PrivateKey()
+        func inspect(_ name: String) throws -> MacLanguagePacks.ReviewedMetadata? {
+            let payload = try JSONSerialization.data(withJSONObject: [
+                "schemaVersion": 1, "id": "test.lang.ja", "type": "language", "versionCode": 1,
+                "targets": ["mac"], "content": ["locale": "ja", "messages": [name: "戻る"]],
+            ])
+            let signature = try key.signature(for: Data("OpalDeskResourcePack/1\n".utf8) + payload)
+            let envelope = try JSONSerialization.data(withJSONObject: [
+                "schemaVersion": 1, "keyId": "test", "payload": payload.base64EncodedString(),
+                "signature": signature.rawRepresentation.base64EncodedString(),
+            ])
+            let digest = SHA256.hash(data: envelope).map { String(format: "%02x", $0) }.joined()
+            let pin = MacLanguagePacks.Pin(keyId: "test", publicKey: key.publicKey.derRepresentation, sha256: digest)
+            return MacLanguagePacks.inspectReviewed(envelope, trustedPins: [pin])
+        }
+        XCTAssertEqual(try inspect("mac.menu.back")?.locale, "ja")
+        XCTAssertNil(try inspect("mac.menu.install_apk_ellipsis"))
+        XCTAssertNil(try inspect("mac.never_exported"))
     }
 
     func testNormalizedPriorityClampsAndRejectsMalformedTags() {

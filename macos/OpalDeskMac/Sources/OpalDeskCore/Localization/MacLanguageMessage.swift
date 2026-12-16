@@ -1,5 +1,10 @@
 import Foundation
 
+enum MacMessageArgument {
+    case text(String)
+    case integer(Int)
+}
+
 enum MacLanguageMessage: Decodable, Sendable {
     case plain(String)
     case plural(selector: String, forms: [String: String])
@@ -29,26 +34,42 @@ enum MacLanguageMessage: Decodable, Sendable {
     }
 
     func render(locale: String, count: Int? = nil) -> String? {
+        render(locale: locale, values: count.map { ["count": .integer($0)] } ?? [:])
+    }
+
+    func render(locale: String, values: [String: MacMessageArgument]) -> String? {
         let pattern: String
         switch self {
         case .plain(let text): pattern = text
         case let .plural(selector, forms):
-            guard selector == "count", let count,
-                  let text = forms[Self.category(count, locale: locale)] ?? forms["other"] else { return nil }
+            guard case let .integer(count)? = values[selector],
+                  let category = Self.category(count, locale: locale),
+                  let text = forms[category] ?? forms["other"] else { return nil }
             pattern = text
         }
-        guard let count else { return pattern.contains("{") ? nil : pattern }
-        let formatted = count.formatted(.number.locale(Locale(identifier: locale)))
-        return pattern.replacingOccurrences(of: "{count}", with: formatted)
+        guard Self.valid(pattern, names: Set(values.keys)) else { return nil }
+        let matches = pattern.ranges(of: /\{[A-Za-z][A-Za-z0-9_]*\}/)
+        var result = pattern
+        for range in matches.reversed() {
+            let key = String(pattern[range].dropFirst().dropLast())
+            guard let value = values[key] else { return nil }
+            switch value {
+            case .text(let text): result.replaceSubrange(range, with: "\u{2068}" + text + "\u{2069}")
+            case .integer(let number):
+                result.replaceSubrange(range, with: number.formatted(.number.locale(Locale(identifier: locale))))
+            }
+        }
+        return result
     }
 
-    private static func category(_ count: Int, locale: String) -> String {
+    private static func category(_ count: Int, locale: String) -> String? {
         let language = Locale(identifier: locale).language.languageCode?.identifier
+        let count = count.magnitude
         switch language {
-        case "en", "de", "es": return count == 1 ? "one" : "other"
+        case "en", "de", "es", "it", "nl", "sv", "el": return count == 1 ? "one" : "other"
         case "fr": return count == 0 || count == 1 ? "one" : "other"
-        // The pilot's Chinese language tags and unknown rules use the mandatory other form.
-        default: return "other"
+        case "zh", "ja", "ko", "vi", "th", "id": return "other"
+        default: return nil // Use a trusted bundled format for unimplemented CLDR rules.
         }
     }
 
