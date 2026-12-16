@@ -1,10 +1,12 @@
 package io.github.lengsukq.opaldesk.compositor
 
 import io.github.lengsukq.opaldesk.prefs.SavedLayoutWindow
+import io.github.lengsukq.opaldesk.prefs.StagePreviewMode
 
 /** Deferred members have no virtual display until their group is activated. */
 internal data class StageTaskGroup(val id: Int, val name: String, val windows: Set<Int>,
-    val deferred: List<SavedLayoutWindow> = emptyList(), val deferredFocusKey: String? = null) {
+    val deferred: List<SavedLayoutWindow> = emptyList(), val deferredFocusKey: String? = null,
+    val previewMode: StagePreviewMode = StagePreviewMode.AUTO) {
     val hasMembers: Boolean get() = windows.isNotEmpty() || deferred.isNotEmpty()
 }
 
