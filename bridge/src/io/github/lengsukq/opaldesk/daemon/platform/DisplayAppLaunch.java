@@ -154,10 +154,10 @@ final class DisplayAppLaunch {
         AndroidServices services = driver.services;
         TaskApiAdapter taskApi = driver.taskApi;
         if (displayId <= 0 || services.context == null || PackagePolicy.isBlockedWindowPkg(pkg)
-                || userId < 0 || !independent && !ownedTasks.isEmpty()) return false;
+                || userId < 0 || !independent && !ownedTasks.isEmpty()) return reject(ReplayLaunchCheck.INVALID_REQUEST);
         ComponentName launcher = services.resolveLaunchComponentForUser(pkg, userId);
-        if (launcher == null || !pkg.equals(launcher.getPackageName())
-                || !cls.isEmpty() && !cls.equals(launcher.getClassName())) return false;
+        if (launcher == null || !pkg.equals(launcher.getPackageName())) return reject(ReplayLaunchCheck.LAUNCHER_UNRESOLVED);
+        if (!cls.isEmpty() && !cls.equals(launcher.getClassName())) return reject(ReplayLaunchCheck.SAVED_LAUNCHER_MISMATCH);
         Intent intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg);
         android.content.pm.ActivityInfo matched = null;
         for (android.content.pm.ResolveInfo item : services.queryIntentActivitiesForUser(intent, userId)) {
@@ -169,21 +169,30 @@ final class DisplayAppLaunch {
         }
         if (matched == null || !matched.exported || !matched.enabled || matched.applicationInfo == null
                 || !matched.applicationInfo.enabled || matched.applicationInfo.uid < 0 ||
-                (matched.applicationInfo.flags & android.content.pm.ApplicationInfo.FLAG_SUSPENDED) != 0) return false;
+                (matched.applicationInfo.flags & android.content.pm.ApplicationInfo.FLAG_SUSPENDED) != 0)
+            return reject(ReplayLaunchCheck.LAUNCHER_NOT_AVAILABLE);
         android.os.UserHandle profile = android.os.UserHandle.getUserHandleForUid(matched.applicationInfo.uid);
         android.os.UserManager users = services.context.getSystemService(android.os.UserManager.class);
         if (matched.applicationInfo.uid / UserProfileAppPolicy.PER_USER_UID_RANGE != userId || users == null || !users.isUserUnlocked(profile)
-                || userId > 0 && users.isQuietModeEnabled(profile)) return false;
+                || userId > 0 && users.isQuietModeEnabled(profile)) return reject(ReplayLaunchCheck.PROFILE_NOT_AVAILABLE);
         // A launch mode which forces reuse can silently move another task despite MULTIPLE_TASK.
-        if (!DisplayResize.canCreateSeparateTask(matched)) return false;
+        if (!DisplayResize.canCreateSeparateTask(matched)) return reject(ReplayLaunchCheck.LAUNCHER_REUSES_TASK);
         intent.setPackage(null).setComponent(launcher)
                 .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
         Bundle opts = TaskApiAdapter.makeFullscreenLaunchOptions(displayId).toBundle();
-        if (!taskApi.replayConflictFree(pkg, userId, ownedTasks) || !current.getAsBoolean()) return false;
-        if (!services.startActivityAsShellForUser(intent, opts, userId)) return false;
+        ReplayLaunchCheck check = taskApi.checkReplayTasks(pkg, userId, ownedTasks);
+        if (check != ReplayLaunchCheck.CLEAR) return reject(check);
+        if (!current.getAsBoolean()) return reject(ReplayLaunchCheck.LEASE_CHANGED);
+        if (!services.startActivityAsShellForUser(intent, opts, userId)) return reject(ReplayLaunchCheck.ANDROID_START_REJECTED);
         int task = driver.findReplayVisibleTask(displayId, pkg, userId, -1);
         if (task > 0) driver.reconcileTaskLocalInset(displayId, task);
         return true;
+    }
+
+    /** Record only a fixed reason, not the package, activity, profile, task, or argument. */
+    private static boolean reject(ReplayLaunchCheck reason) {
+        System.out.println("OPALDESK_REPLAY_LAUNCH_DENIED reason=" + reason.name());
+        return false;
     }
 
     static final class ResolvedLaunchIntent {

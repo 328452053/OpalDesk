@@ -101,32 +101,46 @@ public final class TaskApiAdapter {
     }
 
     /** Replay needs positive evidence of absence. A null/truncated task query is not that evidence. */
-    boolean replayConflictFree(String pkg, int userId, java.util.Map<Integer, Integer> ownedTasks) {
+    ReplayLaunchCheck checkReplayTasks(String pkg, int userId, java.util.Map<Integer, Integer> ownedTasks) {
         final int limit = 256;
         List<?> running = invokeTaskQuery("getTasks", limit, userId);
         List<?> recent = invokeTaskQuery("getRecentTasks", limit, userId);
+        return checkReplayTaskLists(pkg, userId, ownedTasks, running, recent, limit);
+    }
+
+    static ReplayLaunchCheck checkReplayTaskLists(String pkg, int userId, java.util.Map<Integer, Integer> ownedTasks,
+            List<?> running, List<?> recent, int limit) {
         if (running == null || running.isEmpty() || recent == null || running.size() >= limit || recent.size() >= limit) {
-            return false;
+            return ReplayLaunchCheck.TASK_QUERY_UNAVAILABLE;
         }
         Set<Integer> verified = new HashSet<>();
         for (List<?> tasks : java.util.Arrays.<List<?>>asList(running, recent)) {
             for (Object task : tasks) {
-                if (task == null) return false;
+                if (task == null) return ReplayLaunchCheck.TASK_METADATA_UNVERIFIED;
                 String name = extractTaskPkg(task);
-                if (name == null || name.isEmpty()) return false;
+                if (name == null || name.isEmpty()) return ReplayLaunchCheck.TASK_METADATA_UNVERIFIED;
                 if (!pkg.equals(name) && !pkg.equals(readComponentPkg(task, "topActivity"))
                         && !pkg.equals(readComponentPkg(task, "baseActivity"))) continue;
                 int observedUser = readIntField(task, "userId", -1);
-                if (observedUser < 0) return false;
+                if (observedUser < 0) return ReplayLaunchCheck.TASK_METADATA_UNVERIFIED;
                 if (observedUser != userId) continue;
                 int taskId = extractTaskId(task);
                 int displayId = readIntField(task, "displayId", -1);
-                if (taskId <= 0 || displayId <= 0 || !pkg.equals(name) ||
-                        !Integer.valueOf(displayId).equals(ownedTasks.get(taskId))) return false;
-                if (tasks == running) verified.add(taskId);
+                boolean runningTask = tasks == running;
+                ReplayLaunchCheck check = checkReplayTaskOwnership(pkg.equals(name), taskId, displayId, runningTask, ownedTasks);
+                if (check != ReplayLaunchCheck.CLEAR) return check;
+                if (runningTask) verified.add(taskId);
             }
         }
-        return verified.equals(ownedTasks.keySet());
+        return verified.equals(ownedTasks.keySet()) ? ReplayLaunchCheck.CLEAR : ReplayLaunchCheck.OWNED_TASK_MISSING;
+    }
+
+    static ReplayLaunchCheck checkReplayTaskOwnership(boolean exactPackage, int taskId, int displayId,
+            boolean running, java.util.Map<Integer, Integer> ownedTasks) {
+        if (taskId > 0 && displayId > 0 && exactPackage && Integer.valueOf(displayId).equals(ownedTasks.get(taskId))) {
+            return ReplayLaunchCheck.CLEAR;
+        }
+        return running ? ReplayLaunchCheck.UNOWNED_RUNNING_TASK : ReplayLaunchCheck.UNOWNED_RECENT_TASK;
     }
 
     public Set<Integer> collectAliveTaskIds() {

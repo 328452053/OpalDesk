@@ -1,0 +1,8 @@
+package io.github.lengsukq.opaldesk.daemon.platform;
+
+/** Stable, non-identifying diagnostic outcomes for workspace replay's existing safety checks. */
+enum ReplayLaunchCheck {
+    CLEAR, INVALID_REQUEST, LAUNCHER_UNRESOLVED, SAVED_LAUNCHER_MISMATCH, LAUNCHER_NOT_AVAILABLE,
+    PROFILE_NOT_AVAILABLE, LAUNCHER_REUSES_TASK, TASK_QUERY_UNAVAILABLE, TASK_METADATA_UNVERIFIED,
+    UNOWNED_RUNNING_TASK, UNOWNED_RECENT_TASK, OWNED_TASK_MISSING, LEASE_CHANGED, ANDROID_START_REJECTED
+}
