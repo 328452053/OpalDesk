@@ -39,7 +39,7 @@ class IccoaConnector : ProjectionConnector {
     private val fragments = CarlinkOfferReader()
     private val bleDiagnostics = CarlinkBleDiagnostics()
     private val step = java.util.concurrent.atomic.AtomicLong()
-    private var scanner:BluetoothLeScanner? = null
+    @Volatile private var scanCycle: CarlinkScanCycle? = null
     @Volatile private var phase = State.CLOSED
     @Volatile private var gatt:BluetoothGatt? = null
     @Volatile private var pin:String? = null
@@ -86,15 +86,17 @@ class IccoaConnector : ProjectionConnector {
         workers.execute { guarded(stage,work) }
     }
 
-    private val scanCallback = object: ScanCallback() {
-        override fun onScanFailed(code: Int) {
-            if (phase == State.SCANNING) fail("ble_scan_" + diagnosticGattStatus(code))
+    private fun scanCallback(mode: CarlinkScanCycle.Mode) = object: ScanCallback() {
+        override fun onScanFailed(code: Int) = guarded("ble_scan") {
+            if (phase == State.SCANNING && scanCycle?.stopIfCurrent(mode) == true && devices.isEmpty()) {
+                fail("ble_scan_" + diagnosticGattStatus(code))
+            }
         }
         override fun onBatchScanResults(results: MutableList<ScanResult>) = results.forEach(::record)
         override fun onScanResult(callbackType: Int, result: ScanResult) = record(result)
 
         private fun record(result: ScanResult) = guarded("ble_scan") {
-            if (phase != State.SCANNING || !result.isConnectable) return@guarded
+            if (phase != State.SCANNING || scanCycle?.accepts(mode) != true || !result.isConnectable) return@guarded
             val device = result.device
             val id = device.address
             val name = result.scanRecord?.deviceName?.takeIf { it.isNotBlank() } ?: device.name
@@ -113,14 +115,25 @@ class IccoaConnector : ProjectionConnector {
         if (Build.VERSION.SDK_INT < 31 &&
             context.getSystemService(android.location.LocationManager::class.java)?.isLocationEnabled != true
         ) return@guarded fail("ble_location")
-        val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
-            .setLegacy(!adapter.isLeExtendedAdvertisingSupported).build()
-        scanner = checkNotNull(adapter.bluetoothLeScanner).also { it.startScan(null,settings,scanCallback) }
+        val scanner = checkNotNull(adapter.bluetoothLeScanner)
+        val callbacks = CarlinkScanCycle.Mode.entries.associateWith(::scanCallback)
+        val cycle = own(CarlinkScanCycle(
+            supportsExtended = adapter.isLeExtendedAdvertisingSupported,
+            schedule = { delay, action -> bleHandler.postDelayed({ guarded("ble_scan", action) }, delay) },
+            startScan = { mode ->
+                val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+                    .setLegacy(mode == CarlinkScanCycle.Mode.LEGACY).build()
+                scanner.startScan(null, settings, callbacks.getValue(mode))
+            },
+            stopScan = { mode -> scanner.stopScan(callbacks.getValue(mode)) },
+        ))
+        scanCycle = cycle
+        cycle.start()
     }
     override fun select(id:String) = guarded("ble_connect") {
         require(phase == State.SCANNING)
         state(State.JOINING,"GATT")
-        scanner?.stopScan(scanCallback)
+        scanCycle?.close()
         selected = id
         openGatt()
     }
@@ -348,7 +361,7 @@ class IccoaConnector : ProjectionConnector {
         synchronized(this) { fragments.clear() }
         bleHandler.removeCallbacksAndMessages(null)
         workers.shutdownNow()
-        runCatching { scanner?.stopScan(scanCallback) }
+        runCatching { scanCycle?.close() }
         if (::host.isInitialized) host.state(result,detail)
         Thread({
             resources.reversed().forEach { runCatching { it.close() } }
