@@ -44,6 +44,7 @@ import io.github.lengsukq.opaldesk.compositor.OpalCompositorWorkspace
 import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
 import io.github.lengsukq.opaldesk.external.DirectExternalTrackpadSink
 import io.github.lengsukq.opaldesk.external.ExternalAutoLaunchState
+import io.github.lengsukq.opaldesk.external.physicalReservationAllowsHost
 import io.github.lengsukq.opaldesk.external.ExternalDesktopMode
 import io.github.lengsukq.opaldesk.external.ExternalDesktopSession
 import io.github.lengsukq.opaldesk.external.ExternalDisplayPolicy
@@ -118,10 +119,10 @@ class ExternalDesktopActivity : ComponentActivity() {
     private var ownsPhysicalSession = false
     internal var afterDesktopRelease: (() -> Unit)? = null
     private var endCastOnExit = false
-    private var physicalLaunchToken = 0L
+    internal var physicalLaunchToken = 0L
+        private set
     private var physicalLaunchDisplay = -1
     private var physicalReady = false
-
     internal fun onRendererReady() {
         if (physicalLaunchToken > 0 && ExternalAutoLaunchState.tracker.markReady(physicalLaunchDisplay, physicalLaunchToken)) {
             physicalReady = true
@@ -293,7 +294,8 @@ class ExternalDesktopActivity : ComponentActivity() {
         val validPhysical = (reservation == 0L ||
             ExternalAutoLaunchState.tracker.isLaunchTokenActive(physicalLaunchDisplay, physicalLaunchToken)) &&
             (workspaceLaunchRequest?.singleApp?.acceptsHost(reservation, launchDisplayId, remoteHost, wireless) ?: true)
-        val admitted = if (remoteHost) DesktopSessionCoordinator.isDesktopStartCurrent(DesktopStartTarget.REMOTE, remoteLaunchStart) &&
+        val admitted = physicalReservationAllowsHost(reservation != 0L, physicalLaunchDisplay, launchDisplayId, remoteHost) &&
+            if (remoteHost) DesktopSessionCoordinator.isDesktopStartCurrent(DesktopStartTarget.REMOTE, remoteLaunchStart) &&
             DesktopSessionCoordinator.claimRemote(this, launchDisplayId)
             else validPhysical && DesktopSessionCoordinator.claimPhysical(this, wireless, reservation, physicalLaunchDisplay)
         if (!admitted) {
@@ -315,12 +317,10 @@ class ExternalDesktopActivity : ComponentActivity() {
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-
         AppPrefs.hydrateFlows(applicationContext)
         BridgeService.sUserStopping = false
         BridgeService.ensureStarted(this)
         BridgeClient.requestBinder(this)
-
         displayManager = (getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)?.also { dm ->
             dm.registerDisplayListener(displayListener, handler)
         }
@@ -338,8 +338,8 @@ class ExternalDesktopActivity : ComponentActivity() {
                 }
             },
         )
-        val currentDisplayId = display?.displayId
-            ?: Display.DEFAULT_DISPLAY
+        val currentDisplayId = display?.displayId ?: Display.DEFAULT_DISPLAY
+        if (reservation != 0L && currentDisplayId != launchDisplayId) { finish(); return }
         val requestedId = intent?.getIntExtra(EXTRA_TARGET_DISPLAY_ID, -1) ?: -1
         val requestedWireless = intent?.getBooleanExtra(EXTRA_IS_WIRELESS_DISPLAY, false) == true
         val shellLaunched = intent?.getBooleanExtra(EXTRA_SHELL_LAUNCHED, false) == true
@@ -373,7 +373,6 @@ class ExternalDesktopActivity : ComponentActivity() {
             return
         }
 
-        // Activity landed on Display 0: inspect target external display and choose Presentation vs Shell relaunch.
         val inspectedExternal = findExternalDisplay(this, displayManager, requestedId)
         handleDisplay0Launch(
             inspectedExternal = inspectedExternal,
@@ -613,6 +612,8 @@ class ExternalDesktopActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (isFinishing || desktopExit.closed) return
+        val target = intent.getIntExtra(EXTRA_TARGET_DISPLAY_ID, -1)
+        if (physicalLaunchToken > 0 && target > 0 && target != physicalLaunchDisplay) return
         setIntent(intent)
         if (!desktopSessionAdmitted || intent.getBooleanExtra(EXTRA_RESUME_LOCAL_FALLBACK, false)) return
         val remoteGrant = DesktopSessionCoordinator.renderGrant(this)?.remoteDisplayId ?: -1
@@ -621,8 +622,8 @@ class ExternalDesktopActivity : ComponentActivity() {
             return
         }
         // A foreground/trackpad request never changes the mode of an admitted renderer.
-        val currentDisplayId = display?.displayId
-            ?: Display.DEFAULT_DISPLAY
+        val currentDisplayId = display?.displayId ?: Display.DEFAULT_DISPLAY
+        if (!physicalReservationAllowsHost(physicalLaunchToken > 0, physicalLaunchDisplay, currentDisplayId, remoteGrant > 0)) { finish(); return }
         if (runningInPresentationMode && intent.getBooleanExtra(EXTRA_OPEN_TRACKPAD, false)) {
             presentationTrackpadState.setManualVisibility(true)
             ExternalTrackpadBridge.setPhoneTrackpadVisible(true, presentationTrackpadCloser)
@@ -635,10 +636,9 @@ class ExternalDesktopActivity : ComponentActivity() {
             return
         }
         if (currentDisplayId == Display.DEFAULT_DISPLAY && presentation == null) {
-            val requestedId = intent.getIntExtra(EXTRA_TARGET_DISPLAY_ID, -1)
             val requestedWireless = intent.getBooleanExtra(EXTRA_IS_WIRELESS_DISPLAY, false)
             val shellLaunched = intent.getBooleanExtra(EXTRA_SHELL_LAUNCHED, false)
-            val inspectedExternal = findExternalDisplay(this, displayManager, requestedId)
+            val inspectedExternal = findExternalDisplay(this, displayManager, target)
             if (inspectedExternal != null) {
                 handleDisplay0Launch(
                     inspectedExternal = inspectedExternal,

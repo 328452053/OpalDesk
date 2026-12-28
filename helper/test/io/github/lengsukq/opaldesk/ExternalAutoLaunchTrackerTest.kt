@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk
 
+import io.github.lengsukq.opaldesk.external.physicalReservationAllowsHost
+import io.github.lengsukq.opaldesk.external.selectExternalLaunchTarget
 import io.github.lengsukq.opaldesk.external.ExternalAutoLaunchTracker
 import io.github.lengsukq.opaldesk.prefs.HomeWorkspaceLaunchModes
 import io.github.lengsukq.opaldesk.prefs.WorkspaceLaunchMode
@@ -11,6 +13,46 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExternalAutoLaunchTrackerTest {
+    @Test
+    fun reservedRendererAdmitsItsOwnScreenAndDisplayZeroButNotReallocatedOrRemoteDisplays() {
+        assertTrue(physicalReservationAllowsHost(true, 39, 39, false))
+        assertTrue(physicalReservationAllowsHost(true, 39, 0, false))
+        assertFalse(physicalReservationAllowsHost(true, 39, 40, false))
+        assertFalse(physicalReservationAllowsHost(true, 39, 39, true))
+        assertFalse(physicalReservationAllowsHost(true, -1, 0, false))
+        assertTrue(physicalReservationAllowsHost(false, 39, 40, false))
+        assertTrue(physicalReservationAllowsHost(false, -1, 40, true))
+    }
+
+    @Test
+    fun explicitlyRequestedScreenNeverFallsThroughToTheNextMonitor() {
+        val screens = listOf(40, 81)
+        fun find(requested: Int) = screens.selectExternalLaunchTarget(requested, { it }, { it == 81 })
+        assertNull(find(39))
+        assertEquals(40, find(40))
+        assertEquals(81, find(-1))
+        assertEquals(40, screens.selectExternalLaunchTarget(0, { it }, { false }))
+    }
+
+    @Test
+    fun deferredOldRendererCannotStealSameIdAfterReattach() {
+        val tracker = ExternalAutoLaunchTracker()
+        val first = tracker.beginLaunch(39, false)
+        val launched = mutableListOf<Long>()
+        val oldRelease = tracker.fallbackAfterRelease(39, first) { launched += it }
+        tracker.onDisplayRemoved(39)
+        val next = tracker.beginLaunch(39, false)
+        oldRelease()
+        tracker.fallbackAfterRelease(39, 0L) { launched += it }.invoke()
+        assertTrue(launched.isEmpty())
+        assertTrue(tracker.isPending(39, next))
+        val currentRelease = tracker.fallbackAfterRelease(39, next) { launched += it }
+        currentRelease()
+        currentRelease()
+        assertEquals(1, launched.size)
+        assertTrue(tracker.isPending(39, launched.single()))
+    }
+
     @Test
     fun failedLaunchRetriesAreBoundedAndStaleCallbacksCannotCancelNewLaunch() {
         var now = 0L

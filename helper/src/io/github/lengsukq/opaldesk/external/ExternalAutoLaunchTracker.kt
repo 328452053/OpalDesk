@@ -111,6 +111,12 @@ internal class ExternalAutoLaunchTracker(private val nowMs: () -> Long = { Syste
         return ++launchGeneration
     }
 
+    // The renderer may finish releasing after a new screen has reused its display ID.
+    fun fallbackAfterRelease(displayId: Int, ownerToken: Long, launch: (Long) -> Unit): () -> Unit = {
+        val replacement = beginFallback(displayId, ownerToken)
+        if (replacement > 0) launch(replacement)
+    }
+
     @Synchronized
     fun isPending(displayId: Int, token: Long): Boolean = isLaunchTokenActive(displayId, token) && !ready
 

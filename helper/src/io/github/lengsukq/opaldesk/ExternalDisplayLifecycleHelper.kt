@@ -22,6 +22,7 @@ import io.github.lengsukq.opaldesk.external.ExternalDisplayTransport
 import io.github.lengsukq.opaldesk.external.ExternalPointerDispatcher
 import io.github.lengsukq.opaldesk.external.ExternalTrackpadBridge
 import io.github.lengsukq.opaldesk.external.WirelessDisplayHelper
+import io.github.lengsukq.opaldesk.external.selectExternalLaunchTarget
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
@@ -288,11 +289,9 @@ internal fun findExternalDisplay(
     val dm = displayManager ?: return null
     val remoteDesktopId = BridgeClient.remoteStatusFlow.value.desktopDisplayId
     val candidates = WirelessDisplayHelper.inspectExternalDisplays(ctx, dm, remoteDesktopId)
-    if (preferredId > Display.DEFAULT_DISPLAY) {
-        candidates.firstOrNull { it.display.displayId == preferredId }?.let { return it }
-    }
-    return candidates.firstOrNull { ExternalDisplayPolicy.isAutoProjectable(it.transport) }
-        ?: candidates.firstOrNull()
+    return candidates.selectExternalLaunchTarget(
+        preferredId, { it.display.displayId }, { ExternalDisplayPolicy.isAutoProjectable(it.transport) },
+    )
 }
 
 internal fun syncExternalMouseRouting(ctx: Context, extDisplayId: Int) {
@@ -309,13 +308,10 @@ internal fun syncExternalMouseRouting(ctx: Context, extDisplayId: Int) {
 internal fun scheduleShellDirectLaunchFallback(
     appCtx: Context,
     targetId: Int,
+    launchToken: Long,
     isWireless: Boolean,
     reason: String,
 ) {
-    val launchToken = ExternalAutoLaunchState.tracker.beginFallback(
-        targetId, ExternalAutoLaunchState.tracker.currentLaunchToken(),
-    )
-    if (launchToken < 0) return
     OpalLogStore.i(
         EXT_LIFECYCLE_TAG,
         "Escalating external desktop to shell-daemon Direct Extended launch on displayId=$targetId ($reason)",

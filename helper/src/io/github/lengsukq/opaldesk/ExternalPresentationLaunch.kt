@@ -5,6 +5,7 @@ import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
+import io.github.lengsukq.opaldesk.external.ExternalAutoLaunchState
 import io.github.lengsukq.opaldesk.external.ExternalDesktopMode
 import io.github.lengsukq.opaldesk.external.ExternalDesktopSession
 import io.github.lengsukq.opaldesk.external.ExternalDisplayPolicy
@@ -23,6 +24,12 @@ internal fun ExternalDesktopActivity.handleDisplay0Launch(
     shellLaunched: Boolean,
 ) {
     cancelPendingRecovery()
+    // A targeted launch that lost its physical screen must not land on another screen or Display 0.
+    if (physicalLaunchToken > 0 && inspectedExternal == null) {
+        OpalLogStore.i(TAG, "Cancelled reserved external launch: target unavailable before presentation")
+        finish()
+        return
+    }
     val singleApp = workspaceLaunchRequest?.singleApp
     if (singleApp != null && !singleApp.acceptsTarget(inspectedExternal)) {
         enterDisplay0LocalFallback(notifyExternalUnavailable = true)
@@ -93,6 +100,13 @@ internal fun ExternalDesktopActivity.attemptPresentationWithRecovery(
 ) {
     if (isFinishing || isDestroyed) return
     val freshDisplay = displayManager?.getDisplay(targetId)
+    if (physicalLaunchToken > 0 &&
+        (!ExternalAutoLaunchState.tracker.isLaunchTokenActive(targetId, physicalLaunchToken) || freshDisplay?.isValid != true)
+    ) {
+        OpalLogStore.i(TAG, "Cancelled obsolete presentation attempt displayId=$targetId retry=$retryAttempt")
+        finish()
+        return
+    }
     val freshPublicPres = freshDisplay != null &&
         freshDisplay.isValid &&
         ExternalDisplayPolicy.isPublicPresentationDisplay(freshDisplay.flags)
@@ -223,7 +237,9 @@ internal fun ExternalDesktopActivity.escalateToShellDirectLaunch(
     runningInPresentationMode = false
     targetDisplayId = Display.DEFAULT_DISPLAY
     ExternalTrackpadBridge.clearSessionIfOwner(this)
-    afterDesktopRelease = { scheduleShellDirectLaunchFallback(appCtx, targetId, isWireless, reason) }
+    afterDesktopRelease = ExternalAutoLaunchState.tracker.fallbackAfterRelease(targetId, physicalLaunchToken) { token ->
+        scheduleShellDirectLaunchFallback(appCtx, targetId, token, isWireless, reason)
+    }
     finishAndRemoveTask()
 }
 
