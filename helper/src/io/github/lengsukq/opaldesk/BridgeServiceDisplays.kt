@@ -107,6 +107,11 @@ internal fun BridgeService.scanExternalDisplays(autoLaunchNew: Boolean) {
             hasAnisotropyDistortion = curated.hasAnisotropyDistortion,
             logicalMirrorCollapsed = mirrorCollapsed,
             canShowWiredSingleApp = ExternalDisplayPolicy.canShowWiredSingleApp(item.transport, item.displayType),
+            physicalMode = mode?.takeUnless { WirelessDisplayHelper.isModeSyntheticOrAnisotropy(it) }?.let {
+                ExternalDisplayMode(it.physicalWidth, it.physicalHeight, it.refreshRate.roundToInt())
+            },
+            logicalWidth = realPt.x,
+            logicalHeight = realPt.y,
         )
     }
     _detectedExternalDisplaysFlow.value = allInfos

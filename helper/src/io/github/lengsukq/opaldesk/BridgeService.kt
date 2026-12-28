@@ -495,6 +495,9 @@ class BridgeService : Service() {
         val hasAnisotropyDistortion: Boolean = false,
         val logicalMirrorCollapsed: Boolean = false,
         val canShowWiredSingleApp: Boolean = transport == ExternalDisplayTransport.WIRED,
+        val physicalMode: ExternalDisplayMode? = null,
+        val logicalWidth: Int = 0,
+        val logicalHeight: Int = 0,
     ) {
         val isWirelessDisplay: Boolean
             get() = transport == ExternalDisplayTransport.WIRELESS_TV

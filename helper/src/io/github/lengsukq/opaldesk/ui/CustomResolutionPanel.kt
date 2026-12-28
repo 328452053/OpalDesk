@@ -384,7 +384,9 @@ fun OutputResolutionSectionContent(
                 val statusLine = when {
                     extDisplay != null -> {
                         val prefix = stringResource(if (extDisplay.isWirelessDisplay) R.string.res_prefix_wireless_tv else R.string.res_prefix_wired_ext)
-                        "$prefix：${extDisplay.name} · ${extDisplay.width}×${extDisplay.height} @ ${extDisplay.refreshRateHz}Hz"
+                        if (extDisplay.isWirelessDisplay) {
+                            "$prefix：${extDisplay.name} · ${extDisplay.width}×${extDisplay.height} @ ${extDisplay.refreshRateHz}Hz"
+                        } else "$prefix：${extDisplay.name}"
                     }
                     remote.connected -> {
                         val fps = (remote.fpsX100 / 100f).roundToInt().coerceAtLeast(24)
@@ -400,7 +402,9 @@ fun OutputResolutionSectionContent(
                     fontSize = 12.sp,
                     color = if (isConnected) OpalPalette.AccentCyan else OpalPalette.TextSecondary,
                 )
-                if (extDisplay != null && extDisplay.isCustomSizeOverride) {
+                if (extDisplay != null && !extDisplay.isWirelessDisplay) {
+                    WiredResolutionReadback(extDisplay)
+                } else if (extDisplay != null && extDisplay.isCustomSizeOverride) {
                     OpalText(
                         text = stringResource(R.string.res_override_active, extDisplay.nativeWidth, extDisplay.nativeHeight),
                         fontSize = 11.sp,
