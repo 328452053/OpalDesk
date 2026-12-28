@@ -62,7 +62,7 @@ internal fun MultitaskDiagram(
         val dx = (size.width - width * sx) / 2f
         val dy = (size.height - height * sy) / 2f
         val margin = if (keepAspect) 1.dp.toPx() else .55.dp.toPx()
-        plan.emptyLower?.let { empty ->
+        (listOfNotNull(plan.emptyLower) + plan.emptyMains).forEach { empty ->
             val corner = CornerRadius(3.dp.toPx())
             val inset = 2.dp.toPx()
             val w = empty.width * sx - inset * 2

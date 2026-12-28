@@ -57,6 +57,19 @@ class MixedMultitaskPlannerTest {
         assertTrue(large.slots.values.all { it.width >= 260 && it.height >= 260 })
     }
 
+    @Test fun extremelyLargeMixedCanvasKeepsVisibleSlotsButCapsNativeFrameProportionally() {
+        val layout = plan(MultitaskPreset.MIXED5_LEFT, width = 7680, height = 4320, budget = 6)
+        assertEquals(MultitaskPreset.MIXED5_LEFT, layout.preset)
+        assertTrue(layout.slots.values.any { it.width > 4096 || it.height > 4096 })
+        for ((id, native) in layout.nativeSlotFrames) {
+            val cell = layout.slots.getValue(id)
+            assertTrue(native.width in 260..4096 && native.height in 260..4096)
+            assertTrue(kotlin.math.abs(native.width.toLong() * cell.height - native.height.toLong() * cell.width)
+                <= maxOf(cell.width, cell.height))
+            assertEquals(native, multitaskReplayFrame(layout, id))
+        }
+    }
+
     @Test fun emptyAndExtraPanesRemainReachableWithoutChangingIdentity() {
         val p = MultitaskPreset.MIXED5_LEFT
         for (n in 1..5) {
