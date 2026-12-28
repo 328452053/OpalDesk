@@ -23,6 +23,8 @@ import java.util.List;
  */
 public final class DexImeManager {
     static final long YIELD_RECLAIM_COOLDOWN_MS = 1_500L;
+    // Existing lifecycle callbacks may retry once; never poll or loop on an OS denial.
+    private static final int MAX_BRIDGE_RESTORE_ATTEMPTS = 2;
 
     public interface SystemImeBridge {
         String getDefaultInputMethodId();
@@ -41,6 +43,8 @@ public final class DexImeManager {
     private boolean clientDexSessionActive = false;
     private boolean remoteSessionActive = false;
     private String backedUpOriginalImeId = "";
+    private boolean bridgeImeLease;
+    private int bridgeRestoreAttempts;
     private int backedUpOriginalHardKbd = InputContract.HARD_KBD_SOFT_IME_SYSTEM;
     private boolean imeLockApplied = false;
     private boolean hardKbdOverrideApplied = false;
@@ -316,26 +320,42 @@ public final class DexImeManager {
             return;
         }
         String currentIme = safeTrim(bridge.getDefaultInputMethodId());
-        if (backedUpOriginalImeId.isEmpty()
-                && DaemonConfig.PackagePolicy.isValidImeId(currentIme)
-                && !InputContract.isManagedOpalImeId(currentIme)) {
-            backedUpOriginalImeId = currentIme;
-            // Persist backup atomically BEFORE switching system IME so crash recovery always knows the original.
-            writeBackupLocked();
-        }
+        boolean wantsBridge = InputContract.isManagedOpalImeId(desiredIme);
+        if (wantsBridge && !DaemonConfig.PackagePolicy.isValidImeId(currentIme)) return;
+        prepareImeLeaseLocked(currentIme, wantsBridge);
         if (desiredIme.equals(currentIme)) {
             imeLockApplied = true;
+            if (!wantsBridge) bridgeImeLease = false;
             return;
         }
         boolean ok = bridge.setDefaultInputMethodId(desiredIme);
         imeLockApplied = ok;
+        if (ok && !wantsBridge) bridgeImeLease = false;
         System.out.println("OPALDESK_IME_LOCK_APPLY target=" + desiredIme
                 + " prev=" + currentIme
                 + " orig=" + backedUpOriginalImeId
                 + " ok=" + ok);
         if (!ok && backedUpOriginalImeId.equals(currentIme)) {
             // Switch failed while still on original IME — no active override to keep backed up.
-            backedUpOriginalImeId = "";
+            clearImeBackupLocked();
+        }
+    }
+
+    private void prepareImeLeaseLocked(String currentIme, boolean wantsBridge) {
+        String previousOriginal = backedUpOriginalImeId;
+        boolean previousLease = bridgeImeLease;
+        if ((previousOriginal.isEmpty() || bridgeImeLease)
+                && DaemonConfig.PackagePolicy.isValidImeId(currentIme)
+                && !InputContract.isManagedOpalImeId(currentIme)) {
+            // If a user picked another keyboard after a bridge lease, this is the new baseline.
+            backedUpOriginalImeId = currentIme;
+        }
+        if (wantsBridge && !backedUpOriginalImeId.isEmpty()) {
+            bridgeImeLease = true;
+            bridgeRestoreAttempts = 0;
+        }
+        if (bridgeImeLease != previousLease || !previousOriginal.equals(backedUpOriginalImeId)) {
+            writeBackupLocked(); // Record ownership atomically BEFORE touching the system setting.
         }
     }
 
@@ -374,16 +394,34 @@ public final class DexImeManager {
 
     private void restoreImeOnlyLocked() {
         String orig = backedUpOriginalImeId;
-        backedUpOriginalImeId = "";
         imeLockApplied = false;
         if (orig.isEmpty() || bridge == null) return;
         String cur = safeTrim(bridge.getDefaultInputMethodId());
         if (orig.equals(cur)) {
+            clearImeBackupLocked();
             System.out.println("OPALDESK_IME_LOCK_RESTORE_SKIP already=" + orig);
             return;
         }
+        // Existing (pre-lease) backups may also be recovered when the selected IME is ours.
+        if (InputContract.isManagedOpalImeId(cur)) bridgeImeLease = true;
+        if (bridgeImeLease) {
+            if (!DaemonConfig.PackagePolicy.isValidImeId(cur)) return; // No proof of ownership yet.
+            if (!InputContract.isManagedOpalImeId(cur)) {
+                clearImeBackupLocked(); // A different keyboard is already selected. Never override it.
+                return;
+            }
+            if (bridgeRestoreAttempts >= MAX_BRIDGE_RESTORE_ATTEMPTS) return;
+            bridgeRestoreAttempts++;
+        }
         boolean ok = bridge.setDefaultInputMethodId(orig);
+        if (ok || !bridgeImeLease) clearImeBackupLocked();
         System.out.println("OPALDESK_IME_LOCK_RESTORED target=" + orig + " prev=" + cur + " ok=" + ok);
+    }
+
+    private void clearImeBackupLocked() {
+        backedUpOriginalImeId = "";
+        bridgeImeLease = false;
+        bridgeRestoreAttempts = 0;
     }
 
     private void restoreHardKbdOnlyLocked() {
@@ -407,6 +445,9 @@ public final class DexImeManager {
 
     private void loadBackupLocked() {
         if (!backupFile.isFile()) return;
+        // Old backups predate the lease field: in automatic mode only our own bridge was eligible.
+        String lockedIme = config != null ? safeTrim(config.getDexLockedImeId()) : "";
+        bridgeImeLease = lockedIme.isEmpty() || InputContract.isManagedOpalImeId(lockedIme);
         try (BufferedReader br = new BufferedReader(
                 new InputStreamReader(new FileInputStream(backupFile), StandardCharsets.UTF_8))) {
             String ln;
@@ -417,6 +458,8 @@ public final class DexImeManager {
                 String v = ln.substring(eq + 1).trim();
                 if ("originalImeId".equals(k) && DaemonConfig.PackagePolicy.isValidImeId(v)) {
                     backedUpOriginalImeId = v;
+                } else if ("bridgeImeLease".equals(k)) {
+                    bridgeImeLease = "true".equals(v);
                 } else if ("originalShowWithHardKbd".equals(k)) {
                     try {
                         int parsed = Integer.parseInt(v);
@@ -434,7 +477,8 @@ public final class DexImeManager {
 
     private void writeBackupLocked() {
         String content = "originalImeId=" + backedUpOriginalImeId + "\n"
-                + "originalShowWithHardKbd=" + backedUpOriginalHardKbd + "\n";
+                + "originalShowWithHardKbd=" + backedUpOriginalHardKbd + "\n"
+                + "bridgeImeLease=" + bridgeImeLease + "\n";
         try {
             AtomicFiles.writeAtomicUtf8(backupFile, content, AtomicFiles.MODE_OWNER_RW);
         } catch (IOException e) {
