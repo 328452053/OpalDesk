@@ -40,7 +40,6 @@ internal fun BridgeClient.setExternalDisplayModeDetailed(
             onDone?.invoke(DisplayModeOutcome.UNCONFIRMED)
             return@post
         }
-        val vote = WiredWindowModeVote.begin(displayId, width, height, fps, scalingMode)
         // Capture endpoint before queueing a potentially delayed request; fail closed on a legacy daemon.
         ioExec.execute {
             val svc = getService()
@@ -49,9 +48,17 @@ internal fun BridgeClient.setExternalDisplayModeDetailed(
                     d.writeInt(displayId); d.writeInt(DisplayModeOutcome.QUERY_CONNECTION)
                 }) { it.readString() }
             } else null
-            submitExternalModeRequest(svc, target, key, width, height, fps, scalingMode, previewTicket, physicalOnly) { result ->
-                WiredWindowModeVote.finish(vote, result)
-                onDone?.invoke(result)
+            mainHandler.post deliver@{
+                if (svc == null || !ModeRequestTargets.current(target) || (displayId > 0 && key.isNullOrEmpty())) {
+                    ModeRequestTargets.release(target)
+                    onDone?.invoke(DisplayModeOutcome.UNCONFIRMED)
+                    return@deliver
+                }
+                val vote = WiredWindowModeVote.begin(displayId, width, height, fps, scalingMode)
+                submitExternalModeRequest(svc, target, key, width, height, fps, scalingMode, previewTicket, physicalOnly) { result ->
+                    WiredWindowModeVote.finish(vote, result)
+                    onDone?.invoke(result)
+                }
             }
         }
     }

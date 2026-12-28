@@ -162,7 +162,9 @@ object ExternalDisplayPolicy {
                           currentSizeChoice: DisplayModeCandidate?): WindowRefreshVote {
         val physicalOrUnclassified = displayType == TYPE_EXTERNAL || displayType == TYPE_UNKNOWN
         if (displayId > 0 && physicalOrUnclassified && !isPrivate) {
-            return WindowRefreshVote(0, if (targetFps > 0) targetFps.toFloat() else 0f)
+            val rate = currentSizeChoice?.refreshRate?.takeIf { targetFps > 0 &&
+                io.github.lengsukq.opaldesk.input.DisplayModeOutcome.supportsRequestedRate(targetFps.toFloat(), it) }
+            return WindowRefreshVote(0, rate ?: 0f)
         }
         return WindowRefreshVote(currentSizeChoice?.modeId ?: 0, currentSizeChoice?.refreshRate ?: 0f)
     }

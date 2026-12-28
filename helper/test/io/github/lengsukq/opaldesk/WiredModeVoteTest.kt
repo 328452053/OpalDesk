@@ -15,8 +15,10 @@ class WiredModeVoteTest {
     @Test fun old4kWindowDoesNotFightExternalEdid() {
         val wired = ExternalDisplayPolicy.TYPE_EXTERNAL
         assertEquals(0, ExternalDisplayPolicy.windowRefreshVote(27, wired, false, 0, old).modeId)
-        assertEquals(ExternalDisplayPolicy.WindowRefreshVote(0, 60f),
+        assertEquals(ExternalDisplayPolicy.WindowRefreshVote(0, 0f),
             ExternalDisplayPolicy.windowRefreshVote(27, wired, false, 60, old))
+        assertEquals(ExternalDisplayPolicy.WindowRefreshVote(0, 59.94f),
+            ExternalDisplayPolicy.windowRefreshVote(27, wired, false, 60, old.copy(refreshRate = 59.94f)))
         assertEquals(3, ExternalDisplayPolicy.windowRefreshVote(0, wired, false, 0, old).modeId)
         assertEquals(3, ExternalDisplayPolicy.windowRefreshVote(27, wired, true, 0, old).modeId)
         assertEquals(3, ExternalDisplayPolicy.windowRefreshVote(4, ExternalDisplayPolicy.TYPE_WIFI, false, 0, old).modeId)

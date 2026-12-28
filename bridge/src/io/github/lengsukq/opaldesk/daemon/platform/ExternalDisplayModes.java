@@ -57,7 +57,7 @@ final class ExternalDisplayModes {
 
     @SuppressWarnings("deprecation")
     static int setExternalDisplayMode(AndroidDisplayPowerHelper self, int displayId, int width, int height, float fps,
-            int scalingModePref, boolean physicalOnly, boolean guardedPreview, boolean canRestoreLogical) {
+            int scalingModePref, boolean physicalOnly, boolean guardedPreview, boolean canRestoreLogical, String expected) {
         if (displayId <= 0 || self.services.displayManager == null) return DisplayModeOutcome.REJECTED;
         try {
             Display disp = self.services.displayManager.getDisplay(displayId);
@@ -84,6 +84,7 @@ final class ExternalDisplayModes {
             boolean hasAnisotropy = DisplayGeometryUtil.hasExternalPixelAnisotropy(
                     nativeW, nativeH, extMetrics.xdpi, extMetrics.ydpi, widths, heights, syntheticFlags);
 
+            if (expected != null && !expected.equals(self.modeSession.identity(displayId))) return DisplayModeOutcome.UNCONFIRMED;
             if (width <= 0 || height <= 0) {
                 return self.resetExternalDisplayMode(displayId, disp, nativeW, nativeH, extMetrics, hasAnisotropy, scalingModePref)
                         ? DisplayModeOutcome.SETTINGS_APPLIED : DisplayModeOutcome.REJECTED;
@@ -121,10 +122,10 @@ final class ExternalDisplayModes {
 
             boolean physicalRequest = realTiming && ExternalPhysicalModeRequest.needsConfirmation(disp);
             if (physicalRequest) {
-                int outcome = ExternalPhysicalModeRequest.apply(self, disp, modes[exactIdx], fps, "resolution");
+                int outcome = ExternalPhysicalModeRequest.apply(self, disp, modes[exactIdx], fps, "resolution", expected);
                 // An ignored physical preference must not silently become a logical size override.
                 // Preserve existing viewport and scaling if the physical link did not switch.
-                if (outcome == DisplayModeOutcome.PHYSICAL_CONFIRMED) {
+                if (outcome == DisplayModeOutcome.PHYSICAL_CONFIRMED && (expected == null || expected.equals(self.modeSession.identity(displayId)))) {
                     if (self.overrideJournal.hasSizeOverride(displayId)) self.clearForcedExternalDisplaySize(displayId);
                     resetScalingIfNeeded(self, displayId, scalingModePref);
                 }
@@ -276,7 +277,7 @@ final class ExternalDisplayModes {
                 // A frame-rate preference must not change the resolution chosen for this connector.
                 if (widths[idx] != curW || heights[idx] != curH || isSyntheticOrAnisotropyMode(modes[idx])
                         || !DisplayModeOutcome.supportsRequestedRate(fps, rates[idx])) return false;
-                return ExternalPhysicalModeRequest.apply(self, disp, modes[idx], fps, "refresh") == DisplayModeOutcome.PHYSICAL_CONFIRMED;
+                return ExternalPhysicalModeRequest.apply(self, disp, modes[idx], fps, "refresh", null) == DisplayModeOutcome.PHYSICAL_CONFIRMED;
             }
             boolean ok = self.applyUserPreferredDisplayMode(disp, displayId, modes[idx]);
             if (ok) {

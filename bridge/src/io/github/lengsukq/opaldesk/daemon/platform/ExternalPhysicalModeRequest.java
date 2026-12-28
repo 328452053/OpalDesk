@@ -18,9 +18,9 @@ final class ExternalPhysicalModeRequest {
         }
     }
 
-    static int apply(AndroidDisplayPowerHelper self, Display display, Display.Mode chosen, float requestedHz, String path) {
+    static int apply(AndroidDisplayPowerHelper self, Display display, Display.Mode chosen, float requestedHz, String path, String expected) {
         int id = display.getDisplayId();
-        String key = self.modeSession.identity(id);
+        String key = expected != null ? expected : self.modeSession.identity(id);
         PhysicalModeVerifier.Sample target = sample(id, key, chosen);
         PreviousModePreference previous = PreviousModePreference.capture(display, self.overrideJournal.hasPreferredModeOverride(id));
         PhysicalModeVerifier.Result result = PhysicalModeVerifier.apply(target, requestedHz, () -> {
@@ -33,7 +33,7 @@ final class ExternalPhysicalModeRequest {
                 return new PhysicalModeVerifier.Sample(id, identity, 0, 0, 0);
             }
             return sample(id, identity, mode);
-        }, () -> self.applyUserPreferredDisplayMode(display, id, chosen), () -> SystemClock.sleep(POLL_MS));
+        }, () -> key != null && key.equals(self.modeSession.identity(id)) && self.applyUserPreferredDisplayMode(display, id, chosen), () -> SystemClock.sleep(POLL_MS));
         previous.reconcile(self, id, chosen, result.state);
         String rollback = "none";
         if (result.state == PhysicalModeVerifier.State.NOT_OBSERVED) {

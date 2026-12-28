@@ -54,9 +54,20 @@ final class ExternalModeSession {
     }
 
     synchronized void shutdown() {
+        // Settle our previews while connection checks still work. A mismatch means global cleanup
+        // must not use this trial's old numeric ID to reset someone else's viewport.
+        for (Integer id : new java.util.ArrayList<>(pending.keySet())) {
+            if (!finish(id, pending.get(id).ticket, false)) {
+                host.overrideJournal.markSize(id, false);
+                host.overrideJournal.markScaling(id, false);
+            }
+        }
         synchronized (epoch) {
             stopped = true;
-            if (watching) host.services.displayManager.unregisterDisplayListener(events);
+            if (watching) {
+                try { host.services.displayManager.unregisterDisplayListener(events); }
+                catch (RuntimeException alreadyDetached) { /* No more mode requests on shutdown. */ }
+            }
             watching = false;
         }
         pending.clear();
@@ -72,7 +83,7 @@ final class ExternalModeSession {
         }
         Preview preview = ticket > 0 && !physicalOnly && expected != null ? Preview.capture(host, id, expected, ticket, w, h) : null;
         int result = ExternalDisplayModes.setExternalDisplayMode(host, id, w, h, hz, scale,
-                physicalOnly, ticket > 0, preview != null);
+                physicalOnly, ticket > 0, preview != null, expected);
         if (result == PARTIAL_PREVIEW) {
             if (preview != null && expected.equals(identity(id))) preview.finish(host, id, false);
             return DisplayModeOutcome.REJECTED;

@@ -222,10 +222,13 @@ final class DeviceTransactions {
                 long preview = data.dataAvail() >= 8 ? data.readLong() : 0;
                 boolean physicalOnly = data.dataAvail() >= 4 && data.readInt() != 0;
                 int outcome;
-                if (self.remoteBridge != null && self.remoteBridge.hasActiveDesktopSession()
-                        && (displayId == -1 || (expected == null && displayId > 0 && displayId == self.remoteBridge.getActiveDesktopDisplayId()))) {
+                boolean remote = self.remoteBridge != null && self.remoteBridge.hasActiveDesktopSession();
+                boolean sameRemote = remote && displayId > 0 && displayId == self.remoteBridge.getActiveDesktopDisplayId();
+                if (remote && (displayId == -1 || (sameRemote && expected == null))) {
                     outcome = self.remoteBridge.reconfigureActiveDesktop(reqW, reqH, reqFps)
                             ? DisplayModeOutcome.SETTINGS_APPLIED : DisplayModeOutcome.REJECTED;
+                } else if (sameRemote) {
+                    outcome = DisplayModeOutcome.UNCONFIRMED;
                 } else {
                     outcome = self.services == null ? DisplayModeOutcome.REJECTED
                             : self.services.setExternalDisplayModeDetailed(displayId, reqW, reqH, reqFps, scalingMode, expected, preview, physicalOnly);
