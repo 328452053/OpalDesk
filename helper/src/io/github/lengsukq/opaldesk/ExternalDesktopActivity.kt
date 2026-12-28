@@ -613,9 +613,9 @@ class ExternalDesktopActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (isFinishing || desktopExit.closed) return
-        val target = physicalRelaunchTarget(physicalLaunchToken, physicalLaunchDisplay, intent.getIntExtra(EXTRA_TARGET_DISPLAY_ID, -1)) ?: return
-        setIntent(intent)
-        if (!desktopSessionAdmitted || intent.getBooleanExtra(EXTRA_RESUME_LOCAL_FALLBACK, false)) return
+        // Never setIntent here: pending initialization and recreation must validate the original launch reservation.
+        val target = physicalRelaunchTarget(desktopSessionAdmitted, physicalLaunchToken, physicalLaunchDisplay, intent.getIntExtra(EXTRA_TARGET_DISPLAY_ID, -1)) ?: return
+        if (intent.getBooleanExtra(EXTRA_RESUME_LOCAL_FALLBACK, false)) return
         val remoteGrant = DesktopSessionCoordinator.renderGrant(this)?.remoteDisplayId ?: -1
         if (remoteGrant > 0 && display?.displayId != remoteGrant) {
             finishAndRemoveTask()

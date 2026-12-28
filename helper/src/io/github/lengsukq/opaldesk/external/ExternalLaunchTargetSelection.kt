@@ -13,7 +13,8 @@ internal fun physicalReservationAllowsHost(
 ): Boolean = !reserved || (requestedId > 0 && !remote && (actualId == 0 || actualId == requestedId))
 
 /** Trackpad/foreground intents often omit an ID; an admitted renderer still belongs to its original screen. */
-internal fun physicalRelaunchTarget(ownerToken: Long, ownerDisplayId: Int, requestedId: Int): Int? = when {
+internal fun physicalRelaunchTarget(admitted: Boolean, ownerToken: Long, ownerDisplayId: Int, requestedId: Int): Int? = when {
+    !admitted -> null
     ownerToken <= 0 -> requestedId
     ownerDisplayId <= 0 || (requestedId > 0 && requestedId != ownerDisplayId) -> null
     else -> ownerDisplayId

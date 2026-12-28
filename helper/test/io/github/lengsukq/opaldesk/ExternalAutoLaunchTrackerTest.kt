@@ -15,13 +15,22 @@ import org.junit.Test
 
 class ExternalAutoLaunchTrackerTest {
     @Test
+    fun pendingRendererNeverAcceptsForegroundHintsBeforeItsOriginalReservationIsValidated() {
+        // A foreground or trackpad intent can arrive while awaitBinderAndDrain is still suspended.
+        assertNull(physicalRelaunchTarget(false, 0, -1, -1))
+        assertNull(physicalRelaunchTarget(false, 0, -1, 40))
+        assertNull(physicalRelaunchTarget(false, 3, 39, 39))
+        assertNull(physicalRelaunchTarget(false, 3, 39, 40))
+    }
+
+    @Test
     fun foregroundIntentWithoutTargetRetainsReservationAndConflictingRequestCannotRetargetIt() {
-        assertEquals(39, physicalRelaunchTarget(3, 39, -1))
-        assertEquals(39, physicalRelaunchTarget(3, 39, 39))
-        assertNull(physicalRelaunchTarget(3, 39, 40))
-        assertNull(physicalRelaunchTarget(3, -1, -1))
-        assertEquals(40, physicalRelaunchTarget(0, -1, 40))
-        assertEquals(-1, physicalRelaunchTarget(0, -1, -1))
+        assertEquals(39, physicalRelaunchTarget(true, 3, 39, -1))
+        assertEquals(39, physicalRelaunchTarget(true, 3, 39, 39))
+        assertNull(physicalRelaunchTarget(true, 3, 39, 40))
+        assertNull(physicalRelaunchTarget(true, 3, -1, -1))
+        assertEquals(40, physicalRelaunchTarget(true, 0, -1, 40))
+        assertEquals(-1, physicalRelaunchTarget(true, 0, -1, -1))
     }
 
     @Test
