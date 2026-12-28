@@ -148,12 +148,14 @@ internal fun maybeAutoNormalizeExternalDisplay(
             "real=${realPt.x}x${realPt.y} -> native=${nativeW}x${nativeH} " +
             "(anisotropy=$hasAnisotropy, native1To1=$userNative1To1)",
     )
-    BridgeClient.setExternalDisplayModeAsync(
+    BridgeClient.setExternalDisplayModeDetailed(
         displayId = targetDisplay.displayId,
         width = nativeW,
         height = nativeH,
         fps = 0f,
         scalingMode = scalingMode,
+        automaticSlotReplay = io.github.lengsukq.opaldesk.external.SlotModeVersion.from(ProfileConfigStore.stateFlow.value),
+        onDone = null,
     )
     return targetDisplay.displayId
 }

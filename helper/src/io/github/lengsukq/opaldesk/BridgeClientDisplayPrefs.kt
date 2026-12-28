@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.IBinder
 import io.github.lengsukq.opaldesk.external.WiredWindowModeVote
 import io.github.lengsukq.opaldesk.external.ModeRequestTargets
+import io.github.lengsukq.opaldesk.external.OutputModeTarget
+import io.github.lengsukq.opaldesk.external.SlotModeVersion
 import io.github.lengsukq.opaldesk.input.DisplayModeOutcome
 import java.util.concurrent.Executors
 import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
@@ -32,13 +34,22 @@ internal fun BridgeClient.setExternalDisplayModeDetailed(
     scalingMode: Int,
     previewTicket: Long = 0,
     physicalOnly: Boolean = false,
+    automaticSlotReplay: SlotModeVersion? = null,
     onDone: ((Int) -> Unit)?,
 ) {
     mainHandler.post {
-        val target = ModeRequestTargets.capture(appContext, mainHandler, displayId)
+        val slotVersion = SlotModeVersion.from(ProfileConfigStore.stateFlow.value)
+        if (automaticSlotReplay != null && automaticSlotReplay != slotVersion) return@post
+        val requested = OutputModeTarget(width, height, fps, scalingMode)
+        val target = ModeRequestTargets.capture(appContext, mainHandler, displayId, slotVersion,
+            requested, automatic = automaticSlotReplay != null)
         if (target == null) {
-            onDone?.invoke(DisplayModeOutcome.UNCONFIRMED)
+            if (automaticSlotReplay == null) onDone?.invoke(DisplayModeOutcome.UNCONFIRMED)
             return@post
+        }
+        if (automaticSlotReplay != null) {
+            OpalLogStore.i("Slots", "Applying Slot ${automaticSlotReplay.slotId + 1} resolution " +
+                "${width}x${height}@${fps}Hz (scaling=$scalingMode) [connection_replay]")
         }
         // Capture endpoint before queueing a potentially delayed request; fail closed on a legacy daemon.
         ioExec.execute {
@@ -49,13 +60,16 @@ internal fun BridgeClient.setExternalDisplayModeDetailed(
                 }) { it.readString() }
             } else null
             mainHandler.post deliver@{
-                if (svc == null || !ModeRequestTargets.current(target) || (displayId > 0 && key.isNullOrEmpty())) {
+                if (svc == null || !ModeRequestTargets.current(target) || (displayId > 0 && key.isNullOrEmpty()) ||
+                    (automaticSlotReplay != null && automaticSlotReplay != SlotModeVersion.from(ProfileConfigStore.stateFlow.value))) {
+                    ModeRequestTargets.complete(target, DisplayModeOutcome.UNCONFIRMED)
                     ModeRequestTargets.release(target)
                     onDone?.invoke(DisplayModeOutcome.UNCONFIRMED)
                     return@deliver
                 }
                 val vote = WiredWindowModeVote.begin(displayId, width, height, fps, scalingMode)
-                submitExternalModeRequest(svc, target, key, width, height, fps, scalingMode, previewTicket, physicalOnly) { result ->
+                submitExternalModeRequest(svc, target, key, width, height, fps, scalingMode, previewTicket,
+                    physicalOnly, automaticSlotReplay) { result ->
                     WiredWindowModeVote.finish(vote, result)
                     onDone?.invoke(result)
                 }
@@ -78,11 +92,13 @@ internal fun BridgeClient.finishExternalModePreview(id: Int, ticket: Long, keep:
 }
 
 private fun BridgeClient.submitExternalModeRequest(svc: IBinder?, target: ModeRequestTargets.Target, key: String?,
-    width: Int, height: Int, fps: Float, scalingMode: Int, previewTicket: Long, physicalOnly: Boolean, onDone: (Int) -> Unit,
+    width: Int, height: Int, fps: Float, scalingMode: Int, previewTicket: Long, physicalOnly: Boolean,
+    automaticSlotReplay: SlotModeVersion?, onDone: (Int) -> Unit,
 ) {
     displayModeRequests.execute {
         val displayId = target.id
-        val outcome = if (svc != null && ModeRequestTargets.current(target) && (displayId == -1 || !key.isNullOrEmpty())) {
+        val outcome = if (svc != null && ModeRequestTargets.current(target) && (displayId == -1 || !key.isNullOrEmpty()) &&
+            (automaticSlotReplay == null || automaticSlotReplay == SlotModeVersion.from(ProfileConfigStore.stateFlow.value))) {
             transact(
                 svc,
                 BridgeProtocol.Tx.SET_EXTERNAL_DISPLAY_MODE,
@@ -105,7 +121,7 @@ private fun BridgeClient.submitExternalModeRequest(svc: IBinder?, target: ModeRe
         } else {
             DisplayModeOutcome.REJECTED
         }
-        if (DisplayModeOutcome.applied(outcome)) {
+        if (DisplayModeOutcome.applied(outcome) && ModeRequestTargets.current(target)) {
             if (displayId < 0) {
                 val activeRemoteId = _remoteStatusFlow.value.desktopDisplayId
                 remoteCustomResolutionOverriddenDisplayId =
@@ -122,6 +138,7 @@ private fun BridgeClient.submitExternalModeRequest(svc: IBinder?, target: ModeRe
         if (outcome == DisplayModeOutcome.UNCONFIRMED) BridgeService.requestExternalDisplayRescan(0L)
         mainHandler.post {
             val latest = ModeRequestTargets.current(target)
+            ModeRequestTargets.complete(target, outcome)
             ModeRequestTargets.release(target)
             onDone(if (latest) outcome else DisplayModeOutcome.UNCONFIRMED)
         }
@@ -472,61 +489,26 @@ internal fun BridgeClient.dispatchSlotResolutionAction(
     slotId: Int,
     reason: String,
 ) {
-    when (action) {
-        is SlotResolutionAction.ApplyCustom -> {
-            OpalLogStore.i(
-                "Slots",
-                "Applying Slot ${slotId + 1} custom resolution ${action.spec.width}x${action.spec.height}@${action.spec.fps}Hz " +
-                    "(scaling=${action.scalingMode}) [$reason]",
-            )
-            setExternalDisplayModeAsync(
-                displayId = targetDisplayId,
-                width = action.spec.width,
-                height = action.spec.height,
-                fps = action.spec.fps.toFloat(),
-                scalingMode = action.scalingMode,
-            )
-        }
-        is SlotResolutionAction.ApplyNative1To1 -> {
-            OpalLogStore.i(
-                "Slots",
-                "Applying Slot ${slotId + 1} 1:1 native ${action.nativeWidth}x${action.nativeHeight} [$reason]",
-            )
-            setExternalDisplayModeAsync(
-                displayId = targetDisplayId,
-                width = action.nativeWidth,
-                height = action.nativeHeight,
-                fps = 0f,
-                scalingMode = BridgeProtocol.ExternalScaling.NATIVE_1TO1,
-            )
-        }
-        is SlotResolutionAction.AutoNormalizeNative -> {
-            OpalLogStore.i(
-                "Slots",
-                "Auto-normalizing displayId=$targetDisplayId to native ${action.nativeWidth}x${action.nativeHeight} [$reason]",
-            )
-            setExternalDisplayModeAsync(
-                displayId = targetDisplayId,
-                width = action.nativeWidth,
-                height = action.nativeHeight,
-                fps = 0f,
-                scalingMode = BridgeProtocol.ExternalScaling.SMART_AUTO,
-            )
-        }
-        is SlotResolutionAction.RestoreNative -> {
-            OpalLogStore.i(
-                "Slots",
-                "Restoring native/negotiated resolution for Slot ${slotId + 1} (scaling=${action.scalingMode}) [$reason]",
-            )
-            setExternalDisplayModeAsync(
-                displayId = targetDisplayId,
-                width = 0,
-                height = 0,
-                fps = 0f,
-                scalingMode = action.scalingMode,
-            )
-        }
-        SlotResolutionAction.NoOp -> Unit
+    val mode = when (action) {
+        is SlotResolutionAction.ApplyCustom -> OutputModeTarget(action.spec.width, action.spec.height,
+            action.spec.fps.toFloat(), action.scalingMode)
+        is SlotResolutionAction.ApplyNative1To1 -> OutputModeTarget(action.nativeWidth, action.nativeHeight,
+            0f, BridgeProtocol.ExternalScaling.NATIVE_1TO1)
+        is SlotResolutionAction.AutoNormalizeNative -> OutputModeTarget(action.nativeWidth, action.nativeHeight,
+            0f, BridgeProtocol.ExternalScaling.SMART_AUTO)
+        is SlotResolutionAction.RestoreNative -> OutputModeTarget(0, 0, 0f, action.scalingMode)
+        SlotResolutionAction.NoOp -> return
+    }
+    val currentSlot = SlotModeVersion.from(ProfileConfigStore.stateFlow.value)
+    if (currentSlot.slotId != slotId) return
+    val automatic = targetDisplayId > 0 && !reason.startsWith("manual_")
+    setExternalDisplayModeDetailed(
+        displayId = targetDisplayId, width = mode.width, height = mode.height, fps = mode.fps,
+        scalingMode = mode.scalingMode, automaticSlotReplay = currentSlot.takeIf { automatic },
+    ) { outcome ->
+        // Only a completed/admitted request has a corresponding result; no retries on failure.
+        OpalLogStore.i("Slots", "Slot ${slotId + 1} resolution ${mode.width}x${mode.height}@${mode.fps}Hz " +
+            "(scaling=${mode.scalingMode}) [$reason] outcome=$outcome")
     }
 }
 
