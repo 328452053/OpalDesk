@@ -2,173 +2,93 @@
 
 # <img src="site/assets/icon.svg" alt="OpalDesk Icon" width="42" height="42" align="top" /> OpalDesk
 
-> [3D 产品舞台](https://lengsukq.github.io/OpalDesk/) · [真机画廊与交互式布局示意](https://lengsukq.github.io/OpalDesk/overview.html) · [Web 接收端与局域网激活](https://lengsukq.github.io/OpalDesk/cast/) · [下载 Releases](https://github.com/lengsukq/OpalDesk/releases/latest) · [更新日志](CHANGELOG.md)
+**把 Android 手机或平板变成真正的桌面工作站。**
+
+在本机使用独立应用窗口，连接 USB-C 外屏扩展桌面，或通过 OpalCast 在另一台手机、平板、电脑上投屏和控制。常规使用无需 Root，也不依赖厂商的 Freeform 模式。
+
+[下载正式版](https://github.com/lengsukq/OpalDesk/releases/latest) · [内测版](https://github.com/Su163/OpalDesk/releases) · [Web 接收端](https://lengsukq.github.io/OpalDesk/cast/) · [使用指南](docs/USER_GUIDE.md) · [更新日志](CHANGELOG.md)
 
 > **求职 / Open to work** · 杭州或远程 / Hangzhou or remote · AI 应用、Agent、全栈开发 / AI apps, agents & full-stack · [个人介绍与作品 / About & work](https://blog.lengsu.top/about)
 
-OpalDesk 是面向 Android 手机、平板和外接屏的桌面工作站。它在标准全屏应用任务与独立 VirtualDisplay 上管理窗口，由 OpalDesk 客户端绘制窗口边框、Dock、工作区和任务视图。项目优先使用 Shizuku/Sui、Wireless Debugging 或 ADB 启动 shell 守护进程，不要求常规使用 Root，也不依赖厂商私有 Freeform 窗口模式。
-
-## 把 Android 设备变成真正的桌面工作站
-
-- **一部手机，多种使用方式**：在手机/平板本机运行多窗口桌面，也可以连接 USB-C 外屏，或从另一台 Android 设备、Mac、Windows 和浏览器远程操作。
-- **投屏之外的设备互联**：使用 OpalCast 连接设备、访问文件、同步剪贴板与通知；投屏结束后仍可保留后台连接（依平台支持）。
-- **独立窗口，而非单纯镜像**：应用拥有独立虚拟屏，支持窗口布局、任务组、单应用显示配置及资源调度。
-
-[最新正式版](https://github.com/lengsukq/OpalDesk/releases/latest) · [内测发布频道](https://github.com/Su163/OpalDesk/releases)（建议主机与控制端使用同一版本并重新激活引擎）。
-
-## 四种工作模式，一套窗口引擎
-
-| 模式 | 适用场景 | 主要操作 |
-| --- | --- | --- |
-| DeX 桌面 | 自由摆放窗口和桌面项目 | 拖动、缩放，用 Dock、小组件和快捷方式启动应用 |
-| 台前调度 | 按任务组切换工作区 | 在预览栏切换分组，拖动吸附、组内分屏，按需要收起 Dock |
-| 多任务 | 同时查看多个应用 | 选择网格或双主屏布局，调分隔线、拖动交换窗口 |
-| 画布 | 窗口较多，需要随时看全局或精读一个 | 在空白处平移、双指缩放；点小地图或「适应全部」跳转，点窗对准（[说明](docs/CANVAS_MODE.md)） |
-
-启动前在主端选模式，再点「本机开启」或连接投屏、外接屏。运行中的桌面不会被首页选择强制切换。可按槽位和模式记忆工作区；恢复布局不等于恢复应用的未保存内容，实际运行状态受系统和引擎生命周期影响。
-
-## 平台与组件
-
-| 组件 | 运行环境 | 用途 |
-| --- | --- | --- |
-| **OpalDesk Android 核心主机（被控端）** | Android 11–17（API 30–37） | 本机工作站、外接显示器、窗口和输入管理、跨设备发送端 |
-| **OpalCast Android 控制端** | Android 5.0+（API 21+） | 独立 Android 接收 App；不需要启动 OpalDesk 守护进程 |
-| OpalCast macOS 控制端 | macOS 14+ | 原生桌面接收端，支持 USB ADB 与局域网连接 |
-| OpalCast Windows 控制端 | Windows 10/11 x64 | Tauri v2 桌面接收端，使用 WebView2 |
-| OpalCast Web 控制端 | 支持所需 WebCodecs 的现代浏览器 | 无需安装桌面客户端；通过局域网连接 OpalDesk |
-| Linux / 平板浏览器 | 支持所需 WebCodecs 的现代浏览器 | 使用 Web 接收端；具体编解码能力取决于浏览器和设备 |
-
-主机端 Android 版本与 OpalCast 接收端的 Android 版本要求不同。暂不提供鸿蒙系统专项适配。外接显示器、无线显示、高刷新率、编码器和跨屏输入支持均取决于设备、ROM、连接方式与目标应用。
-
-## 真机截图
-
-以下画面来自页面标注的 Xiaomi Pad 8 Pro（Android 17）与 Xiaomi 14 Pro（Android 16），展示本机工作站、跨设备投屏和触控板界面。截图记录的是对应设备与版本，不代表所有机型上的兼容性或性能结果。更多画面见[真机画廊](https://lengsukq.github.io/OpalDesk/overview.html#gallery)。
+## 桌面是什么样子？
 
 <table>
   <tr>
-    <td align="center"><img src="site/assets/screenshots/dex-workstation-light.jpg" alt="OpalDesk 本机桌面工作站实拍" /><br />本机桌面工作站</td>
-    <td align="center"><img src="site/assets/screenshots/cast-desktop-phone-to-tablet.jpg" alt="OpalDesk 手机向平板投屏实拍" /><br />手机到平板投屏</td>
-    <td align="center"><img src="site/assets/screenshots/phone-trackpad.jpg" alt="OpalDesk 手机触控板实拍" /><br />手机触控板</td>
+    <td align="center"><img src="site/assets/screenshots/dex-workstation-light.jpg" alt="本机多窗口桌面实拍" /><br />本机工作站</td>
+    <td align="center"><img src="site/assets/screenshots/cast-desktop-phone-to-tablet.jpg" alt="手机向平板投屏实拍" /><br />手机到平板投屏</td>
+    <td align="center"><img src="site/assets/screenshots/phone-trackpad.jpg" alt="手机触控板实拍" /><br />手机触控板</td>
   </tr>
 </table>
 
-## 能做什么
+[产品舞台](https://lengsukq.github.io/OpalDesk/) · [真机画廊与交互布局演示](https://lengsukq.github.io/OpalDesk/overview.html)
 
-- **多窗口工作站**：在独立虚拟显示屏中运行应用，由客户端合成窗口 chrome、Dock、菜单栏、任务切换视图和工作区。支持拖动、缩放、吸附、最大化、窗口布局与已保存的任务布局。
-- **自适应应用显示**：应用默认自动排版；也可在窗口菜单选「手机／平板／桌面」快速调整当前窗口大小，不改变应用 DPI。窗口大小与界面缩放分别管理，大屏工作区预留足够的逻辑显示空间。支持响应式布局的应用可根据可用空间呈现单栏或多栏界面。
-- **独立应用缩放**：从窗口标题栏或应用菜单打开显示设置，以百分比调整文字及控件大小，松开滑块即应用并记忆配置，也可恢复默认。窗口位置、大小和显示配置分别保存。
-- **按槽位调整外观**：DeX 和台前调度可选经典 Mac 式或极简窗口栏；两种样式分别记住大小，按钮随栏缩放。外接屏和车机想用不同的 Dock 位置和顶栏显隐，可开启「单独记住此槽位的栏布局」。[操作步骤](docs/USER_GUIDE.md#workspace-appearance)
-- **默认桌面与备份**：可把 OpalDesk 设为 Android 默认桌面，按 Home 时跟随槽位或进入指定模式；换设备时可选择导出、导入的设置类型和槽位，不必覆盖全部配置。[设置与恢复](docs/USER_GUIDE.md#home-and-backup)
-- **窗口资源管理**：后台窗口可保存 TaskSnapshot 并在使用时重新取得虚拟显示屏；恢复耗时会随设备和应用而变。
-- **触控与输入**：转发触摸、键鼠、滚轮与手写笔输入；提供输入法显示策略、快捷键和自定义键鼠映射。特定 ROM 可能限制跨显示器事件，兼容回退是否可用也取决于设备权限。
-- **外接显示器**：连接支持 DisplayPort Alt Mode 的 USB-C 扩展坞或显示器后，可使用独立外屏工作区。分辨率、方向和刷新率列表由设备及显示器决定；有线显示兼容模式默认关闭，按需开启。若只想显示一个应用，先退出正在运行的外接桌面，再到「显示 → 外接显示器」选择对应有线屏的「显示单应用」。这不会镜像手机或打开整个桌面。
-- **跨设备连接**：手机与平板之间可共享桌面或单个应用。控制端统一为 OpalCast（Android、macOS、Windows、Web）。支持的音频、剪贴板、文件、通知、媒体和摄像头/麦克风功能依各端和已授权选项而定。
-- **个性化与设置**：主题中心、全局配色、图标风格、主题方案保存、本机与外屏界面缩放、设置搜索定位，以及可选三指手势。
-- **桌面工具**：包括统一应用搜索、Dock 与桌面快捷方式、窗口布局保存、桌面小组件、通知中心、控制中心及深浅主题。
-- **免 Root 优先**：可通过设备内 Wireless Debugging、Shizuku/Sui 或电脑 ADB 激活。通过 Root 启动时，守护进程会在注册服务前尝试降权至 Android shell 身份；Root 增强设置为可选项。
+截图来自对应设备的实际运行；网页布局演示仅为示意，不代表真机兼容性或性能。
 
-### 进阶功能
+## 四种工作模式
 
-- **官方插件中心**：Moonlight、IPv6、CarPlay、ICCOA CarLink 和 AirPlay 可单独安装、更新。车机连接器和 AirPlay 仍属实验性；普通 OpalCast 局域网投屏不需要插件。手柄、遥控器等[输入实验室](plugins/input-lab/README.md)功能使用单独的内测数据包，不在正式插件列表。
-- **扩展中心**：社区组件、主题与语言使用独立的数据包，不执行第三方代码。内置样例可离线试用，不代表公共目录已开放。
-- **多设备工作台**：一个 OpalCast 可维护多个后台设备连接，任一时刻只选择一台作为投屏目标。文件、通知和剪贴板操作按已验证设备归属；不同平台的连接方式与功能范围有所差异。
-- **桌面体验**：窗口动效速度、关闭收缩幅度和玻璃通透度可调；增加区域截图、显示器名片与 Dock 计数器等工具。
-- **传输与更新**：强化断点恢复和下载防覆盖，Android、macOS、Windows 接收端增加手动检查更新入口（Web 无安装器更新）。Windows 已提供安装包，具体功能和多设备真机兼容性仍因平台及设备而异。
+| 模式 | 适合怎么用 |
+| --- | --- |
+| **DeX 桌面** | 自由摆放、缩放、吸附窗口，配合 Dock、快捷方式及桌面小组件。 |
+| **台前调度** | 将应用组成任务组，在侧栏切换；支持实时预览、拖动合并和组内分屏。 |
+| **多任务** | 网格、双主屏及混合横竖屏布局；拖动分隔线、交换窗口或临时全屏查看一个应用。 |
+| **画布** | 多窗口自由排布，缩放、平移、小地图、鸟瞰与精读，支持实时裁切和自由调整宽高。[画布指南](docs/CANVAS_MODE.md) |
 
-- **原生输入与画质**：保留 Android 原生触摸、键盘、滚轮及手写笔事件语义；H.264/HEVC 默认，支持可选 AV1 硬件串流预览（依设备和接收端能力协商）。
-- **独立息屏与锁屏连接保留**：使用投屏内的息屏功能，独立桌面会话的硬件息屏无效时可手动启用伪息屏（遮住手机画面，不是自动回退）；不等同于系统锁屏。实验室可开启默认关闭的「锁屏时尝试保留投屏连接（Beta）」，仅独立桌面 / 单应用投屏在 Android 13+ 且系统允许时尝试保留连接。系统可能锁定应用，需解锁手机后再继续操作；镜像投屏仍跟随锁屏。
-- **AI 自动化（预览）**：本机 MCP 接口支持授权后的状态查询、窗口控制、截图和调试；通过 ADB 转发连接，详见 [MCP 使用说明](docs/automation-mcp-plan.md)。
+桌面可按槽位与模式保存布局；应用 DPI、窗口大小和 Dock／顶栏外观可分别调整。恢复工作区布局不等于恢复应用未保存的内容。
 
-### 跨设备与桌面增强
+## 核心能力
 
-- **窗口与桌面**：单应用固定渲染分辨率与 DPI、窗口和实例布局记忆、窗口性能 HUD、Dock 顺序稳定、Pogo-Pin 触控板识别、任务组与 Helper 恢复优化。
-- **跨设备互联**：设备独立工作台、USB 后台连接、投屏目标切换、设备归属隔离、统一文件任务与断点续传；Windows 新增内置 ADB 和便携 ZIP。
-- **连接可靠性**：Moonlight 发现和低延迟优化；协商失败处理；原生接收端按完整证书身份保存信任，地址变化不等于新设备。纯 Web 端仍需要重新授权。
-- **激活与反馈**：按实际 UID 检查启动目录，修复输入法组合输入与重复重启问题，反馈新增使用场景，Android 控制端也支持诊断日志和反馈关联。
+- **独立窗口**：应用在各自虚拟屏中运行，不是把整个手机画面简单拉伸。支持自动排版、手机／平板／桌面尺寸预设和单应用显示设置。
+- **本机与外接屏**：可在手机、平板上直接使用工作站，也可给兼容的有线显示器建立独立桌面，或只显示一个应用。
+- **跨设备互联**：OpalCast 支持桌面、镜像及单应用投屏；可维护多台设备连接，并按授权同步剪贴板、文件和通知等。
+- **输入与个性化**：支持键盘、鼠标、触摸、手写笔，手机可作触控板、飞鼠或「画面触控」控制器。提供快捷键、主题和按应用缩放。
 
-部分功能可能优先在内测渠道提供，具体可用性以实际发布说明和设备能力为准。具体变化见 [更新日志](CHANGELOG.md)。
+## 下载哪个版本？
+
+| 设备 | 系统 | 下载或打开 |
+| --- | --- | --- |
+| 被控制的 Android 手机／平板 | Android 11–17（API 30–37） | `OpalDesk_v<版本>.apk` |
+| 作为控制端的 Android 设备 | Android 5.0+（API 21+） | `OpalCast_v<版本>.apk` |
+| Mac | macOS 14+ | `OpalCast_v<版本>-macos.zip` |
+| Windows | Windows 10/11 x64、WebView2 | `OpalCast_v<版本>-windows-x64-setup.exe`、`.msi` 或便携 ZIP |
+| Linux 或其他可用浏览器的设备 | 支持所需 WebCodecs 的现代浏览器 | [OpalCast Web](https://lengsukq.github.io/OpalDesk/cast/)（无需安装） |
+
+从[正式发布页](https://github.com/lengsukq/OpalDesk/releases/latest)选择实际提供的文件。建议两端使用匹配版本，升级主端后重新激活引擎；内测包按批次和平台选择。
 
 ## 快速开始
 
-**手机 A 被控制，手机 B 控制 A：** A 安装 `OpalDesk_v<版本>.apk`，B 安装 `OpalCast_v<版本>.apk`。电脑控制 A 时安装 `OpalCast_v<版本>-macos.zip` 或 `OpalCast_v<版本>-windows-x64-setup.exe` / `.msi`，也可打开 [OpalCast Web](https://lengsukq.github.io/OpalDesk/cast/)。旧版电脑客户端曾使用 OpalDesk 名称；Android 两个包的名称不变。
+1. 安装 OpalDesk 主端，打开激活引导。已配置 Shizuku/Sui 可优先使用，也支持手机无线调试或电脑 ADB。
+2. 在主端选择工作模式：
+   - **本机使用**：点「本机开启」，从应用启动器打开窗口。
+   - **USB-C 外接屏**：接入支持 DP Alt Mode 的设备，从控制台开启外接桌面或单应用显示。
+   - **跨设备投屏**：两台设备连接同一局域网，打开 OpalCast，选择设备并确认配对，再启动桌面、镜像或单应用会话。
+3. 通过 Dock、窗口菜单或快捷键管理应用。手机控制页可切换触控板、飞鼠与画面触控。
 
-1. 从 [GitHub Releases](https://github.com/lengsukq/OpalDesk/releases/latest) 下载 Android 主机 APK 并安装。
-2. 打开 OpalDesk，按激活引导启动引擎。已配置 Shizuku/Sui 时优先使用；也可选择设备内 Wireless Debugging 或电脑 ADB。设备重启后通常需要重新激活。
-3. 在 OpalDesk 控制台进入桌面工作站，打开应用并通过 Dock、窗口菜单或键盘快捷键管理窗口。
-   - 窗口可自由拉伸、吸附、最大化或全屏；如文字过大或过小，可在标题栏的百分比按钮中调整应用界面缩放。
-   - 若应用在尺寸变化后未及时更新布局，可通过窗口菜单的「重新加载应用」或关闭后重新打开；具体是否支持动态单双栏切换取决于应用。
-4. 连接另一台接收设备时，让两台设备处于同一局域网，在互联页面选择接收端并确认配对。桌面浏览器也可直接打开 [Web 接收端](https://lengsukq.github.io/OpalDesk/cast/)。
-5. 使用 USB-C 外接屏前，确认手机/平板支持有线视频输出；不支持 DP Alt Mode 的接口或扩展坞无法提供独立视频输出。
+激活、投屏设置及排障见[完整使用指南](docs/USER_GUIDE.md)。
 
-更多步骤与排障见 [使用指南](docs/USER_GUIDE.md)。
+## 插件与实验功能
 
-## 权限与兼容性说明
+普通局域网投屏不需要插件。官方插件独立安装和更新：
 
-核心工作站不需要无障碍服务，也不使用悬浮标题栏拼接窗口。系统在具体功能启用时可能请求通知、局域网、蓝牙、通知读取、麦克风、摄像头或其他权限。接收端独立应用小窗需要接收设备授予悬浮窗权限；通话控制、通知同步和媒体回传也各自需要相应的可选权限。
+- **Moonlight**、**IPv6 远程连接**。
+- **CarPlay、ICCOA CarLink、AirPlay**：仍属实验性。
+- **输入实验室**（手柄映射、遥控器等）：仅内测渠道。
 
-不同设备对 VirtualDisplay、任务启动、外接显示器、刷新率和输入注入的实现有差异。受保护内容、拒绝副屏启动的应用、系统后台限制或 ROM 对隐藏平台接口的限制，可能造成黑屏、无法启动或输入不完整。兼容设置默认关闭，建议只在相应设备出现问题时开启。部分 OEM ROM 的任务启动和 Windows 伴侣端全屏仍需进一步验证。
+[插件中心说明](plugins/README.md) · [输入实验室](plugins/input-lab/README.md) · [主题、组件和语言扩展](docs/EXTENSION_CENTER.md)
 
-应用的响应式布局由 Android 配置与应用自身实现共同决定。较大的界面缩放可能减少可用逻辑空间；部分应用需要重新加载才会切换布局。窗口引擎针对异常系统装饰层和状态栏 inset 提供受管任务范围内的兼容处理，不强制裁剪应用画面；实际效果因系统和应用而异。
+## 兼容性与常见问题
 
-网页上的多窗口模拟器和 3D 舞台是交互式产品示意，不会创建真实 Android VirtualDisplay，也不代表某台设备的帧率、唤醒耗时或兼容性测量。真机画廊中的截图来自页面标注的设备。
+- 核心工作站无需无障碍服务。通知、麦克风、摄像头、蓝牙及接收端悬浮窗等权限按实际启用功能申请；仅和可信设备配对。
+- 外屏、刷新率、编解码、应用副屏启动以及跨屏输入受硬件和 Android ROM 限制。部分应用或受保护内容可能无法显示，暂不提供鸿蒙专项适配。
+- 息屏不等于锁屏；Android 13+ 的实验选项仅尝试在系统允许时保留投屏连接，锁定的应用仍需解锁手机才能使用。
 
-## 架构概览
+[常见问题与排障](docs/USER_GUIDE.md#8-常见问题) · [外设路由](docs/native-peripheral-routing.md) · [设备信任](docs/device-trust.md) · [反馈问题](https://github.com/lengsukq/OpalDesk/issues)
 
-- **bridge**：纯 Java Android shell 守护进程。管理窗口会话、VirtualDisplay 池、显示驱动、任务对账、输入路由、远程连接与 Binder/Socket 通信。
-- **helper**：Android 主机 APK。提供控制台、Compose 工作区、窗口画面宿主、激活、桌面、外屏、跨设备和设置界面。
-- **receiver**：单独的 OpalCast Android 接收 APK，面向 API 21 及以上设备。
-- **macos / windows**：原生 Swift 6 macOS 客户端和 Tauri v2 Windows 客户端。
-- **site**：GitHub Pages 产品展示、Web Cast 接收端与局域网激活页面。
-- **plugins / shared/plugins**：官方插件独立源码、共享签名格式与 SDK 契约；正式模式下与主程序分离构建。
-- **docs**：用户指南、Android 窗口引擎实现说明与国际化规范。
+## 开发与贡献
 
-守护进程与主机 APK 通过经过签名校验的 Binder IPC 通信。应用画面通过 TextureView/SurfaceTexture 进入 Compose 工作区；窗口移动主要改变客户端的窗口几何，窗口尺寸变化在提交后调整对应显示屏。显示屏配额不足时，后台窗口可进入快照休眠。详细说明见 [Android 窗口引擎实现说明](docs/ANDROID_WINDOW_ENGINE_DESIGN.md)。
+欢迎提交 Issue 与 PR。请先查看[协作和开发说明](docs/DEVELOPMENT.md)，按改动范围运行构建与测试。
 
-## 本地开发
+[窗口引擎](docs/ANDROID_WINDOW_ENGINE_DESIGN.md) · [台前调度](docs/STAGE_MODE.md) · [投屏协议](shared/opalcast/README.md) · [插件 SDK](plugins/REGISTRATION.md)
 
-环境要求：Android SDK（API 37 / Build Tools 37.0.0）、JDK 21；桌面客户端需要对应平台工具链。签名与设备连接按各脚本提示配置。
+## 许可证
 
-    # 调试 APK；构建过程中会同步 bridge 守护进程 JAR
-    ./gradlew :helper:assembleDebug
-
-    # 安装到已连接设备并启动守护进程
-    ./scripts/dev-deploy.sh --logs
-
-    # 构建 OpalCast Android 接收端
-    ./gradlew :receiver:assembleDebug
-
-    # macOS 原生客户端
-    swift build --package-path macos/OpalDeskMac
-
-Windows 客户端需在 Windows 10/11 x64 环境中构建：
-
-    cd windows
-    npm install --no-audit --no-fund
-    npm run build
-
-Android JVM 单元测试：`./gradlew :bridge:test :helper:testDebugUnitTest :receiver:testDebugUnitTest`。发行版签名流程见 [scripts/init-signing.sh](scripts/init-signing.sh)、[scripts/init-receiver-signing.sh](scripts/init-receiver-signing.sh) 及 [更新日志](CHANGELOG.md)。
-
-## 项目文档
-
-- [使用指南](docs/USER_GUIDE.md)
-- [开发入口、测试与发布渠道](docs/DEVELOPMENT.md)
-- [扩展中心与语言包](docs/EXTENSION_CENTER.md)
-- [OpalCast 帧契约与会话操作](shared/opalcast/README.md)
-- [Android 窗口引擎实现说明](docs/ANDROID_WINDOW_ENGINE_DESIGN.md)
-- [跨端国际化规范](docs/I18N_SPEC.md)
-- [官方插件构建与发布](plugins/README.md)
-- [官方插件注册与开发指南](plugins/REGISTRATION.md)
-- [OpalCast 应用内更新](docs/OPALCAST_IN_APP_UPDATE.md)
-- [OpalCast 四端布局与验收](docs/OPALCAST_UI_OPTIMIZATION_PLAN.md)
-- [跨设备互联架构](docs/INTERCONNECT_ARCHITECTURE.md)
-- [设备身份与信任](docs/device-trust.md)
-- [原生输入路由](docs/native-peripheral-routing.md)
-- [AV1 串流预览](docs/av1-beta.md)
-- [AI MCP 自动化预览](docs/automation-mcp-plan.md)
-- [更新日志](CHANGELOG.md)
-- [Windows 客户端开发说明](windows/README.md)
-- [第三方组件声明](THIRD_PARTY_NOTICES.md)
-
-## 许可
-
-OpalDesk 使用 MIT License。早期外接显示器探索源自 [ExtBridge](https://github.com/duppjuzo/ExtBridge)，当前项目有独立的包名、版本、客户端和实现。第三方组件声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+[MIT License](LICENSE)。项目由 [ExtBridge](https://github.com/duppjuzo/ExtBridge) 的早期外接屏探索独立演进，现拥有独立包名、版本和实现。详见[第三方组件声明](THIRD_PARTY_NOTICES.md)。
