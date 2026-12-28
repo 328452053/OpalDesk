@@ -1,9 +1,6 @@
 package io.github.lengsukq.opaldesk.daemon.platform;
 
 import android.graphics.Point;
-import android.hardware.display.DisplayManager;
-import android.os.Handler;
-import android.os.Looper;
 import android.view.Display;
 import io.github.lengsukq.opaldesk.input.DisplayModeOutcome;
 import io.github.lengsukq.opaldesk.daemon.geometry.DisplayGeometryUtil;
@@ -18,20 +15,8 @@ final class ExternalModeSession {
     static final int PARTIAL_PREVIEW = -1; // daemon-internal: never reported as success on the wire
     private final AndroidDisplayPowerHelper host;
     private final DisplayConnectionEpoch epoch = new DisplayConnectionEpoch();
-    private boolean watching, stopped;
-    private final DisplayManager.DisplayListener events = new DisplayManager.DisplayListener() {
-        public void onDisplayAdded(int id) { epoch.invalidate(id); }
-        public void onDisplayRemoved(int id) {
-            epoch.invalidate(id);
-            // Only forget bookkeeping for a port Android removed; never reset the new owner by numeric ID.
-            if (id > 0) {
-                host.overrideJournal.markSize(id, false);
-                host.overrideJournal.markScaling(id, false);
-                host.overrideJournal.markPreferredMode(id, false);
-            }
-        }
-        public void onDisplayChanged(int id) { }
-    };
+    private boolean stopped;
+    private Runnable stopObserving;
     private final Map<Integer, Preview> pending = new HashMap<>();
     private final ScheduledExecutorService clock = Executors.newSingleThreadScheduledExecutor(runnable -> {
         Thread thread = new Thread(runnable, "OpalModePreview"); thread.setDaemon(true); return thread;
@@ -40,16 +25,24 @@ final class ExternalModeSession {
     ExternalModeSession(AndroidDisplayPowerHelper host) { this.host = host; }
 
     String identity(int id) {
-        if (id <= 0 || host.services.displayManager == null) return null;
+        if (id <= 0 || host.services == null) return null;
         synchronized (epoch) {
             if (stopped) return null;
-            if (!watching) {
-                try {
-                    host.services.displayManager.registerDisplayListener(events, new Handler(Looper.getMainLooper()));
-                    watching = true;
-                } catch (RuntimeException unavailable) { return null; }
+            if (stopObserving == null) {
+                stopObserving = AndroidDisplayAttachmentMonitor.start(host.services, epoch::invalidate, this::removed);
+                if (stopObserving == null) return null;
             }
             return epoch.token(id, host.services.getDisplayUniqueId(id));
+        }
+    }
+
+    private void removed(int id) {
+        epoch.invalidate(id);
+        if (id > 0) {
+            // Forget only obsolete bookkeeping, never reset a newly attached owner by numeric ID.
+            host.overrideJournal.markSize(id, false);
+            host.overrideJournal.markScaling(id, false);
+            host.overrideJournal.markPreferredMode(id, false);
         }
     }
 
@@ -64,11 +57,8 @@ final class ExternalModeSession {
         }
         synchronized (epoch) {
             stopped = true;
-            if (watching) {
-                try { host.services.displayManager.unregisterDisplayListener(events); }
-                catch (RuntimeException alreadyDetached) { /* No more mode requests on shutdown. */ }
-            }
-            watching = false;
+            if (stopObserving != null) stopObserving.run();
+            stopObserving = null;
         }
         pending.clear();
         clock.shutdownNow();
