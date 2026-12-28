@@ -13,6 +13,7 @@ class NotificationListenerRecoveryTest {
         var state = NotificationConnectionState.NOT_GRANTED
         val requests = mutableListOf<Pair<Int, Long>>()
         val timeouts = mutableListOf<Int>()
+        val resets = mutableListOf<Int>()
         var pending: Runnable? = null
         var deadline = 0L
         override fun nowMs() = now
@@ -29,7 +30,10 @@ class NotificationListenerRecoveryTest {
             pending = null
         }
 
-        override fun request(attempt: Int) { requests += attempt to now }
+        override fun request(attempt: Int, resetBinding: Boolean) {
+            requests += attempt to now
+            if (resetBinding) resets += attempt
+        }
         override fun timedOut(attempt: Int) { timeouts += attempt }
         override fun stateChanged(state: NotificationConnectionState) { this.state = state }
 
@@ -99,6 +103,7 @@ class NotificationListenerRecoveryTest {
         phone.exhaust()
         assertEquals(listOf(1 to 1500L, 2 to 31500L, 3 to 91500L), phone.requests)
         assertEquals(listOf(1, 2, 3), phone.timeouts)
+        assertEquals(listOf(2), phone.resets)
         repeat(50) { phone.engine.refresh() }
         assertNull(phone.pending)
         repeat(50) { phone.engine.refresh(manual = true) }
@@ -175,6 +180,28 @@ class NotificationListenerRecoveryTest {
         phone.engine.refresh()
         assertFalse(phone.engine.publishIfCurrent(replacement) { published += "revoked" })
         assertEquals(listOf("second"), published)
+    }
+
+    @Test fun connectionArrivingBeforeResetCancelsRecovery() {
+        val phone = Phone()
+        phone.engine.refresh()
+        phone.tick()
+        phone.tick()
+        val retired = checkNotNull(phone.pending)
+        assertTrue(phone.engine.connected(Any()))
+        retired.run()
+        assertTrue(phone.resets.isEmpty())
+        assertEquals(NotificationConnectionState.CONNECTED, phone.state)
+    }
+
+    @Test fun callbackAfterGrantRevocationDoesNotPublishEvenBeforeObserver() {
+        val phone = Phone()
+        val listener = Any()
+        phone.engine.connected(listener)
+        phone.granted = false
+        assertFalse(phone.engine.publishIfCurrent(listener) { error("revoked listener published") })
+        assertEquals(NotificationConnectionState.NOT_GRANTED, phone.state)
+        assertNull(phone.engine.service)
     }
 
     @Test fun settingsNeverReportAConnectionJustFromPermission() {
