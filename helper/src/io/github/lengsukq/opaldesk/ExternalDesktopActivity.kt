@@ -45,6 +45,7 @@ import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
 import io.github.lengsukq.opaldesk.external.DirectExternalTrackpadSink
 import io.github.lengsukq.opaldesk.external.ExternalAutoLaunchState
 import io.github.lengsukq.opaldesk.external.physicalReservationAllowsHost
+import io.github.lengsukq.opaldesk.external.physicalRelaunchTarget
 import io.github.lengsukq.opaldesk.external.ExternalDesktopMode
 import io.github.lengsukq.opaldesk.external.ExternalDesktopSession
 import io.github.lengsukq.opaldesk.external.ExternalDisplayPolicy
@@ -339,7 +340,7 @@ class ExternalDesktopActivity : ComponentActivity() {
             },
         )
         val currentDisplayId = display?.displayId ?: Display.DEFAULT_DISPLAY
-        if (reservation != 0L && currentDisplayId != launchDisplayId) { finish(); return }
+        if (!physicalReservationAllowsHost(reservation != 0L, physicalLaunchDisplay, currentDisplayId, remoteHost)) { finish(); return }
         val requestedId = intent?.getIntExtra(EXTRA_TARGET_DISPLAY_ID, -1) ?: -1
         val requestedWireless = intent?.getBooleanExtra(EXTRA_IS_WIRELESS_DISPLAY, false) == true
         val shellLaunched = intent?.getBooleanExtra(EXTRA_SHELL_LAUNCHED, false) == true
@@ -612,8 +613,7 @@ class ExternalDesktopActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (isFinishing || desktopExit.closed) return
-        val target = intent.getIntExtra(EXTRA_TARGET_DISPLAY_ID, -1)
-        if (physicalLaunchToken > 0 && target > 0 && target != physicalLaunchDisplay) return
+        val target = physicalRelaunchTarget(physicalLaunchToken, physicalLaunchDisplay, intent.getIntExtra(EXTRA_TARGET_DISPLAY_ID, -1)) ?: return
         setIntent(intent)
         if (!desktopSessionAdmitted || intent.getBooleanExtra(EXTRA_RESUME_LOCAL_FALLBACK, false)) return
         val remoteGrant = DesktopSessionCoordinator.renderGrant(this)?.remoteDisplayId ?: -1

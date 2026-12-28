@@ -11,3 +11,10 @@ internal inline fun <T> List<T>.selectExternalLaunchTarget(
 internal fun physicalReservationAllowsHost(
     reserved: Boolean, requestedId: Int, actualId: Int, remote: Boolean,
 ): Boolean = !reserved || (requestedId > 0 && !remote && (actualId == 0 || actualId == requestedId))
+
+/** Trackpad/foreground intents often omit an ID; an admitted renderer still belongs to its original screen. */
+internal fun physicalRelaunchTarget(ownerToken: Long, ownerDisplayId: Int, requestedId: Int): Int? = when {
+    ownerToken <= 0 -> requestedId
+    ownerDisplayId <= 0 || (requestedId > 0 && requestedId != ownerDisplayId) -> null
+    else -> ownerDisplayId
+}

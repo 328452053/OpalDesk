@@ -1,6 +1,7 @@
 package io.github.lengsukq.opaldesk
 
 import io.github.lengsukq.opaldesk.external.physicalReservationAllowsHost
+import io.github.lengsukq.opaldesk.external.physicalRelaunchTarget
 import io.github.lengsukq.opaldesk.external.selectExternalLaunchTarget
 import io.github.lengsukq.opaldesk.external.ExternalAutoLaunchTracker
 import io.github.lengsukq.opaldesk.prefs.HomeWorkspaceLaunchModes
@@ -13,6 +14,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExternalAutoLaunchTrackerTest {
+    @Test
+    fun foregroundIntentWithoutTargetRetainsReservationAndConflictingRequestCannotRetargetIt() {
+        assertEquals(39, physicalRelaunchTarget(3, 39, -1))
+        assertEquals(39, physicalRelaunchTarget(3, 39, 39))
+        assertNull(physicalRelaunchTarget(3, 39, 40))
+        assertNull(physicalRelaunchTarget(3, -1, -1))
+        assertEquals(40, physicalRelaunchTarget(0, -1, 40))
+        assertEquals(-1, physicalRelaunchTarget(0, -1, -1))
+    }
+
     @Test
     fun reservedRendererAdmitsItsOwnScreenAndDisplayZeroButNotReallocatedOrRemoteDisplays() {
         assertTrue(physicalReservationAllowsHost(true, 39, 39, false))
