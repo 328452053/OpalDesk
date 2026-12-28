@@ -8,6 +8,17 @@ All notable changes to **OpalDesk** will be documented in this file.
 
 ## [Unreleased]
 
+## [1.0.46] - 2026-12-28
+
+- **Canvas:** Explore a zoomable workspace with a draggable minimap and editable live crops. Resize each window on independent axes, with native app reflow where supported and proportional letterboxing otherwise.
+- **Stage, DeX and tiling:** Anchor sidebar drags, preview running groups and divider changes, restore window-size presets and guard file-shelf drops. Add mirrored portrait/landscape layouts, per-slot orientation, single-window maximize/restore and optional toolbar auto-hide.
+- **Casting and input:** Add proportional Touch View on the host phone, session-scoped keyboard/mouse routing and an opt-in wired composite-device binding. Improve focus transitions, pointer ownership and Back handling.
+- **Display and system:** Report actual physical timing separately from logical size and last request; deduplicate automatic mode requests. Recover stale notification listeners and interrupted IME handoffs without overwriting user choices. Expand screen-off and touch diagnostics.
+- **Updates and receivers:** Browse stable and beta host release history, verify APK downloads and use themed feedback details. Improve macOS audio-route continuity and Windows/Web file drops. Android OpalCast tracks the host version.
+- **Plugins:** Vehicle connectors and AirPlay remain experimental; Input Lab is beta-only. App updates do not promote independently distributed plugin packages.
+
+See [v1.0.46 release notes / 中文更新说明](scripts/v1.0.46-notes.md).
+
 ## [1.0.45] - 2026-12-24
 
 - **Desktop:** choose portrait, landscape or system orientation; optionally retain each workspace profile's Dock placement and status bar visibility, and independently scale classic and minimalist window chrome including the DeX Settings window.
