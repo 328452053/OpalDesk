@@ -55,7 +55,10 @@ private fun WorkspaceMemorySession.multiPlan(snapshot: WorkspaceSnapshot, owner:
         MultitaskPreset.entries.firstOrNull { it.name == snapshot.preset } ?: MultitaskPreset.AUTO, focus,
         custom = MultitaskGrid.fromKey(snapshot.preset), splitPermille = snapshot.splitPermille,
         toolbarHidden = ProfileConfigStore.stateFlow.value.takeIf { it.activeSlotId == owner.slot }
-            ?.workingConfig?.multitaskLayouts?.toolbarHidden == true)
+            ?.workingConfig?.multitaskLayouts?.toolbarHidden == true,
+        toolbarAutoHide = ProfileConfigStore.stateFlow.value.takeIf { it.activeSlotId == owner.slot }
+            ?.workingConfig?.multitaskLayouts?.toolbarAutoHide == true,
+        vdCapacity = BridgeClient.sceneFlow.value.let { minOf(it.maxVdCount, it.softVdBudget) })
 
 /**
  * Replay v4 requires a nonempty creation rectangle. A 1×1 request is below the daemon's minimum
@@ -280,7 +283,7 @@ internal suspend fun WorkspaceMemorySession.applySnapshot(owner: WorkspaceBindin
                 val index = entries.indexOf(entry) + 1
                 when {
                     multi?.split != null && index > 1 -> multi.slots[2] ?: multi.main
-                    multi?.custom != null -> multitaskReplayFrame(multi, index)
+                    multi != null && (multi.custom != null || multi.preset.isMixed) -> multitaskReplayFrame(multi, index)
                     else -> multi?.main
                 }
             }

@@ -93,6 +93,7 @@ data class MultitaskLayoutBook(
     val stackedPermille: Int = 0,
     val stackedRightPermille: Int = 0,
     val toolbarHidden: Boolean = false,
+    val toolbarAutoHide: Boolean = false,
 ) {
     internal fun splitFor(preset: MultitaskPreset): Int = when (preset) {
         MultitaskPreset.STACKED -> stackedPermille

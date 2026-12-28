@@ -100,6 +100,19 @@ class MultitaskLayoutBookTest {
     }
 
     @Test
+    fun mixedPresetAndAutoHideAreSavedPerProfileAndLegacyDefaultsOff() {
+        val old = requireNotNull(ProfileConfigCodec.fromJson("""{"version":4,"profiles":[{"id":0}]}"""))
+        val updated = old.copy(slots = old.slots.map {
+            if (it.id == 0) it.copy(multitaskLayouts = MultitaskLayoutBook("MIXED5_RIGHT", toolbarAutoHide = true)) else it
+        })
+        val restored = requireNotNull(ProfileConfigCodec.fromJson(ProfileConfigCodec.toJson(updated)))
+        assertEquals("MIXED5_RIGHT", restored.workingConfig.multitaskLayouts.selectedKey(null))
+        assertTrue(restored.workingConfig.multitaskLayouts.toolbarAutoHide)
+        assertTrue(!restored.slots[1].multitaskLayouts.toolbarAutoHide)
+        assertTrue(!old.workingConfig.multitaskLayouts.toolbarAutoHide)
+    }
+
+    @Test
     fun malformedCustomEntriesDoNotDiscardSlotOrRestoreMissingSelection() {
         val raw = """{"profiles":[{"id":0,"targetFps":120,"multitaskLayouts":{"selected":"missing","layouts":[
             null, {"id":"AUTO","name":"Reserved","grid":"CUSTOM_1_2_4_2_RIGHT"},

@@ -63,7 +63,7 @@ internal fun multitaskAppAspect(window: CompositorWindow, original: MultitaskOri
  * If an explicit ratio cannot fit, launch at the ordinary reference and retain the visual card. */
 internal fun multitaskReplayFrame(layout: MultitaskLayout, syntheticId: Int): WindowRect {
     val reference = layout.nativeReference ?: layout.main
-    if (layout.custom?.hasOrientedSlots != true) return reference
+    if (layout.custom?.hasOrientedSlots != true && !layout.preset.isMixed) return reference
     val minimum = MultitaskGridPlanner.MAIN_MIN_PX
     fun legal(rect: WindowRect): Boolean = rect.width in minimum..4096 && rect.height in minimum..4096
     layout.nativeSlotFrames[syntheticId]?.takeIf(::legal)?.let { return it }

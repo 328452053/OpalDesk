@@ -152,7 +152,15 @@ internal fun MultitaskPresetPicker(
                                 Modifier.fillMaxWidth(),
                             ) {
                                 if (ProfileConfigStore.updateMultitaskLayouts(ctx, slot.activeSlotId, book,
-                                        book.copy(toolbarHidden = !book.toolbarHidden))) onDismiss()
+                                        book.copy(toolbarHidden = !book.toolbarHidden, toolbarAutoHide = false))) onDismiss()
+                                else error = true
+                            }
+                        }
+                        if (layout.split == null) {
+                            PresetAction(stringResource(if (book.toolbarAutoHide) R.string.multitask_disable_auto_hide_toolbar
+                                else R.string.multitask_auto_hide_toolbar), Modifier.fillMaxWidth()) {
+                                if (ProfileConfigStore.updateMultitaskLayouts(ctx, slot.activeSlotId, book,
+                                        book.copy(toolbarAutoHide = !book.toolbarAutoHide, toolbarHidden = false))) onDismiss()
                                 else error = true
                             }
                         }

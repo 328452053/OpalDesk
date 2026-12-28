@@ -58,4 +58,11 @@
     <string name="multitask_drop_preview_rail">Preview rail</string>
     <string name="multitask_drop_hint">%1$s · %2$s</string>
     <string name="multitask_split_distribution">Top %1$d%% · Bottom %2$d%%</string>
+    <string name="multitask_layout_mixed4_left">2 portrait + 2 landscape · portrait left</string>
+    <string name="multitask_layout_mixed4_right">2 portrait + 2 landscape · portrait right</string>
+    <string name="multitask_layout_mixed5_left">3 portrait + 2 landscape · portrait left</string>
+    <string name="multitask_layout_mixed5_right">3 portrait + 2 landscape · portrait right</string>
+    <string name="multitask_auto_hide_toolbar">Auto-hide toolbar</string>
+    <string name="multitask_disable_auto_hide_toolbar">Keep toolbar visible</string>
+    <string name="multitask_reveal_toolbar">Show workspace toolbar</string>
 </resources>

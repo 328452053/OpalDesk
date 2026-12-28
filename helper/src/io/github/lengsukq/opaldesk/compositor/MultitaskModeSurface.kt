@@ -64,12 +64,13 @@ internal fun MultitaskModeSurface(
     val stacked = layout.split != null
     val room = layout.canvasBottom - layout.workspaceTop
     val height = with(density) {
-        if (stacked) MultitaskLayoutPolicy.toolbarHeightDp(width.value, room / this.density).dp
+        if (stacked || layout.toolbarAutoHide) MultitaskLayoutPolicy.toolbarHeightDp(width.value, room / this.density).dp
         else layout.toolbar.height.toDp()
     }
     val canStack = MultitaskSplit.resolve(layout.toolbar.width, room, density.density) != null
-    val bodyHeight = with(density) { room.toDp() - height }
-    val availablePresets = MultitaskLayoutPolicy.availablePresets(width.value, bodyHeight.value, canStack)
+    val bodyHeight = with(density) { room.toDp() - if (stacked) height else layout.toolbar.height.toDp() }
+    val availablePresets = MultitaskLayoutPolicy.availablePresets(width.value, bodyHeight.value, canStack,
+        density.density, minOf(scene.maxVdCount, scene.softVdBudget))
     fun togglePicker() {
         val open = !ui.multitask.pickerOpen
         ui.dismissAllPopovers()
@@ -89,6 +90,10 @@ internal fun MultitaskModeSurface(
         MultitaskPreset.GRID6_RIGHT to R.string.multitask_layout_grid6_right,
         MultitaskPreset.TWIN_LEFT to R.string.multitask_layout_twin_left,
         MultitaskPreset.TWIN to R.string.multitask_layout_twin,
+        MultitaskPreset.MIXED4_LEFT to R.string.multitask_layout_mixed4_left,
+        MultitaskPreset.MIXED4_RIGHT to R.string.multitask_layout_mixed4_right,
+        MultitaskPreset.MIXED5_LEFT to R.string.multitask_layout_mixed5_left,
+        MultitaskPreset.MIXED5_RIGHT to R.string.multitask_layout_mixed5_right,
     )
     val byId = remember(scene.windows) { scene.windows.associateBy { it.windowId } }
     Box(modifier) {
@@ -101,6 +106,18 @@ internal fun MultitaskModeSurface(
                     DockActionIcon(BarComponentId.APPS, icons, OpalPalette.AccentBlue, 20.dp)
                     OpalText(stringResource(R.string.multitask_split_add), color = OpalPalette.AccentBlue,
                         fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                }
+            }
+        }
+        layout.emptyMains.forEachIndexed { index, area ->
+            Box(Modifier.multitaskSlot(area)
+                .border(.5.dp, OpalPalette.BorderSubtle), contentAlignment = Alignment.Center) {
+                if (index == 0) Row(Modifier.desktopMenuGlass(OpalShapes.capsule, elevation = 8.dp, overWindow = true)
+                    .desktopMotionClick { ui.toggleAppPicker() }.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    DockActionIcon(BarComponentId.APPS, icons, OpalPalette.AccentBlue, 18.dp)
+                    OpalText(stringResource(R.string.multitask_open), color = OpalPalette.AccentBlue,
+                        fontWeight = FontWeight.Medium, fontSize = 12.sp)
                 }
             }
         }
@@ -131,6 +148,11 @@ internal fun MultitaskModeSurface(
                     OpalText(if (zh) "显示工作区工具栏" else "Show workspace toolbar", fontSize = 12.sp,
                         fontWeight = FontWeight.Medium, maxLines = 1)
                 }
+            }
+        } else if (layout.toolbarAutoHide && !stacked) {
+            MultitaskAutoHideToolbar(ui, layout, height) { modifier ->
+                MultitaskToolbarContent(ui, scene, layout, tray, pinned, appLabels, width, height,
+                    modifier, appearance, ::togglePicker)
             }
         } else if (!stacked || ui.multitask.splitToolsOpen) {
             MultitaskToolbarContent(ui, scene, layout, tray, pinned, appLabels, width, height, tools, appearance, ::togglePicker)

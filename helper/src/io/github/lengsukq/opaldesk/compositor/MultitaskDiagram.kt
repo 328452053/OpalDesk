@@ -35,12 +35,13 @@ import io.github.lengsukq.opaldesk.ui.packStringResource as stringResource
 internal fun multitaskDiagramSample(preset: MultitaskPreset, grid: MultitaskGrid? = null): MultitaskLayout {
     val count = when {
         grid != null -> grid.mainRows * grid.mainColumns + grid.railRows * grid.railColumns
+        preset.isMixed -> preset.portraitColumns + 2
         preset.isGrid4 -> 5
         preset.isGrid6 -> 7
         preset.isTwin -> 12
         else -> 4
     }
-    val width = if (grid == null) 1000 else 1800
+    val width = if (preset.isMixed) 1920 else if (grid == null) 1000 else 1800
     val height = if (grid == null) 800 else 1800
     return requireNotNull(MultitaskLayoutPolicy.plan(width, height, 1f, 0f, (1..count).toList(), 0, preset, custom = grid))
 }

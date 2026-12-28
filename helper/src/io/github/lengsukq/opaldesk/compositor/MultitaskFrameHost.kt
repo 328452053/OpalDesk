@@ -213,14 +213,17 @@ internal fun rememberMultitaskLayout(
         scene.windows.none { it.canvasFrame == true } &&
         ui.stage.groups == null && ui.stage.managedWindows.isEmpty() && scene.windows.none { it.stageParked }
     val hidden = book.toolbarHidden
+    val autoHide = book.toolbarAutoHide
+    val capacityLimit = minOf(scene.maxVdCount, scene.softVdBudget).coerceAtLeast(1)
     val appAspects = remember(scene.windows, state.originals, grant?.generation) {
         scene.windows.mapNotNull { window ->
             multitaskAppAspect(window, state.originals[window.windowId], grant?.generation)?.let { window.windowId to it }
         }.toMap()
     }
-    val capacity = remember(canvasW, canvasH, density, topInsetDp, preset, grid, hidden) {
+    val capacity = remember(canvasW, canvasH, density, topInsetDp, preset, grid, hidden, autoHide, capacityLimit) {
         MultitaskLayoutPolicy.plan(canvasW, canvasH, density, topInsetDp,
-            emptyList(), 0, preset, custom = grid, toolbarHidden = hidden)?.mainCapacity ?: 1
+            emptyList(), 0, preset, custom = grid, toolbarHidden = hidden,
+            toolbarAutoHide = autoHide, vdCapacity = capacityLimit)?.mainCapacity ?: 1
     }
     val requested = state.pendingMainTarget
     val held = state.launchHoldPrimary ?: state.restoredMain
@@ -229,9 +232,9 @@ internal fun rememberMultitaskLayout(
         MultitaskLayoutPolicy.reconcilePanes(state.order, scene, capacity, state.lastMainFocus, held, requested,
             pinFirst = preset.isStacked)
     } else emptyList()
-    val layout = if (ready) remember(canvasW, canvasH, density, topInsetDp, order, state.page, preset, focus, grid, splitPermille, hidden, appAspects) {
+    val layout = if (ready) remember(canvasW, canvasH, density, topInsetDp, order, state.page, preset, focus, grid, splitPermille, hidden, autoHide, capacityLimit, appAspects) {
         MultitaskLayoutPolicy.plan(canvasW, canvasH, density, topInsetDp, order, state.page, preset, focus, grid, splitPermille,
-            toolbarHidden = hidden, appAspects = appAspects)
+            toolbarHidden = hidden, appAspects = appAspects, toolbarAutoHide = autoHide, vdCapacity = capacityLimit)
     } else null
     SideEffect {
         state.requestedKey = requestedKey
@@ -379,7 +382,7 @@ private fun MultitaskFrameEffect(
                 }
                 if (target != null) state.originals = state.originals + (target.id to (
                     previous?.copy(fit = target) ?: MultitaskOriginal(target, window.frame, window.presentation)))
-                val orientedTemplate = latestLayout?.custom?.hasOrientedSlots == true
+                val orientedTemplate = latestLayout?.let { it.custom?.hasOrientedSlots == true || it.preset.isMixed } == true
                 val ok = withContext(Dispatchers.IO) {
                     val result = updateMultitaskFrame(grant, window.windowId, target?.area)
                     BridgeClient.refreshSceneSnapshot()

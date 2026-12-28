@@ -320,7 +320,7 @@ class MultitaskWorkspaceTest {
             for (preset in MultitaskPreset.entries) for (count in 1..12) for (page in 0..2) {
                 val layout = MultitaskLayoutPolicy.plan(w, h, 1f, 0f, (1..count).toList(), page, preset)!!
                 // A vacant lower app invitation is a real control, not a virtual display.
-                val rects = layout.slots.values + layout.toolbar + listOfNotNull(layout.emptyLower)
+                val rects = layout.slots.values + layout.toolbar + listOfNotNull(layout.emptyLower) + layout.emptyMains
                 assertTrue(StageVacancyPolicy.disjoint(rects))
                 assertTrue(rects.all { it.left >= 0 && it.top >= 0 && it.right <= w && it.bottom <= h && !it.isEmpty })
                 assertEquals(w.toLong() * h, rects.sumOf { it.width.toLong() * it.height })

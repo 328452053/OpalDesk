@@ -224,6 +224,7 @@ internal object ProfileConfigCodec {
         if (book.stackedPermille != 0) append("\"stackedPermille\":").append(book.stackedPermille).append(',')
         if (book.stackedRightPermille != 0) append("\"stackedRightPermille\":").append(book.stackedRightPermille).append(',')
         if (book.toolbarHidden) append("\"toolbarHidden\":true,")
+        if (book.toolbarAutoHide) append("\"toolbarAutoHide\":true,")
         append("\"layouts\":[")
         book.layouts.forEachIndexed { i, entry ->
             if (i > 0) append(',')
@@ -252,6 +253,7 @@ internal object ProfileConfigCodec {
             stackedPermille = MultitaskLayoutBook.splitOrAuto(obj.int("stackedPermille", 0)),
             stackedRightPermille = MultitaskLayoutBook.splitOrAuto(obj.int("stackedRightPermille", 0)),
             toolbarHidden = obj["toolbarHidden"] == true,
+            toolbarAutoHide = obj["toolbarAutoHide"] == true,
         )
     }
 
