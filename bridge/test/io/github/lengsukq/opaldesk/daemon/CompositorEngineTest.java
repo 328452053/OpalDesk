@@ -516,6 +516,8 @@ public class CompositorEngineTest {
     }
 
     static class FakeRuntime implements CompositorEngine.AppRuntimeBridge {
+        boolean canvasTaskResizable = true;
+        @Override public boolean supportsCanvasTaskResize(int task, int display) { return canvasTaskResizable; }
         final AtomicInteger nextTaskId = new AtomicInteger(900);
         final Set<Integer> aliveTasks = new HashSet<>();
         final Set<Integer> runningBgTasks = new HashSet<>();

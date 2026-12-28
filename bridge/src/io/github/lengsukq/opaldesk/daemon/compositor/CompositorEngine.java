@@ -121,6 +121,7 @@ public final class CompositorEngine {
             return alive != null && alive.contains(taskId);
         }
         default int inspectTaskDisplayId(int taskId) { return -1; }
+        default boolean supportsCanvasTaskResize(int taskId, int displayId) { return false; }
         /** Never infer exit from a failed or unsupported task query. */
         default ParkedTaskState inspectParkedTask(int taskId, int displayId) {
             return inspectTaskDisplayId(taskId) == 0 ? ParkedTaskState.ON_HOST : ParkedTaskState.KEEP;

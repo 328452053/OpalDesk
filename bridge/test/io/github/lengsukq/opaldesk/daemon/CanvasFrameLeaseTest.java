@@ -23,6 +23,7 @@ public class CanvasFrameLeaseTest {
     private DaemonConfig config;
     private final RefreshDriver driver = new RefreshDriver();
     private final Object consumer = new Object();
+    private final CompositorEngineTest.FakeRuntime runtime = new CompositorEngineTest.FakeRuntime();
     private static class RefreshDriver extends CompositorEngineTest.RecordingDriver {
         int refreshes;
         Object refreshedSurface;
@@ -51,7 +52,7 @@ public class CanvasFrameLeaseTest {
         config.updateRuntimeConfig(INPUT_BACKEND_AUTO, 4, 1920, 1200, 240);
         config.updateDisplayPrefs(-1, -1, DisplayGeometryUtil.WINDOW_SUPERSAMPLE_NATIVE_1X);
         engine = new CompositorEngine(config, new VirtualDisplayPool(driver, 4, false),
-                new CompositorEngineTest.FakeRuntime(), null);
+                runtime, null);
         int id = engine.openOrFocusWindow(APP, "", 0, 0, 0, 0);
         engine.updateWindowFrame(id, 200, 160, 1000, 760, PRES_FLOATING);
         assertTrue(engine.attachWindowSurface(id, consumer, 0, 0, 0, 60f) > 0);
@@ -64,6 +65,17 @@ public class CanvasFrameLeaseTest {
     private boolean area(String mode, int w, int h) {
         CanvasFrameTarget target = CanvasFrameTarget.isRequired(mode) ? currentTarget() : null;
         return engine.updateWindowFrame(ws.windowId, 200, 160, 200 + w, 160 + h, mode, target);
+    }
+
+    @Test public void cannotResizeFixedTaskButCanRestoreExistingLease() {
+        runtime.canvasTaskResizable = false;
+        assertFalse(area(PRES_CANVAS_AREA, 600, 400));
+        assertDesktopRestored();
+        runtime.canvasTaskResizable = true;
+        assertTrue(area(PRES_CANVAS_AREA, 600, 400));
+        runtime.canvasTaskResizable = false;
+        assertTrue(area(PRES_CANVAS_RESTORE, 600, 400));
+        assertDesktopRestored();
     }
 
     private CanvasFrameTarget currentTarget() {

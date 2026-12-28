@@ -11,6 +11,7 @@ final class CanvasFrameUpdates {
 
     static boolean apply(CompositorEngine engine, int id, int l, int t, int r, int b,
             String presentation, CanvasFrameTarget target) {
+        if (!CanvasFrameTarget.allowsNativeSize(engine, id, presentation, target)) return false;
         final WindowSession w;
         final Fit fit;
         final VirtualDisplayPool.ResizeRequest request;

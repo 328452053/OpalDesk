@@ -506,6 +506,11 @@ public final class AndroidDisplayDriver
         return ParkedTaskInspector.inspect(taskApi.getTasks(), taskId, displayId);
     }
 
+    @Override
+    public boolean supportsCanvasTaskResize(int taskId, int displayId) {
+        return CanvasTaskResizePolicy.allows(taskApi.getTasks(), taskId, displayId);
+    }
+
     /** Negative means the OEM task service did not expose a trustworthy current location. */
     public int inspectTaskDisplayId(int taskId) {
         if (taskId <= 0) return -1;

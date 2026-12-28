@@ -17,6 +17,18 @@ public final class CanvasFrameTarget {
         return WindowContract.PRES_CANVAS_AREA.equals(presentation) || WindowContract.PRES_CANVAS_RESTORE.equals(presentation);
     }
 
+    /** One task query per committed size. No compositor lock is held across an Android binder call. */
+    static boolean allowsNativeSize(CompositorEngine engine, int id, String presentation, CanvasFrameTarget target) {
+        if (!WindowContract.PRES_CANVAS_AREA.equals(presentation)) return true; // Restores always remain available.
+        synchronized (engine.lock) {
+            WindowSession w = engine.sessionsById.get(id);
+            if (w == null || !admits(target, w, presentation)) return false;
+        }
+        if (engine.runtimeBridge.supportsCanvasTaskResize(target.taskId, target.displayId)) return true;
+        System.out.println("OPALDESK_CANVAS_NATIVE_FIT_SKIPPED wid=" + id + " reason=task_resize_policy");
+        return false;
+    }
+
     /** Called with the same compositor lock held until the frame/lease mutation completes. */
     static boolean admits(CanvasFrameTarget target, WindowSession ws, String presentation) {
         if (!isRequired(presentation)) return target == null;
