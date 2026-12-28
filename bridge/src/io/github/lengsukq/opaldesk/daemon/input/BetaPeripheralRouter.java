@@ -77,6 +77,8 @@ public final class BetaPeripheralRouter {
     private final Supplier<WindowSession> focusedWindow;
     private final IntSupplier outerDisplay;
     private volatile java.util.function.BooleanSupplier nativeRoutingSuspended = () -> false;
+    private volatile IntSupplier compositeMouseTarget = () -> InputContract.MOUSE_TARGET_LOCAL;
+    private final CompositePeripheralSelection composite = new CompositePeripheralSelection();
     private final Map<String, BetaPeripheralBinding> bindings = new HashMap<>();
     private final Map<String, Failure> failures = new HashMap<>();
     private final Map<String, Integer> releaseAttempts = new HashMap<>();
@@ -105,12 +107,12 @@ public final class BetaPeripheralRouter {
 
     private final InputManager.InputDeviceListener inputListener = new InputManager.InputDeviceListener() {
         @Override public void onInputDeviceAdded(int id) { requestRefresh(); }
-        @Override public void onInputDeviceRemoved(int id) { requestRefresh(); }
+        @Override public void onInputDeviceRemoved(int id) { onCompositeDeviceRemoved(id); requestRefresh(); }
         @Override public void onInputDeviceChanged(int id) { requestRefresh(); }
     };
     private final DisplayManager.DisplayListener displayListener = new DisplayManager.DisplayListener() {
         @Override public void onDisplayAdded(int id) { requestRefresh(); }
-        @Override public void onDisplayRemoved(int id) { requestRefresh(); }
+        @Override public void onDisplayRemoved(int id) { onCompositeDisplayRemoved(id); requestRefresh(); }
         @Override public void onDisplayChanged(int id) { requestRefresh(); }
     };
 
@@ -153,6 +155,9 @@ public final class BetaPeripheralRouter {
         if (!BetaPeripheralPolicy.acceptsSnapshot(lastGeneration, generation)) return false;
         lastGeneration = generation;
         sessionActive = active;
+        if (!requested || !active || !globalRequested || requestedGlobalDisplay != globalDisplay) {
+            composite.clear();
+        }
         if (global != globalRequested || requestedGlobalDisplay != globalDisplay) {
             failures.clear();
             beginReleaseAll();
@@ -207,6 +212,53 @@ public final class BetaPeripheralRouter {
     public void setNativeRoutingSuspendedSupplier(java.util.function.BooleanSupplier supplier) {
         nativeRoutingSuspended = supplier;
     }
+    public void setCompositeMouseTargetSupplier(IntSupplier supplier) {
+        compositeMouseTarget = supplier;
+    }
+
+    public synchronized boolean selectComposite(long generation, int id, String descriptor) {
+        if (generation != lastGeneration) return false;
+        if (id == CompositePeripheralSelection.KEEP) return true;
+        if (id == CompositePeripheralSelection.NONE) {
+            composite.clear();
+            requestRefresh();
+            return true;
+        }
+        if (!isGlobalRoutingActive() || compositeMouseTarget.getAsInt() != InputContract.MOUSE_TARGET_EXTERNAL
+                || bindingCapability() != InputContract.PERIPHERAL_CAPABILITY_AVAILABLE
+                || journalBlocked || !BetaPeripheralPolicy.validDescriptor(descriptor)
+                || bindings.containsKey(descriptor)) return false;
+        InputDevice candidate = scanDevices().get(descriptor);
+        if (!isCompositeCandidate(candidate) || candidate.getId() != id
+                || !BetaPeripheralPolicy.canBindGlobal(associatedDisplay(candidate))) return false;
+        if (!composite.select(id, descriptor, requestedGlobalDisplay,
+                association.getDisplayUniqueId(requestedGlobalDisplay))) return false;
+        failures.remove(descriptor);
+        requestRefresh();
+        return true;
+    }
+
+    public synchronized int selectedCompositeId() { return composite.id(); }
+
+    public synchronized boolean selectedCompositeBound() {
+        BetaPeripheralBinding binding = bindings.get(composite.descriptor());
+        return binding != null && binding.phase == Phase.BOUND && !blockedRelease.contains(binding.descriptor)
+                && composite.id() > 0 && binding.displayId == composite.display();
+    }
+
+    private synchronized void onCompositeDeviceRemoved(int id) {
+        if (composite.id() == id) composite.clear();
+    }
+
+    private synchronized void onCompositeDisplayRemoved(int id) {
+        if (composite.display() == id) composite.clear();
+    }
+
+    private static boolean isCompositeCandidate(InputDevice device) {
+        return device != null && device.getId() > 0 && BetaPeripheralPolicy.isCompositeMouse(
+                device.getName(), device.getSources(), device.isVirtual(), device.isExternal());
+    }
+
     public boolean isNativeCompatibilityActive() {
         return enabled && sessionActive && (!global || isGlobalRoutingActive());
     }
@@ -265,6 +317,7 @@ public final class BetaPeripheralRouter {
         sessionActive = false;
         global = false;
         requestedGlobalDisplay = -1;
+        composite.clear();
         globalTargetState = GLOBAL_WAITING;
         // Reject snapshots queued by a helper that died before the cleanup completed.
         lastGeneration = Math.max(lastGeneration, SystemClock.elapsedRealtimeNanos());
@@ -355,6 +408,7 @@ public final class BetaPeripheralRouter {
             refreshInternal();
         } catch (RuntimeException e) {
             System.err.println("OPALDESK_BETA_PERIPHERAL_REFRESH_FAILED " + e);
+            composite.clear();
             enabled = false;
             stopListeners();
             beginReleaseAll();
@@ -382,8 +436,11 @@ public final class BetaPeripheralRouter {
 
     private Map<String, Integer> desiredTargets(Devices devices) {
         Map<String, Integer> targets = new HashMap<>();
-        if (!BetaPeripheralPolicy.shouldListen(enabled, sessionActive) || !inputListening) return targets;
-        if (nativeRoutingSuspended.getAsBoolean()) return targets;
+        if (!BetaPeripheralPolicy.shouldListen(enabled, sessionActive) || !inputListening
+                || nativeRoutingSuspended.getAsBoolean()) {
+            composite.clear();
+            return targets;
+        }
         WindowSession window = focusedWindow.get();
         int focusedId = window != null && window.isLive() ? window.displayId : -1;
         String focusUid = association.getDisplayUniqueId(focusedId);
@@ -394,10 +451,18 @@ public final class BetaPeripheralRouter {
             outerId = outerId == requestedGlobalDisplay
                     && BetaPeripheralPolicy.hasPhysicalGlobalTarget(outerId, outerUid) ? outerId : -1;
         } else if (outerUid == null || outerUid.startsWith("virtual:")) outerId = -1;
+        String compositeDescriptor = composite.descriptor();
+        InputDevice selected = devices.get(compositeDescriptor);
+        if (!global || compositeMouseTarget.getAsInt() != InputContract.MOUSE_TARGET_EXTERNAL
+                || !isCompositeCandidate(selected) || bindingCapability() != InputContract.PERIPHERAL_CAPABILITY_AVAILABLE
+                || !composite.matches(selected.getId(), compositeDescriptor, outerId, outerUid)) {
+            composite.clear();
+        }
         for (Map.Entry<String, InputDevice> entry : devices.all.entrySet()) {
             if (devices.conflicts.contains(entry.getKey())) continue;
             int target = global
-                    ? BetaPeripheralPolicy.globalTarget(globalKind(entry.getValue()), outerId)
+                    ? (composite.matches(entry.getValue().getId(), entry.getKey(), outerId, outerUid)
+                            ? outerId : BetaPeripheralPolicy.globalTarget(globalKind(entry.getValue()), outerId))
                     : BetaPeripheralPolicy.desiredTarget(kind(entry.getValue()),
                             true, outerId, focusedId, penExternal, touchExternal);
             if (target > 0) targets.put(entry.getKey(), target);

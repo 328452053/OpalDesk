@@ -289,12 +289,17 @@ final class DeviceTransactions {
                 boolean active = data.readInt() != 0;
                 long generation = data.readLong();
                 int configBytes = data.dataAvail();
-                if (configBytes != 8 && configBytes != 16) return false;
-                boolean supportsGlobal = configBytes == 16;
+                if (configBytes != 8 && configBytes != 16 && configBytes < 24) return false;
+                boolean supportsComposite = configBytes >= 24;
+                boolean supportsGlobal = configBytes >= 16;
                 boolean penExternal = data.readInt() != 0;
                 boolean touchExternal = data.readInt() != 0;
                 boolean global = supportsGlobal && data.readInt() != 0;
                 int globalDisplay = supportsGlobal ? data.readInt() : -1;
+                int compositeDevice = supportsComposite ? data.readInt() : BridgeProtocol.BETA_COMPOSITE_KEEP;
+                String compositeDescriptor = supportsComposite ? data.readString() : null;
+                if (data.dataAvail() != 0 || compositeDevice < BridgeProtocol.BETA_COMPOSITE_KEEP
+                        || compositeDevice == 0 || (compositeDevice < 0 && compositeDescriptor != null)) return false;
                 BetaPeripheralRouter beta = self.betaPeripheralRouter;
                 long identity = Binder.clearCallingIdentity();
                 boolean ok = false;
@@ -304,6 +309,7 @@ final class DeviceTransactions {
                             boolean wasNative = beta.isNativeCompatibilityActive();
                             boolean oldPen = beta.isPenExternal(), oldTouch = beta.isTouchExternal();
                             ok = beta.applySnapshot(generation, enabled, active, penExternal, touchExternal, global, globalDisplay);
+                            if (ok && supportsComposite) ok = beta.selectComposite(generation, compositeDevice, compositeDescriptor);
                             if (wasNative != beta.isNativeCompatibilityActive()
                                     || (beta.isNativeCompatibilityActive() && (oldPen != beta.isPenExternal() || oldTouch != beta.isTouchExternal()))) {
                                 self.inputRouter.releaseLocalInputSequences();
@@ -325,6 +331,7 @@ final class DeviceTransactions {
                     reply.writeInt(beta != null && beta.isPenExternal() ? 1 : 0);
                     reply.writeInt(beta != null && beta.isTouchExternal() ? 1 : 0);
                     if (supportsGlobal) writeGlobalPeripheralConfiguration(reply, beta);
+                    if (supportsComposite) writeCompositeConfiguration(reply, beta);
                 }
                 return true;
             }
@@ -356,6 +363,8 @@ final class DeviceTransactions {
                     if (statusSchema != 0) writeGlobalPeripheralConfiguration(reply, beta);
                     if (statusSchema == BridgeProtocol.BETA_PERIPHERAL_STATE_WITH_CAPABILITY) {
                         reply.writeInt(beta == null ? InputContract.PERIPHERAL_CAPABILITY_UNKNOWN : beta.bindingCapability());
+                    } else if (statusSchema == BridgeProtocol.BETA_PERIPHERAL_STATE_WITH_COMPOSITE) {
+                        writeCompositeConfiguration(reply, beta);
                     }
                 }
                 return true;
@@ -712,6 +721,19 @@ final class DeviceTransactions {
         reply.writeInt(beta != null && beta.isGlobalRequested() ? 1 : 0);
         reply.writeInt(beta != null ? beta.getGlobalTargetState() : 0);
     }
+    private static void writeCompositeConfiguration(Parcel reply, BetaPeripheralRouter beta) {
+        reply.writeInt(beta == null ? InputContract.PERIPHERAL_CAPABILITY_UNKNOWN : beta.bindingCapability());
+        if (beta == null) {
+            reply.writeInt(-1);
+            reply.writeInt(0);
+            return;
+        }
+        synchronized (beta) {
+            reply.writeInt(beta.selectedCompositeId());
+            reply.writeInt(beta.selectedCompositeBound() ? 1 : 0);
+        }
+    }
+
     private static boolean injectTrackpad(BridgeBinderService self, android.os.Parcel data,
             int action, float x, float y, float hScroll, float vScroll, int buttons) {
         if (self.remoteBridge == null) return false;

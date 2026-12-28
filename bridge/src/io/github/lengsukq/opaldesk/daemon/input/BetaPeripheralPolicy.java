@@ -36,6 +36,14 @@ final class BetaPeripheralPolicy {
         return kind != Kind.NONE && kind != Kind.GAMEPAD && physicalOuter > 0 ? physicalOuter : -1;
     }
 
+    static boolean isCompositeMouse(String name, int sources, boolean virtual, boolean external) {
+        return external && !virtual && (name == null
+                || !name.regionMatches(true, 0, "OpalDesk", 0, "OpalDesk".length()))
+                && has(sources, InputDevice.SOURCE_MOUSE)
+                && (has(sources, InputDevice.SOURCE_GAMEPAD) || has(sources, InputDevice.SOURCE_JOYSTICK))
+                && !has(sources, InputDevice.SOURCE_TOUCHSCREEN) && !has(sources, InputDevice.SOURCE_STYLUS);
+    }
+
     static boolean canBindGlobal(Integer actualDisplayId) {
         // A primary-display association could already belong to another owner.
         return actualDisplayId != null && actualDisplayId < 0;
