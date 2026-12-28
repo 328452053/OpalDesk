@@ -706,8 +706,7 @@ class ExternalDesktopActivity : ComponentActivity() {
         if (!hasFocus) gamepadInput.reset()
         if (!desktopSessionAdmitted) return
         if (!hasFocus && !runningInPresentationMode && DesktopSessionCoordinator.ownsCurrentDaemon(this)) {
-            WorkstationKeyDispatcher.clearKeyOwners()
-            BridgeClient.releaseLocalInputAsync(keysOnly = true)
+            ExternalTrackpadBridge.releaseDirectOutputInput(this, targetDisplayId, keysOnly = true)
         }
         if (hasFocus && !runningInPresentationMode) applyImmersiveFullscreen(window)
     }
@@ -718,8 +717,7 @@ class ExternalDesktopActivity : ComponentActivity() {
             return
         }
         if (!runningInPresentationMode && DesktopSessionCoordinator.ownsCurrentDaemon(this)) {
-            WorkstationKeyDispatcher.clearKeyOwners()
-            BridgeClient.releaseLocalInputAsync()
+            ExternalTrackpadBridge.releaseDirectOutputInput(this, targetDisplayId, keysOnly = false)
         }
         super.onStop()
     }

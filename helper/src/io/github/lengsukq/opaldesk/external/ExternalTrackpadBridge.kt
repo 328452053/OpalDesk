@@ -1,5 +1,8 @@
 package io.github.lengsukq.opaldesk.external
 
+import io.github.lengsukq.opaldesk.BridgeClient
+import io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient
+import io.github.lengsukq.opaldesk.ui.WorkstationKeyDispatcher
 import io.github.lengsukq.opaldesk.protocol.RemoteStreamStatus
 import io.github.lengsukq.opaldesk.DesktopSessionPolicy
 import io.github.lengsukq.opaldesk.DesktopSessionCapability
@@ -224,6 +227,12 @@ object ExternalTrackpadBridge {
             _sessionFlow.value = ExternalDesktopSession()
             io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.onSessionChanged()
         }
+    }
+
+    internal fun releaseDirectOutputInput(owner: Any, displayId: Int, keysOnly: Boolean) {
+        BetaPeripheralLockClient.onExternalOutputLost(owner, displayId)
+        WorkstationKeyDispatcher.clearKeyOwners()
+        BridgeClient.releaseLocalInputAsync(keysOnly)
     }
 
     @Synchronized

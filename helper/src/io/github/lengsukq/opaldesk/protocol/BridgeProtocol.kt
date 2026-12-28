@@ -285,6 +285,9 @@ object BridgeProtocol {
     object BetaPeripheralState {
         /** The legacy engine interprets any nonzero schema as a request for global fields. */
         const val WITH_CAPABILITY = 2
+        const val WITH_COMPOSITE = 3
+        const val COMPOSITE_KEEP = -2
+        const val COMPOSITE_NONE = -1
         const val CAPABILITY_AVAILABLE = 1
         const val CAPABILITY_UNSUPPORTED = 2
     }

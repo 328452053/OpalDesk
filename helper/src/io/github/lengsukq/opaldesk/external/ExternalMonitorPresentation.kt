@@ -385,6 +385,7 @@ class ExternalMonitorPresentation(
 
     override fun onStop() {
         DisplayStabilityTrace.transition(Source.PRESENTATION, Phase.STOPPED, DisplayStabilityTrace.presentationDisplay(this))
+        io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.onExternalOutputLost(hostActivity, display.displayId)
         resetGamepadInput()
         rootContainer?.releasePrecisionPointer()
         ownLifecycle.onStop()
@@ -449,7 +450,10 @@ class ExternalMonitorPresentation(
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         DisplayStabilityTrace.transition(Source.PRESENTATION, if (hasFocus) Phase.FOCUS_GAIN else Phase.FOCUS_LOSS, DisplayStabilityTrace.presentationDisplay(this))
-        if (!hasFocus) resetGamepadInput()
+        if (!hasFocus) {
+            resetGamepadInput()
+            io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.onExternalOutputLost(hostActivity, display.displayId)
+        }
         super.onWindowFocusChanged(hasFocus)
     }
 

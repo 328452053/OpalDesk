@@ -3,6 +3,13 @@ package io.github.lengsukq.opaldesk.input
 import android.os.IBinder
 import android.os.Parcel
 import android.os.SystemClock
+import android.view.InputDevice
+import io.github.lengsukq.opaldesk.ExternalDesktopActivity
+import io.github.lengsukq.opaldesk.external.ExternalInputRescue
+import io.github.lengsukq.opaldesk.external.MouseCrossingController
+import io.github.lengsukq.opaldesk.external.WiredCompositeMouse
+import io.github.lengsukq.opaldesk.prefs.AppPrefs
+import io.github.lengsukq.opaldesk.protocol.DaemonVersionState
 import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import io.github.lengsukq.opaldesk.external.ExternalTrackpadBridge
@@ -27,6 +34,9 @@ internal object BetaPeripheralLockClient {
         val global: Boolean = false,
         val globalTarget: GlobalTarget = GlobalTarget.WAITING,
         val bindingCapability: BindingCapability = BindingCapability.UNKNOWN,
+        val compositeSupported: Boolean = false,
+        val compositeId: Int = BridgeProtocol.BetaPeripheralState.COMPOSITE_NONE,
+        val compositeBound: Boolean = false,
     ) {
         val nativeMotionEnabled: Boolean get() = enabled && !global
 
@@ -46,6 +56,9 @@ internal object BetaPeripheralLockClient {
     private const val ROUTING_CONFIG_BYTES = 2 * Int.SIZE_BYTES
     private const val GLOBAL_CONFIG_BYTES = ROUTING_CONFIG_BYTES + 2 * Int.SIZE_BYTES
     private const val CAPABILITY_CONFIG_BYTES = GLOBAL_CONFIG_BYTES + Int.SIZE_BYTES
+    private const val COMPOSITE_CONFIG_BYTES = CAPABILITY_CONFIG_BYTES + 2 * Int.SIZE_BYTES
+    private const val COMPOSITE_KEEP = BridgeProtocol.BetaPeripheralState.COMPOSITE_KEEP
+    private const val COMPOSITE_NONE = BridgeProtocol.BetaPeripheralState.COMPOSITE_NONE
 
     private val mutableState = MutableStateFlow(State())
     val state = mutableState.asStateFlow()
@@ -57,6 +70,9 @@ internal object BetaPeripheralLockClient {
     private var desiredGlobal = false
     private var lastGlobalDisplay = -1
     private var polling = false
+    private var compositeProbeComplete = false
+    private var pendingCompositeId = COMPOSITE_NONE
+    private var lastWiredEpoch = -1L
     private var penExternal = true
     private var touchExternal = true
 
@@ -68,6 +84,9 @@ internal object BetaPeripheralLockClient {
         desiredGlobal = false
         lastGlobalDisplay = -1
         polling = false
+        compositeProbeComplete = false
+        pendingCompositeId = COMPOSITE_NONE
+        lastWiredEpoch = -1L
         penExternal = true
         touchExternal = true
         mutableState.value = State()
@@ -77,13 +96,21 @@ internal object BetaPeripheralLockClient {
         decodeConfiguration(parsed, parcel.dataAvail(), parcel::readInt)
 
     internal fun decodeConfiguration(parsed: State?, bytes: Int, readInt: () -> Int): State? {
-        if (parsed == null || (bytes != ROUTING_CONFIG_BYTES && bytes != GLOBAL_CONFIG_BYTES && bytes != CAPABILITY_CONFIG_BYTES)) return null
+        if (parsed == null || bytes !in setOf(ROUTING_CONFIG_BYTES, GLOBAL_CONFIG_BYTES,
+                CAPABILITY_CONFIG_BYTES, COMPOSITE_CONFIG_BYTES)) return null
         val routing = parsed.copy(penExternal = readInt() != 0, touchExternal = readInt() != 0)
         if (bytes == ROUTING_CONFIG_BYTES) return routing
         val global = readInt() != 0
         val target = GlobalTarget.entries.getOrNull(readInt()) ?: return null
-        val capability = if (bytes == CAPABILITY_CONFIG_BYTES) decodeCapability(readInt()) else BindingCapability.UNKNOWN
-        return routing.copy(globalSupported = true, global = global, globalTarget = target, bindingCapability = capability)
+        val capability = if (bytes >= CAPABILITY_CONFIG_BYTES) decodeCapability(readInt()) else BindingCapability.UNKNOWN
+        val configuration = routing.copy(globalSupported = true, global = global,
+            globalTarget = target, bindingCapability = capability)
+        if (bytes != COMPOSITE_CONFIG_BYTES) return configuration
+        val id = readInt()
+        val bound = readInt()
+        if (id < COMPOSITE_NONE || id == 0 || bound !in 0..1 || (bound == 1 && id < 0)) return null
+        if (id > 0 && (!configuration.enabled || !global)) return null
+        return configuration.copy(compositeSupported = true, compositeId = id, compositeBound = bound == 1)
     }
 
     private fun decodeCapability(value: Int): BindingCapability = when (value) {
@@ -102,6 +129,7 @@ internal object BetaPeripheralLockClient {
         desired = enabled
         desiredGlobal = global
         lastGlobalDisplay = wiredDisplayId(global)
+        lastWiredEpoch = ExternalTrackpadBridge.ownershipFlow.value.epoch
         lastActive = isSessionActive(global, lastGlobalDisplay)
         send(service, enabled, lastActive)
     }
@@ -121,11 +149,52 @@ internal object BetaPeripheralLockClient {
         if (!desired) return
         val display = wiredDisplayId(desiredGlobal)
         val active = isSessionActive(desiredGlobal, display)
-        if (active == lastActive && display == lastGlobalDisplay) return
+        val ownerEpoch = ExternalTrackpadBridge.ownershipFlow.value.epoch
+        val changedOwner = desiredGlobal && lastWiredEpoch != ownerEpoch
+        if (active == lastActive && display == lastGlobalDisplay && !changedOwner) return
         val service = BridgeClient.getService() ?: return
         lastActive = active
         lastGlobalDisplay = display
-        send(service, desired, active)
+        lastWiredEpoch = ownerEpoch
+        send(service, desired, active, if (changedOwner) COMPOSITE_NONE else COMPOSITE_KEEP)
+    }
+
+    fun canSelectComposite(): Boolean {
+        val state = mutableState.value
+        val status = BridgeClient.statusFlow.value
+        val owner = ExternalTrackpadBridge.ownershipFlow.value.owner as? ExternalDesktopActivity
+        return state.compositeSupported && state.global && state.enabled && !state.pending &&
+            state.compositeId < 0 && state.recovery == 0 && state.bindingCapability == BindingCapability.AVAILABLE &&
+            state.globalTarget == GlobalTarget.ACTIVE && status.connected && !status.hostScreenOff &&
+            status.versionState == DaemonVersionState.MATCH && owner != null &&
+            owner.workspaceLaunchRequest?.singleApp == null && wiredDisplayId(true) > 0 &&
+            status.mouseTargetMode == AppPrefs.MOUSE_TARGET_EXTERNAL &&
+            AppPrefs.mouseTargetFlow.value == AppPrefs.MOUSE_TARGET_EXTERNAL &&
+            !BridgeClient.isLocalDesktopPinned() && ExternalInputRescue.session.value == null &&
+            MouseCrossingController.state.value.selectedId == null
+    }
+
+    @Synchronized
+    fun selectComposite(deviceId: Int, expectedDescriptor: String) {
+        if (!canSelectComposite()) return
+        val device = InputDevice.getDevice(deviceId) ?: return
+        if (device.descriptor != expectedDescriptor || !WiredCompositeMouse.eligibleDevice(
+                device.id, device.isVirtual, device.isExternal, device.name, device.sources)) return
+        val service = BridgeClient.getService() ?: return
+        send(service, desired, lastActive, device.id, expectedDescriptor)
+    }
+
+    @Synchronized
+    fun clearComposite() {
+        if (mutableState.value.compositeId < 0 && pendingCompositeId < 0) return
+        val service = BridgeClient.getService() ?: return
+        send(service, desired, lastActive, COMPOSITE_NONE)
+    }
+
+    /** Phone-window focus is not external-renderer focus (especially in Presentation). */
+    fun onExternalOutputLost(owner: Any, displayId: Int) {
+        val current = ExternalTrackpadBridge.ownershipFlow.value
+        if (current.owner === owner && current.session.displayId == displayId) clearComposite()
     }
 
     private fun wiredDisplayId(global: Boolean): Int {
@@ -137,7 +206,8 @@ internal object BetaPeripheralLockClient {
     private fun isSessionActive(global: Boolean, display: Int): Boolean =
         if (global) display > 0 else BridgeClient.activeDexSessionTags.isNotEmpty()
 
-    private fun send(service: IBinder, enabled: Boolean, active: Boolean) {
+    private fun send(service: IBinder, enabled: Boolean, active: Boolean,
+        compositeCommand: Int = COMPOSITE_KEEP, compositeDescriptor: String? = null) {
         val connection = epoch
         generation = maxOf(generation + 1L, SystemClock.elapsedRealtimeNanos())
         val sequence = generation
@@ -146,6 +216,8 @@ internal object BetaPeripheralLockClient {
         val global = desiredGlobal
         val globalDisplay = lastGlobalDisplay
         val supportsGlobal = mutableState.value.globalSupported
+        val supportsComposite = mutableState.value.compositeSupported
+        if (compositeCommand != COMPOSITE_KEEP) pendingCompositeId = compositeCommand
         mutableState.value = mutableState.value.copy(pending = true, failed = false)
         executor.execute {
             val previous = mutableState.value
@@ -164,6 +236,10 @@ internal object BetaPeripheralLockClient {
                         it.writeInt(if (global) 1 else 0)
                         it.writeInt(globalDisplay)
                     }
+                    if (supportsComposite) {
+                        it.writeInt(compositeCommand)
+                        it.writeString(compositeDescriptor)
+                    }
                 },
             ) {
                 val ok = it.readInt() != 0
@@ -172,12 +248,14 @@ internal object BetaPeripheralLockClient {
             synchronized(this) {
                 if (connection == epoch && sequence == generation && BridgeClient.getService() === service) {
                     val actual = result?.second
+                    pendingCompositeId = COMPOSITE_NONE
                     mutableState.value = (actual ?: mutableState.value).copy(pending = false,
                         failed = result?.first != true || actual == null,
                         penExternal = actual?.penExternal ?: mutableState.value.penExternal,
                         touchExternal = actual?.touchExternal ?: mutableState.value.touchExternal,
-                        // SET retains the original reply shape; only GET negotiates the capability.
-                        bindingCapability = mutableState.value.bindingCapability,
+                        // Legacy SET does not include capability; the negotiated extension does.
+                        bindingCapability = if (actual?.compositeSupported == true) actual.bindingCapability
+                            else mutableState.value.bindingCapability,
                         diagnostics = mutableState.value.diagnostics)
                     desired = actual?.enabled ?: false
                     desiredGlobal = actual?.global ?: false
@@ -200,20 +278,19 @@ internal object BetaPeripheralLockClient {
         val sequence = generation
         polling = true
         executor.execute {
-            val actual = BridgeClient.transact(service, BridgeProtocol.Tx.GET_BETA_PERIPHERAL_STATE,
-                oneway = false, writeArgs = {
-                    it.writeInt(if (includeDiagnostics) 1 else 0)
-                    it.writeInt(BridgeProtocol.BetaPeripheralState.WITH_CAPABILITY)
-                }) {
-                val parsed = parse(it.readString())
-                val diagnostics = if (it.dataAvail() > 0) it.readString().orEmpty() else ""
-                readConfiguration(it, parsed)?.copy(diagnostics = diagnostics)
-            }
+            val probeComposite = !compositeProbeComplete || mutableState.value.compositeSupported
+            val schema = if (probeComposite) BridgeProtocol.BetaPeripheralState.WITH_COMPOSITE
+                else BridgeProtocol.BetaPeripheralState.WITH_CAPABILITY
+            val first = readStatus(service, includeDiagnostics, schema)
+            val actual = if (probeComposite && first?.compositeSupported != true)
+                readStatus(service, includeDiagnostics, BridgeProtocol.BetaPeripheralState.WITH_CAPABILITY) ?: first
+            else first
             val previous = mutableState.value
             synchronized(this) {
                 if (connection == epoch) {
                     polling = false
                     if (sequence == generation && BridgeClient.getService() === service && actual != null) {
+                        compositeProbeComplete = true
                         mutableState.value = actual.copy(failed = mutableState.value.failed,
                             diagnostics = if (includeDiagnostics) actual.diagnostics else mutableState.value.diagnostics)
                         desired = actual.enabled
@@ -229,6 +306,17 @@ internal object BetaPeripheralLockClient {
             }
         }
     }
+
+    private fun readStatus(service: IBinder, includeDiagnostics: Boolean, schema: Int): State? =
+        BridgeClient.transact(service, BridgeProtocol.Tx.GET_BETA_PERIPHERAL_STATE,
+            oneway = false, writeArgs = {
+                it.writeInt(if (includeDiagnostics) 1 else 0)
+                it.writeInt(schema)
+            }) {
+            val parsed = parse(it.readString())
+            val diagnostics = if (it.dataAvail() > 0) it.readString().orEmpty() else ""
+            readConfiguration(it, parsed)?.copy(diagnostics = diagnostics)
+        }
 
     private fun parse(value: String?): State? {
         val parts = value?.split(",") ?: return null

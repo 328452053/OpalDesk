@@ -58,7 +58,8 @@ internal fun HostLabsPage(
     val peripheral = observePeripheralRouting(connected)
     val mouseConfig by MousePointerPrefs.config.collectAsState()
     var confirmingReset by remember { mutableStateOf(false) }
-    val changed = usbEnabled || keepCastUnlocked || av1Enabled || theme != theme.withDefaultExternalNavigation()
+    val changed = usbEnabled || keepCastUnlocked || av1Enabled || theme != theme.withDefaultExternalNavigation() ||
+        peripheral.compositeId > 0
 
     MacGlassSectionCard(modifier = anchor(LabEntry.OVERVIEW), contentPadding = PaddingValues(14.dp)) {
         OpalStatusBadge(label = "Beta", color = OpalPalette.AccentAmber)
@@ -108,6 +109,8 @@ internal fun HostLabsPage(
         ExternalNavigationExperiment(ctx, theme, anchor(LabEntry.EXTERNAL_GESTURES))
         LabDivider()
         PeripheralRoutingExperiment(connected, peripheral, anchor(LabEntry.PERIPHERAL_ROUTING), onOpenMouseSettings)
+        LabDivider()
+        CompositePeripheralExperiment(peripheral)
     }
     MouseCrossingSettings(precision = mouseConfig.precision, modifier = anchor(LabEntry.MOUSE_CROSSING))
     MacGlassSectionCard(contentPadding = PaddingValues(12.dp)) {
@@ -127,6 +130,7 @@ internal fun HostLabsPage(
             if (CastAndCompanionPrefs.keepCastUnlockedFlow.value) ctx.setKeepCastUnlockedExperiment(false)
             if (CastAndCompanionPrefs.peerAv1Flow.value) CastAndCompanionPrefs.setPeerAv1(ctx, false)
             DesktopThemePrefs.update(ctx) { it.withDefaultExternalNavigation() }
+            io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.clearComposite()
         }
     }
 }

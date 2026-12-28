@@ -55,6 +55,25 @@ class BetaPeripheralCapabilityTest {
     }
 
     @Test
+    fun compositeSelectionIsNegotiatedSeparatelyFromLegacyAndRequiresGlobalOwnership() {
+        fun selection(vararg fields: Int) = BetaPeripheralLockClient.decodeConfiguration(
+            State(enabled = true), fields.size * Int.SIZE_BYTES, fields.iterator()::nextInt)
+        assertFalse(decode(1, 1, 1, 1, BridgeProtocol.BetaPeripheralState.CAPABILITY_AVAILABLE).compositeSupported)
+        val disabled = checkNotNull(selection(1, 1, 1, 1, 1, -1, 0))
+        assertTrue(disabled.compositeSupported)
+        assertEquals(-1, disabled.compositeId)
+        assertFalse(disabled.compositeBound)
+        val active = checkNotNull(selection(1, 1, 1, 1, 1, 32, 1))
+        assertEquals(32, active.compositeId)
+        assertTrue(active.compositeBound)
+        assertFalse(checkNotNull(selection(1, 1, 1, 1, 1, 32, 0)).compositeBound)
+        assertNull(selection(1, 1, 0, 1, 1, 32, 1))
+        assertNull(selection(1, 1, 1, 1, 1, -1, 1))
+        assertNull(selection(1, 1, 1, 1, 1, 0, 1))
+        assertNull(selection(1, 1, 1, 1, 1, 32, 2))
+    }
+
+    @Test
     fun unrecognizedProbeStatusRemainsUnknownAndMalformedRepliesAreRejected() {
         assertEquals(BindingCapability.UNKNOWN, decode(1, 1, 0, 0, 0).bindingCapability)
         assertEquals(BindingCapability.UNKNOWN, decode(1, 1, 0, 0, 99).bindingCapability)
