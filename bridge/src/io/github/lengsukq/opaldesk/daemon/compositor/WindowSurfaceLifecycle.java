@@ -202,7 +202,8 @@ final class WindowSurfaceLifecycle {
         if (surface == null) return -1;
         String pkgToLaunch, clsToLaunch;
         int userIdToLaunch, prevTaskId, assignedDisplayId;
-        boolean reusedExistingLease, forceExplicitLaunch, independentTask, waitForWidgetAction, reattachingHelper, restoreFocus;
+        boolean reusedExistingLease, forceExplicitLaunch, independentTask, waitForWidgetAction, reattachingHelper,
+                reattachingMultitask, restoreFocus;
         long attachmentGeneration;
         WorkspaceReplayController.Reservation replay;
 
@@ -236,6 +237,8 @@ final class WindowSurfaceLifecycle {
             float effFps = DisplayGeometryUtil.clampFps(cfgFps > 0 ? cfgFps : fps, 60f);
 
             reusedExistingLease = self.vdPool.getLease(windowId) != null;
+            reattachingMultitask = reusedExistingLease && ws.multitaskFrame && ws.isLive()
+                    && !self.attachedSurfaces.containsKey(windowId);
             VirtualDisplayPool.Lease lease = self.vdPool.acquireOrBind(
                     ws, surface, cw, ch, dpi, effFps, self.sessionsById.values(), self::handleWindowEvictedLocked);
             if (lease == null) {
@@ -302,14 +305,15 @@ final class WindowSurfaceLifecycle {
         int existingTopTid = (reusedExistingLease && !forceExplicitLaunch)
                 ? self.runtimeBridge.findTopVisibleTaskIdOnDisplay(assignedDisplayId, pkgToLaunch, userIdToLaunch) : -1;
         int launchedTid;
-        if (reattachingHelper && reusedExistingLease && !forceExplicitLaunch && prevTaskId > 0
+        if ((reattachingHelper || reattachingMultitask) && reusedExistingLease && !forceExplicitLaunch && prevTaskId > 0
                 && self.runtimeBridge.taskIdentityMatches(prevTaskId, pkgToLaunch, userIdToLaunch)
                 && self.runtimeBridge.inspectTaskDisplayId(prevTaskId) == assignedDisplayId) {
             // A retained task can still exist while its input window is not visible.
             // Recover the surface without promoting an empty display to global focus.
             if (restoreFocus && existingTopTid == prevTaskId) self.runtimeBridge.focusDisplay(assignedDisplayId);
             launchedTid = prevTaskId;
-            System.out.println("OPALDESK_HELPER_REATTACH wid=" + windowId + " task=" + prevTaskId);
+            System.out.println((reattachingHelper ? "OPALDESK_HELPER_REATTACH" : "OPALDESK_MULTITASK_REATTACH")
+                    + " wid=" + windowId + " task=" + prevTaskId);
         } else if (independentTask) {
             launchedTid = self.runtimeBridge.launchIndependentFullscreenApp(pkgToLaunch, clsToLaunch, userIdToLaunch, assignedDisplayId, prevTaskId);
             synchronized (self.lock) {
@@ -332,7 +336,7 @@ final class WindowSurfaceLifecycle {
             launchedTid = self.runtimeBridge.launchOrMoveFullscreenApp(pkgToLaunch, clsToLaunch, userIdToLaunch, assignedDisplayId, prevTaskId);
         }
         if (launchedTid > 0) {
-            if (reattachingHelper || existingTopTid == launchedTid) {
+            if (reattachingHelper || reattachingMultitask || existingTopTid == launchedTid) {
                 System.out.println("OPALDESK_DISPLAY_DIAG stage=surface_reuse wid=" + windowId
                         + " display=" + assignedDisplayId + " currentTid=" + launchedTid + " previousTid=" + prevTaskId
                         + " helperReattach=" + reattachingHelper + " liveTaskObserved=" + (existingTopTid == launchedTid));
@@ -398,6 +402,11 @@ final class WindowSurfaceLifecycle {
             boolean hadSurfaces = !self.attachedSurfaces.isEmpty();
             Object surf = self.attachedSurfaces.remove(windowId);
             ++ws.surfaceGeneration;
+            if (!releaseDisplay && ws.multitaskFrame && ws.isLive()) {
+                // The now-offscreen pane starts a fresh hidden-task observation period.
+                ws.emptyDisplayTicks = 0;
+                ws.emptySinceMs = 0L;
+            }
             if (releaseDisplay && ws.displayId > 0) {
                 ws.helperReattachDeadlineMs = 0L;
                 releasedDisplayId = ws.displayId;

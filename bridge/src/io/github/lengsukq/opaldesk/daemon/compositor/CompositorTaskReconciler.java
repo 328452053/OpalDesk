@@ -121,6 +121,13 @@ final class CompositorTaskReconciler {
                 && now - ws.lastResizeAtMs <= CompositorEngine.RESIZE_RECONCILE_GRACE_MS;
     }
 
+    /** A multitask pane can be outside the current page or covered by temporary fullscreen.
+     * The helper detaches only its consumer surface, not its owned VD/task. Visibility is
+     * then not evidence of an app voluntarily moving to the background. Called under lock. */
+    private boolean intentionallyHidden(WindowSession ws) {
+        return ws.stageParked || (ws.multitaskFrame && ws.isLive() && !attachedSurfaces.containsKey(ws.windowId));
+    }
+
     /** Returns true only when a negative task observation must be retried after resize settles. */
     boolean reconcileWindowAfterBack(int windowId) {
         int displayId, taskId, userId;
@@ -131,7 +138,7 @@ final class CompositorTaskReconciler {
         WindowSession original;
         synchronized (lock) {
             WindowSession ws = sessionsById.get(windowId);
-            if (ws == null || ws.replay != null || !ws.isLive() || ws.stageParked || ws.helperReattachDeadlineMs > System.currentTimeMillis()) return false;
+            if (ws == null || ws.replay != null || !ws.isLive() || intentionallyHidden(ws) || ws.helperReattachDeadlineMs > System.currentTimeMillis()) return false;
             original = ws;
             displayId = ws.displayId;
             taskId = ws.taskId;
@@ -147,7 +154,7 @@ final class CompositorTaskReconciler {
         }
         java.util.function.Predicate<WindowSession> sameTarget = ws -> ws == original && ws.isLive()
                 && !ws.isHelperRecoveryProtected(System.currentTimeMillis())
-                && !ws.stageParked && ws.stageGeneration == stageGeneration
+                && !intentionallyHidden(ws) && ws.stageGeneration == stageGeneration
                 && ws.surfaceGeneration == surfaceGeneration
                 && ws.displayId == displayId && java.util.Objects.equals(ws.vdUniqueId, uniqueId)
                 && ws.taskId == taskId && ws.lastLaunchAtMs == launchAt;
@@ -210,7 +217,8 @@ final class CompositorTaskReconciler {
         Map<Integer, Long> observedLaunchTimes = new LinkedHashMap<>();
         Map<Integer, Long> observedGenerations = new LinkedHashMap<>();
         Map<Integer, Long> observedStageGenerations = new LinkedHashMap<>();
-        Map<Integer, ParkedTaskState> parkedTasks = new LinkedHashMap<>();
+        Map<Integer, Long> observedMultitaskGenerations = new LinkedHashMap<>();
+        Map<Integer, ParkedTaskState> hiddenTasks = new LinkedHashMap<>();
         Set<Integer> minimized = new HashSet<>();
         Map<Integer, Long> observedActiveTimes = new LinkedHashMap<>();
         Map<Integer, Long> observedResizeTimes = new LinkedHashMap<>();
@@ -226,7 +234,8 @@ final class CompositorTaskReconciler {
                 observedLaunchTimes.put(ws.windowId, ws.lastLaunchAtMs);
                 observedGenerations.put(ws.windowId, ws.surfaceGeneration);
                 observedStageGenerations.put(ws.windowId, ws.stageGeneration);
-                if (ws.stageParked) parkedTasks.put(ws.windowId, ParkedTaskState.KEEP);
+                observedMultitaskGenerations.put(ws.windowId, ws.multitaskOrientationOwnerGeneration);
+                if (intentionallyHidden(ws)) hiddenTasks.put(ws.windowId, ParkedTaskState.KEEP);
                 else if (ws.isMinimized()) minimized.add(ws.windowId);
                 observedActiveTimes.put(ws.windowId, ws.lastActiveAtMs);
                 observedResizeTimes.put(ws.windowId, ws.lastResizeAtMs);
@@ -258,10 +267,10 @@ final class CompositorTaskReconciler {
             int tid = checkTaskIds.get(i);
             checkedTasks.put(wid, tid);
             // Read the presentation captured under lock, not a session mutated during the Binder call.
-            if (parkedTasks.containsKey(wid)) {
+            if (hiddenTasks.containsKey(wid)) {
                 if (tid <= 0) continue;
                 ParkedTaskState state = runtimeBridge.inspectParkedTask(tid, dId);
-                parkedTasks.put(wid, state);
+                hiddenTasks.put(wid, state);
                 if (state == ParkedTaskState.ON_HOST
                         && runtimeBridge.taskIdentityMatches(tid, checkPkgs.get(i), checkUserIds.get(i))) {
                     movedToHostDisplay.put(wid, Boolean.TRUE);
@@ -294,6 +303,8 @@ final class CompositorTaskReconciler {
                 && !ws.isHelperRecoveryProtected(System.currentTimeMillis())
                 && java.util.Objects.equals(ws.surfaceGeneration, observedGenerations.get(ws.windowId))
                 && java.util.Objects.equals(ws.stageGeneration, observedStageGenerations.get(ws.windowId))
+                && java.util.Objects.equals(ws.multitaskOrientationOwnerGeneration, observedMultitaskGenerations.get(ws.windowId))
+                && intentionallyHidden(ws) == hiddenTasks.containsKey(ws.windowId)
                 && java.util.Objects.equals(ws.taskId, observedTasks.get(ws.windowId))
                 && java.util.Objects.equals(ws.displayId, observedDisplays.get(ws.windowId))
                 && java.util.Objects.equals(ws.vdUniqueId, observedUniqueIds.get(ws.windowId))
@@ -341,10 +352,11 @@ final class CompositorTaskReconciler {
                     System.out.println("OPALDESK_TASK_MOVED_TO_HOST_DETACH wid=" + ws.windowId
                             + " pkg=" + ws.pkg + " tid=" + ws.taskId);
                     toDetachMovedToHost.add(ws.windowId);
-                } else if (ws.stageParked) {
+                } else if (intentionallyHidden(ws)) {
+                    ws.emptyDisplayTicks = 0;
                     // Intentionally hidden is not minimized or empty. Require consecutive complete
                     // observations of a genuinely vacant VD; never accrue ordinary visibility ticks.
-                    if (parkedTasks.get(ws.windowId) != ParkedTaskState.EMPTY
+                    if (hiddenTasks.get(ws.windowId) != ParkedTaskState.EMPTY
                             || now - ws.lastLaunchAtMs <= 2500L || now - ws.lastActiveAtMs <= 2200L) {
                         ws.emptySinceMs = 0L;
                     } else if (ws.emptySinceMs <= 0L) {
@@ -427,7 +439,7 @@ final class CompositorTaskReconciler {
             }
         }
         for (int wid : toClose) {
-            if (parkedTasks.get(wid) == ParkedTaskState.EMPTY
+            if (hiddenTasks.get(wid) == ParkedTaskState.EMPTY
                     && runtimeBridge.inspectParkedTask(checkedTasks.get(wid), checkedDisplays.get(wid)) != ParkedTaskState.EMPTY) {
                 synchronized (lock) {
                     WindowSession ws = sessionsById.get(wid);
