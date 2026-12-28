@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.R
+import io.github.lengsukq.opaldesk.input.WindowPresetSizing
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import io.github.lengsukq.opaldesk.protocol.CompositorGeometry
 import io.github.lengsukq.opaldesk.protocol.CompositorScene
@@ -139,6 +140,7 @@ internal fun CanvasModeSurface(
     val focusActionLabel = stringResource(R.string.canvas_action_focus)
     val originalActionLabel = stringResource(R.string.canvas_action_original)
     val closeActionLabel = stringResource(R.string.canvas_action_close)
+    val sizeLabels = WindowSizeShortcut.entries.map { stringResource(it.label) }
     val cropActionLabel = stringResource(R.string.canvas_action_crop)
     val adjustCropActionLabel = stringResource(R.string.canvas_action_adjust_crop)
     val restoreCropActionLabel = stringResource(R.string.canvas_action_restore_crop)
@@ -247,6 +249,10 @@ internal fun CanvasModeSurface(
                 add(WindowHeaderAction(originalActionLabel, run = ::goBack))
             }
             val key = WorkspaceSnapshotPolicy.key(window)
+            WindowSizeShortcut.entries.forEachIndexed { index, shortcut ->
+                add(WindowHeaderAction(sizeLabels[index], dividerBefore = index == 0, icon = shortcut.icon,
+                    run = { if (valid()) state.applySizePreset(key, WindowPresetSizing.contentAspect(shortcut.preset)) }))
+            }
             val existingCrop = state.crops[key]
             if (existingCrop == null) {
                 add(WindowHeaderAction(cropActionLabel, run = { beginCrop(window) }))

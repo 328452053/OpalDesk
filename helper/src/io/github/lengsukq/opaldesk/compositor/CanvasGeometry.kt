@@ -203,6 +203,15 @@ internal object CanvasGeometry {
         return tile.copy(width = width, height = height)
     }
 
+    /** Change shape around the same top-left corner without losing either edge to independent clamping. */
+    fun applyAspectPreset(tile: CanvasTile, aspect: Float): CanvasTile {
+        if (!tile.valid || !aspect.isFinite() || aspect <= 0f) return tile
+        val minimumLongEdge = MIN_TILE_EDGE * maxOf(aspect, 1f / aspect)
+        val (w, h) = tileSize(maxOf(tile.edge, minimumLongEdge), aspect)
+        return tile.copy(width = w, height = h, centerX = tile.left + w * .5f,
+            centerY = tile.top + h * .5f, freeSize = true)
+    }
+
     /** Each axis tracks the pointer independently. Thin legacy/cropped tiles don't jump on touch. */
     fun resizeFromDrag(tile: CanvasTile, worldDx: Float, worldDy: Float): CanvasTile {
         if (!tile.valid || !worldDx.isFinite() || !worldDy.isFinite()) return tile

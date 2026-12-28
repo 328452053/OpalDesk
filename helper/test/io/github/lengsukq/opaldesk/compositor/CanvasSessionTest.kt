@@ -23,6 +23,24 @@ class CanvasSessionTest {
         id, id, id, focused, 0L, false, geometryInstanceSlot = instance,
     )
 
+    @Test fun threeMenuPresetsCommitIndependentGeometryAndPreserveTheTileOrigin() {
+        val w = window(1, focused = true)
+        val state = CanvasSessionState().apply { seed(listOf(w)) }
+        val key = WorkspaceSnapshotPolicy.key(w)
+        val seeded = state.tiles.getValue(key)
+        for (choice in WindowSizeShortcut.entries) {
+            val ratio = io.github.lengsukq.opaldesk.input.WindowPresetSizing.contentAspect(choice.preset)
+            state.applySizePreset(key, ratio)
+            val tile = state.committedTiles.getValue(key)
+            assertTrue(tile.freeSize)
+            assertEquals(seeded.left, tile.left, .001f)
+            assertEquals(seeded.top, tile.top, .001f)
+            assertEquals(ratio, tile.width / tile.height, .001f)
+            val request = requireNotNull(canvasNativeArea(tile, 1080, 2000, 0))
+            assertEquals(ratio, request.width.toFloat() / request.height, .006f)
+        }
+    }
+
     @Test fun seedUsesGridAndContentAspectRatherThanDesktopFrames() {
         val window = window(1, focused = true)
         val state = CanvasSessionState()

@@ -178,6 +178,18 @@ internal class CanvasSessionState {
         finishCorner(base, commit = true)
     }
 
+    /** Presets and corner-UP share the same committed-tile/native-frame observer. No app relaunch. */
+    fun applySizePreset(key: String, aspect: Float) {
+        if (cropEditing) return
+        val base = committedTiles[key] ?: return
+        val target = CanvasGeometry.applyAspectPreset(base, aspect)
+        if (target == base) return
+        cancelCorner()
+        anchor = CanvasAnchor.FREE
+        focusAnchorKey = null
+        committedTiles = committedTiles + (key to target)
+    }
+
     /** Legacy tiles follow the selection; an explicitly sized viewport fits the selected source. */
     fun setCrop(key: String, crop: SavedCanvasCrop?, sourceAspect: Float) {
         val tile = committedTiles[key] ?: return

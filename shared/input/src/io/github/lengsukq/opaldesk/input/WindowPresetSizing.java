@@ -11,7 +11,7 @@ public final class WindowPresetSizing {
         return preset >= PORTRAIT && preset <= DESKTOP ? preset : PORTRAIT;
     }
 
-    private static float contentAspect(int preset) {
+    public static float contentAspect(int preset) {
         switch (preset) {
             case TABLET: return 4f / 3f;
             case DESKTOP: return 16f / 10f;
