@@ -189,6 +189,16 @@ class SentryFeedbackTest {
     }
 
     @Test
+    fun previousActivationWakeInputRemainsPowerEvidence() {
+        val prior = "[DISPLAY_DIAG] [PREVIOUS_SESSION] I/Daemon: OPALDESK_DOUBLE_TAP_WAKE_TRIGGERED origin=internal_kernel uptimeMs=32000"
+        val current = "09:00:02.000 I/Daemon: OPALDESK_HOST_SCREEN_BACKEND on=true route=DISPLAY_MANAGER"
+        val noise = List(450) { "09:01:00.000 I/Daemon: layout=$it" }
+        assertTrue(DiagnosticSanitizer.isHostPowerDiagnosticLine(prior))
+        val kept = DiagnosticSanitizer.selectDaemonDiskTail(listOf(prior, current) + noise, 350, 128 * 1024)
+        assertTrue(prior in kept && current in kept)
+    }
+
+    @Test
     fun helperDiskTailKeepsLatestPowerAcrossRestartsWithoutExceedingLimit() {
         val request = "09:00:00.000 I/ScreenPower: request on=false"
         val wake = "09:00:46.000 W/ScreenPower: request on=true"

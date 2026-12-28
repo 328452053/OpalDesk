@@ -185,7 +185,8 @@ final class AndroidDisplayPowerHelper {
     boolean setPrimaryPhysicalDisplayPower(boolean screenOn, HostScreenPowerOrigin origin) {
         synchronized (screenTransitionLock) {
             System.out.println("OPALDESK_HOST_SCREEN_REQUEST on=" + screenOn + " source=" + origin
-                    + " previousMode=" + hostBlackoutMode());
+                    + " previousMode=" + hostBlackoutMode() + " uptimeMs=" + powerBackend.uptimeMillis()
+                    + " sinceOffMs=" + broadcast.ageOfBlackout(powerBackend.uptimeMillis()));
             // Restore the active mode regardless of subsequent slot/preference changes.
             if (pseudoScreenOff) return !screenOn || setPseudoScreenOff(false);
             if (screenOn) return setActualPhysicalDisplayPower(true);
@@ -240,7 +241,8 @@ final class AndroidDisplayPowerHelper {
         synchronized (screenTransitionLock) {
             if (!pseudoScreenOff && !hostScreenOff) {
                 System.out.println("OPALDESK_HOST_SCREEN_REQUEST on=false source="
-                        + HostScreenPowerOrigin.PHYSICAL_OFF_REQUEST + " previousMode=" + hostBlackoutMode());
+                        + HostScreenPowerOrigin.PHYSICAL_OFF_REQUEST + " previousMode=" + hostBlackoutMode()
+                        + " uptimeMs=" + powerBackend.uptimeMillis());
                 requestPhysicalOffLocked();
             }
         }
@@ -442,13 +444,15 @@ final class AndroidDisplayPowerHelper {
                 System.err.println("OPALDESK_HOST_SCREEN_POWER_UNAVAILABLE reason=non_internal_default");
                 return false;
             }
+            String before = screenOn && hostScreenOff ? LogicalHostDisplayPower.observe(services.iDisplayManager) : "not_sampled";
             int mode = screenOn ? POWER_MODE_NORMAL : POWER_MODE_OFF;
             HostDisplayPowerDispatch.Result result = HostDisplayPowerDispatch.dispatch(screenOn, resetLogical,
                     () -> prepareSurfacePowerRequest(mode, screenOn, recordOff),
                     () -> requestLogicalPower(screenOn, recordOff),
                     () -> requestIsolatedPower(mode, screenOn, recordOff));
             System.out.println("OPALDESK_HOST_SCREEN_BACKEND on=" + screenOn + " route=" + result.route
-                    + " logicalOutcome=" + result.logicalOutcome + " accepted=" + result.accepted);
+                    + " logicalOutcome=" + result.logicalOutcome + " accepted=" + result.accepted
+                    + " beforeRestore=" + before + " uptimeMs=" + uptimeMillis());
             if (result.accepted) observation.start(screenOn, result.route, broadcast.observationProbe(
                     services.iDisplayManager, !screenOn && result.route == HostDisplayPowerDispatch.Route.DISPLAY_MANAGER));
             return result.accepted;

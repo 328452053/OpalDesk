@@ -170,12 +170,13 @@ public final class HostScreenWakeMonitor {
             return;
         }
         final AtomicBoolean woken = new AtomicBoolean(false);
+        final AtomicBoolean firstWakeInput = new AtomicBoolean(false);
         final VolumeKeyWakeDetector sharedVolumeDetector = new VolumeKeyWakeDetector();
         sharedVolumeDetector.arm(SystemClock.uptimeMillis());
         for (DeviceSpec spec : devices) {
             if (!active.get() || generation != gen) return;
             Thread t = new Thread(
-                    () -> readDeviceLoop(gen, spec, sharedVolumeDetector, woken, onWake),
+                    () -> readDeviceLoop(gen, spec, sharedVolumeDetector, woken, firstWakeInput, onWake),
                     "OpalWake-" + spec.path);
             t.setDaemon(true);
             t.start();
@@ -187,6 +188,7 @@ public final class HostScreenWakeMonitor {
             DeviceSpec spec,
             VolumeKeyWakeDetector sharedVolumeDetector,
             AtomicBoolean woken,
+            AtomicBoolean firstWakeInput,
             BooleanSupplier onWake) {
         DoubleTapWakeDetector touchDetector = spec.isTouch ? new DoubleTapWakeDetector() : null;
         if (touchDetector != null) {
@@ -215,6 +217,12 @@ public final class HostScreenWakeMonitor {
                 int count = n / DoubleTapWakeDetector.INPUT_EVENT_SIZE_64;
                 for (int i = 0; i < count; i++) {
                     int offset = i * DoubleTapWakeDetector.INPUT_EVENT_SIZE_64;
+                    if (!firstWakeInput.get() && active.get() && generation == gen) {
+                        String kind = HostWakeInputEvidence.classify(buf, offset, spec.isTouch, spec.isVolumeKey);
+                        if (kind != null && firstWakeInput.compareAndSet(false, true)) {
+                            System.out.println("OPALDESK_HOST_WAKE_INPUT first=" + kind + " uptimeMs=" + nowMs);
+                        }
+                    }
                     boolean touchWoke = touchDetector != null
                             && touchDetector.onRawEvent64(buf, offset, nowMs, true);
                     boolean volumeWoke = !touchWoke
@@ -225,7 +233,7 @@ public final class HostScreenWakeMonitor {
                             String reason = volumeWoke
                                     ? "OPALDESK_VOLUME_KEY_WAKE_TRIGGERED"
                                     : "OPALDESK_DOUBLE_TAP_WAKE_TRIGGERED";
-                            System.out.println(reason + " dev=" + spec.path);
+                            System.out.println(reason + " origin=internal_kernel uptimeMs=" + nowMs);
                             handleWakeTriggered(onWake, spec.path);
                         }
                         return;

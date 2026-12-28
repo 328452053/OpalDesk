@@ -24,6 +24,10 @@ final class HostScreenBroadcastReconciler {
         return startedUptime >= 0 && received > startedUptime && received <= now && now - received <= MAX_HINT_AGE_MS;
     }
 
+    long ageOfBlackout(long now) {
+        return startedUptime < 0 ? -1L : Math.max(0L, now - startedUptime);
+    }
+
     void resetObservation() {
         committedOffSeen = new AtomicBoolean();
     }
@@ -53,6 +57,7 @@ final class HostScreenBroadcastReconciler {
         if (!"reconciled".equals(result) && now < nextLogUptime) return;
         nextLogUptime = now + LOG_INTERVAL_MS;
         System.out.println("OPALDESK_HOST_SCREEN_BROADCAST source="
-                + (userPresent ? "user_present" : "screen_on") + " result=" + result);
+                + (userPresent ? "user_present" : "screen_on") + " result=" + result
+                + " sinceOffMs=" + ageOfBlackout(now) + " uptimeMs=" + now);
     }
 }

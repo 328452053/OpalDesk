@@ -10,6 +10,7 @@ import android.view.MotionEvent
 internal class HostWakeTouchGesture(private val context: Context, private val wake: () -> Unit) {
     private var deviceId: Int? = null
     private var detector: GestureDetector? = null
+    private var firstContact = true
 
     fun consume(event: MotionEvent, displayId: Int?): Boolean {
         val device = event.device
@@ -30,6 +31,11 @@ internal class HostWakeTouchGesture(private val context: Context, private val wa
                     return true
                 }
             }).apply { setIsLongpressEnabled(false) }
+        }
+        if (firstContact && event.actionMasked == MotionEvent.ACTION_DOWN) {
+            firstContact = false
+            io.github.lengsukq.opaldesk.diagnostics.OpalLogStore.i("ScreenPower",
+                "wake_input first=local_touch uptimeMs=${android.os.SystemClock.uptimeMillis()}")
         }
         detector?.onTouchEvent(event)
         return true

@@ -242,6 +242,8 @@ internal fun BridgeClient.reconcileHostScreenBroadcastAsync(userPresent: Boolean
     desktopControlExec.execute {
         val status = _statusFlow.value
         if (!canReconcileHostScreenBroadcast(currentBinderFast() === daemon, status)) return@execute
+        OpalLogStore.i("ScreenPower", "broadcast hint=${if (userPresent) "user_present" else "screen_on"}" +
+            " receivedUptime=$receivedUptime mode=${status.hostBlackoutMode} rootEnhanced=${status.rootEnhanced}")
         transact(daemon, BridgeProtocol.Tx.RECONCILE_HOST_SCREEN_BROADCAST, oneway = false, writeArgs = {
             it.writeLong(receivedUptime)
             it.writeInt(if (userPresent) 1 else 0)
@@ -278,7 +280,9 @@ internal fun BridgeClient.setHostScreenPowerAsyncImpl(
         }
         val start = android.os.SystemClock.elapsedRealtime()
         OpalLogStore.i("ScreenPower", "request on=$screenOn source=$source wakeKey=$wakeKey keyRepeat=$keyRepeat daemon=${svc != null}" +
-            " previouslyOff=${_statusFlow.value.hostScreenOff} mode=${_statusFlow.value.hostBlackoutMode} cast=${_remoteStatusFlow.value.connected}")
+            " previouslyOff=${_statusFlow.value.hostScreenOff} mode=${_statusFlow.value.hostBlackoutMode} cast=${_remoteStatusFlow.value.connected}" +
+            " uid=${_statusFlow.value.daemonUid} rootEnhanced=${_statusFlow.value.rootEnhanced}" +
+            " lastActivationAttempt=${AdbBootstrap.lastActivationAttemptLabel()} uptimeMs=${android.os.SystemClock.uptimeMillis()}")
         if (!screenOn && !ProfileConfigStore.workingConfig.displayPreferences.pseudoBlackout) {
             submitPhysicalOff(svc, onDone, onFeedback)
             return@execute

@@ -32,6 +32,7 @@ public final class DaemonLogBuffer {
     public static final String CAST_END_MARKER = "OPALDESK_CAST_END ";
     private static final int MAX_CAST_END_LINES = 8;
     private static final int MAX_HOST_POWER_LINES = 32;
+    private static final int MAX_PREVIOUS_POWER_LINES = 8;
     public static final int MAX_PREV_CRASH_LINES = 48;
     public static final int MAX_LINE_CHARS = 1024;
     public static final int MAX_SNAPSHOT_CHARS = 96 * 1024;
@@ -58,6 +59,7 @@ public final class DaemonLogBuffer {
     private static final ArrayDeque<String> DISPLAY_DIAGNOSTICS = new ArrayDeque<>(MAX_DISPLAY_DIAGNOSTIC_LINES);
     private static final ArrayDeque<String> CAST_ENDS = new ArrayDeque<>(MAX_CAST_END_LINES);
     private static final ArrayDeque<String> HOST_POWER = new ArrayDeque<>(MAX_HOST_POWER_LINES);
+    private static final List<String> PREVIOUS_POWER = new ArrayList<>(MAX_PREVIOUS_POWER_LINES);
     private static final List<StickyEntry> STICKY_HEADERS = new ArrayList<>(MAX_STICKY_LINES);
     private static final List<String> PREV_CRASH_LINES = new ArrayList<>(MAX_PREV_CRASH_LINES);
     private static final AtomicBoolean TEE_INSTALLED = new AtomicBoolean(false);
@@ -129,7 +131,10 @@ public final class DaemonLogBuffer {
                 || line.startsWith("OPALDESK_BLACKOUT_POLICY ")
                 || line.startsWith("OPALDESK_PSEUDO_BLACKOUT active=")
                 || line.startsWith("OPALDESK_WAKE_MONITOR_SKIP reason=")
-                || line.startsWith("OPALDESK_WAKE_MONITOR_SKIP no readable ");
+                || line.startsWith("OPALDESK_WAKE_MONITOR_SKIP no readable ")
+                || line.startsWith("OPALDESK_HOST_WAKE_INPUT ")
+                || line.startsWith("OPALDESK_DOUBLE_TAP_WAKE_TRIGGERED ")
+                || line.startsWith("OPALDESK_VOLUME_KEY_WAKE_TRIGGERED ");
     }
 
     private static boolean isDisplayDiagnostic(String line) {
@@ -180,8 +185,10 @@ public final class DaemonLogBuffer {
             List<String> allLines = readBoundedTailLines(prevFile, len);
             int limit = Math.max(1, Math.min(maxLines, MAX_PREV_CRASH_LINES));
             List<String> tail = extractPreviousAbnormalTail(allLines, limit);
-            if (tail.isEmpty()) return 0;
             synchronized (LOCK) {
+                // An activation-mode change may shut down cleanly yet discard the relevant power trace.
+                PREVIOUS_POWER.clear();
+                PREVIOUS_POWER.addAll(extractPreviousPowerTail(allLines));
                 PREV_CRASH_LINES.clear();
                 PREV_CRASH_LINES.addAll(tail);
             }
@@ -189,6 +196,17 @@ public final class DaemonLogBuffer {
         } catch (Throwable ignored) {
             return 0;
         }
+    }
+
+    private static List<String> extractPreviousPowerTail(List<String> rawLines) {
+        ArrayDeque<String> tail = new ArrayDeque<>(MAX_PREVIOUS_POWER_LINES);
+        for (String raw : rawLines) {
+            String line = raw.trim();
+            if (!isHostPowerDiagnostic(line)) continue;
+            if (tail.size() >= MAX_PREVIOUS_POWER_LINES) tail.removeFirst();
+            tail.addLast("[PREVIOUS_SESSION] I/Daemon: " + line.substring(0, Math.min(line.length(), MAX_LINE_CHARS)));
+        }
+        return new ArrayList<>(tail);
     }
 
     private static List<String> readBoundedTailLines(File file, long fileLength) throws IOException {
@@ -285,16 +303,28 @@ public final class DaemonLogBuffer {
             // Reserve power transitions independently of high-frequency layout and cast logs.
             int powerBudget = Math.min(MAX_HOST_POWER_LINES, limit / 4);
             List<String> powerCopy = new ArrayList<>(HOST_POWER);
+            int previousBudget = Math.min(PREVIOUS_POWER.size(), powerBudget / 4);
+            List<String> previousPower = PREVIOUS_POWER.subList(PREVIOUS_POWER.size() - previousBudget, PREVIOUS_POWER.size());
+            int currentBudget = powerBudget - previousBudget;
             // Cap power evidence within the shared diagnostic character budget, leaving
             // room for cast failures and layout evidence even with maximum-length lines.
             int powerStart = powerCopy.size();
             int powerChars = MAX_SNAPSHOT_CHARS / 9;
-            while (powerStart > 0 && powerCopy.size() - powerStart < powerBudget) {
+            while (powerStart > 0 && powerCopy.size() - powerStart < currentBudget) {
                 int cost = powerCopy.get(powerStart - 1).length() + "[DISPLAY_DIAG] ".length() + 1;
                 if (cost > powerChars) break;
                 powerChars -= cost;
                 powerStart--;
             }
+            // Use the same character budget; prioritize the current-session trace.
+            int previousStart = previousPower.size();
+            while (previousStart > 0) {
+                int cost = previousPower.get(previousStart - 1).length() + "[DISPLAY_DIAG] ".length() + 1;
+                if (cost > powerChars) break;
+                powerChars -= cost;
+                previousStart--;
+            }
+            displayCopy.addAll(previousPower.subList(previousStart, previousPower.size()));
             displayCopy.addAll(powerCopy.subList(powerStart, powerCopy.size()));
             displayCopy.addAll(CAST_ENDS);
             int total = RING.size();
@@ -413,6 +443,7 @@ public final class DaemonLogBuffer {
             DISPLAY_DIAGNOSTICS.clear();
             CAST_ENDS.clear();
             HOST_POWER.clear();
+            PREVIOUS_POWER.clear();
             STICKY_HEADERS.clear();
             PREV_CRASH_LINES.clear();
         }

@@ -82,7 +82,8 @@ public class DaemonLogBufferTest {
         String restored = "OPALDESK_HOST_SCREEN_REQUEST on=true source=HELPER_COMMAND";
         String hint = "OPALDESK_HOST_SCREEN_BROADCAST source=screen_on result=logical_not_reconciled";
         String detail = "OPALDESK_HOST_DISPLAY_BROADCAST_STATE state=1 committedState=1 result=OFF_OBSERVED";
-        for (String line : new String[]{request, backend, sampled, restored, hint, detail}) {
+        String trigger = "OPALDESK_DOUBLE_TAP_WAKE_TRIGGERED origin=internal_kernel uptimeMs=5000";
+        for (String line : new String[]{request, backend, sampled, trigger, restored, hint, detail}) {
             DaemonLogBuffer.recordLine(false, line);
         }
         for (int i = 0; i < 2 * DaemonLogBuffer.DEFAULT_MAX_LINES; i++) {
@@ -93,6 +94,7 @@ public class DaemonLogBufferTest {
         assertTrue(snapshot.contains(request));
         assertTrue(snapshot.contains(backend));
         assertTrue(snapshot.contains(sampled));
+        assertTrue(snapshot.contains(trigger));
         assertTrue(snapshot.contains(restored));
         assertTrue(snapshot.contains(hint));
         assertTrue(snapshot.contains(detail));
@@ -102,6 +104,30 @@ public class DaemonLogBufferTest {
         assertTrue(snapshot.contains("sample=999"));
         DaemonLogBuffer.clear();
         assertEquals("", DaemonLogBuffer.snapshotTail(200));
+    }
+
+    @Test
+    public void cleanActivationReplacementRetainsOnlyBoundedPriorPowerEvidence() throws Exception {
+        File prior = File.createTempFile("opal-power-", ".log");
+        try {
+            List<String> lines = new java.util.ArrayList<>();
+            lines.add("unrelated previous process payload");
+            for (int i = 0; i < 14; i++) {
+                lines.add("OPALDESK_HOST_SCREEN_REQUEST on=true uptimeMs=" + i + " source=HELPER_COMMAND");
+            }
+            lines.add(DaemonLogBuffer.CLEAN_SHUTDOWN_MARKER);
+            Files.write(prior.toPath(), lines, StandardCharsets.UTF_8);
+            assertEquals(0, DaemonLogBuffer.loadPreviousAbnormalLogFile(prior, 20));
+            DaemonLogBuffer.recordLine(false, "OPALDESK_HOST_DISPLAY_STATE phase=after_off state=1");
+            String snapshot = DaemonLogBuffer.snapshotTail(200);
+            assertTrue(snapshot.contains("[PREVIOUS_SESSION] I/Daemon: OPALDESK_HOST_SCREEN_REQUEST on=true uptimeMs=13 "));
+            assertTrue(snapshot.contains("phase=after_off state=1"));
+            assertFalse(snapshot.contains("unrelated previous process payload"));
+            assertFalse(snapshot.contains("uptimeMs=5 "));
+            assertEquals(8L, snapshot.lines().filter(line -> line.contains("[PREVIOUS_SESSION]")).count());
+        } finally {
+            Files.deleteIfExists(prior.toPath());
+        }
     }
 
     @Test
