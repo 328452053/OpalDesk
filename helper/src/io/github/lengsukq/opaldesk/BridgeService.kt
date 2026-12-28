@@ -580,13 +580,18 @@ class BridgeService : Service() {
         }
     }
 
+    internal val wiredHotplug = createWiredHotplugJournal()
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) {
-            val name = runCatching { displayManager?.getDisplay(displayId)?.name }.getOrNull()
-            if (ExternalDisplayPolicy.isInternalOpalDisplayName(name)) return
+            if (sUserStopping || activeInstance !== this@BridgeService) return
+            val display = runCatching { displayManager?.getDisplay(displayId) }.getOrNull()
+            if (ExternalDisplayPolicy.isInternalOpalDisplayName(display?.name)) return
+            recordDisplayManagerAdd(displayId, display)
             scheduleDebouncedExternalDisplayAutoScan()
         }
         override fun onDisplayRemoved(displayId: Int) {
+            if (sUserStopping || activeInstance !== this@BridgeService) return
+            wiredHotplug.systemRemoved(displayId)
             ExternalAutoLaunchState.tracker.onDisplayRemoved(displayId)
             if (ExternalAutoLaunchState.stabilityTracker.onExternalDisplayRemoved(displayId)) {
                 OpalLogStore.w(
@@ -597,6 +602,7 @@ class BridgeService : Service() {
             scanExternalDisplays(autoLaunchNew = false)
         }
         override fun onDisplayChanged(displayId: Int) {
+            if (sUserStopping || activeInstance !== this@BridgeService) return
             val name = runCatching { displayManager?.getDisplay(displayId)?.name }.getOrNull()
             if (ExternalDisplayPolicy.isInternalOpalDisplayName(name)) return
             scanExternalDisplays(autoLaunchNew = false)

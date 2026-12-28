@@ -40,6 +40,7 @@ internal fun BridgeService.scanExternalDisplays(autoLaunchNew: Boolean) {
     val allInfos = inspected.map { item ->
         val d = item.display
         val mode = d.mode
+        if (ExternalDisplayPolicy.canShowWiredSingleApp(item.transport, item.displayType)) rememberWiredMode(d.displayId, mode)
         val modeW = mode?.physicalWidth ?: 0
         val modeH = mode?.physicalHeight ?: 0
         val modeHz = mode?.refreshRate ?: 60f
