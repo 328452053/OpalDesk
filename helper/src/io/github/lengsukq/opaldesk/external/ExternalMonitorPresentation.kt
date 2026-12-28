@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk.external
 
+import io.github.lengsukq.opaldesk.applyPreferredPeakDisplayMode
+
 import io.github.lengsukq.opaldesk.compositor.CanvasPinchBridge
 import io.github.lengsukq.opaldesk.compositor.CanvasScrollBridge
 import io.github.lengsukq.opaldesk.compositor.cancelPrimaryMouseChord
@@ -554,38 +556,7 @@ class ExternalMonitorPresentation(
             ?: 60f).roundToInt().coerceAtLeast(24)
 
     private fun applyPreferredRefreshRate(targetFps: Int) {
-        val win = window ?: return
-        val disp = activeDisplay
-        val cur = disp.mode ?: return
-        val supported = disp.supportedModes ?: return
-        val candidates = supported.map {
-            ExternalDisplayPolicy.DisplayModeCandidate(
-                modeId = it.modeId,
-                width = it.physicalWidth,
-                height = it.physicalHeight,
-                refreshRate = it.refreshRate,
-            )
-        }
-        val chosen = ExternalDisplayPolicy.selectDisplayModeForTargetFps(
-            modes = candidates,
-            currentWidth = cur.physicalWidth,
-            currentHeight = cur.physicalHeight,
-            targetFps = targetFps,
-        )
-        val lp = win.attributes
-        if (chosen == null) {
-            if (lp.preferredDisplayModeId != 0 || lp.preferredRefreshRate != 0f) {
-                lp.preferredDisplayModeId = 0
-                lp.preferredRefreshRate = 0f
-                win.attributes = lp
-            }
-            return
-        }
-        if (lp.preferredDisplayModeId != chosen.modeId || kotlin.math.abs(lp.preferredRefreshRate - chosen.refreshRate) > 0.5f) {
-            lp.preferredDisplayModeId = chosen.modeId
-            lp.preferredRefreshRate = chosen.refreshRate
-            win.attributes = lp
-        }
+        window?.let { applyPreferredPeakDisplayMode(it, activeDisplay, targetFps) }
     }
 
     private fun resolvePeakRefreshRateMode(display: Display): Display.Mode? {

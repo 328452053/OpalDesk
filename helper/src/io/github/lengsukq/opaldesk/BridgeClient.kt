@@ -443,7 +443,9 @@ object BridgeClient {
         fps: Float,
         scalingMode: Int = BridgeProtocol.ExternalScaling.SMART_AUTO,
         onDone: ((Boolean) -> Unit)? = null,
-    ) = setExternalDisplayModeAsyncImpl(displayId, width, height, fps, scalingMode, onDone)
+    ) = setExternalDisplayModeDetailed(displayId, width, height, fps, scalingMode) { outcome ->
+        onDone?.invoke(io.github.lengsukq.opaldesk.input.DisplayModeOutcome.applied(outcome))
+    }
 
     fun setHostScreenPowerAsync(
         screenOn: Boolean, source: HostScreenPowerSource = HostScreenPowerSource.MANUAL,

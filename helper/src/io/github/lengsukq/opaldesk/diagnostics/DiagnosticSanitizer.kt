@@ -277,7 +277,7 @@ object DiagnosticSanitizer {
             line.contains("/Daemon: OPALDESK_HOST_TASK_CONFIG") || line.contains("/Daemon: OPALDESK_TASK_INSET_") ||
             line.contains("/Daemon: OPALDESK_STATUS_INSET_") || line.contains("/Daemon: OPALDESK_VD_INSET_DIAG ") ||
             line.contains("/Daemon: OPALDESK_TASK_DISPLAY_EVENTS") || line.contains("/Daemon: OPALDESK_NATIVE_CONTACT ") ||
-            line.contains("/Daemon: OPALDESK_DENSITY ")
+            line.contains("/Daemon: OPALDESK_EXT_MODE_VERIFY ") || line.contains("/Daemon: OPALDESK_DENSITY ")
 
     private fun isStickyPrevCrashLine(line: String): Boolean =
         line.contains("[PREV_CRASH]") && (

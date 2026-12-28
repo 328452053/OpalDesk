@@ -2,6 +2,10 @@ package io.github.lengsukq.opaldesk
 
 import android.content.Context
 import android.os.IBinder
+import io.github.lengsukq.opaldesk.external.WiredWindowModeVote
+import io.github.lengsukq.opaldesk.external.ModeRequestTargets
+import io.github.lengsukq.opaldesk.input.DisplayModeOutcome
+import java.util.concurrent.Executors
 import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
 import io.github.lengsukq.opaldesk.external.ResolutionOutputChannel
 import io.github.lengsukq.opaldesk.external.SlotResolutionAction
@@ -15,17 +19,63 @@ import io.github.lengsukq.opaldesk.protocol.DaemonStatus
 import io.github.lengsukq.opaldesk.protocol.HostBlackoutMode
 import kotlin.math.roundToInt
 
-internal fun BridgeClient.setExternalDisplayModeAsyncImpl(
+// Keep manual and slot replay transactions in submission order without blocking the UI or other Binder work.
+private val displayModeRequests = Executors.newSingleThreadExecutor { task ->
+    Thread(task, "OpalDisplayMode").apply { isDaemon = true }
+}
+
+internal fun BridgeClient.setExternalDisplayModeDetailed(
     displayId: Int,
     width: Int,
     height: Int,
     fps: Float,
     scalingMode: Int,
-    onDone: ((Boolean) -> Unit)?,
+    previewTicket: Long = 0,
+    physicalOnly: Boolean = false,
+    onDone: ((Int) -> Unit)?,
 ) {
-    ioExec.execute {
+    mainHandler.post {
+        val target = ModeRequestTargets.capture(appContext, mainHandler, displayId)
+        if (target == null) {
+            onDone?.invoke(DisplayModeOutcome.UNCONFIRMED)
+            return@post
+        }
+        val vote = WiredWindowModeVote.begin(displayId, width, height, fps, scalingMode)
+        // Capture endpoint before queueing a potentially delayed request; fail closed on a legacy daemon.
+        ioExec.execute {
+            val svc = getService()
+            val key = if (svc != null && displayId > 0 && ModeRequestTargets.current(target)) {
+                transact(svc, BridgeProtocol.Tx.EXTERNAL_MODE_GUARD, false, { d ->
+                    d.writeInt(displayId); d.writeInt(DisplayModeOutcome.QUERY_CONNECTION)
+                }) { it.readString() }
+            } else null
+            submitExternalModeRequest(svc, target, key, width, height, fps, scalingMode, previewTicket, physicalOnly) { result ->
+                WiredWindowModeVote.finish(vote, result)
+                onDone?.invoke(result)
+            }
+        }
+    }
+}
+
+internal fun BridgeClient.finishExternalModePreview(id: Int, ticket: Long, keep: Boolean, onDone: (Boolean) -> Unit) {
+    displayModeRequests.execute {
         val svc = getService()
-        val ok = if (svc != null) {
+        val ok = svc != null && transact(svc, BridgeProtocol.Tx.EXTERNAL_MODE_GUARD, false, { d ->
+            d.writeInt(id)
+            d.writeInt(if (keep) DisplayModeOutcome.KEEP_PREVIEW else DisplayModeOutcome.REVERT_PREVIEW)
+            d.writeLong(ticket)
+        }) { it.readInt() != 0 } == true
+        BridgeService.requestExternalDisplayRescan(0)
+        mainHandler.post { onDone(ok) }
+    }
+}
+
+private fun BridgeClient.submitExternalModeRequest(svc: IBinder?, target: ModeRequestTargets.Target, key: String?,
+    width: Int, height: Int, fps: Float, scalingMode: Int, previewTicket: Long, physicalOnly: Boolean, onDone: (Int) -> Unit,
+) {
+    displayModeRequests.execute {
+        val displayId = target.id
+        val outcome = if (svc != null && ModeRequestTargets.current(target) && (displayId == -1 || !key.isNullOrEmpty())) {
             transact(
                 svc,
                 BridgeProtocol.Tx.SET_EXTERNAL_DISPLAY_MODE,
@@ -36,12 +86,19 @@ internal fun BridgeClient.setExternalDisplayModeAsyncImpl(
                     d.writeInt(height)
                     d.writeInt((fps * 100f).toInt())
                     d.writeInt(scalingMode)
+                    d.writeString(key)
+                    d.writeLong(previewTicket)
+                    d.writeInt(if (physicalOnly) 1 else 0)
                 },
-            ) { it.readInt() != 0 } ?: false
+            ) { reply ->
+                val accepted = reply.readInt() != 0
+                if (reply.dataAvail() >= Int.SIZE_BYTES) reply.readInt()
+                else if (accepted) DisplayModeOutcome.SETTINGS_APPLIED else DisplayModeOutcome.REJECTED
+            } ?: DisplayModeOutcome.REJECTED
         } else {
-            false
+            DisplayModeOutcome.REJECTED
         }
-        if (ok) {
+        if (DisplayModeOutcome.applied(outcome)) {
             if (displayId < 0) {
                 val activeRemoteId = _remoteStatusFlow.value.desktopDisplayId
                 remoteCustomResolutionOverriddenDisplayId =
@@ -55,7 +112,12 @@ internal fun BridgeClient.setExternalDisplayModeAsyncImpl(
             BridgeService.requestExternalDisplayRescan(0L)
             BridgeService.requestExternalDisplayRescan(350L)
         }
-        if (onDone != null) mainHandler.post { onDone(ok) }
+        if (outcome == DisplayModeOutcome.UNCONFIRMED) BridgeService.requestExternalDisplayRescan(0L)
+        mainHandler.post {
+            val latest = ModeRequestTargets.current(target)
+            ModeRequestTargets.release(target)
+            onDone(if (latest) outcome else DisplayModeOutcome.UNCONFIRMED)
+        }
     }
 }
 

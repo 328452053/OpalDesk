@@ -155,6 +155,18 @@ object ExternalDisplayPolicy {
     fun shouldFallbackToDisplay0AfterShellFailure(isPresentationCapable: Boolean): Boolean =
         isPresentationCapable
 
+    data class WindowRefreshVote(val modeId: Int, val refreshRate: Float)
+
+    /** On wired displays a window must not vote for the old resolution while the user selects a new EDID mode. */
+    fun windowRefreshVote(displayId: Int, displayType: Int, isPrivate: Boolean, targetFps: Int,
+                          currentSizeChoice: DisplayModeCandidate?): WindowRefreshVote {
+        val physicalOrUnclassified = displayType == TYPE_EXTERNAL || displayType == TYPE_UNKNOWN
+        if (displayId > 0 && physicalOrUnclassified && !isPrivate) {
+            return WindowRefreshVote(0, if (targetFps > 0) targetFps.toFloat() else 0f)
+        }
+        return WindowRefreshVote(currentSizeChoice?.modeId ?: 0, currentSizeChoice?.refreshRate ?: 0f)
+    }
+
     data class DisplayModeCandidate(
         val modeId: Int,
         val width: Int,

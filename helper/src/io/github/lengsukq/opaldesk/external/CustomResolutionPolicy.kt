@@ -53,7 +53,7 @@ object CustomResolutionPolicy {
     const val MIN_FPS = FrameRatePolicy.MIN_DISPLAY
     const val MAX_FPS = FrameRatePolicy.MAX_TARGET
     const val MAX_SAVED_PRESETS = 12
-    const val REVERT_CONFIRM_SECONDS = 15
+    const val REVERT_CONFIRM_SECONDS = io.github.lengsukq.opaldesk.input.DisplayModeOutcome.PREVIEW_SECONDS
 
     val DEFAULT_CUSTOM_SPEC = CustomResolutionSpec(1920, 1080, 60, "1080p")
 

@@ -21,6 +21,7 @@ import io.github.lengsukq.opaldesk.external.ExternalDisplayPolicy
 import io.github.lengsukq.opaldesk.external.ExternalDisplayTransport
 import io.github.lengsukq.opaldesk.external.ExternalPointerDispatcher
 import io.github.lengsukq.opaldesk.external.ExternalTrackpadBridge
+import io.github.lengsukq.opaldesk.external.WiredWindowModeVote
 import io.github.lengsukq.opaldesk.external.WirelessDisplayHelper
 import io.github.lengsukq.opaldesk.external.selectExternalLaunchTarget
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
@@ -71,18 +72,15 @@ internal fun applyPreferredPeakDisplayMode(
         currentHeight = cur.physicalHeight,
         targetFps = targetFps,
     )
+    val fallback = ExternalDisplayPolicy.windowRefreshVote(
+        disp.displayId, WirelessDisplayHelper.queryDisplayTypeSafe(disp),
+        (disp.flags and Display.FLAG_PRIVATE) != 0, targetFps, chosen,
+    )
+    val vote = WiredWindowModeVote.bind(window, disp, fallback)
     val lp = window.attributes
-    if (chosen == null) {
-        if (lp.preferredDisplayModeId != 0 || lp.preferredRefreshRate != 0f) {
-            lp.preferredDisplayModeId = 0
-            lp.preferredRefreshRate = 0f
-            window.attributes = lp
-        }
-        return
-    }
-    if (lp.preferredDisplayModeId != chosen.modeId || kotlin.math.abs(lp.preferredRefreshRate - chosen.refreshRate) > 0.5f) {
-        lp.preferredDisplayModeId = chosen.modeId
-        lp.preferredRefreshRate = chosen.refreshRate
+    if (lp.preferredDisplayModeId != vote.modeId || kotlin.math.abs(lp.preferredRefreshRate - vote.refreshRate) > 0.5f) {
+        lp.preferredDisplayModeId = vote.modeId
+        lp.preferredRefreshRate = vote.refreshRate
         window.attributes = lp
     }
 }
