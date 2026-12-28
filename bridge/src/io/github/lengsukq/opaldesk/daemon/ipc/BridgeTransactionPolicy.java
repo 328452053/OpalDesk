@@ -104,6 +104,7 @@ enum BridgeTransactionPolicy {
             case TX_SET_WIFI_STREAM_ENABLED:
             case TX_REGENERATE_WIFI_PIN:
             case TX_DISCONNECT_REMOTE_STREAM:
+            case TX_EXTERNAL_MODE_GUARD:
             case TX_SET_EXTERNAL_DISPLAY_MODE:
             case TX_UPDATE_DISPLAY_PREFS:
             case TX_SET_MOUSE_TARGET:

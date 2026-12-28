@@ -94,6 +94,7 @@ public final class BridgeProtocol {
     public static final int TX_REGENERATE_WIFI_PIN = 25;
     public static final int TX_DISCONNECT_REMOTE_STREAM = 26;
     public static final int TX_SET_EXTERNAL_DISPLAY_MODE = 27;
+    public static final int TX_EXTERNAL_MODE_GUARD = 135;
     public static final int TX_UPDATE_DISPLAY_PREFS = 28;
     public static final int TX_SET_MOUSE_TARGET = 29;
     public static final int TX_SET_POINTER_SPEED = 30;

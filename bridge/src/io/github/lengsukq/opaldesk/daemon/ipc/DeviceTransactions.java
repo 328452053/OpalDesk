@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk.daemon.ipc;
 
+import io.github.lengsukq.opaldesk.input.DisplayModeOutcome;
+
 import android.os.Binder;
 import android.os.Parcel;
 import android.os.RemoteException;
@@ -193,6 +195,20 @@ final class DeviceTransactions {
                 if (reply != null) reply.writeInt(ok ? 1 : 0);
                 return true;
             }
+            case BridgeProtocol.TX_EXTERNAL_MODE_GUARD: {
+                int id = data.readInt(), action = data.readInt();
+                if (reply == null) return true;
+                if (action == DisplayModeOutcome.QUERY_CONNECTION) {
+                    reply.writeString(id > 0 && self.services != null ? self.services.getExternalModeConnection(id) : null);
+                } else {
+                    long ticket = data.readLong();
+                    boolean validAction = action == DisplayModeOutcome.KEEP_PREVIEW || action == DisplayModeOutcome.REVERT_PREVIEW;
+                    boolean ok = validAction && id > 0 && self.services != null
+                            && self.services.finishExternalModePreview(id, ticket, action == DisplayModeOutcome.KEEP_PREVIEW);
+                    reply.writeInt(ok ? 1 : 0);
+                }
+                return true;
+            }
             case BridgeProtocol.TX_SET_EXTERNAL_DISPLAY_MODE: {
                 int displayId = data.readInt();
                 int reqW = data.readInt();
@@ -202,18 +218,26 @@ final class DeviceTransactions {
                         ? data.readInt()
                         : BridgeProtocol.EXTERNAL_SCALING_SMART_AUTO;
                 float reqFps = fpsX100 / 100f;
-                boolean ok;
+                String expected = data.dataAvail() > 0 ? data.readString() : null;
+                long preview = data.dataAvail() >= 8 ? data.readLong() : 0;
+                boolean physicalOnly = data.dataAvail() >= 4 && data.readInt() != 0;
+                int outcome;
                 if (self.remoteBridge != null && self.remoteBridge.hasActiveDesktopSession()
-                        && (displayId <= 0 || displayId == self.remoteBridge.getActiveDesktopDisplayId())) {
-                    ok = self.remoteBridge.reconfigureActiveDesktop(reqW, reqH, reqFps);
+                        && (displayId == -1 || (expected == null && displayId > 0 && displayId == self.remoteBridge.getActiveDesktopDisplayId()))) {
+                    outcome = self.remoteBridge.reconfigureActiveDesktop(reqW, reqH, reqFps)
+                            ? DisplayModeOutcome.SETTINGS_APPLIED : DisplayModeOutcome.REJECTED;
                 } else {
-                    ok = self.services != null
-                            && self.services.setExternalDisplayMode(displayId, reqW, reqH, reqFps, scalingMode);
+                    outcome = self.services == null ? DisplayModeOutcome.REJECTED
+                            : self.services.setExternalDisplayModeDetailed(displayId, reqW, reqH, reqFps, scalingMode, expected, preview, physicalOnly);
                 }
+                boolean ok = DisplayModeOutcome.applied(outcome);
                 System.out.println("OPALDESK_EXT_DISPLAY_MODE displayId=" + displayId
                         + " req=" + reqW + "x" + reqH + "@" + reqFps
-                        + " scaling=" + scalingMode + " ok=" + ok);
-                if (reply != null) reply.writeInt(ok ? 1 : 0);
+                        + " scaling=" + scalingMode + " ok=" + ok + " outcome=" + outcome);
+                if (reply != null) {
+                    reply.writeInt(ok ? 1 : 0);
+                    reply.writeInt(outcome);
+                }
                 return true;
             }
             case BridgeProtocol.TX_UPDATE_DISPLAY_PREFS: {

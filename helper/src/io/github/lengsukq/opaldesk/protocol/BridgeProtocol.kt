@@ -81,6 +81,7 @@ object BridgeProtocol {
         const val REGENERATE_WIFI_PIN = 25
         const val DISCONNECT_REMOTE_STREAM = 26
         const val SET_EXTERNAL_DISPLAY_MODE = 27
+        const val EXTERNAL_MODE_GUARD = 135
         const val UPDATE_DISPLAY_PREFS = 28
         const val SET_MOUSE_TARGET = 29
         const val SET_POINTER_SPEED = 30

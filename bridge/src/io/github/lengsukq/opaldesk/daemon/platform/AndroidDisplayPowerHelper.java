@@ -692,10 +692,7 @@ final class AndroidDisplayPowerHelper {
         return ExternalDisplayModes.clearWiredDisplayRotation(this, displayId);
     }
 
-    @SuppressWarnings("deprecation")
-    boolean setExternalDisplayMode(int displayId, int width, int height, float fps, int scalingModePref) {
-        return ExternalDisplayModes.setExternalDisplayMode(this, displayId, width, height, fps, scalingModePref);
-    }
+    final ExternalModeSession modeSession = new ExternalModeSession(this);
 
     @SuppressWarnings("deprecation")
     boolean resetExternalDisplayMode(
@@ -707,10 +704,6 @@ final class AndroidDisplayPowerHelper {
 
     static boolean isSyntheticOrAnisotropyMode(Display.Mode mode) {
         return ExternalDisplayModes.isSyntheticOrAnisotropyMode(mode);
-    }
-
-    boolean setExternalDisplayRefreshRate(int displayId, float fps) {
-        return ExternalDisplayModes.setExternalDisplayRefreshRate(this, displayId, fps);
     }
 
     boolean applyUserPreferredDisplayMode(Display disp, int displayId, Display.Mode chosen) {
@@ -742,6 +735,7 @@ final class AndroidDisplayPowerHelper {
     }
 
     void clearAllForcedExternalDisplaySizes() {
+        modeSession.shutdown();
         ExternalDisplayModes.clearAllForcedExternalDisplaySizes(this);
     }
 

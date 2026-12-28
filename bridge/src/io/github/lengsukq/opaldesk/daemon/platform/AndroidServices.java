@@ -289,10 +289,17 @@ public final class AndroidServices {
         return displayPowerHelper.setWiredDisplayRotation(displayId, rotation);
     }
     public boolean setExternalDisplayMode(int displayId, int width, int height, float fps, int scalingModePref) {
-        return displayPowerHelper.setExternalDisplayMode(displayId, width, height, fps, scalingModePref);
+        return io.github.lengsukq.opaldesk.input.DisplayModeOutcome.applied(setExternalDisplayModeDetailed(displayId, width, height, fps, scalingModePref, null, 0, false));
+    }
+    public int setExternalDisplayModeDetailed(int id, int w, int h, float hz, int scale, String identity, long preview, boolean physicalOnly) {
+        return displayPowerHelper.modeSession.apply(id, w, h, hz, scale, identity, preview, physicalOnly);
+    }
+    public String getExternalModeConnection(int id) { return displayPowerHelper.modeSession.identity(id); }
+    public boolean finishExternalModePreview(int displayId, long ticket, boolean keep) {
+        return displayPowerHelper.modeSession.finish(displayId, ticket, keep);
     }
     static boolean isSyntheticOrAnisotropyMode(Display.Mode mode) { return AndroidDisplayPowerHelper.isSyntheticOrAnisotropyMode(mode); }
-    public boolean setExternalDisplayRefreshRate(int displayId, float fps) { return displayPowerHelper.setExternalDisplayRefreshRate(displayId, fps); }
+    public boolean setExternalDisplayRefreshRate(int displayId, float fps) { return displayPowerHelper.modeSession.setRefresh(displayId, fps); }
     public boolean setForcedExternalDisplayScalingMode(int displayId, int mode) { return displayPowerHelper.setForcedExternalDisplayScalingMode(displayId, mode); }
     public boolean setForcedExternalDisplaySize(int displayId, int width, int height) { return displayPowerHelper.setForcedExternalDisplaySize(displayId, width, height); }
     public boolean clearForcedExternalDisplaySize(int displayId) { return displayPowerHelper.clearForcedExternalDisplaySize(displayId); }

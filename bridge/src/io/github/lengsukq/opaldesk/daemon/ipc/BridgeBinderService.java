@@ -738,6 +738,7 @@ public final class BridgeBinderService extends Binder {
             case BridgeProtocol.TX_DISCONNECT_REMOTE_STREAM:
             case BridgeProtocol.TX_ENABLE_CONNECTED_EXTERNAL_DISPLAYS:
             case BridgeProtocol.TX_SET_WIRED_DISPLAY_ROTATION:
+            case BridgeProtocol.TX_EXTERNAL_MODE_GUARD:
             case BridgeProtocol.TX_SET_EXTERNAL_DISPLAY_MODE:
             case BridgeProtocol.TX_UPDATE_DISPLAY_PREFS:
             case BridgeProtocol.TX_SET_BETA_PERIPHERAL_LOCK:

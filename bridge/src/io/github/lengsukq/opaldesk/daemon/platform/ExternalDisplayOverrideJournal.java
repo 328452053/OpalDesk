@@ -77,6 +77,18 @@ final class ExternalDisplayOverrideJournal {
         }
     }
 
+    boolean hasPreferredModeOverride(int displayId) {
+        synchronized (lock) {
+            return preferredModeDisplays.contains(displayId);
+        }
+    }
+
+    boolean hasSizeOverride(int displayId) {
+        synchronized (lock) {
+            return sizeDisplays.contains(displayId);
+        }
+    }
+
     boolean hasScalingOverride(int displayId) {
         synchronized (lock) {
             return scalingDisplays.contains(displayId);
