@@ -168,8 +168,16 @@ internal fun DexTrackpadScreen(
         WorkspacePeripheralAccess.canFollow(follows, mouseTarget,
         status.versionState == io.github.lengsukq.opaldesk.protocol.DaemonVersionState.MATCH,
         rescueSession != null, crossing.selectedId != null, binding.enabled || binding.pending || binding.recovery != 0)
-    val controlSurface = ready && (!sceneMouseOnly || sceneAllowed) && mode == TrackpadMode.TOUCHPAD &&
-        !imeVisible && !dimmed && !settingsOpen && quickOpen == null
+    val padVisible = ready && mode == TrackpadMode.TOUCHPAD && !imeVisible && !dimmed && !settingsOpen && quickOpen == null
+    val controlSurface = padVisible && (!sceneMouseOnly || sceneAllowed)
+    // A composite pointer fallback does not grant the keyboard or other devices access.
+    val compositeSurface = wiredMouseFallback && sceneMouse?.compositeTarget?.invoke() == true &&
+        WiredCompositeMouse.enabled(status, binding, mouseTarget,
+        BridgeClient.isLocalDesktopPinned(), rescueSession != null, crossing.selectedId != null)
+    val mouseSurface = controlSurface || (padVisible && compositeSurface)
+    DisposableEffect(sceneMouse, compositeSurface) {
+        onDispose { sceneMouse?.cancel() }
+    }
     val publishKeyboard by rememberUpdatedState(onKeyboardSurface)
     DisposableEffect(sessionKey, controlSurface) {
         publishKeyboard(controlSurface)
@@ -279,7 +287,7 @@ internal fun DexTrackpadScreen(
                     onSetPrimaryButton = { setOwner(PrimaryOwner.SURFACE, it) },
                     onMousePrimaryChanged = { setOwner(PrimaryOwner.PHYSICAL_MOUSE, it) },
                     sceneMouseOnly = sceneMouseOnly,
-                    sceneMouse = sceneMouse.takeIf { controlSurface && !black && !swipeActive && !held },
+                    sceneMouse = sceneMouse.takeIf { mouseSurface && !black && !swipeActive && !held },
                     onCancelSurfacePrimary = { cancelOwner(PrimaryOwner.SURFACE) },
                     onCancelMousePrimary = { cancelOwner(PrimaryOwner.PHYSICAL_MOUSE) },
                     onTapPrimary = {
@@ -330,9 +338,12 @@ internal fun DexTrackpadScreen(
                             }), fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
                                 color = if (held || swipeActive) OpalPalette.AccentBlue else OpalPalette.TextSecondary)
                             if (padHeight >= 80.dp && !held && !swipeActive) {
-                                if (wiredMouseFallback && status.boundMouseCount == 0) {
-                                    OpalText(stringResource(if (controlSurface && sceneMouse != null)
-                                        R.string.wired_mouse_phone_pad else R.string.wired_mouse_finger_pad),
+                                if (wiredMouseFallback && (status.boundMouseCount == 0 || compositeSurface)) {
+                                    OpalText(stringResource(when {
+                                        compositeSurface && sceneMouse != null -> R.string.wired_composite_mouse_pad
+                                        controlSurface && sceneMouse != null -> R.string.wired_mouse_phone_pad
+                                        else -> R.string.wired_mouse_finger_pad
+                                    }),
                                         fontSize = 11.sp, color = OpalPalette.TextSecondary, textAlign = TextAlign.Center)
                                 }
                                 OpalText(stringResource(if (prefs.touchSwipe && canSwipe) R.string.trackpad_hint_touch_swipe else R.string.trackpad_hint_wheel),

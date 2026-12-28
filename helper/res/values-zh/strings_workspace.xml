@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="wired_composite_mouse_pad">鼠标和手柄共用一个设备时，请在手机的这块触控区域内移动或点击。区域外仍由系统处理。</string>
     <string name="wired_mouse_phone_pad">鼠标还在手机上？在此触控区域移动、点击即可控制外屏，也可以用手指。</string>
     <string name="wired_mouse_finger_pad">外接鼠标转发不可用，请用手指操作触控板。</string>
     <string name="session_peripherals_hint">在当前工作区使用接到手机的键鼠。投屏桌面请打开该会话的手机触控板；退出会话后停止转发。</string>

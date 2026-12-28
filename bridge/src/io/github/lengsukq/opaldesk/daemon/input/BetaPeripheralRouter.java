@@ -407,7 +407,7 @@ public final class BetaPeripheralRouter {
         devices.all.values().stream().filter(d -> d.isExternal() && !d.isVirtual())
                 .sorted(java.util.Comparator.comparingInt(InputDevice::getId)).forEach(d -> {
                     diagnostic.append(" [id=").append(d.getId()).append(" src=0x")
-                            .append(Integer.toHexString(d.getSources())).append(" type=").append(kind(d))
+                            .append(Integer.toHexString(d.getSources())).append(" type=").append(global ? globalKind(d) : kind(d))
                             .append(" associated=").append(associatedDisplay(d)).append(" desired=")
                             .append(targets.get(d.getDescriptor())).append(" duplicate=")
                             .append(devices.conflicts.contains(d.getDescriptor())).append("]");

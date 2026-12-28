@@ -86,14 +86,29 @@ internal class PhysicalWorkspaceMouse(
     private val keyguard = context.getSystemService(KeyguardManager::class.java)
     private val input = context.getSystemService(InputManager::class.java)
     private var listening = false
+    private var tracedComposite = false
     private val press = PhysicalMousePress(ViewConfiguration.get(context).scaledTouchSlop.toFloat().coerceAtLeast(1f))
 
     private fun current() = targetAlive() && DesktopSessionCoordinator.isCurrent(grant) &&
         DesktopSessionCoordinator.current() == DesktopSessionMode.WIRED &&
         PhysicalWorkspaceMousePolicy.matches(expected, ExternalTrackpadBridge.ownershipFlow.value)
 
-    private fun allowed() = listening && current() && WorkspacePeripheralAccess.followsWorkspace() &&
-        PhysicalWorkspaceMousePolicy.needsFallback(BridgeClient.statusFlow.value) &&
+    private fun follows() = WorkspacePeripheralAccess.followsWorkspace() &&
+        PhysicalWorkspaceMousePolicy.needsFallback(BridgeClient.statusFlow.value)
+
+    private fun regularWorkspace() = (expected.owner as? io.github.lengsukq.opaldesk.ExternalDesktopActivity)?.let {
+            it.workspaceLaunchRequest?.singleApp == null
+        } == true
+
+    private fun compositeFallback() = regularWorkspace() && WiredCompositeMouse.enabled()
+
+    private fun routeEnabled() = follows() || compositeFallback()
+
+    private fun acceptsMouse(event: android.view.MotionEvent): Boolean =
+        if (WiredCompositeMouse.accepts(event)) compositeFallback()
+        else follows() && WorkspacePeripheralAccess.isExternalMouse(event)
+
+    private fun allowed() = listening && current() && routeEnabled() &&
         keyguard?.let { !it.isKeyguardLocked && !it.isDeviceLocked } == true
 
     private val pointer = object : AirMouseTarget {
@@ -129,7 +144,15 @@ internal class PhysicalWorkspaceMouse(
             if (current()) AirMouseDispatchScope.run { release() }
         }
     }
-    val mouse = WorkspaceSurfaceMouse(pointer, bounds, moveTo = { position ->
+    private fun traceHandled(event: android.view.MotionEvent) {
+        if (tracedComposite || !WiredCompositeMouse.accepts(event)) return
+        tracedComposite = true
+        io.github.lengsukq.opaldesk.diagnostics.OpalLogStore.i("DisplayDiag",
+            "wired_composite_pointer route=phone_pad event=handled nativeBinding=false")
+    }
+
+    val mouse = WorkspaceSurfaceMouse(pointer, bounds, routeEnabled = ::routeEnabled, acceptsMouse = ::acceptsMouse,
+        compositeTarget = ::regularWorkspace, onHandled = ::traceHandled, moveTo = { position ->
         val current = cursor()
         pointer.move(position.x - current.x, position.y - current.y)
     })

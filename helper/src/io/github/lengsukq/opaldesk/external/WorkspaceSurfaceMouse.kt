@@ -61,6 +61,10 @@ internal class WorkspaceSurfaceMouse(
     val retainsOutputFocus: Boolean = false,
     private val reportWindowFocus: (Boolean) -> Unit = {},
     private val pendingAuthority: () -> Any? = { null },
+    private val routeEnabled: () -> Boolean = WorkspacePeripheralAccess::followsWorkspace,
+    val acceptsMouse: (MotionEvent) -> Boolean = WorkspacePeripheralAccess::isExternalMouse,
+    val compositeTarget: () -> Boolean = { false },
+    private val onHandled: (MotionEvent) -> Unit = {},
     private val moveTo: (Offset) -> Unit,
 ) {
     private val contact = WorkspaceMouseContact()
@@ -79,7 +83,7 @@ internal class WorkspaceSurfaceMouse(
             // Do not require pointer.isAvailable yet, and never inject this DOWN until actual focus.
             return stagePress(event, geometry(width, height))
         }
-        if (!WorkspacePeripheralAccess.followsWorkspace() || !pointer.isAvailable()) {
+        if (!routeEnabled() || !pointer.isAvailable()) {
             cancel()
             return false
         }
@@ -132,12 +136,13 @@ internal class WorkspaceSurfaceMouse(
             }
             else -> return false
         }
+        onHandled(event)
         return true
     }
 
     private fun stagePress(event: MotionEvent, geometry: PendingPhoneMousePress.Geometry): Boolean {
         if (obscured(event) || event.buttonState != MotionEvent.BUTTON_PRIMARY ||
-            !WorkspacePeripheralAccess.followsWorkspace()) return false
+            !routeEnabled()) return false
         val authority = pendingAuthority() ?: return false
         val deviceIdentity = event.device?.descriptor?.takeIf { it.isNotBlank() } ?: return false
         val position = WorkspaceMousePosition.map(event.x, event.y, geometry.width, geometry.height, geometry.output) ?: return false

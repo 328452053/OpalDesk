@@ -453,7 +453,9 @@ private class PrecisionTrackpadView(
             sceneMouse?.cancel()
             return true
         }
-        if (!WorkspacePeripheralAccess.isExternalMouse(event)) {
+        // A joystick sample from the same hardware must not cancel an ongoing mouse drag.
+        if (event.pointerCount != 1 || event.getToolType(0) != MotionEvent.TOOL_TYPE_MOUSE) return false
+        if (sceneMouse?.acceptsMouse?.invoke(event) != true) {
             sceneMouse?.rejectDevice()
             sceneMouse?.cancelDevice(event.deviceId)
             return false
