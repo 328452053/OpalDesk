@@ -9,6 +9,7 @@ import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.CanvasFrameTarget
 import io.github.lengsukq.opaldesk.DesktopRenderGrant
 import io.github.lengsukq.opaldesk.DesktopSessionCoordinator
+import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
 import io.github.lengsukq.opaldesk.input.WindowPresetSizing
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import io.github.lengsukq.opaldesk.protocol.CompositorScene
@@ -76,8 +77,7 @@ internal fun canvasFrameCommands(
         if (active && fullscreen) return@mapNotNull null // Let real fullscreen and its restore frame finish first.
         val eligible = active && w.canvasResizeAllowed && w.isLive && w.taskVerified &&
             w.taskId > 0 && w.displayId > 0 && w.displayUniqueId.isNotEmpty() && !w.isMinimized && !w.renderResolutionPinned &&
-            !w.stageParked && !w.stageFrame && w.multitaskFrame != true && w.orientationBaseFrame == null &&
-            w.appOrientationDirection == 0
+            !w.stageParked && !w.stageFrame && w.multitaskFrame != true
         // An existing crop describes *this* source. Changing its backing VD would reflow the app out
         // from under the selected region. Keep a still-valid lease, but never acquire one for a crop.
         if (eligible && key in frozen) return@mapNotNull null
@@ -136,6 +136,8 @@ internal fun CanvasNativeFrameHost(
                         if (current()) ok = sendCanvasFrame(command, grant)
                     }
                     attempts.finish(command)
+                    if (!ok && command.area != null) OpalLogStore.w("CanvasResize",
+                        "native_fit_unconfirmed fallback=aspect_fit wid=${command.id} requested=${command.area.width}x${command.area.height}")
                     if (ok && before != null && DesktopSessionCoordinator.isCurrent(grant)) {
                         val owner = if (command.area != null) SurfaceFitOwner.CANVAS else SurfaceFitOwner.RETURN_FROM_CANVAS
                         val after = BridgeClient.sceneFlow.value.windows.firstOrNull { it.windowId == command.id }

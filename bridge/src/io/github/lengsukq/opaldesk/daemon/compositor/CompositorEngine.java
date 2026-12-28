@@ -415,24 +415,23 @@ public final class CompositorEngine {
             }
             if (target == null || target.multitaskFrame || target.manualOrientationOverride || activityKey == null
                     || !activityKey.startsWith(target.pkg + "/")) return false;
-            boolean canvasYields = target.canvasFrame && AppOrientationPolicy.direction(request) != AppOrientationPolicy.FREE;
-            if (!canvasYields && !layoutManager.canFollowOrientationLocked(target)) {
+            int direction = AppOrientationPolicy.direction(request);
+            boolean canvasOwnsSize = target.canvasFrame || target.canvasResizeInFlight;
+            boolean canvasYields = target.canvasFrame && direction == AppOrientationPolicy.KEEP;
+            if (!canvasOwnsSize && !layoutManager.canFollowOrientationLocked(target)) {
                 System.out.println("OPALDESK_ORIENTATION_DEFER wid=" + target.windowId + " presentation=" + target.presentation);
                 return false;
             }
-            // Manifest fallback only applies when the top Activity changes. Repeated
-            // task-stack callbacks must never override a dynamic orientation request.
-            if (!runtimeRequest && activityKey.equals(target.orientationActivityKey)) return false;
-            int direction = AppOrientationPolicy.direction(request);
-            if (activityKey.equals(target.orientationActivityKey) && target.orientationRequest == request) return false;
+            if (target.isRepeatedOrientation(activityKey, request, runtimeRequest)) return false;
             if (canvasYields) layoutManager.releaseCanvasLocked(sessionsById.values(), target, pending);
             target.orientationActivityKey = activityKey;
             target.orientationRequest = request;
             // Retain the latest app request for deliberate fullscreen/maximize actions,
             // but never reshape an explicitly chosen floating window.
             boolean userGeometry = target.userAdjustedGeometry && WindowContract.PRES_FLOATING.equals(target.presentation);
-            if (userGeometry && !canvasYields) return false;
-            boolean resized = !userGeometry && layoutManager.canFollowOrientationLocked(target) && layoutManager.applyAppOrientationLocked(target, direction, System.currentTimeMillis(), pending);
+            if (userGeometry && !canvasOwnsSize) return false;
+            boolean follows = !canvasOwnsSize || canvasYields;
+            boolean resized = follows && !userGeometry && layoutManager.canFollowOrientationLocked(target) && layoutManager.applyAppOrientationLocked(target, direction, System.currentTimeMillis(), pending);
             System.out.println("OPALDESK_ORIENTATION_REQUEST wid=" + target.windowId + " task=" + taskId
                     + " display=" + displayId + " request=" + request + " source=" + (runtimeRequest ? "runtime" : "manifest")
                     + " presentation=" + target.presentation + " resized=" + resized

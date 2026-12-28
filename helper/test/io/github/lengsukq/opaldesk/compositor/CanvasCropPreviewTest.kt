@@ -91,13 +91,13 @@ class CanvasCropPreviewTest {
         assertRect(Rect(0f, 0f, 1f, 1f), CanvasCropSourceBounds.fitted(0f, 1000f, 1f, true))
     }
 
-    @Test fun freeCanvasDestinationFillsLikeDeXUnlessPinnedOrCropped() {
+    @Test fun pendingRejectedFixedAndCroppedSourcesRemainUndistortedUntilTheNewAspectArrives() {
         val full = Rect(0f, 0f, 1f, 1f)
-        val pinned = CanvasCropSourceBounds.fitted(1000f, 1000f, 9f / 16f, true)
-        assertRect(full, CanvasCropSourceBounds.destination(1000f, 1000f, 9f / 16f, true, false, full))
-        assertRect(pinned, CanvasCropSourceBounds.destination(1000f, 1000f, 9f / 16f, true, false, pinned))
-        assertRect(pinned, CanvasCropSourceBounds.destination(1000f, 1000f, 9f / 16f, true, true, full))
-        assertRect(full, CanvasCropSourceBounds.destination(1000f, 1000f, 9f / 16f, false, false, pinned))
+        val portrait = Rect(.21875f, 0f, .78125f, 1f)
+        assertRect(portrait, CanvasCropSourceBounds.destination(1000f, 1000f, 9f / 16f, true))
+        assertRect(Rect(0f, .21875f, 1f, .78125f), CanvasCropSourceBounds.destination(1000f, 1000f, 16f / 9f, true))
+        assertRect(full, CanvasCropSourceBounds.destination(1000f, 1000f, 1f, true))
+        assertRect(full, CanvasCropSourceBounds.destination(1000f, 1000f, 9f / 16f, false))
     }
 
     @Test fun ratioLockedHorizontalHandleChangesWidthAndKeepsTheOtherEdgeFixed() {

@@ -102,14 +102,7 @@ internal object CanvasCropSourceBounds {
         return Rect((1f - w) * .5f, (1f - h) * .5f, (1f + w) * .5f, (1f + h) * .5f)
     }
 
-    /**
-     * Destination bounds for a Canvas source. Like DeX, a free-sized unpinned window fills its
-     * frame when the app cannot reflow. Only an explicit fixed resolution or a crop keeps the
-     * source aspect and its inert letterbox.
-     */
-    fun destination(
-        frameWidth: Float, frameHeight: Float, aspect: Float, freeSize: Boolean,
-        cropped: Boolean, sourceBounds: Rect,
-    ): Rect = fitted(frameWidth, frameHeight, aspect,
-        freeSize && (cropped || sourceBounds.width < 1f || sourceBounds.height < 1f))
+    /** Fit the actual source (or selected crop) until its verified new aspect fills the tile. */
+    fun destination(width: Float, height: Float, sourceAspect: Float, freeSize: Boolean): Rect =
+        fitted(width, height, sourceAspect, freeSize)
 }

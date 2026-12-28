@@ -55,9 +55,16 @@ public final class WindowSession {
 
     boolean headerlessWorkspace() { return multitaskFrame || canvasFrame; }
 
+    /** An unchanged Activity's manifest fallback must not replace a more recent runtime request. */
+    boolean isRepeatedOrientation(String activityKey, int request, boolean runtime) {
+        return activityKey.equals(orientationActivityKey) && (!runtime || orientationRequest == request);
+    }
+
     boolean allowsCanvasReflow() {
-        return !renderResolutionPinned && !manualOrientationOverride && preAutoOrientationFrame == null
-                && (orientationRequest == Integer.MIN_VALUE || AppOrientationPolicy.direction(orientationRequest) == AppOrientationPolicy.FREE);
+        // PORTRAIT/LANDSCAPE describe the Activity's orientation, not its resizeability.
+        // Android may letterbox that Activity inside its new virtual display. Do not force it.
+        return !renderResolutionPinned && !manualOrientationOverride
+                && (orientationRequest == Integer.MIN_VALUE || AppOrientationPolicy.direction(orientationRequest) != AppOrientationPolicy.KEEP);
     }
 
     long multitaskOrientationOwnerGeneration;

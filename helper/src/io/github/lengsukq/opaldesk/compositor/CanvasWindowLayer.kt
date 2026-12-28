@@ -33,7 +33,7 @@ internal fun Modifier.canvasWindowContent(view: CanvasWindowView, sourceBounds: 
         val crop = view.session.renderingCrop(view.key)
         val aspect = crop?.aspectRatio(view.sourceAspect) ?: view.sourceAspect
         val fitted = CanvasCropSourceBounds.destination(tile?.width ?: 1f, tile?.height ?: 1f, aspect,
-            tile?.freeSize == true, crop != null, sourceBounds)
+            tile?.freeSize == true)
         transformOrigin = TransformOrigin(0f, 0f)
         scaleX = fitted.width
         scaleY = fitted.height

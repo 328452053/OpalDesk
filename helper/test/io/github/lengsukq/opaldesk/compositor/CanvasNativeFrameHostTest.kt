@@ -58,10 +58,18 @@ class CanvasNativeFrameHostTest {
         assertTrue(commands(t = tile.copy(freeSize = false)).isEmpty())
         listOf(window.copy(canvasFrame = null), window.copy(canvasResizeAllowed = false),
             window.copy(taskVerified = false), window.copy(taskId = 0), window.copy(displayId = 0), window.copy(displayUniqueId = ""),
-            window.copy(renderResolutionPinned = true), window.copy(appOrientationDirection = 1),
-            window.copy(orientationBaseFrame = window.frame), window.copy(stageFrame = true),
+            window.copy(renderResolutionPinned = true), window.copy(stageFrame = true),
             window.copy(multitaskFrame = true), window.copy(state = BridgeProtocol.WinState.HIBERNATED)
         ).forEach { assertTrue(commands(it).isEmpty()) }
+    }
+
+    @Test fun aResizableOrientedActivityUsesTheSameGuardedNativeCommit() {
+        val expected = commands().single()
+        for (direction in listOf(1, 2)) {
+            val automatic = window.copy(appOrientationDirection = direction, orientationBaseFrame = window.frame)
+            assertEquals(expected, commands(automatic).single())
+            assertTrue(commands(automatic.copy(canvasResizeAllowed = false)).isEmpty())
+        }
     }
 
     @Test fun acknowledgmentsDoNotTriggerAdditionalNativeResize() {

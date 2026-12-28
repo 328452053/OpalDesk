@@ -145,12 +145,22 @@ public class CanvasFrameLeaseTest {
         assertDesktopRestored();
     }
 
-    @Test public void pinnedSourceAndLatePortraitRequestCannotBeResizedByCanvas() {
+    @Test public void pinnedAndExplicitLocksWinButAppOrientationAloneNeverVetoesManualCanvasSize() {
         assertTrue(config.setAppRenderResolution(APP, 720, 1280));
         assertFalse(area(PRES_CANVAS_AREA, 900, 600));
         assertTrue(config.setAppRenderResolution(APP, 0, 0));
         assertTrue(area(PRES_CANVAS_AREA, 900, 600));
         assertTrue(engine.onAppOrientationRequested(ws.taskId, ws.displayId, APP + "/Portrait", 1, true));
+        assertTrue(ws.canvasFrame);
+        assertTrue(area(PRES_CANVAS_AREA, 960, 640));
+        assertEquals(960, ws.contentWidth);
+        assertEquals(640, ws.contentHeight);
+        assertTrue(area(PRES_CANVAS_RESTORE, 0, 0));
+        assertDesktopRestored();
+        // Returning to Canvas with a known PORTRAIT request still permits a native resize.
+        assertTrue(area(PRES_CANVAS_AREA, 600, 880));
+        assertEquals(880, ws.contentHeight);
+        assertTrue(engine.onAppOrientationRequested(ws.taskId, ws.displayId, APP + "/Locked", 14, true));
         assertDesktopRestored();
         assertFalse(area(PRES_CANVAS_AREA, 900, 600));
         assertTrue(ws.toJson().contains("\"canvasResizeAllowed\":false"));
