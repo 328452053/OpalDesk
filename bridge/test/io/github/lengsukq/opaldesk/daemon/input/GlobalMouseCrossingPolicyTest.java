@@ -3,9 +3,22 @@ package io.github.lengsukq.opaldesk.daemon.input;
 import io.github.lengsukq.opaldesk.input.MouseCrossing;
 import org.junit.Test;
 
+import static io.github.lengsukq.opaldesk.daemon.input.GlobalMouseCrossingPolicy.*;
 import static org.junit.Assert.*;
 
 public class GlobalMouseCrossingPolicyTest {
+    private final GlobalMouseCrossingPolicy policy = new GlobalMouseCrossingPolicy();
+    private final Samples samples = new Samples();
+
+    private void configure(int side, int display) {
+        policy.configure(new SeamConfig(2, side, 3200, 2136, 2560, 1440, 348), display);
+    }
+
+    private Decision move(int display, int x, int y, int dx, int dy, int time) {
+        samples.observe(2, 0, dx, time, policy);
+        samples.observe(2, 1, dy, time, policy);
+        return samples.evaluate(policy, display, x, y, time + 16);
+    }
     @Test public void crossesAcrossSharedSeamAndMapsTargetPoint() {
         GlobalMouseCrossingPolicy policy = new GlobalMouseCrossingPolicy();
         GlobalMouseCrossingPolicy.SeamConfig cfg = new GlobalMouseCrossingPolicy.SeamConfig(
@@ -107,34 +120,46 @@ public class GlobalMouseCrossingPolicyTest {
         policy.configure(new GlobalMouseCrossingPolicy.SeamConfig(3, 1, 1000, 800, 1000, 800, 0), 0);
         GlobalMouseCrossingPolicy.Samples samples = new GlobalMouseCrossingPolicy.Samples();
         assertEquals(-1, samples.timeout(0L, policy));
-        assertNull(policy.evaluate(0, 700f, 400f, false, 0L));
+        assertNull(samples.evaluate(policy, 0, 700f, 400f, 0L));
+        // Rapid reports within the 4 ms cap coalesce before the next sample.
         samples.observe(2, 0, 20, 1L, policy);
-        samples.observe(2, 0, 20, 15L, policy);
-        assertEquals(2, samples.timeout(15L, policy));
+        samples.observe(2, 0, 20, 2L, policy);
+        assertEquals(2, samples.timeout(2L, policy));
+        assertEquals(0, samples.timeout(4L, policy));
         samples.sampled();
-        assertNull(policy.evaluate(0, 999f, 400f, false, 17L));
+        assertNull(samples.evaluate(policy, 0, 999f, 400f, 17L));
         assertEquals(160, samples.timeout(17L, policy));
+        // First motion after the 4 ms cap evaluates immediately with zero extra batch delay.
+        samples.observe(2, 0, 2, 30L, policy);
+        assertEquals(0, samples.timeout(30L, policy));
+        samples.sampled();
         assertEquals(0, samples.timeout(177L, policy));
         assertNotNull(policy.evaluate(0, 999f, 400f, false, 177L));
         assertEquals(-1, samples.timeout(177L, policy));
     }
 
-    @Test public void releasingOnlyOneOfTwoButtonsNeverRearmsCrossing() {
+    @Test public void releasingOnlyOneOfTwoButtonsBlocksAndFullReleaseKeepsArmed() {
         GlobalMouseCrossingPolicy policy = new GlobalMouseCrossingPolicy();
         policy.configure(new GlobalMouseCrossingPolicy.SeamConfig(3, 1, 1000, 800, 1000, 800, 0), 0);
         GlobalMouseCrossingPolicy.Samples samples = new GlobalMouseCrossingPolicy.Samples();
-        assertNull(policy.evaluate(0, 700f, 400f, false, 0L));
-        assertNull(policy.evaluate(0, 999f, 400f, false, 17L));
+        assertNull(samples.evaluate(policy, 0, 700f, 400f, 0L));
+        assertNull(samples.evaluate(policy, 0, 999f, 400f, 17L));
         samples.observe(1, 0x110, 1, 20L, policy);
         samples.observe(1, 0x113, 1, 25L, policy);
         samples.observe(1, 0x110, 0, 35L, policy);
-        samples.observe(2, 1, 10, 40L, policy);
+        samples.observe(2, 0, 10, 40L, policy);
+        assertTrue(samples.buttonsHeld());
         assertEquals(-1, samples.timeout(177L, policy));
+        assertNull(samples.evaluate(policy, 0, 999f, 400f, 177L));
         samples.observe(1, 0x113, 0, 200L, policy);
+        assertFalse(samples.buttonsHeld());
+        // Pre-click motion was dropped, so a small nudge does not cross immediately.
         samples.observe(2, 0, 5, 205L, policy);
-        assertEquals(16, samples.timeout(205L, policy));
-        assertNull(policy.evaluate(0, 999f, 400f, false, 221L));
-        assertFalse(policy.hasPendingDwell());
+        assertEquals(0, samples.timeout(205L, policy));
+        assertNull(samples.evaluate(policy, 0, 999f, 400f, 205L));
+        // Armed state survives clicking, so a deliberate outward push crosses without pulling back.
+        samples.observe(2, 0, 4, 215L, policy);
+        assertNotNull(samples.evaluate(policy, 0, 999f, 400f, 215L));
     }
 
     @Test public void reconfigurationDropsPreviousDwellAndNeedsFreshApproach() {
@@ -162,10 +187,202 @@ public class GlobalMouseCrossingPolicyTest {
     }
 
     @Test public void stalledOrDisconnectedHelperCannotReviveExpiredMonitor() {
-        GlobalMouseCrossingPolicy.Heartbeat heartbeat = new GlobalMouseCrossingPolicy.Heartbeat(10L);
+        Heartbeat heartbeat = new Heartbeat(10L);
         assertTrue(heartbeat.renew(1510L));
         assertEquals(1, heartbeat.remaining(7509L));
         assertFalse(heartbeat.renew(7510L));
         assertEquals(0, heartbeat.remaining(8100L));
+    }
+
+    @Test public void inwardAndOutwardDirectionsDependOnTheCurrentScreen() {
+        for (int side = SIDE_LEFT; side <= SIDE_BELOW; side++) {
+            for (int display : new int[] {0, 2}) {
+                configure(side, display);
+                int face = facingSide(side, display == 0);
+                int dx = face == SIDE_LEFT ? -1 : face == SIDE_RIGHT ? 1 : 0;
+                int dy = face == SIDE_ABOVE ? -1 : face == SIDE_BELOW ? 1 : 0;
+                int w = display == 0 ? 3200 : 2560;
+                int h = display == 0 ? 2136 : 1440;
+                int x = dx == 0 ? w / 2 : dx < 0 ? 0 : w - 1;
+                int y = dy == 0 ? h / 2 : dy < 0 ? 0 : h - 1;
+                assertNull(move(display, w / 2, h / 2, dx, dy, 0));
+                Decision result = move(display, x, y, dx * 8, dy * 8, 20);
+                assertNotNull(result);
+                assertEquals(display, result.sourceDisplayId);
+                assertEquals(display == 0 ? 2 : 0, result.targetDisplayId);
+                assertFalse(policy.hasPendingDwell());
+                assertEquals(-1, samples.timeout(36, policy));
+            }
+        }
+    }
+
+    @Test public void fastPushCrossesFullContainedEdgeWhileOverhangRejectsDwellAndStaggerBlocksBoth() {
+        configure(SIDE_LEFT, 0);
+        assertNull(move(0, 500, 700, -20, 0, 0));
+        assertNull(move(0, 5, 700, -20, 0, 20));
+        assertNull(move(0, 0, 700, -3, 0, 40));
+        assertNull(move(0, 0, 700, -4, 0, 60));
+        assertNotNull(move(0, 0, 700, -1, 0, 80));
+        for (int y : new int[] {5, 300, 371, 1764, 2000}) {
+            configure(SIDE_LEFT, 0);
+            assertNull(move(0, 500, y, -1, 0, 0));
+            Decision pushed = move(0, 0, y, -40, 0, 20);
+            assertNotNull("Expected push crossing at y=" + y, pushed);
+            assertEquals(2558f, pushed.targetX, 0f);
+            assertTrue(pushed.targetY >= 0f && pushed.targetY <= 1439f);
+            assertFalse(policy.hasPendingDwell());
+        }
+        configure(SIDE_LEFT, 0);
+        assertNull(policy.evaluate(0, 500f, 2000f, false, 0L));
+        assertNull(policy.evaluate(0, 0f, 2000f, false, 20L));
+        assertFalse(policy.hasPendingDwell());
+        assertNull(policy.evaluate(0, 0f, 2000f, false, 220L));
+        policy.configure(new SeamConfig(2, SIDE_RIGHT, 1000, 800, 1000, 800, 400), 0);
+        assertNull(move(0, 500, 200, 20, 0, 0));
+        assertNull(move(0, 999, 200, 40, 0, 20));
+        assertFalse(policy.hasPendingDwell());
+        assertNull(policy.evaluate(0, 999f, 200f, false, 220L));
+    }
+
+    @Test public void slidesReversalsAndOldCountsCannotCompleteAPush() {
+        for (int[] delta : new int[][] {{3, 10}, {-2, 0}, {0, -12}}) {
+            configure(SIDE_RIGHT, 0);
+            assertNull(move(0, 3110, 980, 10, 0, 1));
+            assertNull(move(0, 3199, 980, 6, 0, 20));
+            assertNull(move(0, 3199, 980 + delta[1], delta[0], delta[1], 40));
+            assertNull(move(0, 3199, 980 + delta[1], 4, 0, 60));
+        }
+        configure(SIDE_RIGHT, 0);
+        assertNull(move(0, 3110, 980, 10, 0, 1));
+        assertNull(move(0, 3199, 980, 5, 0, 20));
+        assertNull(move(0, 3199, 980, 4, 0, 161));
+    }
+
+    @Test public void coalescedMovementIsConsumedExactlyOnceAndCannotSurviveAButton() {
+        configure(SIDE_LEFT, 0);
+        assertNull(move(0, 500, 700, -20, 0, 0));
+        samples.observe(2, 0, -6, 20, policy);
+        samples.observe(1, 0x110, 1, 21, policy);
+        samples.observe(1, 0x111, 1, 22, policy);
+        samples.observe(1, 0x110, 0, 23, policy);
+        assertNull(move(0, 0, 700, -20, 0, 24));
+        samples.observe(1, 0x111, 0, 44, policy);
+        assertNull(move(0, 0, 700, -5, 0, 46));
+        assertNull(move(0, 500, 700, 20, 0, 66));
+        samples.observe(2, 0, -4, 88, policy);
+        samples.observe(2, 0, -2, 91, policy);
+        assertNull(samples.evaluate(policy, 0, 0, 700, 104));
+        assertNull(samples.evaluate(policy, 0, 0, 700, 120));
+        assertEquals(144, samples.timeout(120, policy));
+        assertNotNull(samples.evaluate(policy, 0, 0, 700, 264));
+    }
+
+    @Test public void rotationPreservesHeldButtonsAndDiscardsOldMotion() {
+        configure(SIDE_LEFT, 0);
+        samples.observe(1, 0x110, 1, 1, policy);
+        samples.observe(1, 0x111, 1, 2, policy);
+        samples.requestLayout(new SeamConfig(2, SIDE_ABOVE, 2136, 3200, 2560, 1440, 0));
+        samples.requestLayout(new SeamConfig(2, SIDE_RIGHT, 2136, 3200, 2560, 1440, 0));
+        assertTrue(samples.layoutPending());
+        assertTrue(samples.applyLayout(policy));
+        assertFalse(samples.layoutPending());
+        samples.observe(1, 0x111, 0, 3, policy);
+        assertNull(move(0, 1000, 700, 20, 0, 20));
+        assertNull(move(0, 2135, 700, 20, 0, 40));
+        assertFalse(policy.hasPendingDwell());
+        samples.observe(1, 0x110, 0, 60, policy);
+        assertNull(move(0, 1000, 700, 20, 0, 80));
+        assertNotNull(move(0, 2135, 700, 20, 0, 100));
+        samples.requestLayout(new SeamConfig(2, SIDE_LEFT, 2136, 3200, 2560, 1440, 0));
+        assertTrue(samples.applyLayout(policy));
+        assertEquals(-1, samples.timeout(140, policy));
+        assertNull(move(0, 0, 700, -20, 0, 160));
+    }
+
+    @Test public void slidingAlongTheEdgeResetsProgressWhileKeepingArmed() {
+        configure(SIDE_ABOVE, 0);
+        assertNull(move(0, 1000, 200, 0, -10, 0));
+        assertNull(move(0, 1000, 0, 0, -7, 20));
+        assertNull(move(0, 1013, 0, 4, -10, 40));
+        assertFalse(policy.hasPendingDwell());
+        assertEquals(-1, samples.timeout(56, policy));
+        assertNotNull(move(0, 1013, 0, 0, -8, 60));
+    }
+
+    @Test public void toleratesOneCountBounceButRejectsRealReversalAndSlide() {
+        configure(SIDE_RIGHT, 0);
+        assertNull(move(0, 3110, 980, 10, 0, 1));
+        samples.observe(2, 0, 16, 20, policy);
+        assertNotNull(move(0, 3199, 980, -1, 0, 21));
+        configure(SIDE_RIGHT, 0);
+        assertNull(move(0, 3110, 980, 10, 0, 1));
+        samples.observe(2, 0, 16, 20, policy);
+        assertNull(move(0, 3199, 980, -4, 0, 21));
+        samples.observe(2, 1, -10, 40, policy);
+        assertNull(move(0, 3199, 980, 8, 10, 42));
+        samples.observe(2, 0, 4, 60, policy);
+        assertNotNull(move(0, 3199, 980, 4, 0, 62));
+    }
+
+    @Test public void interiorMotionDuringCooldownArmsReturnAfterCooldownExpires() {
+        configure(SIDE_LEFT, 2);
+        assertNull(move(2, 1000, 700, 1, 0, 0));
+        assertNotNull(move(2, 2559, 700, 10, 0, 20));
+        policy.onDisplaySwitched(0, 300);
+        assertNull(move(0, 300, 700, 20, 0, 400));
+        assertNull(move(0, 0, 700, -20, 0, 420));
+        assertNull(move(0, 0, 700, -20, 0, 700));
+        assertNull(move(0, 300, 700, 20, 0, 720));
+        assertNotNull(move(0, 0, 700, -8, 0, 740));
+        policy.onDisplaySwitched(0, 1000);
+        assertNull(move(0, 300, 700, 20, 0, 1100));
+        assertNotNull(move(0, 0, 700, -8, 0, 1320));
+    }
+
+    @Test public void withdrawalCheckIgnoresEdgeSlideAndAbortsOnlyOnInteriorPullback() {
+        configure(SIDE_LEFT, 0);
+        assertNull(move(0, 500, 700, -20, 0, 0));
+        assertNotNull(move(0, 0, 700, -8, 0, 20));
+        assertFalse(policy.isWithdrawnAfterPlacement(0, 0f, 760f));
+        assertFalse(policy.isWithdrawnAfterPlacement(0, 27f, 700f));
+        assertTrue(policy.isWithdrawnAfterPlacement(0, 28f, 700f));
+        assertNotNull(move(0, 0, 700, -8, 0, 60));
+    }
+
+    @Test public void synDroppedClearsHeldButtonsAndPendingEdgeWithoutDisarming() {
+        configure(SIDE_LEFT, 0);
+        assertNull(move(0, 500, 700, -20, 0, 0));
+        samples.observe(1, 0x110, 1, 10, policy);
+        assertTrue(samples.buttonsHeld());
+        assertNull(move(0, 0, 700, -20, 0, 20));
+        samples.onSynDropped(policy);
+        assertFalse(samples.buttonsHeld());
+        assertFalse(policy.hasPendingDwell());
+        assertNotNull(move(0, 0, 700, -8, 0, 40));
+    }
+
+    @Test public void idleInteriorApproachKeepsArmedAcrossPauseEvenWhenDiagonal() {
+        configure(SIDE_LEFT, 0);
+        assertNull(move(0, 0, 700, -20, 0, 1));
+        assertNull(move(0, 500, 700, 20, 0, 20));
+        assertNull(move(0, 0, 700, -4, 0, 1400));
+        assertNotNull(move(0, 0, 700, -4, 0, 1420));
+        configure(SIDE_LEFT, 0);
+        assertNull(move(0, 500, 700, -20, 0, 20));
+        assertNull(move(0, 0, 700, -2, 8, 1400));
+        assertNotNull(move(0, 0, 700, -8, 0, 1420));
+    }
+
+    @Test public void cooldownStartsAtRebindAndAnInsetEntryCannotBounceBack() {
+        configure(SIDE_LEFT, 2);
+        policy.onDisplaySwitched(0, 300);
+        assertNull(move(0, 10, 700, -20, 0, 560));
+        assertNull(move(0, 27, 700, 20, 0, 584));
+        assertNull(move(0, 0, 700, -20, 0, 610));
+        assertNull(move(0, 28, 700, 20, 0, 630));
+        Decision back = move(0, 0, 700, -20, 0, 660);
+        assertNotNull(back);
+        assertEquals(2, back.targetDisplayId);
+        assertEquals(352f, back.targetY, 0f);
     }
 }

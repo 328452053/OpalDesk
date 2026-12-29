@@ -8,9 +8,7 @@ import android.view.InputDevice
 import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.DesktopRenderGrant
 import io.github.lengsukq.opaldesk.DesktopSessionCoordinator
-import io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient
 import io.github.lengsukq.opaldesk.prefs.MouseCrossingPrefs
-import io.github.lengsukq.opaldesk.prefs.MousePointerPrefs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
@@ -75,7 +73,7 @@ internal object AutomaticMouseCrossing {
         val ext = current.session
         val grant = DesktopSessionCoordinator.commandGrant() ?: return null
         val ready = DesktopSessionCoordinator.rendererReady.value
-        if (!ext.isPhysicalActive || ext.isRemoteCastDisplay || ext.isWirelessDisplay ||
+        if (!MouseCrossingController.isWiredPhysical(ext) ||
             !MouseTargetSelectionPolicy.rendererMatches(grant, ext.displayId, ready?.grant, ready?.displayId) ||
             !MouseCrossingController.canRoute(current.epoch, grant)) return null
         return Owner(current.epoch, ext.displayId, grant)
@@ -104,10 +102,8 @@ internal object AutomaticMouseCrossing {
 
         fun awake(id: Int) = displays?.getDisplay(id)?.state == Display.STATE_ON
         // Status updates and our own pointer rebinding must not retrigger a failed probe.
-        merge(ExternalTrackpadBridge.ownershipFlow, DesktopSessionCoordinator.phase,
-            DesktopSessionCoordinator.leaseMode, DesktopSessionCoordinator.rendererReady,
-            BridgeClient.statusFlow, BridgeClient.remoteStatusFlow,
-            BetaPeripheralLockClient.state, MousePointerPrefs.config, ExternalInputRescue.session)
+        merge(MouseCrossingController.routingSignals(), DesktopSessionCoordinator.leaseMode,
+            DesktopSessionCoordinator.rendererReady)
             .map { owner() to MouseCrossingController.conflict() }
             .distinctUntilChanged()
             .combine(events) { (session, conflict), _ ->

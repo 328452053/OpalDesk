@@ -25,7 +25,9 @@ import java.nio.ByteOrder;
  */
 final class GlobalMouseCrossingMonitor {
     private static final int EVENT_SIZE_64 = 24;
-    private static final int VERIFY_DELAY_MS = 260; // Same native association settling time as Helper.
+    private static final int VERIFY_POLL_MS = 15;
+    private static final int VERIFY_TIMEOUT_MS = 320;
+    private static final int MAX_TRANSIENT_POS_NULLS = 5;
     private final ExternalMouseRouter router;
     private final AndroidServices services;
     private volatile Session active;
@@ -161,7 +163,10 @@ final class GlobalMouseCrossingMonitor {
                 new GlobalMouseCrossingPolicy.Heartbeat(SystemClock.elapsedRealtime());
         volatile int display;
         int expected = -1;
-        long verifyAt;
+        long switchStartedAt;
+        long verifyDeadline;
+        long nextVerifyPollAt;
+        int consecutivePosNulls;
 
         Session(FileDescriptor mouse, FileDescriptor[] shutdown, int external, int device, String descriptor,
                 int display, ExternalMouseRouter.CrossingRestoreGrant grant) {
@@ -218,12 +223,50 @@ final class GlobalMouseCrossingMonitor {
             int size = Os.read(mouse, data, 0, data.length);
             if (size <= 0 || size % EVENT_SIZE_64 != 0) throw new IOException("Invalid mouse event");
             for (int off = 0; off < size; off += EVENT_SIZE_64) {
-                int type = events.getShort(off + 16);
-                int code = events.getShort(off + 18);
-                if (type == 0 && code == 3) throw new IOException("SYN_DROPPED");
+                int type = events.getShort(off + 16) & 0xFFFF;
+                int code = events.getShort(off + 18) & 0xFFFF;
+                if (type == 0 && code == 3) {
+                    samples.onSynDropped(policy);
+                    continue;
+                }
                 samples.observe(type, code, events.getInt(off + 20), now, policy);
             }
             return size < data.length;
+        }
+
+        private void drainEventsNonBlocking(byte[] data, ByteBuffer events, long now) throws IOException {
+            while (active == this) {
+                try {
+                    if (readEvents(data, events, now)) return;
+                } catch (ErrnoException failure) {
+                    if (failure.errno == OsConstants.EAGAIN) return;
+                    if (failure.errno == OsConstants.EINTR) continue;
+                    throw new IOException("Failed draining mouse events", failure);
+                }
+            }
+        }
+
+        private int pollSwitch(long now) {
+            if (now < nextVerifyPollAt && now < verifyDeadline) return 0;
+            if (!router.synthesizer.confirmsMouse(device, descriptor, expected) && now < verifyDeadline) {
+                nextVerifyPollAt = Math.min(verifyDeadline, now + VERIFY_POLL_MS);
+                return 0;
+            }
+            // Only invoke VERIFY once native confirmation is ready or at final deadline
+            // so MouseCrossingLease never triggers an early restore.
+            if (route(MouseCrossing.VERIFY) != expected) return -1;
+            display = expected;
+            expected = -1;
+            consecutivePosNulls = 0;
+            // Count native association settling towards the cooldown, not on top of it.
+            policy.onDisplaySwitched(display, switchStartedAt);
+            samples.sampled();
+            preparePositioner();
+            float[] landed = services.getDirectCursorPosition(display);
+            if (landed != null) {
+                policy.evaluate(display, landed[0], landed[1], samples.buttonsHeld(), SystemClock.uptimeMillis());
+            }
+            return 1;
         }
 
         private void readMouse() throws ErrnoException, IOException {
@@ -234,7 +277,9 @@ final class GlobalMouseCrossingMonitor {
             preparePositioner();
             while (active == this) {
                 long now = SystemClock.uptimeMillis();
-                int wait = expected >= 0 ? (int) Math.max(0L, verifyAt - now) : samples.timeout(now, policy);
+                int wait = expected >= 0
+                        ? (int) Math.max(0L, Math.min(nextVerifyPollAt, verifyDeadline) - now)
+                        : samples.timeout(now, policy);
                 fds[0].revents = fds[1].revents = 0;
                 int remaining = heartbeat.remaining(SystemClock.elapsedRealtime());
                 if (remaining == 0) return;
@@ -248,21 +293,19 @@ final class GlobalMouseCrossingMonitor {
                 }
                 if (samples.applyLayout(policy) && expected < 0) continue;
                 if (expected >= 0) {
-                    if (now < verifyAt) continue;
-                    if (route(MouseCrossing.VERIFY) != expected) return;
-                    display = expected;
-                    expected = -1;
-                    // Count native association settling towards the cooldown, not on top of it.
-                    policy.onDisplaySwitched(display, verifyAt - VERIFY_DELAY_MS);
-                    samples.sampled();
-                    preparePositioner();
+                    if (pollSwitch(now) < 0) return;
                 } else if (samples.timeout(now, policy) == 0) {
                     float[] pos = services.getDirectCursorPosition(display);
-                    if (pos == null) return;
-                    boolean rechecking = samples.awaitingRecheck();
+                    if (pos == null) {
+                        if (!services.hasDirectCursorPositionApi()
+                                || ++consecutivePosNulls > MAX_TRANSIENT_POS_NULLS) return;
+                        samples.sampled();
+                        continue;
+                    }
+                    consecutivePosNulls = 0;
                     GlobalMouseCrossingPolicy.Decision decision = samples.evaluate(policy, display, pos[0], pos[1], now);
                     if (decision == null) continue;
-                    if (!rechecking && positioner.enabled()) {
+                    if (positioner.enabled()) {
                         if (!grant.runIfCurrent(() -> {
                             if (current() && ready(external, device, descriptor)
                                     && router.synthesizer.onlyWiredMonitor(external)
@@ -270,16 +313,20 @@ final class GlobalMouseCrossingMonitor {
                                 positioner.place(decision, () -> current() && !samples.layoutPending());
                             }
                         })) return;
-                        // Reuse the poll loop to drain every queued batch and re-read the source
-                        // pointer before changing the physical association.
-                        samples.recheckAfterPlacement(decision, now);
-                        continue;
+                        drainEventsNonBlocking(data, events, SystemClock.uptimeMillis());
+                        if (samples.applyLayout(policy) || samples.buttonsHeld()) continue;
+                        float[] afterPlace = services.getDirectCursorPosition(decision.sourceDisplayId);
+                        if (afterPlace != null && policy.isWithdrawnAfterPlacement(
+                                decision.sourceDisplayId, afterPlace[0], afterPlace[1])) continue;
                     }
                     int target = route(decision.sourceDisplayId);
                     if (target == decision.sourceDisplayId) continue;
                     if (target != decision.targetDisplayId) return;
+                    switchStartedAt = SystemClock.uptimeMillis();
                     expected = target;
-                    verifyAt = SystemClock.uptimeMillis() + VERIFY_DELAY_MS;
+                    verifyDeadline = switchStartedAt + VERIFY_TIMEOUT_MS;
+                    nextVerifyPollAt = switchStartedAt;
+                    if (pollSwitch(switchStartedAt) < 0) return;
                 }
             }
         }

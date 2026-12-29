@@ -31,6 +31,8 @@ final class CrossingCursorMotion {
             if (error <= TOLERANCE) return true;
             float scale = (error > 48f ? .92f : 1f) / gain;
             int dx = counts(ex * scale), dy = counts(ey * scale);
+            if (dx == 0 && Math.abs(ex) > TOLERANCE) dx = ex > 0f ? 1 : -1;
+            if (dy == 0 && Math.abs(ey) > TOLERANCE) dy = ey > 0f ? 1 : -1;
             if (!step.move(dx, dy)) return false;
             float[] next = cursor.get();
             if (!valid(width, height, next)) return false;

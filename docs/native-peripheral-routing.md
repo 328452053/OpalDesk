@@ -84,16 +84,26 @@ and mouse button state without grabbing the device. If monitoring fails,
 OpalDesk rechecks the binding before resuming window-local crossing.
 
 With global detection active, push outward at the shared edge or pause there
-for 160 ms. Avoid the corners and release all mouse buttons first. After a
-crossing, move at least 28 pixels inward before returning. The 300 ms cooldown
-includes the association verification delay.
+for 160 ms. Release all mouse buttons first. On aligned unequal-resolution pairs
+where one display spans the other along the seam, an outward push can cross
+along the full facing edge (mapping onto the target seam), while passive dwell
+and staggered layouts remain restricted to the shared seam minus corner margins.
+Clicking, sliding along the edge, or touching an overhang resets pending edge
+progress without requiring a 28 px pull-back before trying again. After a
+crossing, move at least 28 pixels inward before returning. Native association
+changes are polled at short intervals (15 ms, up to 320 ms) and the 300 ms
+cooldown counts from submission.
 
 Before changing the route, a virtual mouse can move the destination cursor
 near the corresponding edge. Each attempt uses only relative X/Y reports,
-with at most six corrections based on system readback. It never clicks or
-scrolls. If a correction fails to settle, Android controls this landing and
-the next crossing can try again. If virtual mouse creation or binding is
-denied, crossing continues without further setup attempts in this session.
+with at most six corrections based on system readback (250 ms total budget,
+retrying transient UHID backpressure and verifying the virtual device once per
+crossing). After placement, queued events are drained and the switch is aborted
+only if layout changed, a button is held, or the pointer moved at least 28 px
+back inward. It never clicks or scrolls. If a correction fails to settle,
+Android controls this landing and the next crossing can try again. If virtual
+mouse creation or binding is denied, crossing continues without further setup
+attempts in this session.
 
 Binder TX 125 carries the desktop grant, display, selected mouse identity
 and direction. TX 136 starts, stops and checks the monitor for the same

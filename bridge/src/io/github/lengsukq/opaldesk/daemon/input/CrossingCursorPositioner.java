@@ -11,18 +11,21 @@ import android.view.InputDevice;
 import io.github.lengsukq.opaldesk.daemon.platform.AndroidServices;
 
 import java.io.FileDescriptor;
-import java.io.InterruptedIOException;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 
 /** Owned by one opt-in global reader. Never sends motion after the real mouse has switched. */
 final class CrossingCursorPositioner implements AutoCloseable {
     private static final int PRODUCT = 0xEB04;
-    // Includes the optional association check and all six readback steps. Keep below
-    // the 140 ms source recheck window even on a slower display.
-    private static final int BUDGET_MS = 60;
-    private static final int ASSOC_SETTLE_MS = 12;
+    // Allow association settling and large multi-packet bursts to converge reliably
+    // without blocking the reader loop indefinitely.
+    private static final int BUDGET_MS = 250;
+    private static final int ASSOC_WAIT_STEP_MS = 10;
+    private static final int ASSOC_WAIT_MAX_MS = 80;
+    private static final int WAKE_WAIT_STEP_MS = 5;
+    private static final int WAKE_WAIT_MAX_MS = 20;
     private static final int SETTLE_MS = 5;
+    private static final int SETTLE_MAX_POLLS = 4;
     // Android requires BTN_LEFT to classify a mouse. Its byte is permanently zero.
     // The only mutable fields in the report are relative X and Y. No wheel.
     private static final byte[] MOUSE = {
@@ -112,27 +115,40 @@ final class CrossingCursorPositioner implements AutoCloseable {
             if (display == null || target == decision.sourceDisplayId || display.getState() != Display.STATE_ON) {
                 return;
             }
-            // Port association notifications are asynchronous. Never move until the virtual mouse
-            // is uniquely confirmed on the destination and no real pointer is bound there.
-            if (!verified(target)) {
-                if (SystemClock.elapsedRealtime() + ASSOC_SETTLE_MS > deadline) return;
-                SystemClock.sleep(ASSOC_SETTLE_MS);
-                if (!active.getAsBoolean() || !verified(target)) {
-                    if (active.getAsBoolean()) nativeLanding("association");
-                    return;
-                }
+            // Self-heal if a previous prepare() was skipped on this target.
+            prepare(target);
+            if (closed || !active.getAsBoolean()) return;
+            // Port association notifications are asynchronous. Verify once before aligning
+            // rather than rescanning every InputDevice on every closed-loop step.
+            if (!verified(target) && !waitUntil(
+                    Math.min(deadline, SystemClock.elapsedRealtime() + ASSOC_WAIT_MAX_MS),
+                    ASSOC_WAIT_STEP_MS, active, () -> verified(target))) {
+                if (active.getAsBoolean()) nativeLanding("association");
+                return;
             }
+            if (!active.getAsBoolean()) return;
+            // Wake an uninitialized MousePointerController before closed-loop alignment.
+            if (!validPos(services.getDirectCursorPosition(target))
+                    && CrossingCursorMotion.emit(1, 0,
+                            event -> active.getAsBoolean() && SystemClock.elapsedRealtime() < deadline
+                                    && writeMotion(event))) {
+                waitUntil(Math.min(deadline, SystemClock.elapsedRealtime() + WAKE_WAIT_MAX_MS),
+                        WAKE_WAIT_STEP_MS, active, () -> validPos(services.getDirectCursorPosition(target)));
+            }
+            if (closed || !active.getAsBoolean()) return;
             Point size = new Point();
             display.getRealSize(size);
             boolean aligned = motion.align(size.x, size.y, decision.targetX, decision.targetY,
                     () -> services.getDirectCursorPosition(target),
                     (dx, dy) -> {
-                        if (!active.getAsBoolean() || SystemClock.elapsedRealtime() >= deadline
-                                || !verified(target) || !CrossingCursorMotion.emit(dx, dy,
+                        if (!active.getAsBoolean() || SystemClock.elapsedRealtime() >= deadline) return false;
+                        float[] before = services.getDirectCursorPosition(target);
+                        if (!CrossingCursorMotion.emit(dx, dy,
                                 event -> active.getAsBoolean() && SystemClock.elapsedRealtime() < deadline
                                         && writeMotion(event))) return false;
-                        if (SystemClock.elapsedRealtime() + SETTLE_MS > deadline) return false;
-                        SystemClock.sleep(SETTLE_MS);
+                        if (SystemClock.elapsedRealtime() >= deadline) return false;
+                        waitUntil(Math.min(deadline, SystemClock.elapsedRealtime() + SETTLE_MS * SETTLE_MAX_POLLS),
+                                SETTLE_MS, active, () -> moved(before, services.getDirectCursorPosition(target)));
                         return active.getAsBoolean();
                     });
             // A late readback only affects this crossing. Rebind the same helper pointer to
@@ -145,13 +161,32 @@ final class CrossingCursorPositioner implements AutoCloseable {
         }
     }
 
+    private static boolean waitUntil(long until, int stepMs, BooleanSupplier active, BooleanSupplier ready) {
+        while (active.getAsBoolean()) {
+            long remaining = until - SystemClock.elapsedRealtime();
+            if (remaining <= 0L) return false;
+            SystemClock.sleep(Math.min(stepMs, remaining));
+            if (active.getAsBoolean() && ready.getAsBoolean()) return true;
+        }
+        return false;
+    }
+
+    private static boolean validPos(float[] p) {
+        return p != null && p.length == 2 && Float.isFinite(p[0]) && Float.isFinite(p[1]);
+    }
+
+    private static boolean moved(float[] before, float[] after) {
+        return !validPos(before) || !validPos(after) || after[0] != before[0] || after[1] != before[1];
+    }
+
     private boolean writeMotion(byte[] event) {
         try {
-            return Os.write(fd, event, 0, event.length) == event.length;
+            UhidReportHelper.writeAll(fd, event);
+            return true;
         } catch (ErrnoException failure) {
             if (failure.errno != OsConstants.EAGAIN && failure.errno != OsConstants.EINTR) disable("write");
             return false;
-        } catch (InterruptedIOException interrupted) {
+        } catch (Exception interrupted) {
             return false;
         }
     }

@@ -129,4 +129,22 @@ public class CrossingCursorMotionTest {
         assertEquals(10, pos[0], 8f);
         assertEquals(700, pos[1], 8f);
     }
+
+    @Test public void maxGainSmallResidualErrorStillEmitsCorrectiveCount() {
+        // Calibrate gain to 8 px/count in the interior so boundary clamping does not discard the sample.
+        float[] pos = {1360, 500};
+        assertTrue(motion.align(2560, 1440, 1280, 500, pos::clone, (dx, dy) -> {
+            pos[0] += dx * 8f;
+            return true;
+        }));
+        pos[0] = 1289f; // Error is 9 px (> 8 px tolerance) at gain 8 px/count.
+        int[] sent = {0};
+        assertTrue(motion.align(2560, 1440, 1280, 500, pos::clone, (dx, dy) -> {
+            sent[0] = dx;
+            pos[0] += dx * 8f;
+            return true;
+        }));
+        assertEquals(-1, sent[0]);
+        assertEquals(1280f, pos[0], 8f);
+    }
 }

@@ -26,6 +26,7 @@ public final class GlobalMouseCrossingPolicy {
     public static final float CORNER_PX = 24f;
     public static final float SLIDE_PX = 12f;
     public static final float REARM_PX = 28f;
+    private static final long MIN_SAMPLE_INTERVAL_MS = 4L;
     private static final float PUSH_EDGE_PX = 1f;
     private static final int PUSH_COUNTS = 8;
     private static final long PUSH_WINDOW_MS = 140L;
@@ -42,6 +43,7 @@ public final class GlobalMouseCrossingPolicy {
         public final int hostSeamEnd;
         public final int extSeamStart;
         public final int extSeamEnd;
+        public final boolean contained;
 
         public SeamConfig(int externalDisplayId, int side, int hostW, int hostH, int extW, int extH, int offsetPx) {
             this.externalDisplayId = externalDisplayId;
@@ -60,6 +62,9 @@ public final class GlobalMouseCrossingPolicy {
             this.hostSeamEnd = Math.min(hostSpan, clamped + extSpan);
             this.extSeamStart = clampInt(this.hostSeamStart - clamped, 0, extSpan);
             this.extSeamEnd = clampInt(this.hostSeamEnd - clamped, this.extSeamStart, extSpan);
+            boolean extInHost = clamped >= 0 && clamped + extSpan <= hostSpan;
+            boolean hostInExt = clamped <= 0 && clamped + extSpan >= hostSpan;
+            this.contained = extInHost || hostInExt;
         }
 
         public static boolean isValid(int externalDisplayId, int side, int hostW, int hostH, int extW, int extH) {
@@ -75,14 +80,12 @@ public final class GlobalMouseCrossingPolicy {
         public final int targetDisplayId;
         public final float targetX;
         public final float targetY;
-        private final float sourceAlong;
 
-        Decision(int sourceDisplayId, int targetDisplayId, float targetX, float targetY, float sourceAlong) {
+        Decision(int sourceDisplayId, int targetDisplayId, float targetX, float targetY) {
             this.sourceDisplayId = sourceDisplayId;
             this.targetDisplayId = targetDisplayId;
             this.targetX = targetX;
             this.targetY = targetY;
-            this.sourceAlong = sourceAlong;
         }
     }
 
@@ -118,7 +121,7 @@ public final class GlobalMouseCrossingPolicy {
         return found;
     }
 
-    /** Coalesce each movement burst, but always sample the final point and any dwell deadline. */
+    /** Coalesce high-rate bursts while keeping initial evaluation immediate and preserving armed state. */
     static final class Samples {
         private static final int BTN_MOUSE = 0x110;
         private static final int BTN_TASK = 0x117;
@@ -127,19 +130,27 @@ public final class GlobalMouseCrossingPolicy {
         private int buttons;
         private long dx, dy, travelX, travelY;
         private long due = Long.MAX_VALUE;
-        private Decision pending;
+        private long lastEvalMs = Long.MIN_VALUE;
         private final AtomicReference<SeamConfig> nextLayout = new AtomicReference<>();
 
         // The Binder thread publishes geometry only. The reader owns motion and button state.
         void requestLayout(SeamConfig layout) { nextLayout.set(layout); }
         boolean layoutPending() { return nextLayout.get() != null; }
+        boolean buttonsHeld() { return buttons != 0; }
 
         boolean applyLayout(GlobalMouseCrossingPolicy policy) {
             SeamConfig next = nextLayout.getAndSet(null);
             if (next == null) return false;
-            sampled(); // Keep held buttons, drop movement and placement from the old geometry.
+            sampled(); // Keep held buttons, drop movement from the old geometry.
+            lastEvalMs = Long.MIN_VALUE;
             policy.changeLayout(next);
             return true;
+        }
+
+        void onSynDropped(GlobalMouseCrossingPolicy policy) {
+            buttons = 0;
+            sampled();
+            policy.cancel();
         }
 
         void observe(int type, int code, int value, long now, GlobalMouseCrossingPolicy policy) {
@@ -158,7 +169,9 @@ public final class GlobalMouseCrossingPolicy {
                     dy += value;
                     travelY += Math.abs((long) value);
                 }
-                due = Math.min(due, now + 16L);
+                long earliest = (lastEvalMs == Long.MIN_VALUE || now < lastEvalMs)
+                        ? now : Math.max(now, lastEvalMs + MIN_SAMPLE_INTERVAL_MS);
+                due = Math.min(due, earliest);
             }
         }
 
@@ -167,33 +180,26 @@ public final class GlobalMouseCrossingPolicy {
             return deadline == Long.MAX_VALUE ? -1 : (int) Math.max(0, deadline - now);
         }
 
-        // Count only a deliberate outward push. Coalescing must not hide reversals or a slide.
+        // Tolerate a 1-count sensor bounce while rejecting real reversals and parallel slides.
         private long outward(int face) {
             long normal = isVertical(face) ? dx : dy;
             long outward = face == SIDE_LEFT || face == SIDE_ABOVE ? -normal : normal;
             long travel = isVertical(face) ? travelX : travelY;
             long parallel = isVertical(face) ? travelY : travelX;
-            return outward == travel && outward >= parallel ? outward : 0L;
+            long inward = (travel - outward) / 2L;
+            return outward > 0L && outward >= parallel && inward <= 1L ? outward : 0L;
         }
 
+        boolean isReversalOrSlide(int face) { return (travelX > 0L || travelY > 0L) && outward(face) == 0L; }
+
         Decision evaluate(GlobalMouseCrossingPolicy policy, int display, float x, float y, long now) {
+            lastEvalMs = now;
             Decision decision = policy.evaluate(display, x, y, buttons != 0, now, this);
             sampled();
             return decision;
         }
 
-        void recheckAfterPlacement(Decision decision, long started) {
-            pending = decision;
-            due = started; // Zero-timeout poll, even when placement ended with no further motion.
-        }
-
-        boolean awaitingRecheck() { return pending != null; }
-
-        void sampled() {
-            pending = null;
-            due = Long.MAX_VALUE;
-            dx = dy = travelX = travelY = 0;
-        }
+        void sampled() { due = Long.MAX_VALUE; dx = dy = travelX = travelY = 0; }
     }
 
     /** Bound an orphaned reader to four missed Helper status reports. Times include sleep. */
@@ -225,153 +231,121 @@ public final class GlobalMouseCrossingPolicy {
     public synchronized void configure(SeamConfig config, int currentDisplayId) {
         this.config = config;
         this.currentDisplayId = currentDisplayId;
-        resetGesture();
+        resetAll();
         this.blockedUntilMs = 0L;
     }
 
     private synchronized void changeLayout(SeamConfig layout) {
         config = layout;
-        resetGesture(); // A pending cooldown still belongs to this device and display.
+        resetAll(); // A pending cooldown still belongs to this device and display.
     }
 
     public synchronized void onDisplaySwitched(int newDisplayId, long nowMs) {
         this.currentDisplayId = newDisplayId;
-        resetGesture();
+        resetAll();
         this.blockedUntilMs = nowMs + COOLDOWN_MS;
     }
 
-    public synchronized void cancel() {
-        resetGesture();
+    public synchronized void cancel() { resetEdgeProgress(); }
+
+    private static boolean validPoint(SeamConfig cfg, int displayId, float x, float y) {
+        if (cfg == null || !Float.isFinite(x) || !Float.isFinite(y)) return false;
+        boolean local = displayId == 0;
+        if (!local && displayId != cfg.externalDisplayId) return false;
+        int w = local ? cfg.hostW : cfg.extW, h = local ? cfg.hostH : cfg.extH;
+        return x >= 0f && y >= 0f && x < w && y < h;
     }
 
-    public synchronized boolean hasPendingDwell() {
-        return edgeSinceMs >= 0L;
+    synchronized boolean isWithdrawnAfterPlacement(int displayId, float x, float y) {
+        SeamConfig cfg = this.config;
+        if (!validPoint(cfg, displayId, x, y)) return false;
+        boolean local = displayId == 0;
+        int w = local ? cfg.hostW : cfg.extW, h = local ? cfg.hostH : cfg.extH;
+        if (edgeDistance(facingSide(cfg.side, local), w, h, x, y) < REARM_PX) return false;
+        armed = true;
+        resetEdgeProgress();
+        return true;
     }
+
+    public synchronized boolean hasPendingDwell() { return edgeSinceMs >= 0L; }
 
     /**
      * Evaluates one cursor position sample on {@code displayId}.
      * Position-only observations require a dwell. The global reader can also supply
      * physical movement counts for a faster crossing, with the same seam and drag guards.
      */
-    public Decision evaluate(
-            int displayId,
-            float x,
-            float y,
-            boolean buttonsHeld,
-            long nowMs) {
+    public Decision evaluate(int displayId, float x, float y, boolean buttonsHeld, long nowMs) {
         return evaluate(displayId, x, y, buttonsHeld, nowMs, null);
     }
 
     private synchronized Decision evaluate(int displayId, float x, float y, boolean buttonsHeld,
             long nowMs, Samples motion) {
         SeamConfig cfg = this.config;
-        if (cfg == null || buttonsHeld || !Float.isFinite(x) || !Float.isFinite(y) || nowMs < blockedUntilMs) {
-            resetGesture();
-            return null;
-        }
-        boolean local = (displayId == 0);
-        if (!local && displayId != cfg.externalDisplayId) {
-            resetGesture();
-            return null;
-        }
+        if (!validPoint(cfg, displayId, x, y)) return clearEdge();
         if (currentDisplayId >= 0 && displayId != currentDisplayId) {
-            resetGesture();
+            resetAll();
             currentDisplayId = displayId;
         }
-        int w = local ? cfg.hostW : cfg.extW;
-        int h = local ? cfg.hostH : cfg.extH;
-        if (x < 0f || y < 0f || x >= w || y >= h) {
-            resetGesture();
-            return null;
-        }
+        boolean local = displayId == 0;
+        int w = local ? cfg.hostW : cfg.extW, h = local ? cfg.hostH : cfg.extH;
         int face = facingSide(cfg.side, local);
-        if (nowMs < lastMs || nowMs - lastMs > APPROACH_GAP_MS) {
-            // A single fast report after an idle pause can cover the whole approach.
-            // Keep only a previously armed interior approach with fresh outward motion.
-            boolean resume = armed && edgeSinceMs < 0 && nowMs > lastMs
-                    && motion != null && motion.outward(face) > 0;
-            resetGesture();
-            armed = resume;
-        }
-        lastMs = nowMs;
-
-        boolean vertical = isVertical(face);
-        float along = vertical ? y : x;
+        float along = isVertical(face) ? y : x;
         float distance = edgeDistance(face, w, h, x, y);
-        if (distance >= REARM_PX) {
-            armed = true;
-            edgeSinceMs = -1L;
-            pushCounts = 0;
-            return null;
+        if (buttonsHeld) return clearEdge();
+        if (nowMs < blockedUntilMs) {
+            if (distance >= REARM_PX) armed = true;
+            else if (distance <= EDGE_PX) armed = false;
+            lastMs = nowMs;
+            return clearEdge();
         }
+        if (lastMs >= 0L && (nowMs < lastMs || nowMs - lastMs > APPROACH_GAP_MS)) resetEdgeProgress();
+        lastMs = nowMs;
+        if (distance >= REARM_PX) { armed = true; return clearEdge(); }
+        if (distance > EDGE_PX) return clearEdge();
         int seamStart = local ? cfg.hostSeamStart : cfg.extSeamStart;
         int seamEnd = local ? cfg.hostSeamEnd : cfg.extSeamEnd;
         int span = seamEnd - seamStart;
         // Same integer quarter-span rule as CrossingSeam.usable in Helper.
         float safeCorner = Math.min(CORNER_PX, Math.max(0, span) / 4);
         boolean insideSeam = span > 0f && along >= seamStart + safeCorner && along < seamEnd - safeCorner;
-        if (!insideSeam || (distance > EDGE_PX && edgeSinceMs >= 0L)) {
-            resetGesture();
-            return null;
+        if (!insideSeam && !cfg.contained) return clearEdge();
+        if (motion != null && distance <= PUSH_EDGE_PX) {
+            long outward = motion.outward(face);
+            if (outward > 0L) {
+                if (lastPushMs > 0L && nowMs - lastPushMs > PUSH_WINDOW_MS) pushCounts = 0;
+                pushCounts += outward;
+                lastPushMs = nowMs;
+            } else if (motion.isReversalOrSlide(face)
+                    || (lastPushMs > 0L && nowMs - lastPushMs > PUSH_WINDOW_MS)) {
+                pushCounts = 0;
+            }
         }
-        if (edgeSinceMs >= 0L && Math.abs(along - tangent) > SLIDE_PX) {
-            resetGesture();
-            return null;
+        if (edgeSinceMs >= 0L && Math.abs(along - tangent) > SLIDE_PX) return clearEdge();
+        if (!armed) return null;
+        if (insideSeam) {
+            if (edgeSinceMs < 0L) { edgeSinceMs = nowMs; tangent = along; }
+            else if (nowMs - edgeSinceMs > MAX_DWELL_MS) return clearEdge();
+        } else {
+            // Corners and overhangs on contained pairs allow deliberate push only, never passive dwell.
+            edgeSinceMs = -1L;
         }
-        if (motion != null && motion.pending != null) {
-            Decision pending = motion.pending;
-            boolean stillPushing = (motion.travelX == 0 && motion.travelY == 0) || motion.outward(face) > 0;
-            return displayId == pending.sourceDisplayId && nowMs >= motion.due
-                    && nowMs - motion.due <= PUSH_WINDOW_MS && stillPushing
-                    && distance <= EDGE_PX && Math.abs(along - pending.sourceAlong) <= SLIDE_PX
-                    ? pending : null;
-        }
-        if (!armed || distance > EDGE_PX) return null;
-        long outward = motion != null && distance <= PUSH_EDGE_PX ? motion.outward(face) : 0L;
-        if (outward == 0L || nowMs - lastPushMs > PUSH_WINDOW_MS) pushCounts = 0;
-        if (outward > 0L) {
-            pushCounts += outward;
-            lastPushMs = nowMs;
-        }
-        if (edgeSinceMs < 0L) {
-            edgeSinceMs = nowMs;
-            tangent = along;
-        }
-        long dwell = nowMs - edgeSinceMs;
-        if (dwell < DWELL_MS && pushCounts < PUSH_COUNTS) return null;
-        if (dwell > MAX_DWELL_MS) {
-            resetGesture();
+        if (pushCounts < PUSH_COUNTS && !(insideSeam && edgeSinceMs >= 0L && nowMs - edgeSinceMs >= DWELL_MS)) {
             return null;
         }
         int targetDisplay = local ? cfg.externalDisplayId : 0;
         float[] mapped = mapTargetPoint(cfg, local, along);
-        resetGesture();
+        resetEdgeProgress();
         // Position-only callers commit immediately. The reader invokes onDisplaySwitched
-        // after native verification, so a cancelled placement never starts a cooldown.
+        // after transfer submission/verification, keeping armed state if placement is aborted.
         if (motion == null) onDisplaySwitched(targetDisplay, nowMs);
-        return new Decision(displayId, targetDisplay, mapped[0], mapped[1], along);
+        return new Decision(displayId, targetDisplay, mapped[0], mapped[1]);
     }
 
-    private void resetGesture() {
-        armed = false;
-        lastMs = -1L;
-        edgeSinceMs = -1L;
-        pushCounts = 0;
-    }
-
-    static boolean isVertical(int side) {
-        return side == SIDE_LEFT || side == SIDE_RIGHT;
-    }
-
-    static int facingSide(int side, boolean local) {
-        if (local) return side;
-        switch (side) {
-            case SIDE_LEFT: return SIDE_RIGHT;
-            case SIDE_RIGHT: return SIDE_LEFT;
-            case SIDE_ABOVE: return SIDE_BELOW;
-            default: return SIDE_ABOVE;
-        }
-    }
+    private Decision clearEdge() { resetEdgeProgress(); return null; }
+    private void resetAll() { armed = false; lastMs = -1L; resetEdgeProgress(); }
+    private void resetEdgeProgress() { edgeSinceMs = -1L; pushCounts = 0; lastPushMs = 0L; }
+    static boolean isVertical(int side) { return side == SIDE_LEFT || side == SIDE_RIGHT; }
+    static int facingSide(int side, boolean local) { return local ? side : (side ^ 1); }
 
     private static float edgeDistance(int face, int w, int h, float x, float y) {
         switch (face) {

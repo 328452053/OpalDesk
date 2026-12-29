@@ -81,7 +81,7 @@ internal fun MouseCrossingSettings(precision: Boolean, modifier: Modifier = Modi
     val binding by BetaPeripheralLockClient.state.collectAsState()
     val state by MouseCrossingController.state.collectAsState()
     val automatic by MouseCrossingPrefs.automatic.collectAsState()
-    val wired = ext.isPhysicalActive && !ext.isWirelessDisplay && !ext.isRemoteCastDisplay
+    val wired = MouseCrossingController.isWiredPhysical(ext)
     val unavailable = when {
         !wired -> R.string.mouse_cross_wired
         precision || binding.global || binding.pending || rescue != null -> R.string.mouse_cross_manual

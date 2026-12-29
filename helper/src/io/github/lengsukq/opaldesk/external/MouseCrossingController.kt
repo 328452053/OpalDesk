@@ -25,6 +25,7 @@ import io.github.lengsukq.opaldesk.writeDesktopGrant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.merge
@@ -52,9 +53,18 @@ internal object MouseCrossingController {
             device.isVirtual, device.isExternal, axes)
     }
 
+    internal fun isWiredPhysical(ext: ExternalDesktopSession): Boolean =
+        ext.isPhysicalActive && !ext.isWirelessDisplay && !ext.isRemoteCastDisplay
+
+    internal fun routingSignals(): Flow<Any?> = merge(
+        ExternalTrackpadBridge.ownershipFlow, DesktopSessionCoordinator.phase, BridgeClient.statusFlow,
+        BridgeClient.remoteStatusFlow, BetaPeripheralLockClient.state, MousePointerPrefs.config,
+        ExternalInputRescue.session,
+    )
+
     fun diagnosticSummary(context: Context): String {
         val external = ExternalTrackpadBridge.sessionFlow.value
-        if (!external.isPhysicalActive || external.isWirelessDisplay || external.isRemoteCastDisplay) return ""
+        if (!isWiredPhysical(external)) return ""
         val selection = state.value
         val routing = BetaPeripheralLockClient.state.value
         val phase = when {
@@ -94,8 +104,7 @@ internal object MouseCrossingController {
         stop()
         val grant = DesktopSessionCoordinator.commandGrant()
         val ext = ExternalTrackpadBridge.ownershipFlow.value
-        if (grant == null || !eligible(device) || !ext.session.isPhysicalActive
-            || ext.session.isWirelessDisplay || ext.session.isRemoteCastDisplay) {
+        if (grant == null || !eligible(device) || !isWiredPhysical(ext.session)) {
             mutable.value = mutable.value.copy(failure = Failure.VERIFY)
             OpalLogStore.i("DisplayDiag", "wired_mouse_crossing phase=selection_rejected " +
                 "deviceId=${device.id} external=${ext.session.displayId} hasGrant=${grant != null}")
@@ -180,9 +189,7 @@ internal object MouseCrossingController {
                 displays.registerDisplayListener(this, BridgeClient.mainHandler)
             } catch (_: RuntimeException) { return false }
             observer = CoroutineScope(Dispatchers.Main.immediate).launch {
-                merge(ExternalTrackpadBridge.ownershipFlow, DesktopSessionCoordinator.phase, BridgeClient.statusFlow,
-                    BridgeClient.remoteStatusFlow, BetaPeripheralLockClient.state, MousePointerPrefs.config,
-                    ExternalInputRescue.session, MouseCrossingPrefs.pair, MouseCrossingPrefs.automatic).collect {
+                merge(routingSignals(), MouseCrossingPrefs.pair, MouseCrossingPrefs.automatic).collect {
                     if (active === this@Session) {
                         if (valid()) refreshLayout() else stop()
                     }
