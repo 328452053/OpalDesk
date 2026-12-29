@@ -75,13 +75,19 @@ public final class PinnedShortcutPolicy {
         return clean.isEmpty() ? fallback : clean;
     }
 
+    /**
+     * Filters candidates returned by {@code LauncherApps.ShortcutQuery}. When querying with
+     * {@code FLAG_MATCH_PINNED_BY_ANY_LAUNCHER}, callers pass {@code pinnedByAnyLauncher = true}
+     * because {@code ShortcutInfo.isPinned()} is caller-relative and false for shortcuts pinned by
+     * another launcher.
+     */
     public static boolean shouldIncludeShortcut(
             String pkg,
             String shortcutId,
-            boolean pinned,
+            boolean pinnedByAnyLauncher,
             boolean enabled,
             String helperPkg) {
-        if (!pinned || !enabled) return false;
+        if (!pinnedByAnyLauncher || !enabled) return false;
         if (!isValidShortcutId(shortcutId)) return false;
         if (!PackagePolicy.isValidPackageName(pkg)) return false;
         if (PackagePolicy.isBlockedWindowPkg(pkg)) return false;

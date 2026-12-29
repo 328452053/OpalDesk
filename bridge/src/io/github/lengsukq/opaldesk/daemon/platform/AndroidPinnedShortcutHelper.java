@@ -1,7 +1,10 @@
 package io.github.lengsukq.opaldesk.daemon.platform;
 
+import android.app.ActivityOptions;
+import android.app.PendingIntent;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.LauncherApps;
 import android.content.pm.ShortcutInfo;
 import android.graphics.Bitmap;
@@ -20,6 +23,7 @@ import io.github.lengsukq.opaldesk.daemon.contract.BridgeBuildConfig;
 import io.github.lengsukq.opaldesk.daemon.util.AppIdentity;
 
 import java.io.ByteArrayOutputStream;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -89,8 +93,10 @@ final class AndroidPinnedShortcutHelper {
                 if (si == null) continue;
                 String pkg = si.getPackage();
                 String id = si.getId();
+                // AOSP FLAG_MATCH_PINNED_BY_ANY_LAUNCHER already filters to shortcuts pinned by
+                // at least one launcher; si.isPinned() is caller-relative and false for non-pinning callers.
                 if (!PinnedShortcutPolicy.shouldIncludeShortcut(
-                        pkg, id, si.isPinned(), si.isEnabled(), BridgeBuildConfig.HELPER_PACKAGE)) {
+                        pkg, id, true, si.isEnabled(), BridgeBuildConfig.HELPER_PACKAGE)) {
                     continue;
                 }
                 CharSequence rawLabel = (si.getShortLabel() != null && si.getShortLabel().length() > 0)
@@ -147,8 +153,8 @@ final class AndroidPinnedShortcutHelper {
     }
 
     static boolean startPinnedShortcutOnDisplay(
-            Context context, String pkg, String shortcutId, int userId, int displayId) {
-        if (context == null || displayId <= 0 || userId < 0
+            AndroidServices services, String pkg, String shortcutId, int userId, int displayId) {
+        if (services == null || services.context == null || displayId <= 0 || userId < 0
                 || !PackagePolicy.isValidPackageName(pkg)
                 || PackagePolicy.isBlockedWindowPkg(pkg)
                 || !PinnedShortcutPolicy.isValidShortcutId(shortcutId)) {
@@ -156,14 +162,24 @@ final class AndroidPinnedShortcutHelper {
         }
         long identity = Binder.clearCallingIdentity();
         try {
-            LauncherApps launcherApps = context.getSystemService(LauncherApps.class);
+            LauncherApps launcherApps = services.context.getSystemService(LauncherApps.class);
             if (launcherApps == null || !launcherApps.hasShortcutHostPermission()) {
                 System.err.println("OPALDESK_SHORTCUT_START_DENIED pkg=" + pkg
                         + " user=" + userId + " displayId=" + displayId);
                 return false;
             }
-            Bundle opts = TaskApiAdapter.makeFullscreenLaunchOptions(displayId).toBundle();
-            launcherApps.startShortcut(pkg, shortcutId, null, opts, userHandleFor(userId));
+            ActivityOptions opts = TaskApiAdapter.makeFullscreenLaunchOptions(displayId);
+            applyBackgroundStartAllow(opts);
+            Bundle optsBundle = opts.toBundle();
+            UserHandle handle = userHandleFor(userId);
+            // Resolve the shortcut's underlying Intent via LauncherApps.getShortcutIntent so
+            // com.android.shell (which holds START_ACTIVITIES_FROM_BACKGROUND) launches it directly
+            // without hitting Android 15-17 BAL_BLOCK in startShortcutIntentsAsPublisher.
+            Intent resolved = resolveShortcutLaunchIntent(launcherApps, pkg, shortcutId, handle);
+            if (resolved != null && services.startActivityAsShellForUser(resolved, optsBundle, userId)) {
+                return true;
+            }
+            launcherApps.startShortcut(pkg, shortcutId, null, optsBundle, handle);
             return true;
         } catch (ActivityNotFoundException | SecurityException | IllegalStateException e) {
             System.err.println("OPALDESK_SHORTCUT_START_ERR pkg=" + pkg
@@ -177,6 +193,43 @@ final class AndroidPinnedShortcutHelper {
             return false;
         } finally {
             Binder.restoreCallingIdentity(identity);
+        }
+    }
+
+    private static void applyBackgroundStartAllow(ActivityOptions opts) {
+        for (String name : new String[]{
+                "setPendingIntentBackgroundActivityStartMode",
+                "setPendingIntentCreatorBackgroundActivityStartMode"}) {
+            try {
+                Method m = ActivityOptions.class.getMethod(name, int.class);
+                m.invoke(opts, 1 /* MODE_BACKGROUND_ACTIVITY_START_ALLOWED */);
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+            }
+        }
+    }
+
+    private static Intent resolveShortcutLaunchIntent(
+            LauncherApps launcherApps, String pkg, String shortcutId, UserHandle handle) {
+        try {
+            Method getShortcutIntent = LauncherApps.class.getMethod(
+                    "getShortcutIntent", String.class, String.class, Bundle.class, UserHandle.class);
+            Object sender = getShortcutIntent.invoke(launcherApps, pkg, shortcutId, null, handle);
+            if (!(sender instanceof PendingIntent)) return null;
+            Method getIntent = PendingIntent.class.getMethod("getIntent");
+            Object rawObj = getIntent.invoke(sender);
+            if (!(rawObj instanceof Intent)) return null;
+            Intent launch = new Intent((Intent) rawObj);
+            if (launch.getComponent() != null && !pkg.equals(launch.getComponent().getPackageName())) {
+                return null;
+            }
+            if (launch.getComponent() == null
+                    && (launch.getPackage() == null || launch.getPackage().isEmpty())) {
+                launch.setPackage(pkg);
+            }
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+            return launch;
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            return null;
         }
     }
 

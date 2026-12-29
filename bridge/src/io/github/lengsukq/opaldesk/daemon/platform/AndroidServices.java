@@ -597,7 +597,7 @@ public final class AndroidServices {
         return AndroidPinnedShortcutHelper.loadPinnedShortcutIconPng(context, pkg, shortcutId, userId);
     }
     public boolean startPinnedShortcutOnDisplay(String pkg, String shortcutId, int userId, int displayId) {
-        return AndroidPinnedShortcutHelper.startPinnedShortcutOnDisplay(context, pkg, shortcutId, userId, displayId);
+        return AndroidPinnedShortcutHelper.startPinnedShortcutOnDisplay(this, pkg, shortcutId, userId, displayId);
     }
 
     static Object buildShellAttributionSource() throws ReflectiveOperationException {

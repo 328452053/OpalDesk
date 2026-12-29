@@ -230,7 +230,7 @@ final class DisplayAppLaunch {
         }
         services.focusDisplayTaskOnly(displayId);
         int topTid = -1;
-        for (int i = 0; i < 8 && topTid <= 0; i++) {
+        for (int i = 0; i < 16 && topTid <= 0; i++) {
             SystemClock.sleep(50L);
             topTid = taskApi.findTopTaskIdOnDisplay(displayId, pkg, safeUserId);
         }
