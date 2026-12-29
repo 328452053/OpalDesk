@@ -18,8 +18,11 @@ import java.util.function.BooleanSupplier;
 /** Owned by one opt-in global reader. Never sends motion after the real mouse has switched. */
 final class CrossingCursorPositioner implements AutoCloseable {
     private static final int PRODUCT = 0xEB04;
-    private static final int BUDGET_MS = 32;
-    private static final int SETTLE_MS = 4;
+    // Includes the optional association check and all six readback steps. Keep below
+    // the 140 ms source recheck window even on a slower display.
+    private static final int BUDGET_MS = 60;
+    private static final int ASSOC_SETTLE_MS = 12;
+    private static final int SETTLE_MS = 5;
     // Android requires BTN_LEFT to classify a mouse. Its byte is permanently zero.
     // The only mutable fields in the report are relative X and Y. No wheel.
     private static final byte[] MOUSE = {
@@ -31,6 +34,7 @@ final class CrossingCursorPositioner implements AutoCloseable {
     };
 
     private final AndroidServices services;
+    private final CrossingCursorMotion motion = new CrossingCursorMotion();
     private final UhidReportHelper.PortAssociationBinder binder;
     private String name, port, boundUid;
     private FileDescriptor fd;
@@ -50,7 +54,7 @@ final class CrossingCursorPositioner implements AutoCloseable {
         if (closed) return;
         try {
             String uid = services.getDisplayUniqueId(target);
-            if (uid == null || uid.isEmpty()) { fallback("display"); return; }
+            if (uid == null || uid.isEmpty()) return;
             if (fd == null) {
                 String token = UUID.randomUUID().toString();
                 name = "OpalDesk Virtual Cursor " + token;
@@ -65,12 +69,17 @@ final class CrossingCursorPositioner implements AutoCloseable {
                 bind(uid);
             }
         } catch (Exception unavailable) {
-            fallback("setup");
+            disable("setup");
         }
     }
 
     private boolean bind(String uid) {
-        if (!binder.bindPortAssociation(port, uid)) { fallback("binding"); return false; }
+        if (uid.equals(boundUid)) return true;
+        if (boundUid != null) {
+            binder.unbindPortAssociation(port);
+            boundUid = null;
+        }
+        if (!binder.bindPortAssociation(port, uid)) { disable("binding"); return false; }
         boundUid = uid;
         return true;
     }
@@ -95,18 +104,27 @@ final class CrossingCursorPositioner implements AutoCloseable {
 
     @SuppressWarnings("deprecation")
     void place(GlobalMouseCrossingPolicy.Decision decision, BooleanSupplier active) {
-        if (closed) return;
+        if (closed || !active.getAsBoolean()) return;
         long deadline = SystemClock.elapsedRealtime() + BUDGET_MS;
         int target = decision.targetDisplayId;
         try {
             Display display = services.displayManager.getDisplay(target);
             if (display == null || target == decision.sourceDisplayId || display.getState() != Display.STATE_ON) {
-                fallback("display");
                 return;
+            }
+            // Port association notifications are asynchronous. Never move until the virtual mouse
+            // is uniquely confirmed on the destination and no real pointer is bound there.
+            if (!verified(target)) {
+                if (SystemClock.elapsedRealtime() + ASSOC_SETTLE_MS > deadline) return;
+                SystemClock.sleep(ASSOC_SETTLE_MS);
+                if (!active.getAsBoolean() || !verified(target)) {
+                    if (active.getAsBoolean()) nativeLanding("association");
+                    return;
+                }
             }
             Point size = new Point();
             display.getRealSize(size);
-            boolean aligned = CrossingCursorMotion.align(size.x, size.y, decision.targetX, decision.targetY,
+            boolean aligned = motion.align(size.x, size.y, decision.targetX, decision.targetY,
                     () -> services.getDirectCursorPosition(target),
                     (dx, dy) -> {
                         if (!active.getAsBoolean() || SystemClock.elapsedRealtime() >= deadline
@@ -115,25 +133,37 @@ final class CrossingCursorPositioner implements AutoCloseable {
                                         && writeMotion(event))) return false;
                         if (SystemClock.elapsedRealtime() + SETTLE_MS > deadline) return false;
                         SystemClock.sleep(SETTLE_MS);
-                        return true;
+                        return active.getAsBoolean();
                     });
-            if (!aligned) fallback("unverified-or-unsettled");
+            // A late readback only affects this crossing. Rebind the same helper pointer to
+            // the opposite display after verification, even when this correction timed out.
+            if (!aligned && !closed && active.getAsBoolean()) nativeLanding("unsettled");
+        } catch (SecurityException denied) {
+            disable("permission");
         } catch (RuntimeException unavailable) {
-            fallback("unavailable");
+            nativeLanding("unavailable");
         }
     }
 
     private boolean writeMotion(byte[] event) {
         try {
             return Os.write(fd, event, 0, event.length) == event.length;
-        } catch (ErrnoException | InterruptedIOException unavailable) {
-            return false; // Nonblocking only. No retry loop during a handoff.
+        } catch (ErrnoException failure) {
+            if (failure.errno != OsConstants.EAGAIN && failure.errno != OsConstants.EINTR) disable("write");
+            return false;
+        } catch (InterruptedIOException interrupted) {
+            return false;
         }
     }
 
-    private void fallback(String reason) {
+    private static void nativeLanding(String reason) {
         System.err.println("OPALDESK_MOUSE_CROSSING_POSITION native=true reason=" + reason);
-        close(); // No retry loop. A new explicit session can try again.
+    }
+
+    // Permanent errors stay disabled until a new session. Do not reopen UHID at every edge.
+    private void disable(String reason) {
+        nativeLanding(reason);
+        close();
     }
 
     @Override public void close() {

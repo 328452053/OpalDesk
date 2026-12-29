@@ -14,10 +14,12 @@ import io.github.lengsukq.opaldesk.DesktopRenderGrant
 import io.github.lengsukq.opaldesk.DesktopSessionCoordinator
 import io.github.lengsukq.opaldesk.DesktopSessionMode
 import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
+import io.github.lengsukq.opaldesk.external.MouseTargetSelectionPolicy.Failure
 import io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient
 import io.github.lengsukq.opaldesk.input.MouseCrossing
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.prefs.MousePointerPrefs
+import io.github.lengsukq.opaldesk.prefs.MouseCrossingPrefs
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import io.github.lengsukq.opaldesk.writeDesktopGrant
 import kotlinx.coroutines.CoroutineScope
@@ -28,16 +30,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 
-/** Window-local unless the user opts this mouse into daemon monitoring for this wired session. */
+/** A single lease for manual window crossing or automatic global crossing with a window fallback. */
 internal object MouseCrossingController {
     data class State(
         val selectedId: Int? = null,
         val displayId: Int? = null,
-        val side: MonitorSide = MonitorSide.RIGHT,
-        val layout: DisplayPairLayout = DisplayPairLayout.DEFAULT,
         val global: GlobalMouseCrossingSession.Mode = GlobalMouseCrossingSession.Mode.WINDOW,
-        val positionCursor: Boolean = false,
-        val failed: Boolean = false,
+        val failure: Failure? = null,
     )
 
     private val mutable = MutableStateFlow(State())
@@ -59,7 +58,7 @@ internal object MouseCrossingController {
         val selection = state.value
         val routing = BetaPeripheralLockClient.state.value
         val phase = when {
-            selection.failed -> "failed"
+            selection.failure != null -> "failed"
             selection.selectedId == null -> "off"
             selection.displayId == null -> "verifying"
             else -> "active"
@@ -68,28 +67,27 @@ internal object MouseCrossingController {
             " verifiedDisplay=${selection.displayId ?: "-"} defaultTarget=${AppPrefs.getMouseTarget(context)}" +
             " precision=${MousePointerPrefs.config.value.precision} nativeRouting=${routing.enabled}" +
             " globalBinding=${routing.global} rescue=${ExternalInputRescue.session.value != null}" +
-            " side=${selection.layout.side}"
+            " side=${MouseCrossingPrefs.pair.value.layout.side}"
     }
 
-    fun setSide(side: MonitorSide) {
-        setLayout(state.value.layout.withSide(side))
+    internal fun conflict(): Boolean {
+        val lock = BetaPeripheralLockClient.state.value
+        return MousePointerPrefs.config.value.precision || ExternalInputRescue.session.value != null ||
+            lock.global || lock.pending
     }
 
-    fun setLayout(layout: DisplayPairLayout) {
-        mutable.value = mutable.value.copy(side = layout.side, layout = layout)
-        active?.apply {
-            cancelDwell()
-            policy = MouseCrossingPolicy(layout.side, layout)
-            if (state.value.global.requested) configureGlobal(true)
-        }
+    internal fun canRoute(epoch: Long, grant: DesktopRenderGrant): Boolean {
+        val status = BridgeClient.statusFlow.value
+        return epoch == ExternalTrackpadBridge.currentSessionEpoch() && DesktopSessionCoordinator.isCurrent(grant)
+            && DesktopSessionCoordinator.current() == DesktopSessionMode.WIRED
+            && status.connected && !status.hostScreenOff && !status.restartRequired && !conflict()
     }
 
-    fun setGlobalEnabled(enabled: Boolean) {
-        active?.configureGlobal(enabled)
-    }
+    fun automaticSelection(grant: DesktopRenderGrant, epoch: Long): Int? =
+        active?.takeIf { it.automatic && it.grant === grant && it.epoch == epoch }?.id
 
-    fun setPositionCursor(enabled: Boolean) {
-        active?.configureGlobal(enable = true, positionCursor = enabled)
+    fun stopAutomatic() {
+        if (active?.automatic == true) stop()
     }
 
     fun select(context: Context, device: InputDevice) {
@@ -98,24 +96,26 @@ internal object MouseCrossingController {
         val ext = ExternalTrackpadBridge.ownershipFlow.value
         if (grant == null || !eligible(device) || !ext.session.isPhysicalActive
             || ext.session.isWirelessDisplay || ext.session.isRemoteCastDisplay) {
-            mutable.value = mutable.value.copy(failed = true)
+            mutable.value = mutable.value.copy(failure = Failure.VERIFY)
             OpalLogStore.i("DisplayDiag", "wired_mouse_crossing phase=selection_rejected " +
                 "deviceId=${device.id} external=${ext.session.displayId} hasGrant=${grant != null}")
             return
         }
-        val session = Session(context.applicationContext, grant, ext.epoch, ext.session.displayId, device.id, device.descriptor)
+        val session = Session(context.applicationContext, grant, ext.epoch, ext.session.displayId,
+            device.id, device.descriptor, device.supportsSource(InputDevice.SOURCE_JOYSTICK))
         active = session
-        mutable.value = State(device.id, side = state.value.side, layout = state.value.layout)
+        mutable.value = State(device.id)
         OpalLogStore.i("DisplayDiag", "wired_mouse_crossing phase=selected deviceId=${device.id} " +
             "external=${ext.session.displayId} src=0x${device.sources.toString(16)}")
-        if (!session.start()) stop(failed = true)
+        if (!session.start()) stop(Failure.VERIFY)
     }
 
-    fun stop(failed: Boolean = false) {
-        val session = active ?: return
+    fun stop(failure: Failure? = null) {
+        val session = active
         active = null
-        mutable.value = State(side = state.value.side, layout = state.value.layout, failed = failed)
-        OpalLogStore.i("DisplayDiag", "wired_mouse_crossing phase=${if (failed) "failed" else "stopped"} " +
+        mutable.value = State(failure = failure)
+        if (session == null) return
+        OpalLogStore.i("DisplayDiag", "wired_mouse_crossing phase=${if (failure != null) "failed" else "stopped"} " +
             "deviceId=${session.id} external=${session.external}")
         session.close()
     }
@@ -136,7 +136,7 @@ internal object MouseCrossingController {
 
     private class Session(
         context: Context, val grant: DesktopRenderGrant, val epoch: Long, val external: Int,
-        val id: Int, val descriptor: String,
+        val id: Int, val descriptor: String, private val auxiliaryAxis: Boolean,
     ) : InputManager.InputDeviceListener, DisplayManager.DisplayListener {
         private val input = context.getSystemService(InputManager::class.java)
         private val displays = context.getSystemService(DisplayManager::class.java)
@@ -148,17 +148,20 @@ internal object MouseCrossingController {
         private val global = GlobalMouseCrossingSession(external)
         private var globalTask: Runnable? = null
         @Volatile private var gestureEpoch = 0L
-        var policy = MouseCrossingPolicy(state.value.side, state.value.layout)
+        val automatic = MouseCrossingPrefs.automatic.value
+        private var layout = DisplayPairLayout.DEFAULT
+        private var policy = MouseCrossingPolicy(layout.side, layout)
 
-        private fun valid(): Boolean {
-            val status = BridgeClient.statusFlow.value
-            val lock = BetaPeripheralLockClient.state.value
-            return active === this && epoch == ExternalTrackpadBridge.currentSessionEpoch()
-                && DesktopSessionCoordinator.isCurrent(grant)
-                && DesktopSessionCoordinator.current() == DesktopSessionMode.WIRED
-                && status.connected && !status.hostScreenOff && !status.restartRequired
-                && !MousePointerPrefs.config.value.precision && ExternalInputRescue.session.value == null
-                && !lock.global && !lock.pending
+        private fun valid() = active === this && automatic == MouseCrossingPrefs.automatic.value &&
+            canRoute(epoch, grant)
+
+        private fun refreshLayout(resized: Boolean = false) {
+            val next = MouseCrossingPrefs.pair.value.restore(hostSize.x, hostSize.y, outerSize.x, outerSize.y)
+            if (!resized && next == layout) return
+            cancelDwell()
+            layout = next
+            policy = MouseCrossingPolicy(next.side, next)
+            if (global.mode.requested) configureGlobal()
         }
 
         @Suppress("DEPRECATION")
@@ -171,14 +174,18 @@ internal object MouseCrossingController {
 
         fun start(): Boolean {
             if (!valid() || input == null || displays == null || !size(0, hostSize) || !size(external, outerSize)) return false
+            refreshLayout()
             try {
                 input.registerInputDeviceListener(this, BridgeClient.mainHandler)
                 displays.registerDisplayListener(this, BridgeClient.mainHandler)
             } catch (_: RuntimeException) { return false }
             observer = CoroutineScope(Dispatchers.Main.immediate).launch {
-                merge(ExternalTrackpadBridge.ownershipFlow, BridgeClient.statusFlow, BridgeClient.remoteStatusFlow,
-                    BetaPeripheralLockClient.state, MousePointerPrefs.config, ExternalInputRescue.session).collect {
-                    if (active === this@Session && !valid()) stop()
+                merge(ExternalTrackpadBridge.ownershipFlow, DesktopSessionCoordinator.phase, BridgeClient.statusFlow,
+                    BridgeClient.remoteStatusFlow, BetaPeripheralLockClient.state, MousePointerPrefs.config,
+                    ExternalInputRescue.session, MouseCrossingPrefs.pair, MouseCrossingPrefs.automatic).collect {
+                    if (active === this@Session) {
+                        if (valid()) refreshLayout() else stop()
+                    }
                 }
             }
             send(MouseCrossing.VERIFY)
@@ -210,37 +217,19 @@ internal object MouseCrossingController {
             if (!size(displayId, updated)) return stop()
             val previous = if (displayId == 0) hostSize else outerSize
             if (updated != previous) {
-                cancelDwell()
                 previous.set(updated.x, updated.y)
-                if (global.mode.requested) configureGlobal(true)
+                refreshLayout(resized = true)
             }
         }
 
-        fun configureGlobal(enable: Boolean, positionCursor: Boolean? = null) {
-            if (pending || !valid()) return
-            if (positionCursor != null && !global.requestPositioning(positionCursor)) return
+        private fun configureGlobal() {
+            if (!automatic || pending || !valid()) return
             cancelDwell()
             globalTask?.let { BridgeClient.mainHandler.removeCallbacks(it) }
-            val replacing = !global.mode.windowHover
-            val token = global.begin(enable)
-            mutable.value = state.value.copy(global = global.mode, positionCursor = global.positionCursor)
-            if (positionCursor != null) {
-                checkGlobal(token, start = false, updatePosition = true)
-                return
-            }
-            if (!replacing && enable) {
-                checkGlobal(token, start = true)
-                return
-            }
-            // Stop the old geometry first. Wait for any in-flight display association
-            // before reading back the lease or restarting after a layout drag.
-            BridgeClient.desktopControlExec.execute {
-                if (active !== this || token != global.generation) return@execute
-                globalTransaction(MouseCrossing.GLOBAL_STOP)
-                schedule(token, 260L) {
-                    if (enable) checkGlobal(token, start = true) else resumeWindow(token, false)
-                }
-            }
+            // Reconfigure this reader in place so rotation cannot forget held buttons.
+            val token = global.begin()
+            mutable.value = state.value.copy(global = global.mode)
+            checkGlobal(token, start = true)
         }
 
         private fun schedule(token: Long, delay: Long, action: () -> Unit) {
@@ -254,22 +243,17 @@ internal object MouseCrossingController {
             }
         }
 
-        private fun checkGlobal(token: Long, start: Boolean, updatePosition: Boolean = false) {
-            val positionCursor = (start || updatePosition) && global.positionCursor
-            val layout = if (start) DisplayPairLayoutPolicy.resolve(
-                hostSize.x, hostSize.y, outerSize.x, outerSize.y, state.value.layout,
+        private fun checkGlobal(token: Long, start: Boolean) {
+            val geometry = if (start) DisplayPairLayoutPolicy.resolve(
+                hostSize.x, hostSize.y, outerSize.x, outerSize.y, layout,
             ) else null
             BridgeClient.desktopControlExec.execute {
                 if (active !== this || token != global.generation) return@execute
-                val command = when {
-                    updatePosition -> MouseCrossing.GLOBAL_POSITION
-                    start -> MouseCrossing.GLOBAL_START
-                    else -> MouseCrossing.GLOBAL_STATUS
-                }
-                val display = if (valid()) globalTransaction(command, layout, positionCursor) else -1
+                val command = if (start) MouseCrossing.GLOBAL_START else MouseCrossing.GLOBAL_STATUS
+                val display = if (valid()) globalTransaction(command, geometry) else -1
                 if (display != 0 && display != external) {
                     globalTransaction(MouseCrossing.GLOBAL_STOP)
-                    schedule(token, 260L) { resumeWindow(token, true) }
+                    schedule(token, 260L) { resumeWindow(token) }
                     return@execute
                 }
                 BridgeClient.mainHandler.post {
@@ -281,15 +265,15 @@ internal object MouseCrossingController {
             }
         }
 
-        private fun resumeWindow(token: Long, unavailable: Boolean) {
-            if (!global.resumeWindow(token, unavailable)) return
-            mutable.value = state.value.copy(global = global.mode, positionCursor = global.positionCursor)
+        private fun resumeWindow(token: Long) {
+            if (!global.resumeWindow(token)) return
+            mutable.value = state.value.copy(global = global.mode)
             // The daemon may have crossed while our own windows were not receiving input.
             send(MouseCrossing.VERIFY)
         }
 
         private fun globalTransaction(
-            command: Int, layout: DisplayPairGeometry? = null, positionCursor: Boolean = false,
+            command: Int, layout: DisplayPairGeometry? = null,
         ): Int {
             if (!DesktopSessionCoordinator.isCurrent(grant)) return -1
             return BridgeClient.transact(grant.daemon, BridgeProtocol.Tx.MOUSE_CROSSING_GLOBAL, false, { p ->
@@ -305,10 +289,6 @@ internal object MouseCrossingController {
                     p.writeInt(layout.externalRect.width)
                     p.writeInt(layout.externalRect.height)
                     p.writeInt(layout.effectiveOffsetPx)
-                    // Keep the original start parcel unless the user explicitly opted in.
-                    if (positionCursor) p.writeInt(1)
-                } else if (command == MouseCrossing.GLOBAL_POSITION) {
-                    p.writeInt(if (positionCursor) 1 else 0)
                 }
             }) { if (it.dataAvail() >= 4) it.readInt() - 1 else -1 } ?: -1
         }
@@ -340,7 +320,7 @@ internal object MouseCrossingController {
         }
 
         /** Only a completed edge gesture reaches the serialized control channel, never individual samples. */
-        private fun send(source: Int, expected: Int? = null) {
+        private fun send(source: Int, expected: Int? = null, attempt: Int = 0) {
             pending = true
             val gesture = gestureEpoch
             BridgeClient.desktopControlExec.execute {
@@ -357,8 +337,21 @@ internal object MouseCrossingController {
                 BridgeClient.mainHandler.post {
                     if (active !== this) return@post
                     if (!valid()) return@post stop()
-                    if ((target != 0 && target != external) || (expected != null && target != expected))
-                        return@post stop(failed = true)
+                    if ((target != 0 && target != external) || (expected != null && target != expected)) {
+                        // Retry only an initial, read-only verification, never movement or a failed transfer.
+                        val delay = MouseTargetSelectionPolicy.verifyDelayMs(automatic, attempt)
+                        if (source == MouseCrossing.VERIFY && state.value.displayId == null && delay != null) {
+                            BridgeClient.mainHandler.postDelayed({
+                                if (active === this) send(source, attempt = attempt + 1)
+                            }, delay)
+                            return@post
+                        }
+                        return@post stop(MouseTargetSelectionPolicy.verificationFailure(
+                            firstProbe = automatic && source == MouseCrossing.VERIFY && state.value.displayId == null,
+                            auxiliaryAxis = auxiliaryAxis,
+                            localTarget = AppPrefs.mouseTargetFlow.value == AppPrefs.MOUSE_TARGET_LOCAL,
+                        ))
+                    }
                     if (source >= 0) {
                         // Android updates associatedDisplayId asynchronously. Do not show success until readback.
                         BridgeClient.mainHandler.postDelayed({
@@ -367,6 +360,7 @@ internal object MouseCrossingController {
                     } else {
                         mutable.value = state.value.copy(displayId = target)
                         pending = false
+                        if (automatic && global.mode == GlobalMouseCrossingSession.Mode.WINDOW) configureGlobal()
                     }
                 }
             }

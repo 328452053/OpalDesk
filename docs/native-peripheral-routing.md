@@ -50,72 +50,62 @@ screen. Temporary host-input rescue suspends native peripheral associations.
 
 ## Move across displays (Beta)
 
-In phone or DeX settings, open **Labs → Wired desktop & input → Move across displays · Beta**. Choose one dedicated USB/Bluetooth mouse and place the external monitor in the layout. The switch is off by default and only
-applies to this wired desktop session. It does not require enabling the separate
-pen/touch routing option. A manual target change takes priority.
+Connect one wired monitor, keep both screens awake and select **System Native**.
+Open **Labs → Wired desktop & input → Move across displays · Beta** in either
+settings interface. Drag the external display into place or use the side and
+alignment controls. The layout is saved, including staggered offsets.
 
-Some Bluetooth mice also advertise a joystick source. A wheel mouse with X/Y
-motion and exactly one normalized auxiliary axis (GENERIC_1, range 0 to 1)
-can be selected if it has no gamepad, alphabetic keyboard, pen or touch
-interface. Actual stick and hat axes remain excluded. The existing composite
-routing checks still apply. Select External DeX as the default mouse target
-and leave native peripheral routing off for these mice. Global mode still
-requires a separate cursor-only event node.
+- **Auto switch** is a third choice under **External Mouse / Keyboard Target**
+  in the console and **Default Mouse Target** in DeX. It defaults to off and
+  remembers the preference across connections. With one eligible USB or
+  Bluetooth mouse, selection is automatic. With several, choose one in Labs.
+  Reconnection checks eligibility again. Device IDs are never saved. Choose
+  either manual target to end crossing.
+- For a **temporary session**, leave a manual target selected and choose one
+  mouse in Labs. In an OpalDesk window, pause at the green edge for 160 ms.
+  Android determines the landing point. A system bar or another app can
+  intercept the edge.
 
-Keep both screens awake and select **System Native**. Start inside an OpalDesk
-window (including its optional Android home screen) and pause the free pointer
-at the indicated shared edge for 160 ms. On the other display, move inward
-before approaching its opposite edge to return. Android places the pointer.
-Crossing pauses while a mouse button is held. A system bar or another app can
-intercept the edge. Use the manual target when those edges are hidden.
+Auto switch first checks the existing per-descriptor mouse binding. If
+verification fails, try a manual target or reconnect the mouse. Cast, high
+precision, input rescue, global binding and additional monitors prevent
+automatic crossing. A wheel mouse with X/Y motion and one normalized
+auxiliary axis (GENERIC_1, range 0 to 1) may be eligible even when it
+advertises a joystick source. The existing composite routing checks still
+apply. If this mouse has no verified binding on the host, select the external
+screen first, leave native peripheral routing off and confirm the mouse works
+there before selecting Auto switch. Actual sticks, gamepads, alphabetic keyboards,
+pens and touch interfaces remain excluded.
 
-By default, only OpalDesk windows observe hover events. After Android confirms
-the mouse binding, **Global crossing (outside OpalDesk) · Beta** can extend
-the same gesture to the system launcher and other apps. The switch starts off
-for each mouse selection and wired session. It requires one physical monitor,
-a 64-bit daemon, a dedicated mouse with an unambiguous event node, read access
-to that node and a supported system cursor position API. If monitoring becomes
-unavailable, OpalDesk rechecks the binding before resuming window-local
-crossing. If verification fails, the experiment stops. Select a manual target
-to leave the experiment at any time.
+Global detection extends the gesture to the launcher and other apps. It
+requires a 64-bit daemon, a supported system cursor position API, and read
+access to a unique cursor-only event node. The daemon watches relative motion
+and mouse button state without grabbing the device. If monitoring fails,
+OpalDesk rechecks the binding before resuming window-local crossing.
 
-With global crossing active, keep pushing outward at the shared edge to cross
-without waiting. A 160 ms pause still works. Start inside the screen and stay
-away from corners. After crossing, move at least 26 pixels inward before
-trying to return. Moving along the edge does not count as an outward push.
+With global detection active, push outward at the shared edge or pause there
+for 160 ms. Avoid the corners and release all mouse buttons first. After a
+crossing, move at least 28 pixels inward before returning. The 300 ms cooldown
+includes the association verification delay.
 
-By default, global mode only reads relative movement and mouse button state
-from the selected mouse node. It leaves Android in charge of pointer placement.
-For closer alignment, turn on **Enter at the shared edge** separately.
-Before switching, a temporary virtual mouse sends only relative X/Y movement
-to the destination display. It never clicks or scrolls. If the system cannot
-verify or settle that pointer, corrections stop for this session and native
-crossing can continue. The landing point can vary with Android acceleration.
-Turning off global mode clears this preference.
+Before changing the route, a virtual mouse can move the destination cursor
+near the corresponding edge. Each attempt uses only relative X/Y reports,
+with at most six corrections based on system readback. It never clicks or
+scrolls. If a correction fails to settle, Android controls this landing and
+the next crossing can try again. If virtual mouse creation or binding is
+denied, crossing continues without further setup attempts in this session.
 
-The edge test uses local coordinates. Binder TX 125 carries the desktop grant,
-display, selected mouse identity and direction. TX 136 adds start, stop and
-status for the same grant. A start request includes the layout and, only when
-requested, a flag for assisted placement. A separate positioning command keeps
-the same input reader and held-button state when changing this setting.
-While active, the helper checks
-monitor status every 1.5 seconds. The monitor expires after six seconds without
-a valid heartbeat. Neither transaction streams cursor samples,
-keyboard input or screen content.
+Binder TX 125 carries the desktop grant, display, selected mouse identity
+and direction. TX 136 starts, stops and checks the monitor for the same
+grant. Only start carries geometry. The helper checks status every 1.5
+seconds. The monitor expires after six seconds without a valid heartbeat.
+Neither transaction streams cursor samples, key events or screen content.
 
-For a hardware check, repeat the two directions from another app with global
-crossing on and off. Check that clicks arrive once, a held button prevents
-crossing, and the pointer stays usable after sleep and reconnect. Compare idle
-power with the switch off and on. Confirm the same mouse must be selected
-again after disconnecting. Repeat with assisted placement on and off, including
-a high-polling-rate mouse, reversed motion and a button press during placement.
-
-The daemon must confirm an existing per-descriptor association and read back
-the new target. Unsupported systems, additional monitors, Cast, high precision,
-input rescue, global binding and other combined devices cannot opt in. On hardware,
-check both directions on unequal resolutions, click/drag and corner rejection,
-manual fallback, and unplug/stop while on the non-preferred screen. Confirm a
-second mouse and the keyboard, touch and stylus routes remain unchanged.
+For hardware checks, test both directions on unequal resolutions, including
+a staggered edge. Verify quick pushes and dwell, reversing during placement,
+drag and corner rejection, sleep, reconnection and switching back to manual.
+Check that clicks arrive once and that a second mouse, keyboard, touch and
+stylus routes remain unchanged. Compare idle power with Auto switch off and on.
 
 ## Pen data
 
@@ -170,8 +160,8 @@ This does not retry normal mouse binding or change its defaults.
 ## Retesting a wired mouse that remains on the phone
 
 **Move across displays · Beta** lives under **Labs → Wired desktop & input** in both
-DeX Settings and phone console settings. It is per mouse and per wired connection, not
-a global prerequisite for routing a mouse to the monitor. **Default Mouse Target** and
+DeX Settings and phone console settings. Use the temporary session to test one
+mouse independently of **Auto switch**. **Default Mouse Target** and
 **System Native** are still under Input & Keyboard → Mouse & trackpad in DeX Settings.
 **Native Peripheral Routing** and **Global Peripheral Binding** are separate controls.
 

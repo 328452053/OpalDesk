@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +42,7 @@ import io.github.lengsukq.opaldesk.external.ExternalDisplayPolicy
 import io.github.lengsukq.opaldesk.external.ExternalDisplayTransport
 import io.github.lengsukq.opaldesk.external.WirelessDisplayHelper
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
+import io.github.lengsukq.opaldesk.prefs.MouseCrossingPrefs
 import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
 import io.github.lengsukq.opaldesk.prefs.WallpaperStorage
 import io.github.lengsukq.opaldesk.prefs.ProfileStoreState
@@ -390,7 +392,12 @@ internal fun ConsolePeripheralsWallpaperCard(
     onPickCustomWallpaper: () -> Unit,
 ) {
     val ctx = LocalContext.current
-    val mouseShort = stringResource(if (mouseTarget == AppPrefs.MOUSE_TARGET_EXTERNAL) R.string.display_mouse_ext_short else R.string.display_mouse_local_short)
+    val automatic by MouseCrossingPrefs.automatic.collectAsState()
+    val mouseShort = stringResource(when {
+        automatic -> R.string.display_mouse_opt_auto
+        mouseTarget == AppPrefs.MOUSE_TARGET_EXTERNAL -> R.string.display_mouse_ext_short
+        else -> R.string.display_mouse_local_short
+    })
     val periSummary = if (customWallpaperPath.isNotBlank()) {
         stringResource(R.string.display_album_wallpaper_short, String.format(Locale.US, "%.2f×", trackpadSens))
     } else {
@@ -415,6 +422,7 @@ internal fun ConsolePeripheralsWallpaperCard(
         Spacer(Modifier.height(3.dp))
         OpalText(
             text = when {
+                automatic -> automaticMouseSummary()
                 mouseTarget == AppPrefs.MOUSE_TARGET_EXTERNAL && reasonRes != null ->
                     stringResource(reasonRes)
                 status.boundMouseCount > 0 ->
@@ -430,10 +438,11 @@ internal fun ConsolePeripheralsWallpaperCard(
             color = if (status.boundMouseCount > 0 || compositeActive) OpalPalette.AccentEmerald else OpalPalette.TextMuted,
         )
         Spacer(Modifier.height(6.dp))
-        OpalSegmentedRow(
-            options = listOf(stringResource(R.string.display_mouse_opt_local), stringResource(R.string.display_mouse_opt_ext)),
-            selectedIndex = mouseTarget.coerceIn(AppPrefs.MOUSE_TARGET_LOCAL, AppPrefs.MOUSE_TARGET_EXTERNAL),
-            onSelect = { nextMode ->
+        MouseTargetSelector(
+            local = stringResource(R.string.display_mouse_opt_local),
+            external = stringResource(R.string.display_mouse_opt_ext),
+            automatic = automatic, manual = mouseTarget,
+            onManual = { nextMode ->
                 AppPrefs.setMouseTarget(ctx, nextMode)
                 val activeExtId = resolveActiveExternalDisplayId(extDisplay)
                 BridgeClient.setMouseTargetAsync(nextMode, activeExtId) { bound ->

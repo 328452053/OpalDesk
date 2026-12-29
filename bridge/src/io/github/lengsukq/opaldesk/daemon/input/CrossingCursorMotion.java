@@ -3,46 +3,64 @@ package io.github.lengsukq.opaldesk.daemon.input;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
-/** Bounded corrections for a target display whose actual system cursor can be read. */
+/** Closed-loop positioning for one crossing session. All feedback is in logical display pixels. */
 final class CrossingCursorMotion {
-    private static final int MAX_STEPS = 4;
-    private static final int MAX_REPORTS = 32;
-    private static final int MAX_DELTA = 127;
+    // Small relative reports keep Android pointer acceleration close to its linear range.
+    private static final int MAX_STEPS = 6;
+    private static final int MAX_REPORTS = 160;
+    private static final int MAX_DELTA = 24;
     private static final float TOLERANCE = 8f;
     private static final float INSET = 10f;
 
-    private CrossingCursorMotion() {}
+    // Carry calibration across return trips, but never across devices or sessions.
+    private float gain = 1f;
 
     interface Movement {
         boolean move(int dx, int dy);
     }
 
-    static boolean align(int width, int height, float x, float y, Supplier<float[]> cursor, Movement step) {
+    boolean align(int width, int height, float x, float y, Supplier<float[]> cursor, Movement step) {
         if (width < 100 || height < 100 || !inside(width, height, x, y)) return false;
-        // Stay off the exact edge even after small rounding / pointer acceleration errors.
         x = Math.max(INSET, Math.min(width - 1 - INSET, x));
         y = Math.max(INSET, Math.min(height - 1 - INSET, y));
-        // Start with a short probe so accelerated mice don't jump straight to a corner.
-        float gain = 4f;
         float[] current = cursor.get();
         if (!valid(width, height, current)) return false;
         for (int i = 0; i < MAX_STEPS; i++) {
             float ex = x - current[0], ey = y - current[1];
             float error = Math.max(Math.abs(ex), Math.abs(ey));
             if (error <= TOLERANCE) return true;
-            float scale = Math.min((error > 48f ? .92f : 1f) / gain, MAX_REPORTS * MAX_DELTA / error);
-            int dx = Math.round(ex * scale), dy = Math.round(ey * scale);
+            float scale = (error > 48f ? .92f : 1f) / gain;
+            int dx = counts(ex * scale), dy = counts(ey * scale);
             if (!step.move(dx, dy)) return false;
             float[] next = cursor.get();
             if (!valid(width, height, next)) return false;
-            // Use the actual travel along the requested direction. Don't keep pushing a
-            // frozen pointer or try to fight movement in the opposite direction.
-            float travel = (next[0] - current[0]) * dx + (next[1] - current[1]) * dy;
-            if (travel <= 0) return false;
-            gain = Math.max(.25f, Math.min(8f, travel / (dx * dx + dy * dy)));
+            float mx = next[0] - current[0], my = next[1] - current[1];
+            // Do not keep pushing a frozen pointer or fight opposing motion.
+            if (mx * dx + my * dy <= 0) return false;
+            float gx = measuredGain(dx, mx, next[0], width);
+            float gy = measuredGain(dy, my, next[1], height);
+            if (gx > 0 || gy > 0) {
+                float measured = gx > 0 && gy > 0 ? (gx + gy) / 2 : gx + gy;
+                gain = Math.max(.25f, Math.min(8f, measured));
+            } else if (Math.abs(next[0] - x) > Math.abs(ex) || Math.abs(next[1] - y) > Math.abs(ey)) {
+                // Both axes may clip on a fast device. Reduce the next step instead of oscillating.
+                gain = Math.min(8f, gain * 2);
+            }
             current = next;
         }
         return Math.abs(x - current[0]) <= TOLERANCE && Math.abs(y - current[1]) <= TOLERANCE;
+    }
+
+    private static int counts(float distance) {
+        int limit = MAX_REPORTS * MAX_DELTA;
+        return Math.max(-limit, Math.min(limit, Math.round(distance)));
+    }
+
+    /** A clamped axis underestimates the gain. Short moves amplify rounding noise. */
+    static float measuredGain(int counts, float travel, float end, int span) {
+        if (end <= 1.5f || end >= span - 2.5f || Math.abs(counts) < 4
+                || Math.abs(travel) < 2f || travel * counts <= 0) return 0f;
+        return travel / counts;
     }
 
     private static boolean inside(int width, int height, float x, float y) {

@@ -89,6 +89,31 @@ public class GlobalMousePushTest {
         assertNotNull(samples.evaluate(policy, 0, 0, 700, 264));
     }
 
+    @Test public void rotationPreservesHeldButtonsAndDiscardsOldMotion() {
+        configure(SIDE_LEFT, 0);
+        samples.observe(1, 0x110, 1, 1, policy);
+        samples.observe(1, 0x111, 1, 2, policy);
+        samples.requestLayout(new SeamConfig(2, SIDE_ABOVE, 2136, 3200, 2560, 1440, 0));
+        samples.requestLayout(new SeamConfig(2, SIDE_RIGHT, 2136, 3200, 2560, 1440, 0));
+        assertTrue(samples.layoutPending());
+        assertTrue(samples.applyLayout(policy));
+        assertFalse(samples.layoutPending());
+        samples.observe(1, 0x111, 0, 3, policy);
+        assertNull(move(0, 1000, 700, 20, 0, 20));
+        assertNull(move(0, 2135, 700, 20, 0, 40));
+        assertFalse(policy.hasPendingDwell());
+        samples.observe(1, 0x110, 0, 60, policy);
+        assertNull(move(0, 1000, 700, 20, 0, 80));
+        Decision decision = move(0, 2135, 700, 20, 0, 100);
+        assertNotNull(decision);
+        samples.recheckAfterPlacement(decision, 120);
+        samples.requestLayout(new SeamConfig(2, SIDE_LEFT, 2136, 3200, 2560, 1440, 0));
+        assertTrue(samples.applyLayout(policy));
+        assertFalse(samples.awaitingRecheck());
+        assertEquals(-1, samples.timeout(140, policy));
+        assertNull(move(0, 0, 700, -20, 0, 160));
+    }
+
     @Test public void slidingAlongTheEdgeCancelsBothPushAndDwellUntilRearmed() {
         configure(SIDE_ABOVE, 0);
         assertNull(move(0, 1000, 200, 0, -10, 0));
@@ -98,7 +123,7 @@ public class GlobalMousePushTest {
         assertFalse(policy.hasPendingDwell());
         assertEquals(-1, samples.timeout(56, policy));
         assertNull(move(0, 1013, 0, 0, -30, 200));
-        assertNull(move(0, 1013, 26, 0, 10, 220));
+        assertNull(move(0, 1013, 28, 0, 10, 220));
         assertNotNull(move(0, 1013, 0, 0, -8, 240));
     }
 
@@ -190,19 +215,19 @@ public class GlobalMousePushTest {
         assertFalse(policy.hasPendingDwell());
     }
 
-    @Test public void changingPositionPreferencePreservesHeldButtonsAndCancelsStaleMotion() {
-        configure(SIDE_LEFT, 0);
-        samples.observe(1, 0x110, 1, 0, policy);
-        samples.cancelMotion(policy);
-        assertNull(move(0, 300, 1000, -20, 0, 20));
-        assertNull(move(0, 0, 1000, -20, 0, 60));
-        samples.observe(1, 0x110, 0, 80, policy);
-        assertNull(move(0, 300, 1000, -20, 0, 100));
-        Decision decision = move(0, 0, 1000, -20, 0, 140);
-        assertNotNull(decision);
-        samples.recheckAfterPlacement(decision, 156);
-        samples.cancelMotion(policy);
-        assertFalse(samples.awaitingRecheck());
-        assertEquals(-1, samples.timeout(200, policy));
+    @Test public void cooldownStartsAtRebindAndAnInsetEntryCannotBounceBack() {
+        configure(SIDE_LEFT, 2);
+        policy.onDisplaySwitched(0, 300);
+        // Native transfer is verified after 260 ms. Landing at the inset cannot arm a return.
+        assertNull(move(0, 10, 700, -20, 0, 560));
+        assertNull(move(0, 27, 700, 20, 0, 584));
+        assertNull(move(0, 0, 700, -20, 0, 610));
+        assertNull(move(0, 28, 700, 20, 0, 630));
+        Decision back = move(0, 0, 700, -20, 0, 660);
+        assertNotNull(back);
+        assertEquals(2, back.targetDisplayId);
+        assertEquals(352f, back.targetY, 0f);
+        samples.recheckAfterPlacement(back, 676);
+        assertSame(back, samples.evaluate(policy, 0, 0, 700, 710));
     }
 }

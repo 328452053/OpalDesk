@@ -16,11 +16,7 @@ final class GlobalMouseCrossingTransaction {
     }
 
     static boolean validPayloadSize(int command, int bytes) {
-        // GLOBAL_START accepts the original geometry and one optional positioning flag.
-        if (command == MouseCrossing.GLOBAL_START) {
-            return bytes == 6 * Integer.BYTES || bytes == 7 * Integer.BYTES;
-        }
-        if (command == MouseCrossing.GLOBAL_POSITION) return bytes == Integer.BYTES;
+        if (command == MouseCrossing.GLOBAL_START) return bytes == 6 * Integer.BYTES;
         return (command == MouseCrossing.GLOBAL_STOP || command == MouseCrossing.GLOBAL_STATUS) && bytes == 0;
     }
 
@@ -45,13 +41,8 @@ final class GlobalMouseCrossingTransaction {
             }
             layout = new SeamConfig(external, side, hostW, hostH, extW, extH, offsetPx);
         }
-        int positioning = data.dataAvail() == 0 ? 0 : data.readInt();
-        if (positioning != 0 && positioning != 1) {
-            reply.writeInt(0);
-            return true;
-        }
         int result = router.globalMouseCrossing(command, external, device, descriptor,
-                layout, castActive, action -> grant.runIfCurrent(external, action), positioning == 1);
+                layout, castActive, action -> grant.runIfCurrent(external, action));
         reply.writeInt(result + 1);
         return true;
     }

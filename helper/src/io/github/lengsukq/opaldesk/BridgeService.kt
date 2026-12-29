@@ -658,6 +658,7 @@ class BridgeService : Service() {
         AppPrefs.hydrateFlows(this)
         io.github.lengsukq.opaldesk.cast.UsbAdbSenderController.start(this)
         io.github.lengsukq.opaldesk.ddns.DdnsManager.start(this, serviceScope)
+        io.github.lengsukq.opaldesk.external.AutomaticMouseCrossing.start(applicationContext, serviceScope)
         serviceScope.launch {
             var castWasActive = false
             BridgeClient.remoteStatusFlow.collect { remote ->

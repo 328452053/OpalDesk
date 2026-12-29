@@ -4,7 +4,9 @@
     <string name="mouse_cross_manual">Use native pointer mode and end input rescue or global binding first.</string>
     <string name="mouse_cross_empty">Connect a dedicated USB or Bluetooth mouse. Trackpads and combination devices are excluded.</string>
     <string name="mouse_cross_hint">Choose one mouse for this session. In OpalDesk, pause at the green edge to cross. The system places the pointer by default. Manual selection turns this off.</string>
-    <string name="mouse_cross_failed">Native routing could not be verified. Use a manual target or reconnect and try again.</string>
+    <string name="mouse_cross_need_external">Select the external display first. Once this mouse is bound, select Auto switch again.</string>
+    <string name="mouse_cross_displays">Keep only one wired monitor connected to use Auto switch.</string>
+    <string name="mouse_cross_failed">Could not verify the mouse. Reselect it or reconnect to retry.</string>
     <string name="mouse_cross_side">External display position</string>
     <string name="mouse_cross_left">Left</string>
     <string name="mouse_cross_right">Right</string>
@@ -20,10 +22,8 @@
     <string name="mouse_cross_device">%1$s · #%2$d</string>
     <string name="mouse_cross_checking">Checking the system binding…</string>
     <string name="mouse_cross_active">Mouse on %1$s</string>
-    <string name="mouse_cross_global_title">Global crossing (outside OpalDesk) · Beta</string>
-    <string name="mouse_cross_global_hint">Reads movement and button state from the selected mouse only. Off by default for each connection.</string>
-    <string name="mouse_cross_global_active">Global crossing is active for the selected mouse. Move toward the shared edge and keep pushing, or pause there for about 160 ms.</string>
+    <string name="display_mouse_opt_auto">Auto switch</string>
+    <string name="mouse_cross_choose">Select a mouse in Labs → Move across displays.</string>
+    <string name="mouse_cross_global_active">Global crossing is active. Push across the green edge or pause there. The pointer will try to enter at the matching point.</string>
     <string name="mouse_cross_global_fallback">Global crossing unavailable. Using OpalDesk windows only.</string>
-    <string name="mouse_cross_position_title">Enter at the shared edge</string>
-    <string name="mouse_cross_position_hint">Before switching, use a virtual mouse to position the pointer at the matching point on the other screen. If this fails, the system places the pointer.</string>
 </resources>

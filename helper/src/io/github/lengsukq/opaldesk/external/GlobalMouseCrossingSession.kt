@@ -4,26 +4,16 @@ package io.github.lengsukq.opaldesk.external
 internal class GlobalMouseCrossingSession(private val external: Int) {
     enum class Mode(val requested: Boolean, val windowHover: Boolean) {
         WINDOW(false, true), STARTING(true, false), ACTIVE(true, false),
-        STOPPING(false, false), FALLBACK(false, true),
+        FALLBACK(false, true),
     }
 
     @Volatile var generation = 0L
         private set
     var mode = Mode.WINDOW
         private set
-    var positionCursor = false
-        private set
 
-    fun requestPositioning(enabled: Boolean): Boolean {
-        if (mode != Mode.ACTIVE || enabled == positionCursor) return false
-        positionCursor = enabled
-        return true
-    }
-
-    fun begin(enable: Boolean): Long {
-        // A layout refresh keeps this selection's opt-in. Leaving global mode clears it.
-        if (!enable) positionCursor = false
-        mode = if (enable) Mode.STARTING else Mode.STOPPING
+    fun begin(): Long {
+        mode = Mode.STARTING
         return ++generation
     }
 
@@ -35,10 +25,9 @@ internal class GlobalMouseCrossingSession(private val external: Int) {
         return true
     }
 
-    fun resumeWindow(token: Long, unavailable: Boolean): Boolean {
+    fun resumeWindow(token: Long): Boolean {
         if (token != generation) return false
-        positionCursor = false
-        mode = if (unavailable) Mode.FALLBACK else Mode.WINDOW
+        mode = Mode.FALLBACK
         return true
     }
 }

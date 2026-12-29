@@ -1,5 +1,6 @@
 package io.github.lengsukq.opaldesk.daemon.input;
 
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -19,12 +20,12 @@ public final class GlobalMouseCrossingPolicy {
 
     public static final long DWELL_MS = 160L;
     public static final long MAX_DWELL_MS = 420L;
-    public static final long COOLDOWN_MS = 360L;
+    public static final long COOLDOWN_MS = 300L;
     public static final long APPROACH_GAP_MS = 300L;
     public static final float EDGE_PX = 2f;
     public static final float CORNER_PX = 24f;
     public static final float SLIDE_PX = 12f;
-    public static final float REARM_PX = 26f;
+    public static final float REARM_PX = 28f;
     private static final float PUSH_EDGE_PX = 1f;
     private static final int PUSH_COUNTS = 8;
     private static final long PUSH_WINDOW_MS = 140L;
@@ -127,6 +128,19 @@ public final class GlobalMouseCrossingPolicy {
         private long dx, dy, travelX, travelY;
         private long due = Long.MAX_VALUE;
         private Decision pending;
+        private final AtomicReference<SeamConfig> nextLayout = new AtomicReference<>();
+
+        // The Binder thread publishes geometry only. The reader owns motion and button state.
+        void requestLayout(SeamConfig layout) { nextLayout.set(layout); }
+        boolean layoutPending() { return nextLayout.get() != null; }
+
+        boolean applyLayout(GlobalMouseCrossingPolicy policy) {
+            SeamConfig next = nextLayout.getAndSet(null);
+            if (next == null) return false;
+            sampled(); // Keep held buttons, drop movement and placement from the old geometry.
+            policy.changeLayout(next);
+            return true;
+        }
 
         void observe(int type, int code, int value, long now, GlobalMouseCrossingPolicy policy) {
             if (type == EV_KEY) {
@@ -134,7 +148,8 @@ public final class GlobalMouseCrossingPolicy {
                     int bit = 1 << (code - BTN_MOUSE);
                     buttons = value == 0 ? buttons & ~bit : buttons | bit;
                 }
-                cancelMotion(policy);
+                sampled(); // Keep the button mask until the physical release is observed.
+                policy.cancel();
             } else if (type == EV_REL && (code == 0 || code == 1) && value != 0 && buttons == 0) {
                 if (code == 0) {
                     dx += value;
@@ -174,11 +189,6 @@ public final class GlobalMouseCrossingPolicy {
 
         boolean awaitingRecheck() { return pending != null; }
 
-        void cancelMotion(GlobalMouseCrossingPolicy policy) {
-            sampled(); // Keep the button mask until the physical release is observed.
-            policy.cancel();
-        }
-
         void sampled() {
             pending = null;
             due = Long.MAX_VALUE;
@@ -217,6 +227,11 @@ public final class GlobalMouseCrossingPolicy {
         this.currentDisplayId = currentDisplayId;
         resetGesture();
         this.blockedUntilMs = 0L;
+    }
+
+    private synchronized void changeLayout(SeamConfig layout) {
+        config = layout;
+        resetGesture(); // A pending cooldown still belongs to this device and display.
     }
 
     public synchronized void onDisplaySwitched(int newDisplayId, long nowMs) {
