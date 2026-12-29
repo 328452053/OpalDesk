@@ -47,6 +47,7 @@ public class MouseCrossingLeaseTest {
         boolean reject = false;
         int selectedId = 7;
         int selectedBindCalls;
+        boolean auxiliaryMouse;
         boolean defer;
         String delayedUid;
         String monitorUid = "local:5";
@@ -67,6 +68,12 @@ public class MouseCrossingLeaseTest {
             for (String key : new String[] {"selected", "other"}) {
                 devices.put(key, new CandidateDevice("Mouse", key, "usb:" + key,
                         MouseRoutingPolicy.SOURCE_MOUSE, 0, true, true, false));
+            }
+            if (auxiliaryMouse) {
+                CandidateDevice mouse = devices.get("selected");
+                mouse.sources = MouseCrossingDeviceTest.SOURCES;
+                mouse.keyboardType = 1;
+                mouse.crossingAxes = MouseCrossingDeviceTest.auxiliaryMouse();
             }
             return new CandidateScanResult(devices, true);
         }
@@ -111,6 +118,24 @@ public class MouseCrossingLeaseTest {
         assertEquals(calls, nativeMouse.selectedBindCalls);
         assertEquals(5, cross(0));
         assertEquals(5, cross(MouseCrossing.VERIFY));
+    }
+
+    @Test public void auxiliaryMouseStillRequiresCompositeRoutingAndVerifiedAssociation() {
+        router.setNativeRoutingActiveSupplier(() -> false);
+        nativeMouse.auxiliaryMouse = true;
+        router.refreshPeripheralOwnership();
+        assertEquals(-1, cross(MouseCrossing.VERIFY));
+        router.setCompositePointerInjectionSupportedSupplier(() -> true);
+        assertTrue(router.setCompositePointerShuntReady(5, true));
+        assertEquals(5, cross(MouseCrossing.VERIFY));
+        assertEquals(0, cross(5));
+        router.refreshPeripheralOwnership();
+        assertEquals(0, cross(MouseCrossing.VERIFY));
+        assertEquals("local:5", nativeMouse.targets.get("other"));
+        assertEquals(5, cross(0));
+        assertEquals(5, cross(MouseCrossing.VERIFY));
+        assertTrue(router.setCompositePointerShuntReady(5, false));
+        assertEquals(-1, cross(MouseCrossing.VERIFY));
     }
 
     @Test public void bothDirectionsPreserveManualModeAndLeaveOtherMouseAlone() {

@@ -86,7 +86,7 @@ final class MouseCrossingLease {
         return candidate != null && candidate.isMouse && !candidate.isWindowKbd
                 && !candidate.absoluteTouch && !candidate.absolutePen
                 && MouseCrossing.dedicated(candidate.name, candidate.sources, candidate.keyboardType,
-                        false, candidate.isExternal);
+                        false, candidate.isExternal, candidate.crossingAxes);
     }
 
     int request(int display, int id, String key, int source, boolean castActive,

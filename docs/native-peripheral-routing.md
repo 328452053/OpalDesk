@@ -54,6 +54,14 @@ In phone or DeX settings, open **Labs → Wired desktop & input → Move across 
 applies to this wired desktop session. It does not require enabling the separate
 pen/touch routing option. A manual target change takes priority.
 
+Some Bluetooth mice also advertise a joystick source. A wheel mouse with X/Y
+motion and exactly one normalized auxiliary axis (GENERIC_1, range 0 to 1)
+can be selected if it has no gamepad, alphabetic keyboard, pen or touch
+interface. Actual stick and hat axes remain excluded. The existing composite
+routing checks still apply. Select External DeX as the default mouse target
+and leave native peripheral routing off for these mice. Global mode still
+requires a separate cursor-only event node.
+
 Keep both screens awake and select **System Native**. Start inside an OpalDesk
 window (including its optional Android home screen) and pause the free pointer
 at the indicated shared edge for 160 ms. On the other display, move inward
@@ -88,7 +96,7 @@ again after disconnecting.
 
 The daemon must confirm an existing per-descriptor association and read back
 the new target. Unsupported systems, additional monitors, Cast, high precision,
-input rescue, global binding and combined devices cannot opt in. On hardware,
+input rescue, global binding and other combined devices cannot opt in. On hardware,
 check both directions on unequal resolutions, click/drag and corner rejection,
 manual fallback, and unplug/stop while on the non-preferred screen. Confirm a
 second mouse and the keyboard, touch and stylus routes remain unchanged.

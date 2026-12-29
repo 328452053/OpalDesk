@@ -43,9 +43,14 @@ internal object MouseCrossingController {
     val state = mutable.asStateFlow()
     @Volatile private var active: Session? = null
 
-    fun eligible(device: InputDevice): Boolean =
-        device.id > 0 && device.descriptor.isNotBlank() && MouseCrossing.dedicated(device.name,
-            device.sources, device.keyboardType, device.isVirtual, device.isExternal)
+    fun eligible(device: InputDevice): Boolean {
+        if (device.id <= 0 || device.descriptor.isBlank()) return false
+        val axes = if (device.supportsSource(InputDevice.SOURCE_JOYSTICK)) MouseCrossing.Axes().apply {
+            for (range in device.motionRanges) add(range.source, range.axis, range.min, range.max)
+        } else null
+        return MouseCrossing.dedicated(device.name, device.sources, device.keyboardType,
+            device.isVirtual, device.isExternal, axes)
+    }
 
     fun diagnosticSummary(context: Context): String {
         val external = ExternalTrackpadBridge.sessionFlow.value

@@ -74,8 +74,7 @@ final class GlobalMouseCrossingMonitor {
                     output == null || output.getState() != Display.STATE_ON) return false;
             InputDevice dev = services.inputManager.getInputDevice(id);
             return dev != null && descriptor.equals(dev.getDescriptor()) &&
-                    MouseCrossing.dedicated(dev.getName(), dev.getSources(), dev.getKeyboardType(),
-                            dev.isVirtual(), dev.isExternal());
+                    ExternalMouseEventSynthesizer.crossingEligible(dev);
         } catch (RuntimeException unavailable) {
             return false;
         }
