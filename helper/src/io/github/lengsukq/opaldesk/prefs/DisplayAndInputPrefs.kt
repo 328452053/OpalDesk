@@ -308,6 +308,17 @@ internal object DisplayAndInputPrefs {
         return added
     }
 
+    fun addDesktopShortcutIfAbsent(ctx: Context?, key: String): Boolean {
+        if (key.isBlank()) return false
+        AppPrefs.hydrateFlows(ctx)
+        val current = _desktopShortcutsFlow.value
+        if (current.contains(key)) return false
+        val next = current + key
+        AppPrefs.sharedPrefs(ctx)?.edit()?.putString(KEY_DESKTOP_SHORTCUTS, next.joinToString(","))?.apply()
+        _desktopShortcutsFlow.value = next
+        return true
+    }
+
     fun removeDesktopShortcut(ctx: Context?, pkg: String): Boolean {
         AppPrefs.hydrateFlows(ctx)
         val current = _desktopShortcutsFlow.value

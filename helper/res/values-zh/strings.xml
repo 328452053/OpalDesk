@@ -707,4 +707,10 @@
     <string name="target_fps_custom">自定义</string>
     <string name="target_fps_invalid">请输入 %1$d–%2$d 之间的整数</string>
     <string name="target_fps_hint">这是目标帧率。屏幕刷新率、编解码能力和网络都会影响流畅度，请以实际体验为准。</string>
+    <string name="pin_shortcut_title">添加到桌面</string>
+    <string name="pin_shortcut_message">将来自 %2$s 的快捷方式“%1$s”添加到 OpalDesk？</string>
+    <string name="pin_shortcut_add">添加</string>
+    <string name="pin_shortcut_added">已添加到桌面</string>
+    <string name="pin_shortcut_failed">无法添加此快捷方式</string>
+    <string name="workspace_shortcut_badge">快捷方式</string>
 </resources>

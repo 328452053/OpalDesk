@@ -760,6 +760,9 @@ public final class BridgeBinderService extends Binder {
             case BridgeProtocol.TX_SET_DEX_IME_SESSION_ACTIVE:
             case BridgeProtocol.TX_GET_SYSTEM_IME_STATE:
             case BridgeProtocol.TX_NOTIFY_BRIDGE_IME_EVENT:
+            case BridgeProtocol.TX_PINNED_SHORTCUTS:
+            case BridgeProtocol.TX_OPEN_PINNED_SHORTCUT:
+                return PinnedShortcutTransactions.dispatch(this, code, data, reply);
             case BridgeProtocol.TX_GET_SECONDARY_USER_APPS:
             case BridgeProtocol.TX_GET_INPUT_BINDINGS:
             case BridgeProtocol.TX_SET_INPUT_BINDINGS:

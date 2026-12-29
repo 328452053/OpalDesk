@@ -320,7 +320,7 @@ internal fun DesktopGridShortcutTile(
 
                 is DesktopGridShortcutItem.App -> {
                     val app = item.entry
-                    val icon = rememberCatalogAppIcon(app.pkg, app.userId, app.profileType)
+                    val icon = rememberCatalogAppIcon(app.pkg, app.userId, app.profileType, app.shortcutId)
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier

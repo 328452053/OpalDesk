@@ -69,9 +69,9 @@ object BarComponentRegistry {
         BarKind.DOCK to listOf(c(BarComponentId.APPS,"应用中心","Apps"), c(BarComponentId.SEARCH,"全局搜索","Search"), c(BarComponentId.CONTROL,"控制中心","Control Center"), c(BarComponentId.PINNED,"固定及运行中应用","Pinned & running apps"), c(BarComponentId.WIDGETS,"Dock 小组件","Dock widgets"), c(BarComponentId.SHELF,"文件中转站","File shelf"), c(BarComponentId.SETTINGS,"DeX 设置","DeX Settings"), c(BarComponentId.KEYBOARD,"软键盘","Keyboard"), c(BarComponentId.NOTIFICATION,"通知中心","Notifications"), c(BarComponentId.TILE,"分屏","Tiling"), c(BarComponentId.DESKTOP,"显示桌面","Show desktop"), c(BarComponentId.EXPOSE,"窗口总览","Overview"), c(BarComponentId.COLLAPSE,"收起悬浮球","Collapse orb"))
     )
     fun dockAppId(key: String) = "app:$key"
-    private val appKeyPattern = Regex("[A-Za-z0-9_.]+(?:#u[1-9][0-9]*)?")
+    private val appKeyPattern = Regex("[A-Za-z0-9_.]+(?:#u[1-9][0-9]*)?(?:#s[A-Za-z0-9_-]+)?")
     fun dockAppKey(id: String): String? = id.takeIf { it.startsWith("app:") }
-        ?.removePrefix("app:")?.takeIf { it.length <= 512 && appKeyPattern.matches(it) }
+        ?.removePrefix("app:")?.takeIf { it.length <= 768 && appKeyPattern.matches(it) }
     fun items(kind: BarKind): List<BarComponent> = components.getValue(kind)
     fun explicitDockApps(layout: BarLayout): Set<String> = layout.zones.values
         .flatMap { it.items }.mapNotNull { dockAppKey(it.id) }.toSet()

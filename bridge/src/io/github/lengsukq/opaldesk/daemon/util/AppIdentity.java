@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk.daemon.util;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.Locale;
 
 /** Stable app and profile identities shared by window memory, launchers and remote sessions. */
@@ -88,5 +90,29 @@ public final class AppIdentity {
         String safePkg = (pkg != null) ? pkg.trim() : "";
         if (safePkg.isEmpty()) return "";
         return (userId > PRIMARY_USER_ID) ? (safePkg + "#u" + userId) : safePkg;
+    }
+
+    /** Formats canonical app key including an optional Base64URL-encoded pinned shortcut ID. */
+    public static String formatAppKey(String pkg, int userId, String shortcutId) {
+        String base = formatAppKey(pkg, userId);
+        if (base.isEmpty() || shortcutId == null || shortcutId.trim().isEmpty()) {
+            return base;
+        }
+        return base + "#s" + encodeShortcutToken(shortcutId.trim());
+    }
+
+    public static String encodeShortcutToken(String shortcutId) {
+        if (shortcutId == null || shortcutId.isEmpty()) return "";
+        return Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(shortcutId.getBytes(StandardCharsets.UTF_8));
+    }
+
+    public static String decodeShortcutToken(String token) {
+        if (token == null || token.isEmpty()) return "";
+        try {
+            return new String(Base64.getUrlDecoder().decode(token), StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException ignored) {
+            return "";
+        }
     }
 }

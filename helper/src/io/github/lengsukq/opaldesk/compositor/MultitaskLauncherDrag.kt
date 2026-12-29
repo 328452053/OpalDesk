@@ -151,7 +151,7 @@ internal class MultitaskLauncher(
                             BridgeProtocol.WinAction.FOCUS, grant)) existing.windowId else -1
                     } else {
                         val launch = requireNotNull(app)
-                        BridgeClient.openWindow(launch.pkg, launch.activityClass, userId = launch.userId)
+                        BridgeClient.openCatalogEntry(launch)
                     }
                     id to BridgeClient.refreshSceneSnapshot()
                 }

@@ -600,7 +600,14 @@ internal fun StageManagerHost(
             var confirmed = false
             try {
                 opened = withContext(Dispatchers.IO) {
-                    val id = BridgeClient.openStageWindow(entry.pkg, entry.activityClass, entry.userId, initial, independent)
+                    val id = if (entry.isPinnedShortcut) {
+                        BridgeClient.openPinnedShortcut(
+                            entry.pkg, entry.shortcutId, entry.label,
+                            initial.left, initial.top, initial.right, initial.bottom, entry.userId,
+                        )
+                    } else {
+                        BridgeClient.openStageWindow(entry.pkg, entry.activityClass, entry.userId, initial, independent)
+                    }
                     BridgeClient.refreshSceneSnapshot()
                     id
                 }

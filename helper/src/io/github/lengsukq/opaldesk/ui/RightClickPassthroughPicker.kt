@@ -37,6 +37,7 @@ internal fun RightClickPassthroughPicker(
     val context = LocalContext.current
     val apps by produceState<Map<String, String>?>(null, context) {
         value = AppCatalogRepository.loadLaunchableApps(context)
+            .filterNot { it.isPinnedShortcut }
             .distinctBy { it.pkg }.associate { it.pkg to it.label }
     }
     var query by remember { mutableStateOf("") }

@@ -438,6 +438,7 @@ data class CompositorWindow(
     // A missing ownership flag is an old daemon: never send it CANVAS_AREA / RESTORE.
     val canvasFrame: Boolean? = null,
     val canvasResizeAllowed: Boolean = false,
+    val shortcutId: String = "",
 ) {
     val isLive: Boolean get() = state == BridgeProtocol.WinState.LIVE && displayId > 0
     val isHibernated: Boolean get() = state == BridgeProtocol.WinState.HIBERNATED
@@ -445,7 +446,8 @@ data class CompositorWindow(
     val isMaximized: Boolean get() = presentation == BridgeProtocol.Presentation.MAXIMIZED
     val isFullscreen: Boolean get() = presentation == BridgeProtocol.Presentation.FULLSCREEN
     val isSecondaryProfile: Boolean get() = userId > 0
-    val appKey: String get() = AppProfileKey.format(pkg, userId)
+    val isPinnedShortcut: Boolean get() = shortcutId.isNotEmpty()
+    val appKey: String get() = AppProfileKey.format(pkg, userId, shortcutId)
 }
 
 data class CompositorScene(
@@ -610,6 +612,7 @@ object CompositorSceneParser {
                                 o.optString("profileType", ""),
                                 o.optInt("userId", 0).coerceAtLeast(0),
                             ),
+                            shortcutId = o.optString("shortcutId", ""),
                         ),
                     )
                 }

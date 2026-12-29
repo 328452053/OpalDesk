@@ -86,9 +86,8 @@ public final class CompositorEngine {
         default int launchOrMoveFullscreenApp(String pkg, String cls, int userId, int displayId, int existingTaskId) {
             return launchOrMoveFullscreenApp(pkg, cls, displayId, existingTaskId);
         }
-        default int launchIndependentFullscreenApp(String pkg, String cls, int userId, int displayId, int ownedTaskId) {
-            return LAUNCH_REJECTED;
-        }
+        default int launchIndependentFullscreenApp(String pkg, String cls, int userId, int displayId, int ownedTaskId) { return LAUNCH_REJECTED; }
+        default int launchPinnedShortcutOnDisplay(String pkg, String shortcutId, int userId, int displayId, int existingTaskId) { return LAUNCH_REJECTED; }
         default boolean supportsIndependentLaunch(String pkg, String cls, int userId) { return false; }
         /** Strict launcher-only path; failure must never fall through to launchOrMoveFullscreenApp. */
         default boolean launchReplayApp(String pkg, String cls, int userId, int displayId, boolean independent,
@@ -331,48 +330,31 @@ public final class CompositorEngine {
         }
     }
 
-    public int openOrFocusWindow(
-            String pkg, String activityClass,
-            int reqLeft, int reqTop, int reqRight, int reqBottom) {
-        return openOrFocusWindow(pkg, activityClass, AppIdentity.PRIMARY_USER_ID,
-                reqLeft, reqTop, reqRight, reqBottom);
+    public int openOrFocusWindow(String pkg, String activityClass, int reqLeft, int reqTop, int reqRight, int reqBottom) {
+        return openOrFocusWindow(pkg, activityClass, AppIdentity.PRIMARY_USER_ID, reqLeft, reqTop, reqRight, reqBottom);
     }
-
-    public int openOrFocusWindow(
-            String pkg, String activityClass, int userId,
-            int reqLeft, int reqTop, int reqRight, int reqBottom) {
+    public int openOrFocusWindow(String pkg, String activityClass, int userId, int reqLeft, int reqTop, int reqRight, int reqBottom) {
         return openOrFocusWindow(pkg, activityClass, userId, reqLeft, reqTop, reqRight, reqBottom, false);
     }
-
-    public int openOrFocusWindow(
-            String pkg, String activityClass, int userId,
-            int reqLeft, int reqTop, int reqRight, int reqBottom, boolean independent) {
+    public int openOrFocusWindow(String pkg, String activityClass, int userId, int reqLeft, int reqTop, int reqRight, int reqBottom, boolean independent) {
         return openOrFocusWindow(pkg, activityClass, userId, reqLeft, reqTop, reqRight, reqBottom, independent, false, -1);
     }
-
-    /** Allocate/focus a normal managed window, but let the original widget action start its task. */
-    public int prepareWidgetActionWindow(String pkg, int userId) {
-        return openOrFocusWindow(pkg, "", userId, 0, 0, 0, 0, false, true, -1);
+    public int openPinnedShortcutWindow(String pkg, String shortcutId, String label, int userId, int reqLeft, int reqTop, int reqRight, int reqBottom) {
+        return WindowSurfaceLifecycle.openPinnedShortcutWindow(this, pkg, shortcutId, label, userId, reqLeft, reqTop, reqRight, reqBottom);
     }
-
+    /** Allocate/focus a normal managed window, but let the original widget action start its task. */
+    public int prepareWidgetActionWindow(String pkg, int userId) { return openOrFocusWindow(pkg, "", userId, 0, 0, 0, 0, false, true, -1); }
     /** Restore an exact saved instance, rather than focusing an arbitrary same-package window. */
-    public int restoreWindowInstance(String pkg, String cls, int userId, int left, int top, int right, int bottom,
-            int slot, boolean independent) {
+    public int restoreWindowInstance(String pkg, String cls, int userId, int left, int top, int right, int bottom, int slot, boolean independent) {
         if (slot < 0 || slot > 9999) return -1;
         return openOrFocusWindow(pkg, cls, userId, left, top, right, bottom, independent || slot > 0, false, slot);
     }
-
     /** Stage group selection already resolves existing windows; never hijack one from another group. */
-    public int openStageWindow(String pkg, String cls, int userId, int left, int top, int right, int bottom,
-            boolean independent) {
+    public int openStageWindow(String pkg, String cls, int userId, int left, int top, int right, int bottom, boolean independent) {
         return WindowSurfaceLifecycle.openStageWindow(this, pkg, cls, userId, left, top, right, bottom, independent);
     }
-
-    private int openOrFocusWindow(
-            String pkg, String activityClass, int userId,
-            int reqLeft, int reqTop, int reqRight, int reqBottom, boolean independent, boolean widgetAction, int requestedSlot) {
-        return WindowSurfaceLifecycle.openOrFocusWindow(this, pkg, activityClass, userId, reqLeft, reqTop, reqRight,
-                reqBottom, independent, widgetAction, requestedSlot);
+    private int openOrFocusWindow(String pkg, String activityClass, int userId, int reqLeft, int reqTop, int reqRight, int reqBottom, boolean independent, boolean widgetAction, int requestedSlot) {
+        return WindowSurfaceLifecycle.openOrFocusWindow(this, pkg, activityClass, userId, reqLeft, reqTop, reqRight, reqBottom, independent, widgetAction, requestedSlot);
     }
 
     public int attachWindowSurface(
@@ -739,28 +721,28 @@ public final class CompositorEngine {
     WindowSession findByPackageAndUserLocked(String pkg, int userId) {
         int safeUserId = Math.max(0, userId);
         for (WindowSession ws : sessionsById.values()) {
-            if (ws.matchesApp(pkg, safeUserId)) return ws;
+            if (!ws.isPinnedShortcut() && ws.matchesApp(pkg, safeUserId)) return ws;
         }
         return null;
     }
-
-    boolean hasExistingApp(String pkg, int userId) {
-        synchronized (lock) { return findByPackageAndUserLocked(pkg, userId) != null; }
+    WindowSession findByShortcutLocked(String pkg, int userId, String shortcutId) {
+        int safeUserId = Math.max(0, userId);
+        for (WindowSession ws : sessionsById.values()) {
+            if (ws.isPinnedShortcut() && ws.matchesShortcut(pkg, safeUserId, shortcutId)) return ws;
+        }
+        return null;
     }
-
+    boolean hasExistingApp(String pkg, int userId) { synchronized (lock) { return findByPackageAndUserLocked(pkg, userId) != null; } }
     WindowSession findGeometrySlotLocked(String pkg, int userId, int slot) {
         for (WindowSession ws : sessionsById.values()) {
-            if (ws.matchesApp(pkg, userId) && ws.geometryInstanceSlot == slot) return ws;
+            if (!ws.isPinnedShortcut() && ws.matchesApp(pkg, userId) && ws.geometryInstanceSlot == slot) return ws;
         }
         return null;
     }
-
     boolean hasOtherWindowForSameAppLocked(WindowSession target) {
-        if (target == null || target.pkg == null || target.pkg.isEmpty()) return false;
+        if (target == null || target.pkg == null || target.pkg.isEmpty() || target.isPinnedShortcut()) return false;
         for (WindowSession other : sessionsById.values()) {
-            if (other != target && target.pkg.equals(other.pkg) && target.userId == other.userId) {
-                return true;
-            }
+            if (other != target && !other.isPinnedShortcut() && target.pkg.equals(other.pkg) && target.userId == other.userId) return true;
         }
         return false;
     }

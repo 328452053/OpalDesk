@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk.protocol
 
+import java.nio.charset.StandardCharsets
+import java.util.Base64
 import java.util.Locale
 
 /**
@@ -23,24 +25,54 @@ object AppProfileKey {
         val appKey: String get() = format(pkg, userId)
     }
 
-    /** Formats canonical app key: plain `pkg` for user 0, `pkg#u<userId>` for secondary profiles. */
-    fun format(pkg: String, userId: Int): String {
-        val clean = pkg.trim()
-        if (clean.isEmpty()) return ""
-        return if (userId > 0) "$clean#u$userId" else clean
+    data class PinnedShortcutRecord(
+        val pkg: String,
+        val shortcutId: String,
+        val label: String,
+        val activityClass: String = "",
+        val userId: Int = 0,
+        val profileType: String = PROFILE_PRIMARY,
+    ) {
+        val appKey: String get() = format(pkg, userId, shortcutId)
     }
 
-    /** Parses a canonical app key back into `(pkg, userId)`. */
+    /** Formats canonical app key: plain `pkg` for user 0, `pkg#u<userId>` for secondary profiles, plus `#s<b64url(id)>` for shortcuts. */
+    fun format(pkg: String, userId: Int, shortcutId: String = ""): String {
+        val clean = pkg.trim()
+        if (clean.isEmpty()) return ""
+        val base = if (userId > 0) "$clean#u$userId" else clean
+        val cleanShortcut = shortcutId.trim()
+        if (cleanShortcut.isEmpty()) return base
+        val token = Base64.getUrlEncoder().withoutPadding()
+            .encodeToString(cleanShortcut.toByteArray(StandardCharsets.UTF_8))
+        return "$base#s$token"
+    }
+
+    /** Parses a canonical app key back into `(pkg, userId)`. Strips any `#s...` shortcut suffix first. */
     fun parse(appKey: String): Pair<String, Int> {
         val clean = appKey.trim()
-        val idx = clean.lastIndexOf("#u")
-        if (idx > 0 && idx + 2 < clean.length) {
-            val uid = clean.substring(idx + 2).toIntOrNull()
+        val shortcutIdx = clean.indexOf("#s")
+        val base = if (shortcutIdx > 0) clean.substring(0, shortcutIdx) else clean
+        val idx = base.lastIndexOf("#u")
+        if (idx > 0 && idx + 2 < base.length) {
+            val uid = base.substring(idx + 2).toIntOrNull()
             if (uid != null && uid > 0) {
-                return clean.substring(0, idx) to uid
+                return base.substring(0, idx) to uid
             }
         }
-        return clean to 0
+        return base to 0
+    }
+
+    /** Extracts and Base64URL-decodes the `#s<token>` shortcut ID suffix, or returns `""` if absent/invalid. */
+    fun parseShortcutId(appKey: String): String {
+        val clean = appKey.trim()
+        val idx = clean.indexOf("#s")
+        if (idx <= 0 || idx + 2 >= clean.length) return ""
+        val token = clean.substring(idx + 2)
+        if (!token.matches(Regex("[A-Za-z0-9_-]+"))) return ""
+        return runCatching {
+            String(Base64.getUrlDecoder().decode(token), StandardCharsets.UTF_8)
+        }.getOrDefault("")
     }
 
     fun normalizeProfileType(raw: String?, userId: Int): String {
@@ -94,6 +126,36 @@ object AppProfileKey {
             val label = strs["label"].orEmpty().trim().ifEmpty { pkg }
             val profileType = normalizeProfileType(strs["profileType"], userId)
             out.add(SecondaryAppRecord(pkg, cls, label, userId, profileType))
+        }
+        return out
+    }
+
+    /** Pure-JVM JSON array parser for daemon `TX_PINNED_SHORTCUTS` list responses. */
+    fun parsePinnedShortcutsJson(json: String?): List<PinnedShortcutRecord> {
+        if (json.isNullOrBlank()) return emptyList()
+        val objects = extractFlatObjects(json)
+        if (objects.isEmpty()) return emptyList()
+        val out = ArrayList<PinnedShortcutRecord>(objects.size)
+        val seen = HashSet<String>()
+        for (rawObj in objects) {
+            val strs = HashMap<String, String>()
+            strFieldRegex.findAll(rawObj).forEach { m ->
+                strs[m.groupValues[1]] = unescapeJson(m.groupValues[2])
+            }
+            val nums = HashMap<String, Int>()
+            numFieldRegex.findAll(rawObj).forEach { m ->
+                m.groupValues[2].toIntOrNull()?.let { nums[m.groupValues[1]] = it }
+            }
+            val pkg = strs["pkg"].orEmpty().trim()
+            val shortcutId = strs["id"].orEmpty().trim()
+            val userId = (nums["userId"] ?: 0).coerceAtLeast(0)
+            if (pkg.isEmpty() || shortcutId.isEmpty() || shortcutId.length > 512) continue
+            val key = format(pkg, userId, shortcutId)
+            if (!seen.add(key)) continue
+            val label = strs["label"].orEmpty().trim().ifEmpty { pkg }
+            val cls = strs["cls"].orEmpty().trim()
+            val profileType = normalizeProfileType(strs["profileType"], userId)
+            out.add(PinnedShortcutRecord(pkg, shortcutId, label, cls, userId, profileType))
         }
         return out
     }

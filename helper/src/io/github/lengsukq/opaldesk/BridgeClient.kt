@@ -586,6 +586,30 @@ object BridgeClient {
     // ---- Window Operations & Logs Facade (BridgeClientWindowOps.kt) ----
     fun refreshSceneSnapshot(): CompositorScene = refreshSceneSnapshotImpl()
     fun fetchSecondaryUserAppsJson(): String = fetchSecondaryUserAppsJsonImpl()
+    fun fetchPinnedShortcutsJson(): String = fetchPinnedShortcutsJsonImpl()
+    fun fetchPinnedShortcutIconPng(pkg: String, shortcutId: String, userId: Int): ByteArray? =
+        fetchPinnedShortcutIconPngImpl(pkg, shortcutId, userId)
+    fun openPinnedShortcut(
+        pkg: String,
+        shortcutId: String,
+        label: String,
+        left: Int = 0,
+        top: Int = 0,
+        right: Int = 0,
+        bottom: Int = 0,
+        userId: Int = 0,
+    ): Int = openPinnedShortcutImpl(pkg, shortcutId, label, left, top, right, bottom, userId)
+    internal fun openCatalogEntry(
+        entry: io.github.lengsukq.opaldesk.compositor.InstalledAppEntry,
+        left: Int = 0,
+        top: Int = 0,
+        right: Int = 0,
+        bottom: Int = 0,
+    ): Int = if (entry.isPinnedShortcut) {
+        openPinnedShortcut(entry.pkg, entry.shortcutId, entry.label, left, top, right, bottom, entry.userId)
+    } else {
+        openWindow(entry.pkg, entry.activityClass, left, top, right, bottom, userId = entry.userId)
+    }
     internal fun fetchWindowLayerFps(windowId: Int): Float? =
         getService()?.let { svc ->
             transact(svc, BridgeProtocol.Tx.GET_WINDOW_LAYER_FPS, false,

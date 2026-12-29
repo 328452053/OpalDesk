@@ -65,12 +65,12 @@ internal fun TaskbarAppEntryTile(
     hoveredIndex: Int,
     dockPosition: DockPosition,
     onAppHover: (String, Boolean) -> Unit,
-    onLaunchOrToggleApp: (String, String, Int) -> Unit,
+    onLaunchOrToggleApp: (String, String, Int, String, String) -> Unit,
     onContextApp: (String, CompositorWindow?, Offset) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val drag = LocalDockShortcutDrag.current
-    val icon = rememberCatalogAppIcon(slot.pkg, slot.userId, slot.profileType)
+    val icon = rememberCatalogAppIcon(slot.pkg, slot.userId, slot.profileType, slot.shortcutId)
     val runningWindows = windows.filter { it.appKey == slot.appKey }
     val runningWin = runningWindows.firstOrNull { it.focused && !it.isMinimized } ?: runningWindows.firstOrNull { !it.isMinimized } ?: runningWindows.firstOrNull()
     val interaction = remember { MutableInteractionSource() }
@@ -95,7 +95,7 @@ internal fun TaskbarAppEntryTile(
     }
     val launch = {
         if (runningWin == null && appearance.speed > 0) launchPulse++
-        onLaunchOrToggleApp(slot.pkg, slot.cls, slot.userId)
+        onLaunchOrToggleApp(slot.pkg, slot.cls, slot.userId, slot.shortcutId, slot.label)
     }
     var remoteFocused by remember { androidx.compose.runtime.mutableStateOf(false) }
     var remoteDown by remember(slot.appKey) { androidx.compose.runtime.mutableLongStateOf(0L) }

@@ -21,7 +21,7 @@ internal fun WiredSingleAppPicker(display: BridgeService.ExternalDisplayInfo, di
     val ctx = LocalContext.current
     val apps by produceState<List<InstalledAppEntry>?>(null, ctx, display.displayId) {
         value = AppCatalogRepository.loadLaunchableApps(ctx).filter {
-            it.pkg != ctx.packageName && it.activityClass.isNotBlank() && it.userId >= 0
+            !it.isPinnedShortcut && it.pkg != ctx.packageName && it.activityClass.isNotBlank() && it.userId >= 0
         }
     }
     val choices = apps.orEmpty()

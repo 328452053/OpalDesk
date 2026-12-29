@@ -184,6 +184,10 @@ public final class BridgeProtocol {
     public static final int TX_SET_COMPOSITE_POINTER_SHUNT = 132;
     public static final int TX_INJECT_COMPOSITE_POINTER_EVENT = 133;
     public static final int TX_RECONCILE_HOST_SCREEN_BROADCAST = 134;
+    public static final int TX_PINNED_SHORTCUTS = 136;
+    public static final int TX_OPEN_PINNED_SHORTCUT = 137;
+    public static final int PINNED_SHORTCUTS_OP_LIST = 1;
+    public static final int PINNED_SHORTCUTS_OP_ICON = 2;
     // Transaction 60 retired: old independent-window parcel layout.
     public static final int TX_OPEN_INDEPENDENT_WINDOW = 69;
     public static final int TX_HOLD_RESOURCE_RECLAIM = 61;

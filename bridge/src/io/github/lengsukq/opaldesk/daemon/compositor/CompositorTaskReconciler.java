@@ -67,7 +67,7 @@ final class CompositorTaskReconciler {
         for (int[] item : candidates) {
             int winId = item[0];
             VirtualDisplayPool.RebindResult rebind;
-            String pkg, cls;
+            String pkg, cls, shortcutId;
             int userId, prevTaskId, newDisplayId;
             boolean independent;
             synchronized (lock) {
@@ -84,6 +84,7 @@ final class CompositorTaskReconciler {
                 ws.emptySinceMs = 0L;
                 pkg = ws.pkg;
                 cls = ws.activityClass;
+                shortcutId = ws.shortcutId != null ? ws.shortcutId : "";
                 userId = ws.userId;
                 prevTaskId = ws.taskId;
                 independent = ws.independentTask;
@@ -91,8 +92,11 @@ final class CompositorTaskReconciler {
                 dispatcher.markDirtyAndNotifyLocked();
             }
             try {
-                int movedTid = independent ? runtimeBridge.launchIndependentFullscreenApp(pkg, cls, userId, newDisplayId, prevTaskId)
-                        : runtimeBridge.launchOrMoveFullscreenApp(pkg, cls, userId, newDisplayId, prevTaskId);
+                int movedTid = !shortcutId.isEmpty()
+                        ? runtimeBridge.launchPinnedShortcutOnDisplay(pkg, shortcutId, userId, newDisplayId, prevTaskId)
+                        : independent
+                                ? runtimeBridge.launchIndependentFullscreenApp(pkg, cls, userId, newDisplayId, prevTaskId)
+                                : runtimeBridge.launchOrMoveFullscreenApp(pkg, cls, userId, newDisplayId, prevTaskId);
                 if (movedTid > 0) {
                     synchronized (lock) {
                         WindowSession ws = sessionsById.get(winId);

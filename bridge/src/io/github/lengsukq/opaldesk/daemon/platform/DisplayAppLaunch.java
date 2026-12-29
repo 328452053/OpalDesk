@@ -195,6 +195,57 @@ final class DisplayAppLaunch {
         return false;
     }
 
+    static int launchPinnedShortcutOnDisplay(AndroidDisplayDriver driver,
+            String pkg, String shortcutId, int userId, int displayId, int existingTaskId) {
+        if (displayId <= 0 || PackagePolicy.isBlockedWindowPkg(pkg)
+                || !PinnedShortcutPolicy.isValidShortcutId(shortcutId)) {
+            return CompositorEngine.LAUNCH_REJECTED;
+        }
+        int safeUserId = Math.max(0, userId);
+        AndroidServices services = driver.services;
+        TaskApiAdapter taskApi = driver.taskApi;
+        if (existingTaskId > 0) {
+            if (taskApi.findTopVisibleTaskIdOnDisplay(displayId, pkg, safeUserId) == existingTaskId) {
+                services.focusDisplay(displayId);
+                driver.reconcileTaskLocalInset(displayId, existingTaskId);
+                return existingTaskId;
+            }
+            if (taskApi.matchesTaskIdentity(existingTaskId, pkg, safeUserId)) {
+                int currentDisplay = driver.inspectTaskDisplayId(existingTaskId);
+                if (currentDisplay >= 0 && currentDisplay != displayId) {
+                    taskApi.moveRootTaskToDisplay(existingTaskId, displayId);
+                    for (int i = 0; i < 6; i++) {
+                        if (driver.inspectTaskDisplayId(existingTaskId) == displayId) {
+                            driver.focusConfirmedLaunchTarget(displayId, pkg, safeUserId, existingTaskId);
+                            driver.reconcileTaskLocalInset(displayId, existingTaskId);
+                            return existingTaskId;
+                        }
+                        SystemClock.sleep(50L);
+                    }
+                }
+            }
+        }
+        if (!services.startPinnedShortcutOnDisplay(pkg, shortcutId, safeUserId, displayId)) {
+            return CompositorEngine.LAUNCH_REJECTED;
+        }
+        services.focusDisplayTaskOnly(displayId);
+        int topTid = -1;
+        for (int i = 0; i < 8 && topTid <= 0; i++) {
+            SystemClock.sleep(50L);
+            topTid = taskApi.findTopTaskIdOnDisplay(displayId, pkg, safeUserId);
+        }
+        if (topTid > 0) {
+            driver.focusConfirmedLaunchTarget(displayId, pkg, safeUserId, topTid);
+            driver.reconcileTaskLocalInset(displayId, topTid);
+            System.out.println("OPALDESK_SHORTCUT_LAUNCH_OK pkg=" + pkg + " user=" + safeUserId
+                    + " displayId=" + displayId + " tid=" + topTid);
+            return topTid;
+        }
+        // startShortcut succeeded, e.g. a single-task app absorbed the intent on another display.
+        // Return 0 (distinct from LAUNCH_REJECTED) so WindowSurfaceLifecycle can handle it cleanly.
+        return 0;
+    }
+
     static final class ResolvedLaunchIntent {
         final Intent intent;
         final boolean isExplicitSubActivity;

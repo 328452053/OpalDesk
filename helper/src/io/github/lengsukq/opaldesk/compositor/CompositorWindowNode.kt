@@ -231,7 +231,7 @@ internal fun CompositorWindowFrameNode(
         DesktopMotionStyle.FOCUS.spec(appearance), label = "windowBorder")
     val headerBg by animateColorAsState(if (window.focused) OpalPalette.GlassHeaderFocused else OpalPalette.GlassHeaderUnfocused,
         DesktopMotionStyle.FOCUS.spec(appearance), label = "windowHeader")
-    val appIcon = if (minimal) null else rememberCatalogAppIcon(window.pkg, window.userId, window.profileType)
+    val appIcon = if (minimal) null else rememberCatalogAppIcon(window.pkg, window.userId, window.profileType, window.shortcutId)
 
     val frameWidthDp = with(density) { activeFrame.width.coerceAtLeast(minEdge).toDp() }
     val frameHeightDp = with(density) { activeFrame.height.coerceAtLeast(minEdge).toDp() }

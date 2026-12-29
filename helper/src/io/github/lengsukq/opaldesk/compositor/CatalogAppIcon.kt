@@ -14,16 +14,21 @@ internal val LocalAppCatalogRevision = compositionLocalOf<Long?> { null }
 
 /** Identical launcher metadata does not imply an identical icon after an APK update. */
 @Composable
-internal fun rememberCatalogAppIcon(pkg: String, userId: Int = 0, profileType: String = ""): ImageBitmap? {
+internal fun rememberCatalogAppIcon(
+    pkg: String,
+    userId: Int = 0,
+    profileType: String = "",
+    shortcutId: String = "",
+): ImageBitmap? {
     if (pkg.isBlank()) return null
     val ctx = LocalContext.current
     val revision = LocalAppCatalogRevision.current ?: AppCatalogRepository.revision.collectAsState().value
-    val icon = remember(pkg, userId, profileType, revision) {
-        mutableStateOf(AppCatalogRepository.getCachedIcon(pkg, userId))
+    val icon = remember(pkg, userId, profileType, shortcutId, revision) {
+        mutableStateOf(AppCatalogRepository.getCachedIcon(pkg, userId, shortcutId))
     }
     if (icon.value == null) {
         LaunchedEffect(ctx, icon) {
-            val loaded = AppCatalogRepository.loadAppIconAsync(ctx, pkg, userId, profileType)
+            val loaded = AppCatalogRepository.loadAppIconAsync(ctx, pkg, userId, profileType, shortcutId)
             if (AppCatalogRepository.revision.value == revision) icon.value = loaded
         }
     }
