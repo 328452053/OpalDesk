@@ -304,6 +304,9 @@ val generateSentryReleaseMetadata = tasks.register<SentryReleaseMetadataTask>("g
     outputs.cacheIf { false }
 }
 androidComponents.onVariants(androidComponents.selector().withBuildType("release")) { variant ->
+    // Sideloads transfer this APK directly. Let ART handle compressed app DEX on install;
+    // leave native libraries, resource-table alignment and the embedded daemon unchanged.
+    variant.packaging.dex.useLegacyPackaging.set(true)
     variant.sources.assets?.addGeneratedSourceDirectory(generateSentryReleaseMetadata, SentryReleaseMetadataTask::outputDirectory)
 }
 

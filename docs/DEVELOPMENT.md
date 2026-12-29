@@ -35,6 +35,8 @@ python3 scripts/verify-architecture.py --classes bridge/build/classes/java/main
 
 [常规模块](../settings.gradle.kts)只有 `:bridge`、`:helper`、`:receiver`。Helper 构建会把守护进程 JAR 装进主端 APK。第三条命令需要编译后的 Bridge 和 JDK 的 javap；怀疑历史 class 残留时先做干净的 Bridge 编译。仅在已授权的测试设备上运行 [dev-deploy.sh](../scripts/dev-deploy.sh)，它会操作设备，不是只读日志命令。
 
+主端独立 Release APK 使用 Android Gradle 插件压缩应用 DEX，缩小实际下载文件；Debug、接收端、守护进程 JAR 和原生库的打包不变。不要据此推断安装后占用或启动更快：ART 可能额外提取、优化代码。改动这项配置时，用相同源码、签名和构建参数比较 APK，核对解压后的 DEX 和资源，验证签名、对齐、旧版覆盖安装与首次启动。
+
 ### Web、Windows、macOS
 
 - Web：`node --test site/cast/test/*.test.mjs`。浏览器接收端源码在 [site/cast](../site/cast/)，与产品展示页分开。[Pages](../.github/workflows/pages.yml) 部署整个 `site/`，不是 Windows 的构建目录。
