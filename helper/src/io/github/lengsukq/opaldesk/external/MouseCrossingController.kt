@@ -36,6 +36,7 @@ internal object MouseCrossingController {
         val side: MonitorSide = MonitorSide.RIGHT,
         val layout: DisplayPairLayout = DisplayPairLayout.DEFAULT,
         val global: GlobalMouseCrossingSession.Mode = GlobalMouseCrossingSession.Mode.WINDOW,
+        val positionCursor: Boolean = false,
         val failed: Boolean = false,
     )
 
@@ -85,6 +86,10 @@ internal object MouseCrossingController {
 
     fun setGlobalEnabled(enabled: Boolean) {
         active?.configureGlobal(enabled)
+    }
+
+    fun setPositionCursor(enabled: Boolean) {
+        active?.configureGlobal(enable = true, positionCursor = enabled)
     }
 
     fun select(context: Context, device: InputDevice) {
@@ -211,13 +216,18 @@ internal object MouseCrossingController {
             }
         }
 
-        fun configureGlobal(enable: Boolean) {
+        fun configureGlobal(enable: Boolean, positionCursor: Boolean? = null) {
             if (pending || !valid()) return
+            if (positionCursor != null && !global.requestPositioning(positionCursor)) return
             cancelDwell()
             globalTask?.let { BridgeClient.mainHandler.removeCallbacks(it) }
             val replacing = !global.mode.windowHover
             val token = global.begin(enable)
-            mutable.value = state.value.copy(global = global.mode)
+            mutable.value = state.value.copy(global = global.mode, positionCursor = global.positionCursor)
+            if (positionCursor != null) {
+                checkGlobal(token, start = false, updatePosition = true)
+                return
+            }
             if (!replacing && enable) {
                 checkGlobal(token, start = true)
                 return
@@ -244,14 +254,19 @@ internal object MouseCrossingController {
             }
         }
 
-        private fun checkGlobal(token: Long, start: Boolean) {
+        private fun checkGlobal(token: Long, start: Boolean, updatePosition: Boolean = false) {
+            val positionCursor = (start || updatePosition) && global.positionCursor
             val layout = if (start) DisplayPairLayoutPolicy.resolve(
                 hostSize.x, hostSize.y, outerSize.x, outerSize.y, state.value.layout,
             ) else null
             BridgeClient.desktopControlExec.execute {
                 if (active !== this || token != global.generation) return@execute
-                val command = if (start) MouseCrossing.GLOBAL_START else MouseCrossing.GLOBAL_STATUS
-                val display = if (valid()) globalTransaction(command, layout) else -1
+                val command = when {
+                    updatePosition -> MouseCrossing.GLOBAL_POSITION
+                    start -> MouseCrossing.GLOBAL_START
+                    else -> MouseCrossing.GLOBAL_STATUS
+                }
+                val display = if (valid()) globalTransaction(command, layout, positionCursor) else -1
                 if (display != 0 && display != external) {
                     globalTransaction(MouseCrossing.GLOBAL_STOP)
                     schedule(token, 260L) { resumeWindow(token, true) }
@@ -268,12 +283,14 @@ internal object MouseCrossingController {
 
         private fun resumeWindow(token: Long, unavailable: Boolean) {
             if (!global.resumeWindow(token, unavailable)) return
-            mutable.value = state.value.copy(global = global.mode)
+            mutable.value = state.value.copy(global = global.mode, positionCursor = global.positionCursor)
             // The daemon may have crossed while our own windows were not receiving input.
             send(MouseCrossing.VERIFY)
         }
 
-        private fun globalTransaction(command: Int, layout: DisplayPairGeometry? = null): Int {
+        private fun globalTransaction(
+            command: Int, layout: DisplayPairGeometry? = null, positionCursor: Boolean = false,
+        ): Int {
             if (!DesktopSessionCoordinator.isCurrent(grant)) return -1
             return BridgeClient.transact(grant.daemon, BridgeProtocol.Tx.MOUSE_CROSSING_GLOBAL, false, { p ->
                 p.writeDesktopGrant(grant)
@@ -288,6 +305,10 @@ internal object MouseCrossingController {
                     p.writeInt(layout.externalRect.width)
                     p.writeInt(layout.externalRect.height)
                     p.writeInt(layout.effectiveOffsetPx)
+                    // Keep the original start parcel unless the user explicitly opted in.
+                    if (positionCursor) p.writeInt(1)
+                } else if (command == MouseCrossing.GLOBAL_POSITION) {
+                    p.writeInt(if (positionCursor) 1 else 0)
                 }
             }) { if (it.dataAvail() >= 4) it.readInt() - 1 else -1 } ?: -1
         }

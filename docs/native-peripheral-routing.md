@@ -79,11 +79,26 @@ unavailable, OpalDesk rechecks the binding before resuming window-local
 crossing. If verification fails, the experiment stops. Select a manual target
 to leave the experiment at any time.
 
-Global mode reads relative movement and mouse button state on the selected
-mouse node without grabbing it or injecting movement. It uses live coordinates
-locally for the edge test. Binder TX 125 carries the desktop grant, display,
-selected mouse identity and direction. TX 136 adds start, stop and status for
-the same grant and layout dimensions on start. While active, the helper checks
+With global crossing active, keep pushing outward at the shared edge to cross
+without waiting. A 160 ms pause still works. Start inside the screen and stay
+away from corners. After crossing, move at least 26 pixels inward before
+trying to return. Moving along the edge does not count as an outward push.
+
+By default, global mode only reads relative movement and mouse button state
+from the selected mouse node. It leaves Android in charge of pointer placement.
+For closer alignment, turn on **Enter at the shared edge** separately.
+Before switching, a temporary virtual mouse sends only relative X/Y movement
+to the destination display. It never clicks or scrolls. If the system cannot
+verify or settle that pointer, corrections stop for this session and native
+crossing can continue. The landing point can vary with Android acceleration.
+Turning off global mode clears this preference.
+
+The edge test uses local coordinates. Binder TX 125 carries the desktop grant,
+display, selected mouse identity and direction. TX 136 adds start, stop and
+status for the same grant. A start request includes the layout and, only when
+requested, a flag for assisted placement. A separate positioning command keeps
+the same input reader and held-button state when changing this setting.
+While active, the helper checks
 monitor status every 1.5 seconds. The monitor expires after six seconds without
 a valid heartbeat. Neither transaction streams cursor samples,
 keyboard input or screen content.
@@ -92,7 +107,8 @@ For a hardware check, repeat the two directions from another app with global
 crossing on and off. Check that clicks arrive once, a held button prevents
 crossing, and the pointer stays usable after sleep and reconnect. Compare idle
 power with the switch off and on. Confirm the same mouse must be selected
-again after disconnecting.
+again after disconnecting. Repeat with assisted placement on and off, including
+a high-polling-rate mouse, reversed motion and a button press during placement.
 
 The daemon must confirm an existing per-descriptor association and read back
 the new target. Unsupported systems, additional monitors, Cast, high precision,

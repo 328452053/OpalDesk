@@ -19,7 +19,8 @@ import java.nio.ByteOrder;
 
 /**
  * Optional read-only movement notification for a single verified wired mouse lease.
- * No grab, event injection, key forwarding or cursor polling while the pointer is idle.
+ * No grab, key forwarding or cursor polling while the pointer is idle. Optional placement
+ * uses a separate target-only virtual mouse, never the observed device.
  * Each reader owns its resources. A replacement session cannot inherit old motion or grants.
  */
 final class GlobalMouseCrossingMonitor {
@@ -45,6 +46,24 @@ final class GlobalMouseCrossingMonitor {
             return -1;
         }
         return active == s ? s.display : -1;
+    }
+
+    /** Keep the selected fd and held-button mask alive while changing the landing preference. */
+    synchronized int setPositioning(int external, int id, String descriptor, boolean enabled) {
+        int display = activeDisplay(external, id, descriptor);
+        Session s = active;
+        if (display < 0 || s == null) return -1;
+        s.positionRequested = enabled;
+        if (!s.changePending) {
+            try {
+                // Coalesce updates so at most one byte can ever occupy the control pipe.
+                if (Os.write(s.shutdown[1], new byte[]{1}, 0, 1) != 1) return -1;
+                s.changePending = true;
+            } catch (ErrnoException | IOException failure) {
+                return -1;
+            }
+        }
+        return display;
     }
 
     synchronized void onDeviceRemoved(int id) {
@@ -81,7 +100,8 @@ final class GlobalMouseCrossingMonitor {
     }
 
     boolean startOrUpdate(int external, int id, String descriptor, int side, int hostW, int hostH,
-            int extW, int extH, int offsetPx, boolean castActive, ExternalMouseRouter.CrossingRestoreGrant grant) {
+            int extW, int extH, int offsetPx, boolean castActive, ExternalMouseRouter.CrossingRestoreGrant grant,
+            boolean positionCursor) {
         final long token;
         synchronized (this) {
             stop();
@@ -106,7 +126,7 @@ final class GlobalMouseCrossingMonitor {
             int display = router.crossMouse(external, id, descriptor, MouseCrossing.VERIFY, false, grant);
             if ((display != 0 && display != external) || services.getDirectCursorPosition(display) == null) return false;
             pipe = Os.pipe();
-            Session session = new Session(fd, pipe, external, id, descriptor, display, grant);
+            Session session = new Session(fd, pipe, external, id, descriptor, display, grant, positionCursor);
             session.policy.configure(new GlobalMouseCrossingPolicy.SeamConfig(
                     external, side, hostW, hostH, extW, extH, offsetPx), display);
             Thread reader = new Thread(session, "OpalGlobalMouseCross");
@@ -138,6 +158,9 @@ final class GlobalMouseCrossingMonitor {
         final int external, device;
         final String descriptor;
         final ExternalMouseRouter.CrossingRestoreGrant grant;
+        CrossingCursorPositioner positioner;
+        volatile boolean positionRequested;
+        boolean changePending;
         final GlobalMouseCrossingPolicy policy = new GlobalMouseCrossingPolicy();
         final GlobalMouseCrossingPolicy.Samples samples = new GlobalMouseCrossingPolicy.Samples();
         final GlobalMouseCrossingPolicy.Heartbeat heartbeat =
@@ -147,7 +170,7 @@ final class GlobalMouseCrossingMonitor {
         long verifyAt;
 
         Session(FileDescriptor mouse, FileDescriptor[] shutdown, int external, int device, String descriptor,
-                int display, ExternalMouseRouter.CrossingRestoreGrant grant) {
+                int display, ExternalMouseRouter.CrossingRestoreGrant grant, boolean positionCursor) {
             this.mouse = mouse;
             this.shutdown = shutdown;
             this.external = external;
@@ -155,14 +178,42 @@ final class GlobalMouseCrossingMonitor {
             this.descriptor = descriptor;
             this.display = display;
             this.grant = grant;
+            positionRequested = positionCursor;
+            positioner = positionCursor ? new CrossingCursorPositioner(services) : null;
+        }
+
+        private boolean current() {
+            return active == this && heartbeat.remaining(SystemClock.elapsedRealtime()) > 0;
+        }
+
+        private void changePositioning() {
+            boolean enabled;
+            synchronized (GlobalMouseCrossingMonitor.this) {
+                changePending = false;
+                enabled = positionRequested;
+            }
+            samples.cancelMotion(policy);
+            if (!enabled && positioner != null) {
+                positioner.close();
+                positioner = null;
+            } else if (enabled && positioner == null) {
+                positioner = new CrossingCursorPositioner(services);
+                if (expected < 0) preparePositioner();
+            }
+        }
+
+        private void preparePositioner() {
+            if (positioner == null || !positioner.enabled() || !current()) return;
+            grant.runIfCurrent(() -> {
+                if (current() && ready(external, device, descriptor)) positioner.prepare(display == 0 ? external : 0);
+            });
         }
 
         private int route(int source) {
             int[] result = {-1};
             grant.runIfCurrent(() -> {
                 synchronized (router) {
-                    if (active == this && heartbeat.remaining(SystemClock.elapsedRealtime()) > 0
-                            && ready(external, device, descriptor)) {
+                    if (current() && ready(external, device, descriptor)) {
                         result[0] = router.crossMouse(external, device, descriptor, source, false, grant);
                     }
                 }
@@ -179,13 +230,29 @@ final class GlobalMouseCrossingMonitor {
                 finish(this);
                 close(mouse);
                 close(shutdown[0]);
+                if (positioner != null) positioner.close();
             }
+        }
+
+        /** A full read may leave more input queued. Drain it before evaluating the cursor. */
+        private boolean readEvents(byte[] data, ByteBuffer events, long now) throws ErrnoException, IOException {
+            int size = Os.read(mouse, data, 0, data.length);
+            if (size <= 0 || size % EVENT_SIZE_64 != 0) throw new IOException("Invalid mouse event");
+            for (int off = 0; off < size; off += EVENT_SIZE_64) {
+                int type = events.getShort(off + 16);
+                int code = events.getShort(off + 18);
+                if (type == 0 && code == 3) throw new IOException("SYN_DROPPED");
+                samples.observe(type, code, events.getInt(off + 20), now, policy);
+            }
+            return size < data.length;
         }
 
         private void readMouse() throws ErrnoException, IOException {
             StructPollfd[] fds = {pollInput(mouse), pollInput(shutdown[0])};
-            byte[] data = new byte[EVENT_SIZE_64 * 32];
+            // Leave room for X/Y + SYN reports queued by a 1 kHz mouse during placement.
+            byte[] data = new byte[EVENT_SIZE_64 * 256];
             ByteBuffer events = ByteBuffer.wrap(data).order(ByteOrder.nativeOrder());
+            preparePositioner();
             while (active == this) {
                 long now = SystemClock.uptimeMillis();
                 int wait = expected >= 0 ? (int) Math.max(0L, verifyAt - now) : samples.timeout(now, policy);
@@ -193,19 +260,15 @@ final class GlobalMouseCrossingMonitor {
                 int remaining = heartbeat.remaining(SystemClock.elapsedRealtime());
                 if (remaining == 0) return;
                 Os.poll(fds, wait < 0 ? remaining : Math.min(wait, remaining));
-                if (active != this || heartbeat.remaining(SystemClock.elapsedRealtime()) == 0 || fds[1].revents != 0 ||
+                if (active != this || heartbeat.remaining(SystemClock.elapsedRealtime()) == 0 ||
                         (fds[0].revents & (OsConstants.POLLHUP | OsConstants.POLLERR | OsConstants.POLLNVAL)) != 0) return;
+                if (fds[1].revents != 0) {
+                    if (fds[1].revents != OsConstants.POLLIN || Os.read(shutdown[0], data, 0, 1) != 1) return;
+                    changePositioning();
+                }
                 now = SystemClock.uptimeMillis();
                 if ((fds[0].revents & OsConstants.POLLIN) != 0) {
-                    int size = Os.read(mouse, data, 0, data.length);
-                    if (size <= 0 || size % EVENT_SIZE_64 != 0) return;
-                    for (int off = 0; off < size; off += EVENT_SIZE_64) {
-                        int type = events.getShort(off + 16);
-                        int code = events.getShort(off + 18);
-                        if (type == 0 && code == 3) return; // SYN_DROPPED: button state no longer reliable.
-                        samples.observe(type, code, events.getInt(off + 20), now, policy);
-                    }
-                    if (size == data.length) continue; // Drain queued button changes before committing.
+                    if (!readEvents(data, events, now)) continue;
                 }
                 if (expected >= 0) {
                     if (now < verifyAt) continue;
@@ -214,12 +277,26 @@ final class GlobalMouseCrossingMonitor {
                     expected = -1;
                     policy.onDisplaySwitched(display, now);
                     samples.sampled();
+                    preparePositioner();
                 } else if (samples.timeout(now, policy) == 0) {
-                    samples.sampled();
                     float[] pos = services.getDirectCursorPosition(display);
                     if (pos == null) return;
-                    GlobalMouseCrossingPolicy.Decision decision = policy.evaluate(display, pos[0], pos[1], false, now);
+                    boolean rechecking = samples.awaitingRecheck();
+                    GlobalMouseCrossingPolicy.Decision decision = samples.evaluate(policy, display, pos[0], pos[1], now);
                     if (decision == null) continue;
+                    if (!rechecking && positioner != null && positioner.enabled()) {
+                        if (!grant.runIfCurrent(() -> {
+                            if (current() && ready(external, device, descriptor)
+                                    && router.synthesizer.onlyWiredMonitor(external)
+                                    && router.synthesizer.confirmsMouse(device, descriptor, display)) {
+                                positioner.place(decision, () -> positionRequested && current());
+                            }
+                        })) return;
+                        // Reuse the poll loop to drain every queued batch and re-read the source
+                        // pointer before changing the physical association.
+                        samples.recheckAfterPlacement(decision, now);
+                        continue;
+                    }
                     expected = decision.targetDisplayId;
                     if (route(decision.sourceDisplayId) != expected) return;
                     verifyAt = SystemClock.uptimeMillis() + VERIFY_DELAY_MS;

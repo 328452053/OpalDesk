@@ -157,7 +157,8 @@ public final class ExternalMouseRouter {
     }
     /** Returns the verified display id, or -1 when the helper should use window-local crossing. */
     public synchronized int globalMouseCrossing(int command, int external, int id, String key,
-            GlobalMouseCrossingPolicy.SeamConfig layout, boolean castActive, CrossingRestoreGrant grant) {
+            GlobalMouseCrossingPolicy.SeamConfig layout, boolean castActive, CrossingRestoreGrant grant,
+            boolean positionCursor) {
         if (command == MouseCrossing.GLOBAL_STOP || castActive || !crossingAllowed(external)) {
             stopGlobalCrossing();
             return -1;
@@ -166,7 +167,11 @@ public final class ExternalMouseRouter {
             if (layout == null || services == null) return -1;
             if (globalCrossing == null) globalCrossing = new GlobalMouseCrossingMonitor(this, services);
             if (!globalCrossing.startOrUpdate(external, id, key, layout.side,
-                    layout.hostW, layout.hostH, layout.extW, layout.extH, layout.offsetPx, false, grant)) return -1;
+                    layout.hostW, layout.hostH, layout.extW, layout.extH, layout.offsetPx, false, grant,
+                    positionCursor)) return -1;
+        } else if (command == MouseCrossing.GLOBAL_POSITION) {
+            if (globalCrossing == null) return -1;
+            return globalCrossing.setPositioning(external, id, key, positionCursor);
         } else if (command != MouseCrossing.GLOBAL_STATUS) return -1;
         return globalCrossing == null ? -1 : globalCrossing.activeDisplay(external, id, key);
     }

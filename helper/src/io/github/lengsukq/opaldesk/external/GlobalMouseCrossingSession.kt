@@ -11,8 +11,18 @@ internal class GlobalMouseCrossingSession(private val external: Int) {
         private set
     var mode = Mode.WINDOW
         private set
+    var positionCursor = false
+        private set
+
+    fun requestPositioning(enabled: Boolean): Boolean {
+        if (mode != Mode.ACTIVE || enabled == positionCursor) return false
+        positionCursor = enabled
+        return true
+    }
 
     fun begin(enable: Boolean): Long {
+        // A layout refresh keeps this selection's opt-in. Leaving global mode clears it.
+        if (!enable) positionCursor = false
         mode = if (enable) Mode.STARTING else Mode.STOPPING
         return ++generation
     }
@@ -27,6 +37,7 @@ internal class GlobalMouseCrossingSession(private val external: Int) {
 
     fun resumeWindow(token: Long, unavailable: Boolean): Boolean {
         if (token != generation) return false
+        positionCursor = false
         mode = if (unavailable) Mode.FALLBACK else Mode.WINDOW
         return true
     }

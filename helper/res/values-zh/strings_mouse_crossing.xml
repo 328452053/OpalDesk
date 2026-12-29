@@ -3,7 +3,7 @@
     <string name="mouse_cross_wired">请先开启有线外接桌面，并保持两块屏幕亮起。</string>
     <string name="mouse_cross_manual">请使用系统原生指针，先退出输入救援或全局外设绑定。</string>
     <string name="mouse_cross_empty">请连接独立的 USB 或蓝牙鼠标，不支持触控板或组合外设。</string>
-    <string name="mouse_cross_hint">为本次连接选择一只鼠标。在 OpalDesk 窗口内移至绿色边缘稍停即可跨屏，落点由系统决定。手动选择目标将退出。</string>
+    <string name="mouse_cross_hint">为本次连接选择一只鼠标。在 OpalDesk 窗口内移至绿色边缘稍停即可跨屏，默认由系统决定落点。手动选择目标将退出。</string>
     <string name="mouse_cross_failed">无法确认系统鼠标绑定，已退出自动切换。可手动选择目标，或重新连接后再试。</string>
     <string name="mouse_cross_side">外屏在本机的哪一侧</string>
     <string name="mouse_cross_left">左侧</string>
@@ -22,6 +22,8 @@
     <string name="mouse_cross_active">鼠标在%1$s</string>
     <string name="mouse_cross_global_title">全局跨屏（离开 OpalDesk 也生效）· 实验</string>
     <string name="mouse_cross_global_hint">仅从所选鼠标读取移动和按键状态。每次连接默认关闭。</string>
-    <string name="mouse_cross_global_active">当前已为所选鼠标开启全局跨屏。</string>
+    <string name="mouse_cross_global_active">已为所选鼠标开启全局跨屏。从屏内向交界边缘继续推，或停留约 160 毫秒即可跨屏。</string>
     <string name="mouse_cross_global_fallback">全局跨屏不可用，已恢复在 OpalDesk 窗口内切换。</string>
+    <string name="mouse_cross_position_title">光标沿交界处进入</string>
+    <string name="mouse_cross_position_hint">切换前使用辅助虚拟鼠标，将落点调整到另一屏边缘的对应位置。定位失败时沿用系统落点。</string>
 </resources>

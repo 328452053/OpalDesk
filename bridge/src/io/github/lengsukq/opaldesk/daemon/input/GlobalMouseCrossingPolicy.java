@@ -25,6 +25,9 @@ public final class GlobalMouseCrossingPolicy {
     public static final float CORNER_PX = 24f;
     public static final float SLIDE_PX = 12f;
     public static final float REARM_PX = 26f;
+    private static final float PUSH_EDGE_PX = 1f;
+    private static final int PUSH_COUNTS = 8;
+    private static final long PUSH_WINDOW_MS = 140L;
 
     public static final class SeamConfig {
         public final int externalDisplayId;
@@ -71,12 +74,14 @@ public final class GlobalMouseCrossingPolicy {
         public final int targetDisplayId;
         public final float targetX;
         public final float targetY;
+        private final float sourceAlong;
 
-        Decision(int sourceDisplayId, int targetDisplayId, float targetX, float targetY) {
+        Decision(int sourceDisplayId, int targetDisplayId, float targetX, float targetY, float sourceAlong) {
             this.sourceDisplayId = sourceDisplayId;
             this.targetDisplayId = targetDisplayId;
             this.targetX = targetX;
             this.targetY = targetY;
+            this.sourceAlong = sourceAlong;
         }
     }
 
@@ -119,15 +124,25 @@ public final class GlobalMouseCrossingPolicy {
         private static final int EV_KEY = 1;
         private static final int EV_REL = 2;
         private int buttons;
+        private long dx, dy, travelX, travelY;
         private long due = Long.MAX_VALUE;
+        private Decision pending;
 
         void observe(int type, int code, int value, long now, GlobalMouseCrossingPolicy policy) {
-            if (type == EV_KEY && code >= BTN_MOUSE && code <= BTN_TASK) {
-                int bit = 1 << (code - BTN_MOUSE);
-                buttons = value == 0 ? buttons & ~bit : buttons | bit;
-                due = Long.MAX_VALUE;
-                policy.cancel();
+            if (type == EV_KEY) {
+                if (code >= BTN_MOUSE && code <= BTN_TASK) {
+                    int bit = 1 << (code - BTN_MOUSE);
+                    buttons = value == 0 ? buttons & ~bit : buttons | bit;
+                }
+                cancelMotion(policy);
             } else if (type == EV_REL && (code == 0 || code == 1) && value != 0 && buttons == 0) {
+                if (code == 0) {
+                    dx += value;
+                    travelX += Math.abs((long) value);
+                } else {
+                    dy += value;
+                    travelY += Math.abs((long) value);
+                }
                 due = Math.min(due, now + 16L);
             }
         }
@@ -137,7 +152,38 @@ public final class GlobalMouseCrossingPolicy {
             return deadline == Long.MAX_VALUE ? -1 : (int) Math.max(0, deadline - now);
         }
 
-        void sampled() { due = Long.MAX_VALUE; }
+        // Count only a deliberate outward push. Coalescing must not hide reversals or a slide.
+        private long outward(int face) {
+            long normal = isVertical(face) ? dx : dy;
+            long outward = face == SIDE_LEFT || face == SIDE_ABOVE ? -normal : normal;
+            long travel = isVertical(face) ? travelX : travelY;
+            long parallel = isVertical(face) ? travelY : travelX;
+            return outward == travel && outward >= parallel ? outward : 0L;
+        }
+
+        Decision evaluate(GlobalMouseCrossingPolicy policy, int display, float x, float y, long now) {
+            Decision decision = policy.evaluate(display, x, y, buttons != 0, now, this);
+            sampled();
+            return decision;
+        }
+
+        void recheckAfterPlacement(Decision decision, long started) {
+            pending = decision;
+            due = started; // Zero-timeout poll, even when placement ended with no further motion.
+        }
+
+        boolean awaitingRecheck() { return pending != null; }
+
+        void cancelMotion(GlobalMouseCrossingPolicy policy) {
+            sampled(); // Keep the button mask until the physical release is observed.
+            policy.cancel();
+        }
+
+        void sampled() {
+            pending = null;
+            due = Long.MAX_VALUE;
+            dx = dy = travelX = travelY = 0;
+        }
     }
 
     /** Bound an orphaned reader to four missed Helper status reports. Times include sleep. */
@@ -161,6 +207,8 @@ public final class GlobalMouseCrossingPolicy {
     private long lastMs = -1L;
     private long edgeSinceMs = -1L;
     private float tangent = 0f;
+    private long pushCounts;
+    private long lastPushMs;
     private long blockedUntilMs = 0L;
     private int currentDisplayId = -1;
 
@@ -187,16 +235,20 @@ public final class GlobalMouseCrossingPolicy {
 
     /**
      * Evaluates one cursor position sample on {@code displayId}.
-     * Returns a non-null {@link Decision} only when the pointer approached from the interior,
-     * stayed on the shared seam for {@link #DWELL_MS}..{@link #MAX_DWELL_MS}, and no mouse
-     * button is held (never interrupts drags).
+     * Position-only observations require a dwell. The global reader can also supply
+     * physical movement counts for a faster crossing, with the same seam and drag guards.
      */
-    public synchronized Decision evaluate(
+    public Decision evaluate(
             int displayId,
             float x,
             float y,
             boolean buttonsHeld,
             long nowMs) {
+        return evaluate(displayId, x, y, buttonsHeld, nowMs, null);
+    }
+
+    private synchronized Decision evaluate(int displayId, float x, float y, boolean buttonsHeld,
+            long nowMs, Samples motion) {
         SeamConfig cfg = this.config;
         if (cfg == null || buttonsHeld || !Float.isFinite(x) || !Float.isFinite(y) || nowMs < blockedUntilMs) {
             resetGesture();
@@ -217,18 +269,24 @@ public final class GlobalMouseCrossingPolicy {
             resetGesture();
             return null;
         }
+        int face = facingSide(cfg.side, local);
         if (nowMs < lastMs || nowMs - lastMs > APPROACH_GAP_MS) {
+            // A single fast report after an idle pause can cover the whole approach.
+            // Keep only a previously armed interior approach with fresh outward motion.
+            boolean resume = armed && edgeSinceMs < 0 && nowMs > lastMs
+                    && motion != null && motion.outward(face) > 0;
             resetGesture();
+            armed = resume;
         }
         lastMs = nowMs;
 
-        int face = facingSide(cfg.side, local);
         boolean vertical = isVertical(face);
         float along = vertical ? y : x;
         float distance = edgeDistance(face, w, h, x, y);
         if (distance >= REARM_PX) {
             armed = true;
             edgeSinceMs = -1L;
+            pushCounts = 0;
             return null;
         }
         int seamStart = local ? cfg.hostSeamStart : cfg.extSeamStart;
@@ -245,14 +303,27 @@ public final class GlobalMouseCrossingPolicy {
             resetGesture();
             return null;
         }
+        if (motion != null && motion.pending != null) {
+            Decision pending = motion.pending;
+            boolean stillPushing = (motion.travelX == 0 && motion.travelY == 0) || motion.outward(face) > 0;
+            return displayId == pending.sourceDisplayId && nowMs >= motion.due
+                    && nowMs - motion.due <= PUSH_WINDOW_MS && stillPushing
+                    && distance <= EDGE_PX && Math.abs(along - pending.sourceAlong) <= SLIDE_PX
+                    ? pending : null;
+        }
         if (!armed || distance > EDGE_PX) return null;
+        long outward = motion != null && distance <= PUSH_EDGE_PX ? motion.outward(face) : 0L;
+        if (outward == 0L || nowMs - lastPushMs > PUSH_WINDOW_MS) pushCounts = 0;
+        if (outward > 0L) {
+            pushCounts += outward;
+            lastPushMs = nowMs;
+        }
         if (edgeSinceMs < 0L) {
             edgeSinceMs = nowMs;
             tangent = along;
-            return null;
         }
         long dwell = nowMs - edgeSinceMs;
-        if (dwell < DWELL_MS) return null;
+        if (dwell < DWELL_MS && pushCounts < PUSH_COUNTS) return null;
         if (dwell > MAX_DWELL_MS) {
             resetGesture();
             return null;
@@ -260,15 +331,17 @@ public final class GlobalMouseCrossingPolicy {
         int targetDisplay = local ? cfg.externalDisplayId : 0;
         float[] mapped = mapTargetPoint(cfg, local, along);
         resetGesture();
-        blockedUntilMs = nowMs + COOLDOWN_MS;
-        currentDisplayId = targetDisplay;
-        return new Decision(displayId, targetDisplay, mapped[0], mapped[1]);
+        // Position-only callers commit immediately. The reader invokes onDisplaySwitched
+        // after native verification, so a cancelled placement never starts a cooldown.
+        if (motion == null) onDisplaySwitched(targetDisplay, nowMs);
+        return new Decision(displayId, targetDisplay, mapped[0], mapped[1], along);
     }
 
     private void resetGesture() {
         armed = false;
         lastMs = -1L;
         edgeSinceMs = -1L;
+        pushCounts = 0;
     }
 
     static boolean isVertical(int side) {

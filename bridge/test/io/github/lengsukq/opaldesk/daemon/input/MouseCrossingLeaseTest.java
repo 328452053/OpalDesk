@@ -111,8 +111,9 @@ public class MouseCrossingLeaseTest {
         int calls = nativeMouse.selectedBindCalls;
         var layout = new GlobalMouseCrossingPolicy.SeamConfig(5, 1, 1080, 720, 1920, 1080, 0);
         for (int command : new int[] { MouseCrossing.GLOBAL_START, MouseCrossing.GLOBAL_STATUS,
-                MouseCrossing.GLOBAL_STOP }) {
-            assertEquals(-1, router.globalMouseCrossing(command, 5, 7, "selected", layout, false, task -> false));
+                MouseCrossing.GLOBAL_POSITION, MouseCrossing.GLOBAL_STOP }) {
+            assertEquals(-1, router.globalMouseCrossing(command, 5, 7, "selected", layout, false, task -> false,
+                    command == MouseCrossing.GLOBAL_START));
             assertTrue(router.crossing.owns(7, "selected"));
         }
         assertEquals(calls, nativeMouse.selectedBindCalls);

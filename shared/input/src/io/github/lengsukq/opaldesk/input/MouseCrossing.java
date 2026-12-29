@@ -14,6 +14,7 @@ public final class MouseCrossing {
     public static final int GLOBAL_STOP = 0;
     public static final int GLOBAL_START = 1;
     public static final int GLOBAL_STATUS = 2;
+    public static final int GLOBAL_POSITION = 3;
 
     /** Android InputDevice constants. A combined keyboard/touchpad/pen must keep its original target. */
     private static final int MOUSE = 0x2002, TOUCHPAD = 0x100008, TOUCH = 0x1002, STYLUS = 0x4002,

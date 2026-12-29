@@ -121,6 +121,14 @@ internal fun MouseCrossingSettings(precision: Boolean, modifier: Modifier = Modi
                     checked = state.global.requested,
                     onCheckedChange = { MouseCrossingController.setGlobalEnabled(it) },
                 )
+                if (state.global == GlobalMouseCrossingSession.Mode.ACTIVE) {
+                    OpalSwitchRow(
+                        title = stringResource(R.string.mouse_cross_position_title),
+                        subtitle = stringResource(R.string.mouse_cross_position_hint),
+                        checked = state.positionCursor,
+                        onCheckedChange = { MouseCrossingController.setPositionCursor(it) },
+                    )
+                }
             }
         }
     }

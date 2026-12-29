@@ -15,6 +15,15 @@ final class GlobalMouseCrossingTransaction {
         boolean runIfCurrent(int external, Runnable action);
     }
 
+    static boolean validPayloadSize(int command, int bytes) {
+        // GLOBAL_START accepts the original geometry and one optional positioning flag.
+        if (command == MouseCrossing.GLOBAL_START) {
+            return bytes == 6 * Integer.BYTES || bytes == 7 * Integer.BYTES;
+        }
+        if (command == MouseCrossing.GLOBAL_POSITION) return bytes == Integer.BYTES;
+        return (command == MouseCrossing.GLOBAL_STOP || command == MouseCrossing.GLOBAL_STATUS) && bytes == 0;
+    }
+
     static boolean dispatch(Parcel data, Parcel reply, ExternalMouseRouter router, boolean castActive, Grant grant) {
         if (reply == null || data.dataAvail() < 4 * Integer.BYTES) return false;
         int command = data.readInt(), external = data.readInt(), device = data.readInt();
@@ -22,8 +31,7 @@ final class GlobalMouseCrossingTransaction {
         boolean start = command == MouseCrossing.GLOBAL_START;
         if (router == null || descriptor == null || descriptor.isEmpty() || descriptor.length() > 256
                 || external <= 0 || device <= 0 || DesktopOwnership.INSTANCE.activePhysicalRendererDisplayId() != external
-                || (!start && command != MouseCrossing.GLOBAL_STOP && command != MouseCrossing.GLOBAL_STATUS)
-                || data.dataAvail() != (start ? 6 * Integer.BYTES : 0)) {
+                || !validPayloadSize(command, data.dataAvail())) {
             reply.writeInt(0);
             return true;
         }
@@ -37,8 +45,13 @@ final class GlobalMouseCrossingTransaction {
             }
             layout = new SeamConfig(external, side, hostW, hostH, extW, extH, offsetPx);
         }
+        int positioning = data.dataAvail() == 0 ? 0 : data.readInt();
+        if (positioning != 0 && positioning != 1) {
+            reply.writeInt(0);
+            return true;
+        }
         int result = router.globalMouseCrossing(command, external, device, descriptor,
-                layout, castActive, action -> grant.runIfCurrent(external, action));
+                layout, castActive, action -> grant.runIfCurrent(external, action), positioning == 1);
         reply.writeInt(result + 1);
         return true;
     }
