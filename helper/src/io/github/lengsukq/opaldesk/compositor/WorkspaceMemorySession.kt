@@ -23,7 +23,7 @@ internal data class WorkspaceBinding(
         val remote = BridgeClient.remoteStatusFlow.value
         return profile.activeSlotId == slot && profile.loadRevision == revision &&
             BridgeClient.statusFlow.value.connected && DesktopSessionCoordinator.isCurrent(grant) &&
-            (!local || !remote.connected && !remote.moonlightActive)
+            (!local || !remote.connected && !remote.moonlightActive && !remote.hasActiveProjectionDesktop)
     }
 
     suspend fun fresh() = WorkspaceReplay.fresh(grant, width, height)
@@ -70,6 +70,7 @@ internal class WorkspaceMemorySession(val ui: WorkspaceUiState) {
     private val closing = mutableMapOf<Int, Long>()
     fun moveToSlot(next: Int) {
         if (slot != null && slot != next) {
+            ui.canvas.reset()
             ui.multitask.order = emptyList()
             ui.multitask.page = 0
             ui.multitask.overrideKey = null
@@ -165,7 +166,7 @@ internal class WorkspaceMemorySession(val ui: WorkspaceUiState) {
 
     fun settled(): Boolean = authoritative && !busy && !switching && !exiting &&
         !ui.stage.busy && ui.stage.slotRestore == null && ui.stage.linkedPreview.isEmpty() &&
-        !ui.multitask.busy && !ui.multitask.launchInProgress && !ui.multitask.interacting &&
+        !ui.multitask.busy && !ui.canvasFrameBusy && !ui.multitask.launchInProgress && !ui.multitask.interacting &&
         (ui.stageRequested || ui.stage.groups == null) && (ui.multitaskRequested || !ui.multitask.ownsFrame)
 
     fun capture(ctx: Context, scene: CompositorScene): WorkspaceSnapshot? {
@@ -181,7 +182,12 @@ internal class WorkspaceMemorySession(val ui: WorkspaceUiState) {
         val layout = ui.multitask.currentLayout.takeIf { ui.multitaskRequested }
         if (ui.multitaskRequested && scene.visibleWindows.isNotEmpty() && (layout == null ||
             layout.order.toSet() != scene.visibleWindows.map { it.windowId }.toSet())) return null
-        return WorkspaceSnapshotPolicy.capture(scene, mode, stage, ui.multitask.requestedPreset, layout, dormant[key()].orEmpty())
+        val owner = binding
+        val canvas = if (ui.canvasRequested && ui.canvas.hasSeed && owner != null) {
+            ui.canvas.savedWorkspace(scene, CanvasViewport.of(owner.width, owner.height))
+        } else null
+        return WorkspaceSnapshotPolicy.capture(scene, mode, stage, ui.multitask.requestedPreset, layout,
+            dormant[key()].orEmpty(), canvas)
     }
 
     fun recordClose(ids: Set<Int>, allWindows: Boolean) {

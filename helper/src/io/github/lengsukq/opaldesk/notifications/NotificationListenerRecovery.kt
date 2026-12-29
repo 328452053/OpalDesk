@@ -10,7 +10,8 @@ internal class NotificationListenerRecovery<S : Any>(private val host: Host) {
         fun hasGrant(): Boolean
         fun schedule(task: Runnable, delayMs: Long): Boolean
         fun cancel(task: Runnable)
-        fun request(attempt: Int)
+        fun request(attempt: Int, resetBinding: Boolean)
+        fun desktopAdmitted(generation: Long) {}
         fun timedOut(attempt: Int)
         fun stateChanged(state: NotificationConnectionState)
     }
@@ -21,12 +22,16 @@ internal class NotificationListenerRecovery<S : Any>(private val host: Host) {
     private var attempts = 0
     private var lastAttemptMs: Long? = null
     private var lastDesktopOwner: Any? = null
+    private var desktopGeneration = 0L
     private var pending: Runnable? = null
 
     @Synchronized
     fun refresh(manual: Boolean = false, desktopOwner: Any? = null): Boolean {
         val firstEntry = desktopOwner != null && lastDesktopOwner !== desktopOwner
-        if (firstEntry) lastDesktopOwner = desktopOwner
+        if (firstEntry) {
+            lastDesktopOwner = desktopOwner
+            host.desktopAdmitted(++desktopGeneration)
+        }
         // Passive permission reads, recompositions and repeated renderer acks never refill the budget.
         if ((manual || firstEntry) && pending == null && service == null) attempts = 0
         if (verifyAccess()) recover()
@@ -51,6 +56,10 @@ internal class NotificationListenerRecovery<S : Any>(private val host: Host) {
     @Synchronized
     fun publishIfCurrent(source: S, action: () -> Unit): Boolean {
         if (source !== service) return false
+        if (!verifyAccess()) {
+            publish()
+            return false
+        }
         action()
         return true
     }
@@ -79,7 +88,10 @@ internal class NotificationListenerRecovery<S : Any>(private val host: Host) {
         schedule(delay) {
             if (verifyAccess() && service == null) {
                 lastAttemptMs = host.nowMs()
-                host.request(++attempts)
+                val attempt = ++attempts
+                // A normal bind may return without any connection callback. Reset a stale
+                // binding once per bounded recovery cycle, never a healthy listener.
+                host.request(attempt, resetBinding = attempt == NotificationRebindPolicy.RESET_BINDING_ATTEMPT)
                 // A successful request does NOT establish a listener. Only connected() does.
                 if (service == null && granted) schedule(NotificationRebindPolicy.CONNECTION_TIMEOUT_MS) {
                     if (verifyAccess() && service == null) {

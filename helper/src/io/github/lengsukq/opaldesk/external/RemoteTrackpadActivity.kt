@@ -23,6 +23,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.core.view.WindowCompat
 import io.github.lengsukq.opaldesk.BridgeClient
+import io.github.lengsukq.opaldesk.DesktopSessionCoordinator
+import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
 import io.github.lengsukq.opaldesk.gamepadpanel.TouchGamepadDialog
 import io.github.lengsukq.opaldesk.openConsoleOnPrimaryDisplay
 import io.github.lengsukq.opaldesk.R
@@ -67,6 +69,21 @@ class RemoteTrackpadActivity : ComponentActivity() {
     private var projectionPort: ProjectionTrackpadPort? = null
     private var projectionSwipe = false
     private var projectionSession = false
+    private var workspaceInput: RemoteWorkspaceInput? = null
+    private var controlSurfaceVisible = false
+    private var hostResumed = false
+
+    private fun syncWorkspaceInput() {
+        val decor = window.decorView
+        workspaceInput?.setVisible(hostResumed && controlSurfaceVisible && decor.isShown &&
+            decor.isAttachedToWindow && decor.display?.displayId == Display.DEFAULT_DISPLAY,
+            windowFocused = hasWindowFocus())
+    }
+
+    override fun onWindowFocusChanged(focused: Boolean) {
+        super.onWindowFocusChanged(focused)
+        syncWorkspaceInput()
+    }
 
     private val trackpadCloser: () -> Unit = {
         runOnUiThread { finish() }
@@ -74,6 +91,7 @@ class RemoteTrackpadActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppPrefs.hydrateFlows(applicationContext)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
@@ -81,6 +99,7 @@ class RemoteTrackpadActivity : ComponentActivity() {
             remote = BridgeClient.remoteStatusFlow.value,
             session = ExternalTrackpadBridge.sessionFlow.value,
         )
+        OpalLogStore.i("PhoneTrackpad", "created target=$initialTarget directSink=${ExternalTrackpadBridge.getDirectSink() != null}")
         when (initialTarget) {
             TrackpadTargetMode.NONE -> {
                 Toast.makeText(this, packString(R.string.toast_not_in_external_or_cast), Toast.LENGTH_SHORT).show()
@@ -125,11 +144,17 @@ class RemoteTrackpadActivity : ComponentActivity() {
                 val extSession by ExternalTrackpadBridge.sessionFlow.collectAsState()
                 val ownership by ExternalTrackpadBridge.ownershipFlow.collectAsState()
                 val daemonStatus by BridgeClient.statusFlow.collectAsState()
+                val grantPhase by io.github.lengsukq.opaldesk.DesktopSessionCoordinator.phase.collectAsState()
                 val scene by BridgeClient.sceneFlow.collectAsState()
                 val imeState by BridgeClient.imeStateFlow.collectAsState()
                 val localTextFieldFocused by OpalImeFocusTracker.localComposeTextFieldFocusedFlow.collectAsState()
                 var trackpadImeBarVisible by remember { mutableStateOf(false) }
                 val targetMode = ExternalTrackpadPolicy.resolveTrackpadTarget(remote, extSession)
+                LaunchedEffect(targetMode, ownership.sink != null) {
+                    if (targetMode == TrackpadTargetMode.PHYSICAL_DIRECT_EXTENDED) {
+                        OpalLogStore.i("PhoneTrackpad", "direct_ready=${ownership.sink != null}")
+                    }
+                }
 
                 val focusedLiveDisplayId = scene.focusedWindow
                     ?.takeIf { !it.isMinimized && it.isLive }
@@ -171,10 +196,27 @@ class RemoteTrackpadActivity : ComponentActivity() {
                 if (targetMode == TrackpadTargetMode.PHYSICAL_DIRECT_EXTENDED) {
                     val summary = extSession.summary.ifBlank { "外接扩展屏" }
                     val directSink = ownership.sink
+                    val grant = ownership.owner?.let(DesktopSessionCoordinator::renderGrant)
+                        .takeIf { grantPhase == io.github.lengsukq.opaldesk.DesktopSessionPhase.ACTIVE }
+                    val physical = rememberPhysicalWorkspaceMouse(this@RemoteTrackpadActivity, ownership, grant,
+                        directSink.takeIf { !extSession.isWirelessDisplay }) { currentGrant ->
+                        val sink = requireNotNull(directSink)
+                        PhysicalWorkspaceMouse(this@RemoteTrackpadActivity, ownership, currentGrant,
+                            targetAlive = { display?.displayId == Display.DEFAULT_DISPLAY &&
+                                ExternalTrackpadBridge.getDirectSink() === sink },
+                            bounds = { PhoneOutputSize(sink.currentSurfaceWidthPx(), sink.currentSurfaceHeightPx()) },
+                            cursor = { Offset(sink.currentCursorX(), sink.currentCursorY()) },
+                            move = sink::moveCursorBy, primary = sink::setPrimaryButton, tap = sink::tapPrimary, secondary = sink::tapAirSecondary,
+                            scroll = sink::scrollAtCursor, release = sink::hideCursor)
+                    }
                     DexTrackpadScreen(
                         monitorSummary = summary,
                         externalDisplayId = extSession.displayId,
                         sessionReady = directSink != null,
+                        sceneMouseOnly = !extSession.isWirelessDisplay,
+                        sceneMouse = physical,
+                        wiredMouseFallback = !extSession.isWirelessDisplay,
+                        previewTarget = PhonePreviewTarget(extSession.displayId,geometryHint = PhoneOutputSize(extSession.widthPx,extSession.heightPx)),
                         badgePrefix = if (extSession.isWirelessDisplay) "无线电视" else "外接扩展屏",
                         allowSwitchToLocalDesktop = false,
                         exitButtonLabel = "退出投射",
@@ -231,10 +273,29 @@ class RemoteTrackpadActivity : ComponentActivity() {
                     val fps = (remote.fpsX100 / 100).coerceAtLeast(30)
                     val summary = "${remote.peerName.ifBlank { "投屏端" }} · ${targetW}×${targetH} @ ${fps}Hz"
 
+                    val workspace = WorkspaceScene.from(remote)
+                    val binder = BridgeClient.currentBinderFast()
+                    val route = remember(workspace, binder) {
+                        if (workspace == null || binder == null) null else RemoteWorkspaceInput(
+                            this@RemoteTrackpadActivity, workspace, binder, { remoteCursorPosState.value },
+                        ) { remoteCursorPosState.value = it; BridgeClient.updateRemoteTrackpadCursor(it) }
+                    }
+                    androidx.compose.runtime.DisposableEffect(route) {
+                        workspaceInput = route
+                        syncWorkspaceInput()
+                        onDispose { route?.setVisible(false); if (workspaceInput === route) workspaceInput = null }
+                    }
+                    LaunchedEffect(route, grantPhase) { syncWorkspaceInput() }
                     DexTrackpadScreen(
                         monitorSummary = summary,
                         externalDisplayId = remote.desktopDisplayId,
+                        sceneMouseOnly = true,
+                        sceneMouse = route?.mouse,
+                        onKeyboardSurface = { controlSurfaceVisible = it; syncWorkspaceInput() },
                         sessionReady = remote.hasActiveDesktopCast && projectionTargetMatches,
+                        previewTarget = if (projectionTargetMatches && remote.hasActiveDesktopCast)
+                            PhonePreviewTarget(remote.desktopDisplayId,remote.projectionTrackpadToken,PhoneOutputSize(remote.width,remote.height))
+                        else null,
                         touchSwipeCapable = daemonStatus.versionState == io.github.lengsukq.opaldesk.protocol.DaemonVersionState.MATCH,
                         badgePrefix = remote.channelLabel,
                         allowSwitchToLocalDesktop = false,
@@ -255,7 +316,7 @@ class RemoteTrackpadActivity : ComponentActivity() {
                             finish()
                         },
                         onImeBarVisibilityChanged = { trackpadImeBarVisible = it },
-                        airMouseSessionKey = Triple(remote.desktopDisplayId, remote.peerName, remote.sinkType),
+                        airMouseSessionKey = workspace ?: Triple(remote.desktopDisplayId, remote.peerName, remote.sinkType),
                         openTouchGamepad = ::showTouchGamepad,
                         createAirMouseTarget = if (projectionSession) null else ({
                             val displayId = remote.desktopDisplayId
@@ -293,7 +354,10 @@ class RemoteTrackpadActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        hostResumed = true
+        syncWorkspaceInput()
         ExternalTrackpadBridge.setPhoneTrackpadVisible(true, trackpadCloser)
+        OpalLogStore.i("PhoneTrackpad", "resumed directSink=${ExternalTrackpadBridge.getDirectSink() != null}")
         BridgeClient.requestBinder(this)
         Thread({
             val latestRemote = BridgeClient.refreshRemoteStatus()
@@ -310,6 +374,8 @@ class RemoteTrackpadActivity : ComponentActivity() {
 
     override fun onPause() {
         touchGamepadDialog?.dismiss()
+        hostResumed = false
+        syncWorkspaceInput()
         cancelRemotePrimary()
         endRemoteSwipe(true)
         ExternalTrackpadBridge.setPhoneTrackpadVisible(false, trackpadCloser)
@@ -320,6 +386,7 @@ class RemoteTrackpadActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        workspaceInput?.setVisible(false)
         cancelRemotePrimary()
         endRemoteSwipe(true)
         ExternalTrackpadBridge.setPhoneTrackpadVisible(false, trackpadCloser)
@@ -332,7 +399,7 @@ class RemoteTrackpadActivity : ComponentActivity() {
     private fun rebindExternalMouseIfNeeded() {
         val session = ExternalTrackpadBridge.sessionFlow.value
         val activeExtId = session.displayId
-        if (activeExtId <= Display.DEFAULT_DISPLAY || session.isRemoteCastDisplay) return
+        if (activeExtId <= Display.DEFAULT_DISPLAY || session.isRemoteCastDisplay || ExternalInputRescue.owns(activeExtId)) return
         val mode = AppPrefs.getMouseTarget(this)
         if (mode == BridgeProtocol.MouseTarget.EXTERNAL) {
             BridgeClient.setMouseTargetAsync(mode, activeExtId)
@@ -349,16 +416,33 @@ class RemoteTrackpadActivity : ComponentActivity() {
     }
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (BridgeClient.tryWakeHostScreenFromKeyEvent(event)) return true
-        if (WorkstationKeyDispatcher.consumeDuplicateMouseBackKey(event)) return true
-        if (WorkstationKeyDispatcher.handleGlobalShortcut(event)) return true
-        if (OpalImeFocusTracker.localComposeTextFieldFocused) {
-            return super.dispatchKeyEvent(event)
-        }
+        val physical = WorkspacePeripheralAccess.isExternalKeyboard(event)
+        val remoteDesktop = BridgeClient.remoteStatusFlow.value.hasActiveDesktopCast
+        val externalKeyboardSource = event.isFromSource(android.view.InputDevice.SOURCE_KEYBOARD) &&
+            (event.device?.isExternal == true || (event.deviceId > 0 && event.device == null))
         val forwardImeSwitch = WorkstationKeyDispatcher.shouldForwardImeSwitchToWindow(
             localComposeTextFieldFocused = OpalImeFocusTracker.localComposeTextFieldFocused,
             hostSoftImeVisible = false,
             isPhysicalKeyEvent = WorkstationKeyDispatcher.isPhysicalKeyboardEvent(event),
         )
+        val directWired = ExternalTrackpadPolicy.resolveTrackpadTarget(
+            BridgeClient.remoteStatusFlow.value, ExternalTrackpadBridge.sessionFlow.value,
+        ) == TrackpadTargetMode.PHYSICAL_DIRECT_EXTENDED
+        if ((remoteDesktop || workspaceInput != null || !directWired) && externalKeyboardSource) {
+            // A physical key sequence (including its shortcut release) must remain with this
+            // visible authenticated scene. A removed/unknown device never falls through.
+            if (physical && hasWindowFocus() && window.decorView.display?.displayId == Display.DEFAULT_DISPLAY &&
+                !OpalImeFocusTracker.localComposeTextFieldFocused) {
+                if (workspaceInput?.canForwardKey() == true &&
+                    WorkstationKeyDispatcher.consumeDuplicateMouseBackKey(event)) return true
+                if (workspaceInput?.forwardKey(event, forwardImeSwitch) == true) return true
+            }
+            return super.dispatchKeyEvent(event)
+        }
+        // The existing direct-extended wired keyboard path is unchanged by workspace following.
+        if (WorkstationKeyDispatcher.consumeDuplicateMouseBackKey(event)) return true
+        if (WorkstationKeyDispatcher.handleGlobalShortcut(event)) return true
+        if (OpalImeFocusTracker.localComposeTextFieldFocused) return super.dispatchKeyEvent(event)
         if (projectionInputCurrent() &&
             WorkstationKeyDispatcher.forwardToFocusedWindow(event, forwardImeSwitch = forwardImeSwitch)) return true
         return super.dispatchKeyEvent(event)
@@ -521,6 +605,14 @@ class RemoteTrackpadActivity : ComponentActivity() {
 
     private fun sendBackToFocusedWindow() {
         if (!projectionInputCurrent()) return
+        val target = ExternalTrackpadPolicy.resolveTrackpadTarget(
+            BridgeClient.remoteStatusFlow.value, ExternalTrackpadBridge.sessionFlow.value,
+        )
+        if (target == TrackpadTargetMode.PHYSICAL_DIRECT_EXTENDED) {
+            // The owning renderer handles its modal first, then normal window Back.
+            ExternalTrackpadBridge.getDirectSink()?.sendBack()
+            return
+        }
         val focused = BridgeClient.sceneFlow.value.focusedWindow
         if (focused != null && !focused.isMinimized) {
             BridgeClient.sendWindowActionAsync(focused.windowId, BridgeProtocol.WinAction.SEND_BACK)

@@ -2,13 +2,15 @@
 <resources>
     <string name="labs_link_hint">提前体验投屏、解码与有线桌面功能</string>
     <string name="labs_link_to">前往实验室</string>
-    <string name="labs_cast_link_hint">USB 网络共享、AV1 和 Moonlight</string>
+    <string name="labs_cast_link_hint">USB 网络共享、锁屏连接保留、AV1 和 Moonlight</string>
     <string name="labs_intro">按需启用实验功能</string>
     <string name="labs_scope">这些是当前设备的实验设置，不随配置槽位切换。投屏传输和低延迟策略仍自动选择，普通投屏和画质设置不变。</string>
     <string name="labs_cast">投屏与解码</string>
     <string name="labs_external">有线桌面与输入</string>
     <string name="labs_usb">USB 网络共享直连</string>
     <string name="labs_usb_hint">使用系统 USB 网络共享发现设备，无需 ADB。开启后立即显示直连入口；关闭会停止本机正在运行的 USB 专用共享。</string>
+    <string name="labs_locked_cast">锁屏时尝试保留投屏连接（Beta）</string>
+    <string name="labs_locked_cast_hint">默认关闭。Android 13 及以上、系统允许时，独立桌面和单应用投屏会尝试在手机锁屏后保留连接。系统可能锁定应用或显示锁屏画面，需在手机上解锁后再继续操作；仅息屏不等于锁屏。重新开始投屏后生效。镜像投屏仍跟随手机锁屏。</string>
     <string name="labs_av1">优先 AV1 接收</string>
     <string name="labs_av1_hint">仅影响本机接收投屏，两端需支持硬件编解码。重新连接后生效。</string>
     <string name="labs_av1_unavailable">未发现可用的 AV1 硬件解码器，常规解码不受影响。</string>
@@ -31,6 +33,10 @@
     <string name="labs_peripheral_global">请先在 DeX「键盘、鼠标与外设」关闭外接桌面全局绑定。</string>
     <string name="labs_peripheral_recovery">有外设尚未确认恢复。可重连外设或重启引擎。</string>
     <string name="labs_peripheral_failed">未能切换绑定，请检查系统和引擎支持。</string>
+    <string name="peripheral_binding_unsupported">当前系统未提供外设绑定所需的接口，此功能不可用。</string>
+    <string name="peripheral_binding_unknown">暂未确认系统是否支持绑定。如果无法开启，可重新激活引擎后重试。</string>
+    <string name="peripheral_binding_mouse_hint">只需要在外接屏用鼠标？可尝试切换外接鼠标的目标屏，并在 DeX「外接设备诊断」确认是否识别到鼠标。</string>
+    <string name="peripheral_binding_mouse_settings">打开外接鼠标设置</string>
     <string name="labs_peripheral_changing">正在切换关联 · 已验证 %1$d 个</string>
     <string name="labs_peripheral_active">已验证 %1$d 个 · 失败或待重试 %2$d 个</string>
     <string name="labs_host_target">本机／系统默认</string>
@@ -40,7 +46,20 @@
     <string name="labs_peripheral_targets_hint">不改变键盘和手柄路由。共用同一 HID 接口的设备优先使用数位笔目标。</string>
     <string name="labs_restore">恢复实验偏好默认值</string>
     <string name="labs_restore_hint">仅恢复已保存的实验选项；Moonlight 和外设绑定可通过各自的开关结束。</string>
-    <string name="labs_restore_confirmation">关闭 USB 网络共享、AV1、外接屏导航手势和四指退出，并恢复手势宽度。若 USB 专用共享正在运行，它会停止。当前槽位、布局、配对及其他设置不变。</string>
+    <string name="labs_restore_confirmation">关闭 USB 网络共享、锁屏连接保留、AV1、外接屏导航手势和四指退出，并恢复手势宽度。若 USB 专用共享正在运行，它会停止。当前槽位、布局、配对及其他设置不变。</string>
     <string name="labs_restore_confirm">确认恢复实验偏好</string>
     <string name="labs_av1_saved_unavailable">已保留此前开启的选项，但没有可用的 AV1 硬件解码器。目前使用常规解码，可在此关闭。</string>
+    <string name="console_wired_input_summary">在手机上设置有线桌面的外接键鼠和触控</string>
+    <string name="console_wired_input_hint">默认关闭。需要把支持的外设交给有线桌面时再开启；这里与 DeX 设置中的开关同步。</string>
+    <string name="labs_composite_mouse">复合鼠标整设备绑定</string>
+    <string name="labs_composite_mouse_hint">实验功能，默认关闭。选择一个鼠标与手柄共用接口的设备，将整台设备原生绑定至有线桌面，手机息屏时也可尝试使用。手柄及共用按键会同时跟随鼠标；退出工作区或断开后解除，下次需重新选择。</string>
+    <string name="labs_composite_mouse_unknown">已选择的设备</string>
+    <string name="labs_composite_mouse_bound">%1$s · 已验证原生绑定</string>
+    <string name="labs_composite_mouse_unverified">%1$s · 原生绑定尚未验证</string>
+    <string name="labs_composite_mouse_release">解除所选设备绑定</string>
+    <string name="labs_composite_mouse_engine">请重新激活 OpalDesk 更新引擎后使用此实验功能。</string>
+    <string name="labs_composite_mouse_prerequisite">请先开启有线桌面，将鼠标目标设为外屏，并开启外设全局绑定，同时退出跨屏鼠标或临时救援模式。</string>
+    <string name="labs_composite_mouse_empty">未检测到符合条件的鼠标手柄复合设备。</string>
+    <string name="labs_composite_mouse_bind">绑定 %1$s（#%2$d）</string>
+    <string name="labs_composite_mouse_failed">绑定失败或无法验证，请尝试解除绑定或重新连接设备。</string>
 </resources>

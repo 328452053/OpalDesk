@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk
 
+import io.github.lengsukq.opaldesk.settings.settingsCaptionOwnsBack
+import android.view.Window
 import android.content.Context
 import android.content.Intent
 import android.view.KeyEvent
@@ -35,10 +37,15 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import io.github.lengsukq.opaldesk.external.DexTrackpadScreen
+import io.github.lengsukq.opaldesk.external.PhonePreviewTarget
+import io.github.lengsukq.opaldesk.external.PhoneOutputSize
 import io.github.lengsukq.opaldesk.external.ExternalDesktopSession
 import io.github.lengsukq.opaldesk.external.ExternalDisplayPolicy
 import io.github.lengsukq.opaldesk.external.ExternalMonitorPresentation
+import io.github.lengsukq.opaldesk.external.ExternalTrackpadBridge
 import io.github.lengsukq.opaldesk.external.ExternalTrackpadPolicy
+import io.github.lengsukq.opaldesk.external.PhysicalWorkspaceMouse
+import io.github.lengsukq.opaldesk.external.rememberPhysicalWorkspaceMouse
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import io.github.lengsukq.opaldesk.protocol.CompositorScene
@@ -52,10 +59,14 @@ import io.github.lengsukq.opaldesk.ui.OpalPalette
 import io.github.lengsukq.opaldesk.ui.OpalStatusBadge
 import io.github.lengsukq.opaldesk.ui.OpalText
 import io.github.lengsukq.opaldesk.ui.OpalTheme
+import io.github.lengsukq.opaldesk.compositor.dispatchCanvasAndWorkspaceShortcut
 import io.github.lengsukq.opaldesk.ui.WorkstationKeyDispatcher
 import io.github.lengsukq.opaldesk.ui.liquidGlassSurface
 
-internal fun dispatchExternalDesktopKeyEvent(
+internal fun activeExternalCanvasRoot(window: Window, presentationMode: Boolean, presentation: ExternalMonitorPresentation?): android.view.View? =
+    if (presentationMode) presentation?.takeIf { it.isShowing }?.window?.decorView else window.decorView
+
+internal fun Window.dispatchExternalDesktopKeyEvent(
     event: KeyEvent,
     runningInPresentationMode: Boolean,
     directImeVisible: Boolean,
@@ -65,8 +76,11 @@ internal fun dispatchExternalDesktopKeyEvent(
 ): Boolean {
     if (BridgeClient.tryWakeHostScreenFromKeyEvent(event)) return true
     if (WorkstationKeyDispatcher.consumeDuplicateMouseBackKey(event)) return true
-    if (WorkstationKeyDispatcher.handleGlobalShortcut(event)) return true
-    if (WorkstationKeyDispatcher.handleActiveSpotlightKeyEvent(event)) return true
+    // In controller mode the phone hosts the touchpad, not the canvas. The ComposeView fallback below
+    // handles local UI only, so resolve the active output's root here exactly once.
+    val canvasRoot = activeExternalCanvasRoot(this, runningInPresentationMode, presentation)
+    if (dispatchCanvasAndWorkspaceShortcut(canvasRoot, event)) return true
+    if (settingsCaptionOwnsBack(event)) return superDispatch(event)
 
     val hostSoftImeVisible = directImeVisible || (presentation?.isImeActive == true)
     val isPhysicalKey = WorkstationKeyDispatcher.isPhysicalKeyboardEvent(event)
@@ -314,10 +328,28 @@ internal fun bindPresentationTrackpadContent(
             }
             val isWireless = getActiveIsWirelessDisplay()
             if (trackpadState.visible) {
+                val ownership by ExternalTrackpadBridge.ownershipFlow.collectAsState()
+                val phase by DesktopSessionCoordinator.phase.collectAsState()
+                val physical = rememberPhysicalWorkspaceMouse(activity, ownership,
+                    DesktopSessionCoordinator.renderGrant(activity).takeIf { phase == DesktopSessionPhase.ACTIVE },
+                    pres.takeIf { !isWireless }) { grant ->
+                    PhysicalWorkspaceMouse(activity, ownership, grant,
+                        targetAlive = { activity.display?.displayId == android.view.Display.DEFAULT_DISPLAY &&
+                            pres.isShowing && getTargetDisplayId() == ownership.session.displayId &&
+                            DesktopSessionCoordinator.renderGrant(activity) === grant },
+                        bounds = { pres.trackpadSurfaceSize() }, cursor = { pres.cursorPosState.value },
+                        move = pres::moveCursorBy, primary = pres::setPrimaryButton, tap = pres::tapPrimary, secondary = pres::tapAirSecondary,
+                        scroll = pres::scrollAtCursor, release = pres::hideCursor)
+                }
                 DexTrackpadScreen(
                     monitorSummary = getPresentationSummary(),
                     externalDisplayId = getTargetDisplayId(),
                     sessionReady = pres.isShowing,
+                    sceneMouseOnly = !isWireless,
+                    sceneMouse = physical,
+                    wiredMouseFallback = !isWireless,
+                    previewTarget = PhonePreviewTarget(getTargetDisplayId(),
+                        geometryHint = PhoneOutputSize(pres.display?.mode?.physicalWidth ?: 0,pres.display?.mode?.physicalHeight ?: 0)),
                     allowSwitchToLocalDesktop = false,
                     badgePrefix = if (isWireless) "无线电视" else "独立满屏",
                     showOverscanControl = true,

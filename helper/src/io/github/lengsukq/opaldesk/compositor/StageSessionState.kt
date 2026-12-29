@@ -2,6 +2,7 @@ package io.github.lengsukq.opaldesk.compositor
 
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
@@ -35,6 +36,7 @@ internal class StageSessionState {
     var railPlan by mutableStateOf<StageRailPlan?>(null)
     var railBounds by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
     var mergeRequest by mutableStateOf<Int?>(null)
+    var railDropRequest by mutableStateOf<StageRailDropRequest?>(null)
     var menuGroupId by mutableStateOf<Int?>(null)
     var joinNextAppKey by mutableStateOf<String?>(null)
     var ghostTransition by mutableStateOf<StageGhostTransition?>(null)
@@ -68,6 +70,7 @@ internal class StageSessionState {
     var pendingSplit by mutableStateOf<StageSplitSelection?>(null)
     val managedWindows = mutableSetOf<Int>()
     val dropTargets = mutableMapOf<Int, androidx.compose.ui.geometry.Rect>()
+    val railWindowPoses = mutableStateMapOf<Int, StageRailWindowPose>()
 
     fun forgetGroup(id: Int) {
         // Keep managedWindows and hiddenByStage: leaving Stage must still restore DeX.
@@ -90,8 +93,14 @@ internal class StageSessionState {
     fun canEditGroup(expected: StageTaskGroups, groupId: Int, revision: Long?): Boolean =
         revision != null && slotRevision == revision && groups == expected && menuGroupId == groupId &&
             !busy && slotRestore == null && catalogLaunch == null && catalogDrop == null && !catalogDragging &&
-            switchRequest == null && moveRequest == null && mergeRequest == null && appDropRequest == null &&
+            switchRequest == null && moveRequest == null && mergeRequest == null && railDropRequest == null && appDropRequest == null &&
             frameRequest == null && snapRequest == null && tilingRequest == null && splitSelection == null
+
+    fun railDropAvailable(ownTransition: Boolean = false): Boolean =
+        (!busy || ownTransition) && slotRestore == null && catalogLaunch == null && catalogDrop == null &&
+            !catalogDragging && switchRequest == null && moveRequest == null && mergeRequest == null &&
+            railDropRequest == null && appDropRequest == null && frameRequest == null && snapRequest == null &&
+            tilingRequest == null && splitSelection == null
 
     fun clearTransientRequests() {
         clearGhosts()
@@ -108,6 +117,7 @@ internal class StageSessionState {
         catalogReturnGroup = null
         catalogDragging = false
         mergeRequest = null
+        railDropRequest = null
         snapRequest = null
         tilingRequest = null
         frameRequest = null

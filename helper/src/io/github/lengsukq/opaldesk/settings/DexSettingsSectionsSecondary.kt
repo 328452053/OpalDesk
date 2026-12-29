@@ -25,9 +25,8 @@ import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.ui.NotificationAccessControls
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
+import io.github.lengsukq.opaldesk.prefs.SessionPeripheralPrefs
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
-import io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient
-import io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.GlobalTarget
 import io.github.lengsukq.opaldesk.ui.DexImeCatalog
 import io.github.lengsukq.opaldesk.ui.DexImeOption
 import io.github.lengsukq.opaldesk.ui.OpalButton
@@ -36,6 +35,7 @@ import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.ui.ChromeGlyph
 import io.github.lengsukq.opaldesk.ui.SettingsLink
 import io.github.lengsukq.opaldesk.ui.observePeripheralRouting
+import io.github.lengsukq.opaldesk.ui.mouseRouteReasonRes
 import io.github.lengsukq.opaldesk.ui.OpalPalette
 import io.github.lengsukq.opaldesk.ui.OpalSegmentedRow
 import io.github.lengsukq.opaldesk.ui.OpalStatusBadge
@@ -72,6 +72,7 @@ internal fun DexInputImeSettingsSection(
 ) {
     val ctx = LocalContext.current
     val imeState by bridge.imeStateFlow.collectAsState()
+    val daemonStatus by bridge.statusFlow.collectAsState()
     val inputBindings by bridge.inputBindingsFlow.collectAsState()
     val dexImeDisplayMode by AppPrefs.dexImeDisplayModeFlow.collectAsState()
     val lockedImeId by AppPrefs.dexLockedImeIdFlow.collectAsState()
@@ -148,6 +149,8 @@ internal fun DexInputImeSettingsSection(
             fontSize = 11.5.sp,
             color = OpalPalette.TextSecondary,
         )
+        if (imeState.hasUntrustedCastImeDisplay)
+            OpalText(stringResource(R.string.ime_untrusted_cast_help), fontSize = 11.5.sp, color = OpalPalette.TextSecondary)
         DexSettingsDivider()
         OpalText(SettingId.LOCKED_IME.title(isZh), modifier = Modifier.settingSearchHighlight(SettingId.LOCKED_IME),
             fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
@@ -228,6 +231,13 @@ internal fun DexInputImeSettingsSection(
                 }
             },
         )
+        val pointerReason = mouseRouteReasonRes(daemonStatus.mouseRouteReason)
+        if (mouseTarget == AppPrefs.MOUSE_TARGET_EXTERNAL && pointerReason != null) {
+            OpalText(text = stringResource(pointerReason), fontSize = 11.sp, color = OpalPalette.TextMuted)
+        }
+        DexSettingsDivider()
+        SettingsLink(ChromeGlyph.CONTROL_CENTER, stringResource(R.string.labs_link_to),
+            stringResource(R.string.mouse_cross_title)) { onOpenExperiment(SettingId.MOUSE_CROSSING) }
     }
 
     val desktopTheme by androidx.compose.runtime.remember(ctx) { io.github.lengsukq.opaldesk.prefs.DesktopThemePrefs.observe(ctx) }.collectAsState()
@@ -243,9 +253,27 @@ internal fun DexInputImeSettingsSection(
     }
 
     DexSettingsGroupCard(settingId = SettingId.EXTERNAL_INPUT, title = SettingId.EXTERNAL_INPUT.title(isZh)) {
-        val daemonStatus by bridge.statusFlow.collectAsState()
+        val sessionFollow by SessionPeripheralPrefs.enabled.collectAsState()
         val betaPeripheral = observePeripheralRouting(daemonStatus.connected)
-        GlobalPeripheralBindingRow(betaPeripheral, daemonStatus.connected, isZh)
+        val crossing by io.github.lengsukq.opaldesk.external.MouseCrossingController.state.collectAsState()
+        val rescue by io.github.lengsukq.opaldesk.external.ExternalInputRescue.session.collectAsState()
+        val hint = when {
+            !sessionFollow -> R.string.session_peripherals_off
+            mouseTarget == AppPrefs.MOUSE_TARGET_LOCAL -> R.string.session_peripherals_host_override
+            rescue != null || crossing.selectedId != null || betaPeripheral.enabled ||
+                betaPeripheral.pending || betaPeripheral.recovery > 0 -> R.string.session_peripherals_route_override
+            else -> R.string.session_peripherals_hint
+        }
+        OpalSwitchRow(
+            modifier = Modifier.settingSearchHighlight(SettingId.SESSION_PERIPHERALS),
+            title = SettingId.SESSION_PERIPHERALS.title(isZh),
+            subtitle = stringResource(hint),
+            checked = sessionFollow,
+            onCheckedChange = { SessionPeripheralPrefs.setEnabled(ctx, it) },
+        )
+        DexSettingsDivider()
+        GlobalPeripheralBindingRow(betaPeripheral, daemonStatus.connected, isZh,
+            Modifier.settingSearchHighlight(SettingId.GLOBAL_PERIPHERAL_BINDING))
         SettingsLink(ChromeGlyph.CONTROL_CENTER, stringResource(R.string.labs_link_to),
             stringResource(R.string.labs_peripheral)) { onOpenExperiment(SettingId.PERIPHERAL_ROUTING) }
         var showInputDiagnostics by remember { mutableStateOf(false) }
@@ -446,34 +474,4 @@ internal fun DexSystemDiagSettingsSection(
             OpalStatusBadge(label = "v${status.protocolVersion.takeIf { it > 0 } ?: BridgeProtocol.PROTOCOL_VERSION}", color = OpalPalette.AccentCyan)
         }
     }
-}
-
-@Composable
-private fun GlobalPeripheralBindingRow(
-    state: BetaPeripheralLockClient.State,
-    connected: Boolean,
-    zh: Boolean,
-) {
-    val explanation = when {
-        state.recovery > 0 -> if (zh) "有外设尚未确认恢复，建议重新连接外设或重启引擎。" else "Restoration is unverified. Reconnect the device or restart the engine."
-        state.failed -> packText("ui.dex_settings_sections_secondary.could_not_change_bindings_check.371f3db3", "Could not change bindings. Check engine version and system support.", "无法切换绑定，请检查引擎版本和系统支持。", zh)
-        !connected -> packText("ui.dex_settings_sections_secondary.connect_the_engine_to_use.b0fe39ad", "Connect the engine to use this on a wired desktop.", "连接引擎后可使用，仅适用于有线外接桌面。", zh)
-        !state.globalSupported -> packText("ui.dex_settings_sections_secondary.reactivate_opaldesk_to_update_the.2f6ca6b1", "Reactivate OpalDesk to update the engine.", "当前引擎不支持，请重新激活以更新引擎。", zh)
-        state.enabled && !state.global -> packText("ui.dex_settings_sections_secondary.turn_off_native_peripheral_routing.e9e694db", "Turn off Native Peripheral Routing in Labs first.", "请先在实验室关闭原生外设路由。", zh)
-        state.global && state.transitioning > 0 -> packText("ui.dex_settings_sections_secondary.switching_arg1_verified.68cf58e5", "Switching · {arg1} verified", "正在切换 · 已验证 {arg1} 个", zh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(state.bound)))
-        state.global && state.globalTarget == GlobalTarget.WAITING -> packText("ui.dex_settings_sections_secondary.waiting_for_a_wired_desktop.d05fe1e8", "Waiting for a wired desktop. Exiting the desktop releases bindings.", "等待有线外接桌面；退出桌面后自动解除绑定。", zh)
-        state.global && state.globalTarget == GlobalTarget.SYSTEM_CONFLICT -> packText("ui.dex_settings_sections_secondary.arg1_verified_some_devices_are.b63a7e9f", "{arg1} verified · Some devices are unverified or already bound", "已验证 {arg1} 个 · 有外设无法验证或已由系统绑定", zh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(state.bound)))
-        state.global && state.globalTarget == GlobalTarget.UNSUPPORTED_DISPLAY -> packText("ui.dex_settings_sections_secondary.could_not_verify_the_physical.12f3a1c3", "Could not verify the physical display. No binding was applied.", "当前外接屏无法验证物理身份，未应用绑定。", zh)
-        state.global && state.unsupported > 0 -> packText("ui.dex_settings_sections_secondary.arg1_verified_arg2_failed_or.65b2a26b", "{arg1} verified · {arg2} failed or retrying", "已验证 {arg1} 个 · {arg2} 个失败或重试中", zh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(state.bound), "arg2" to io.github.lengsukq.opaldesk.l10n.packArgument(state.unsupported)))
-        state.global -> packText("ui.dex_settings_sections_secondary.arg1_verified_peripheral_bindings.dec4700f", "{arg1} verified peripheral bindings", "已验证绑定 {arg1} 个外设", zh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(state.bound)))
-        else -> packText("ui.dex_settings_sections_secondary.routes_supported_external_keyboards_.e5e1970f", "Routes supported external keyboards, pointers, touch, and pens to the wired desktop. Releases on exit. System shortcuts and gamepads are unchanged.", "将支持的外接键鼠、触控和笔切到有线桌面。关闭或退出时解除；不接管系统快捷键，手柄保持原路由。", zh)
-    }
-    OpalSwitchRow(
-        modifier = Modifier.settingSearchHighlight(SettingId.GLOBAL_PERIPHERAL_BINDING),
-        title = SettingId.GLOBAL_PERIPHERAL_BINDING.title(zh),
-        subtitle = explanation,
-        checked = state.global,
-        enabled = connected && state.globalSupported && !state.pending && (!state.enabled || state.global),
-        onCheckedChange = { BetaPeripheralLockClient.setEnabled(it, global = true) },
-    )
 }

@@ -13,7 +13,6 @@ import io.github.lengsukq.opaldesk.daemon.config.DaemonConfig;
 import io.github.lengsukq.opaldesk.daemon.geometry.DisplayGeometryUtil;
 import io.github.lengsukq.opaldesk.daemon.compositor.CompositorEngine;
 import io.github.lengsukq.opaldesk.daemon.compositor.WindowSession;
-import io.github.lengsukq.opaldesk.daemon.input.ExternalMouseRouter;
 import io.github.lengsukq.opaldesk.daemon.input.ImeDisplayPolicyResolver;
 import io.github.lengsukq.opaldesk.daemon.input.MouseRoutingPolicy;
 import io.github.lengsukq.opaldesk.daemon.input.PerDisplayInputRouter;
@@ -54,7 +53,6 @@ final class OpalCastStandaloneSessionHandler {
     private final CompositorEngine compositor;
     private final AndroidDisplayDriver displayDriver;
     private final PerDisplayInputRouter inputRouter;
-    private final ExternalMouseRouter mouseRouter;
     private final RemoteStreamServer server;
     private final RemoteMediaDevicesCoordinator mediaDevices;
     private final RemoteFileManager fileManager;
@@ -70,7 +68,6 @@ final class OpalCastStandaloneSessionHandler {
             CompositorEngine compositor,
             AndroidDisplayDriver displayDriver,
             PerDisplayInputRouter inputRouter,
-            ExternalMouseRouter mouseRouter,
             RemoteStreamServer server,
             RemoteMediaDevicesCoordinator mediaDevices,
             RemoteFileManager fileManager,
@@ -84,7 +81,6 @@ final class OpalCastStandaloneSessionHandler {
         this.compositor = compositor;
         this.displayDriver = displayDriver;
         this.inputRouter = inputRouter;
-        this.mouseRouter = mouseRouter;
         this.server = server;
         this.mediaDevices = mediaDevices;
         this.fileManager = fileManager;
@@ -326,7 +322,6 @@ final class OpalCastStandaloneSessionHandler {
 
         if (!standalone) {
             if (s.isMirror()) {
-                if (mouseRouter != null) mouseRouter.releaseToLocal();
                 callbacks.onRegisterMirrorListener();
             } else {
                 if (!launchRemoteDesktopHost(s.displayId, sessionId)) {
@@ -334,20 +329,16 @@ final class OpalCastStandaloneSessionHandler {
                     server.disconnectSession(sessionId, "desktop_launch_failed");
                     return;
                 }
-                if (!s.closed && mouseRouter != null) {
-                    mouseRouter.setMouseTarget(config.getMouseTargetMode(), s.displayId);
-                }
+                server.markCastMilestone(sessionId, CastSessionTrace.Milestone.DESKTOP_READY);
             }
         } else if (!s.appPackage.isEmpty()) {
             config.recordAppLaunch(s.appPackage);
             int taskId = displayDriver.launchOrMoveFullscreenApp(
                     s.appPackage, s.appActivity, s.appUserId, s.displayId, -1);
-            if (taskId <= 0) {
+            if (taskId == CompositorEngine.LAUNCH_REJECTED) {
                 server.disconnectSession(sessionId, "app_launch_failed");
                 return;
             }
-            // A positive task ID can come from the legacy recent-task fallback.
-            // Only reject a confirmed wrong-display placement, not an unavailable OEM query.
             int targetTask = displayDriver.findTopTaskIdOnDisplay(s.displayId, s.appPackage, s.appUserId);
             for (int retry = 0; retry < 5 && targetTask <= 0 && !s.closed; retry++) {
                 android.os.SystemClock.sleep(100L);
@@ -355,17 +346,21 @@ final class OpalCastStandaloneSessionHandler {
             }
             if (s.closed) return;
             if (targetTask <= 0) {
-                int actualDisplay = displayDriver.inspectTaskDisplayId(taskId);
-                System.err.println("OPALDESK_REMOTE_APP_TASK_UNVERIFIED sid=" + sessionId
-                        + " taskId=" + taskId + " actualDisplay=" + actualDisplay + " expected=" + s.displayId);
+                int actualDisplay = displayDriver.inspectRunningAppDisplay(s.appPackage, s.appUserId, s.displayId);
                 if (actualDisplay >= 0 && actualDisplay != s.displayId) {
+                    System.err.println("OPALDESK_REMOTE_APP_TASK_WRONG_DISPLAY sid=" + sessionId
+                            + " actualDisplay=" + actualDisplay + " expected=" + s.displayId);
                     server.disconnectSession(sessionId, "app_launched_on_wrong_display");
                     return;
                 }
+                // No positive task evidence yet; preserve legacy slow/OEM-query compatibility
+                // without logging a confirmed app or adopting a task from another display.
+                System.err.println("OPALDESK_REMOTE_APP_TASK_PENDING sid=" + sessionId + " display=" + s.displayId);
+            } else {
+                System.out.println("OPALDESK_STANDALONE_TASK_READY sid=" + s.sessionId
+                        + " display=" + s.displayId + " taskId=" + targetTask
+                        + " liveTaskConfirmed=true actual=" + StandaloneCastGeometry.committed(s));
             }
-            System.out.println("OPALDESK_STANDALONE_TASK_READY sid=" + s.sessionId
-                    + " display=" + s.displayId + " taskId=" + (targetTask > 0 ? targetTask : taskId)
-                    + " liveTaskConfirmed=" + (targetTask > 0) + " actual=" + StandaloneCastGeometry.committed(s));
             if (s.sink != null) s.sink.requestKeyFrame();
             callbacks.onCompositorWindowsChanged();
         } else {
@@ -394,8 +389,7 @@ final class OpalCastStandaloneSessionHandler {
         }
         System.out.println("OPALDESK_REMOTE_SESSION_READY sid=" + sessionId
                 + " role=" + (standalone ? "standalone" : (s.isMirror() ? "mirror" : "desktop"))
-                + " displayId=" + s.displayId + " " + s.width + "x" + s.height + "@" + s.fps
-                + " vdUid=" + s.vdUniqueId);
+                + " displayId=" + s.displayId + " " + s.width + "x" + s.height + "@" + s.fps);
     }
 
     /** Before publication this stack owns every acquired resource, including partial setup. */
@@ -415,6 +409,7 @@ final class OpalCastStandaloneSessionHandler {
                     server.disconnectSession(id, "virtual_display_attachment_failed");
                     return false;
                 }
+                server.markCastMilestone(id, CastSessionTrace.Milestone.DISPLAY_ATTACHED);
                 s.audioRequested = hello.audioEnabled;
             }
             s.fileReceiver = new FileTransferReceiver((transferId, status, pathOrError) ->
@@ -509,13 +504,14 @@ final class OpalCastStandaloneSessionHandler {
                 server.sendVideoFrame(sessionId, annexB, length, ProjectionVideoCallbacks.flags(key,inline), tsUs, onRelease);
             }
             @Override public void onEncoderError(String reason) {
-                System.err.println("OPALDESK_REMOTE_ENC_ERR sid=" + sessionId + ": " + reason);
+                System.err.println("OPALDESK_REMOTE_ENC_ERR sid=" + sessionId);
             }
             @Override public void onEncoderRuntimeError(String reason) {
                 onEncoderError(reason);
                 if (s.setupComplete && !s.closed) callbacks.onEncoderFailed(s);
             }
             @Override public void onFirstVideoFrame() {
+                server.markCastMilestone(sessionId, CastSessionTrace.Milestone.FIRST_ENCODED_FRAME);
                 System.out.println("OPALDESK_REMOTE_VIDEO_FIRST_FRAME sid=" + sessionId
                         + " encoderElapsedUs=" + (System.nanoTime() - setupStartNanos) / 1000);
             }
@@ -532,6 +528,7 @@ final class OpalCastStandaloneSessionHandler {
             server.disconnectSession(sessionId, "encoder_start_failed");
             return null;
         }
+        server.markCastMilestone(sessionId, CastSessionTrace.Milestone.ENCODER_STARTED);
         s.width = sink.getWidth();
         s.height = sink.getHeight();
         s.dpi = sink.getDpi();
@@ -601,7 +598,8 @@ final class OpalCastStandaloneSessionHandler {
             int[] candidates = standalone ? standaloneVdCandidates() : desktopVdCandidates();
             int[] chosenFlags = new int[1];
             vd = VirtualDisplayFactory.createWithFlagFallback(
-                    services.displayManager, vdName, s.width, s.height, s.dpi, candidates, 0f, codecSurf, chosenFlags);
+                    services.displayManager, vdName, s.width, s.height, s.dpi, candidates, 0f, codecSurf,
+                    chosenFlags, config.isKeepCastUnlocked());
             s.vd = vd;
             s.vdTrusted = VirtualDisplayFactory.resolveTrusted(vd,
                     (chosenFlags[0] & DisplayContract.VD_FLAG_TRUSTED) != 0);

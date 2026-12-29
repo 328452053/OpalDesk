@@ -17,10 +17,12 @@ import io.github.lengsukq.opaldesk.search.SpotlightItem
 
 internal enum class ConsoleSettingsPage(val zh: String, val en: String, vararg val sections: String) {
     DESKTOP("桌面与启动", "Desktop & startup", Keys.STARTUP_APPS, Keys.SYSTEM_HOME, Keys.SLOTS_AUTO_LAYOUT),
+    WIRED_INPUT("有线外设", "Wired peripherals", Keys.GLOBAL_PERIPHERAL_BINDING),
     MEDIA("音频与媒体", "Audio & media", Keys.AUDIO_MEDIA),
     COMPANION("通知与设备协同", "Notifications & devices", Keys.NOTIFICATIONS_COMPANION),
     BACKUP("备份与恢复", "Backup & restore", Keys.BACKUP),
-    LABS("实验室", "Labs", Keys.LABS, Keys.USB_TETHER_BETA, Keys.LABS_AV1, Keys.LABS_GESTURES, Keys.LABS_PERIPHERAL, Keys.LABS_MOONLIGHT),
+    LABS("实验室", "Labs", Keys.LABS, Keys.USB_TETHER_BETA, Keys.LABS_LOCKED_CAST, Keys.LABS_AV1, Keys.LABS_GESTURES,
+        Keys.LABS_PERIPHERAL, Keys.LABS_MOUSE_CROSSING, Keys.LABS_MOONLIGHT),
     LANGUAGE("语言", "Language", Keys.LANGUAGE),
     ADVANCED("高级设置与自动化", "Advanced & automation", Keys.ENGINE_LOWLEVEL, Keys.AUTOMATION),
     MAINTENANCE("诊断与维护", "Diagnostics & maintenance", Keys.MAINTENANCE),
@@ -62,6 +64,7 @@ internal fun SpotlightItem.withSettingsDestination(zh: Boolean): SpotlightItem {
     val key = sectionKey ?: return this
     val page = ConsoleSettingsPage.forSection(key)
     val english = when (key) {
+        Keys.GLOBAL_PERIPHERAL_BINDING -> "Bind Peripherals to External Desktop"
         Keys.SYSTEM_HOME -> "Default home app"
         Keys.STARTUP_APPS -> "Startup & app list"
         Keys.SLOTS_AUTO_LAYOUT -> "Profiles & automatic layout"
@@ -75,9 +78,11 @@ internal fun SpotlightItem.withSettingsDestination(zh: Boolean): SpotlightItem {
         Keys.BACKUP -> "Backup & restore"
         Keys.LABS -> "Labs"
         Keys.USB_TETHER_BETA -> "USB tethering (Beta)"
+        Keys.LABS_LOCKED_CAST -> "Try to keep Cast connected on lock (Beta)"
         Keys.LABS_AV1 -> "Prefer AV1 when receiving"
         Keys.LABS_GESTURES -> "External navigation gestures"
         Keys.LABS_PERIPHERAL -> "Native peripheral routing"
+        Keys.LABS_MOUSE_CROSSING -> "Move across displays · Beta"
         Keys.LABS_MOONLIGHT -> "Moonlight streaming"
         Keys.FPS_DPI -> "Frame rate, DPI & display quality"
         Keys.CUSTOM_RESOLUTION -> "Custom resolution"

@@ -12,6 +12,7 @@ import androidx.core.content.FileProvider
 import io.github.lengsukq.opaldesk.cast.OpalPeerDiscovery
 import io.github.lengsukq.opaldesk.cast.PeerFloatingAppService
 import io.github.lengsukq.opaldesk.external.ExternalTrackpadBridge
+import io.github.lengsukq.opaldesk.external.MouseCrossingController
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import io.github.lengsukq.opaldesk.protocol.CompositorScene
 import io.github.lengsukq.opaldesk.protocol.DaemonStatus
@@ -60,6 +61,7 @@ data class DiagnosticEnvironmentSnapshot(
     val externalDisplaySummary: String = "",
     val networkSummary: String = "",
     val floatingOverlaySummary: String = "",
+    val wiredMouseSummary: String = "",
 )
 
 /**
@@ -280,6 +282,7 @@ object OpalLogFilter {
                     "floating=${env.floatingOverlaySummary.ifBlank { "none" }}",
             )
         }
+        if (env.wiredMouseSummary.isNotBlank()) appendLine("有线鼠标设置: ${env.wiredMouseSummary}")
         if (scene.windows.isNotEmpty()) {
             appendLine("--- 当前窗口列表 (${scene.windows.size}) ---")
             scene.windows.forEach { w ->
@@ -324,8 +327,16 @@ object OpalLogStore {
 
     private val ring = LogRingStore(LogRingStore.DEFAULT_MAX_ENTRIES)
     private val displayDiagnosticRing = LogRingStore(DiagnosticSanitizer.MAX_DISPLAY_DIAGNOSTICS)
-    fun displayDiagnosticsSnapshot(): List<OpalLogEntry> = displayDiagnosticRing.snapshot()
-    private val daemonLock = Any()
+    private val hostPowerRing = LogRingStore(DiagnosticSanitizer.MAX_HOST_POWER_DIAGNOSTICS)
+    private val stabilityRing = LogRingStore(DiagnosticSanitizer.MAX_STABILITY_DIAGNOSTICS)
+    private val helperLock = LogRestoreEpoch()
+    fun displayDiagnosticsSnapshot(): List<OpalLogEntry> = synchronized(helperLock) {
+        displayDiagnosticRing.snapshot() + hostPowerRing.snapshot() + stabilityRing.snapshot()
+    }
+    fun stabilityDiagnosticsSnapshot(): List<OpalLogEntry> = synchronized(helperLock) { stabilityRing.snapshot() }
+    @Volatile var startupHelperLogReadFinished: Boolean = false
+        private set
+    private val daemonLock = LogRestoreEpoch()
     private val fileExec = Executors.newSingleThreadExecutor { r ->
         Thread(r, "OpalLogDisk").apply { isDaemon = true }
     }
@@ -352,8 +363,8 @@ object OpalLogStore {
     @Volatile
     var entryListener: ((OpalLogEntry) -> Unit)? = null
 
-    fun recentTailLines(maxLines: Int = 45): List<String> =
-        ring.snapshot().takeLast(maxLines.coerceAtLeast(1)).map { it.formatLine() }
+    fun recentTailLines(maxLines: Int = 45, excludeTag: String? = null): List<String> =
+        ring.snapshot().filterNot { it.tag == excludeTag }.takeLast(maxLines.coerceAtLeast(1)).map { it.formatLine() }
 
     fun captureEnvironmentSnapshot(ctx: Context): DiagnosticEnvironmentSnapshot {
         val appCtx = ctx.applicationContext
@@ -410,6 +421,7 @@ object OpalLogStore {
             externalDisplaySummary = externalSummary,
             networkSummary = networkSummary,
             floatingOverlaySummary = floatingSummary,
+            wiredMouseSummary = runCatching { MouseCrossingController.diagnosticSummary(appCtx) }.getOrDefault(""),
         )
     }
 
@@ -425,9 +437,12 @@ object OpalLogStore {
             val daemonTarget = File(dir, DAEMON_LOG_FILE_NAME)
             logFile = target
             daemonLogFile = daemonTarget
+            val helperEpoch = helperLock.capture()
+            val daemonEpoch = daemonLock.capture()
             fileExec.execute {
-                loadTailFromDisk(target)
-                loadDaemonTailFromDisk(daemonTarget)
+                loadTailFromDisk(target, helperEpoch)
+                startupHelperLogReadFinished = true
+                loadDaemonTailFromDisk(daemonTarget, daemonEpoch)
             }
         }
     }
@@ -450,30 +465,28 @@ object OpalLogStore {
     fun updateDaemonLogs(rawText: String) {
         val trimmed = rawText.trimEnd()
         if (trimmed.isBlank()) return
-        val updated = synchronized(daemonLock) {
+        synchronized(daemonLock) {
             val filtered = stripUploadedDaemonPrefix(trimmed, lastUploadedDaemonTail, lastUploadedDisplayLines)
-            if (filtered == _daemonLogsFlow.value) return@synchronized null
+            if (filtered == _daemonLogsFlow.value) return
             _daemonLogsFlow.value = filtered
-            filtered
-        } ?: return
-        persistDaemonTextAsync(updated)
+            persistDaemonTextAsync(filtered)
+        }
     }
 
     fun mergePostmortemDaemonLogs(postmortemBlock: String) {
         val cleanPost = postmortemBlock.trimEnd()
         if (cleanPost.isBlank()) return
-        val updated = synchronized(daemonLock) {
+        synchronized(daemonLock) {
             val merged = OpalLogFilter.mergeDaemonAndPostmortemLogs(
                 existingDaemonText = _daemonLogsFlow.value,
                 postmortemBlock = cleanPost,
                 maxLines = KEEP_DAEMON_FILE_TAIL_LINES,
             )
             val filtered = stripUploadedDaemonPrefix(merged, lastUploadedDaemonTail, lastUploadedDisplayLines)
-            if (filtered == _daemonLogsFlow.value) return@synchronized null
+            if (filtered == _daemonLogsFlow.value) return
             _daemonLogsFlow.value = filtered
-            filtered
-        } ?: return
-        persistDaemonTextAsync(updated)
+            persistDaemonTextAsync(filtered)
+        }
     }
 
     /**
@@ -505,16 +518,9 @@ object OpalLogStore {
                 lastUploadedDaemonTail = emptyList()
                 lastUploadedDisplayLines = emptySet()
             }
+            daemonLock.invalidate()
             _daemonLogsFlow.value = ""
-        }
-        daemonLogFile?.let { file ->
-            fileExec.execute {
-                runCatching {
-                    if (file.exists()) {
-                        FileOutputStream(file, false).use { }
-                    }
-                }
-            }
+            truncateAsync(daemonLogFile)
         }
     }
 
@@ -546,18 +552,19 @@ object OpalLogStore {
         return (newDisplay + lines).joinToString("\n").trimEnd()
     }
 
-    fun clearHelperLogs() {
+    fun clearHelperLogs() = synchronized(helperLock) {
+        helperLock.invalidate()
         ring.clear()
         displayDiagnosticRing.clear()
+        hostPowerRing.clear()
+        stabilityRing.clear()
         _entriesFlow.value = emptyList()
-        val file = logFile ?: return
-        fileExec.execute {
-            runCatching {
-                if (file.exists()) {
-                    FileOutputStream(file, false).use { }
-                }
-            }
-        }
+        truncateAsync(logFile)
+    }
+
+    private fun truncateAsync(file: File?) {
+        if (file == null) return
+        fileExec.execute { runCatching { if (file.exists()) FileOutputStream(file, false).use { } } }
     }
 
     fun flushBlocking(timeoutMs: Long = 250L) {
@@ -627,62 +634,71 @@ object OpalLogStore {
     }
 
     private fun record(level: OpalLogLevel, tag: String, message: String) {
-        val entry = ring.append(level, tag, message)
-        if (tag == "DisplayDiag") displayDiagnosticRing.append(level, tag, message, entry.timestampMs)
-        _entriesFlow.value = ring.snapshot()
-        entryListener?.let { listener ->
-            runCatching { listener(entry) }
+        val entry = synchronized(helperLock) {
+            val recorded = ring.append(level, tag, message)
+            if (tag == "DisplayDiag") displayDiagnosticRing.append(level, tag, message, recorded.timestampMs)
+            if (tag == "ScreenPower") hostPowerRing.append(level, tag, message, recorded.timestampMs)
+            if (tag == DisplayStabilityTrace.TAG) stabilityRing.append(level, tag, message, recorded.timestampMs)
+            _entriesFlow.value = ring.snapshot()
+            logFile?.let { file ->
+                val line = recorded.formatLine() + "\n"
+                fileExec.execute { appendLineToDisk(file, line) }
+            }
+            recorded
         }
-        val file = logFile ?: return
-        val line = entry.formatLine() + "\n"
-        fileExec.execute {
-            appendLineToDisk(file, line)
-        }
+        entryListener?.let { listener -> runCatching { listener(entry) } }
     }
 
-    private fun loadTailFromDisk(file: File) {
+    private fun loadTailFromDisk(file: File, expected: Long) {
         if (!file.isFile || file.length() <= 0L) return
         runCatching {
             val lines = file.readLines(StandardCharsets.UTF_8)
-            val tail = if (lines.size > KEEP_FILE_TAIL_LINES) {
-                lines.subList(lines.size - KEEP_FILE_TAIL_LINES, lines.size)
-            } else {
-                lines
-            }
-            if (tail.isNotEmpty()) {
-                val restored = LogRingStore(LogRingStore.DEFAULT_MAX_ENTRIES)
-                tail.forEach { restored.appendRawPersistedLine(it) }
+            val tail = DiagnosticSanitizer.selectHelperTailPreservingPower(lines, KEEP_FILE_TAIL_LINES, MAX_FILE_BYTES.toInt())
+            val restored = LogRingStore(LogRingStore.DEFAULT_MAX_ENTRIES)
+            tail.forEach { restored.appendRawPersistedLine(it) }
+            val committed = helperLock.commit(expected) {
                 val live = ring.snapshot()
                 ring.clear()
-                restored.snapshot().forEach { entry ->
+                val restoredEntries = restored.snapshot()
+                restoredEntries.forEach { entry ->
                     ring.appendRawPersistedLine(entry.formatLine())
                 }
+                // Use only the existing persisted tail and preserve current-session ordering.
+                val powerEntries = (restoredEntries.filter { it.tag == "ScreenPower" } +
+                    hostPowerRing.snapshot()).distinctBy { it.formatLine() }
+                hostPowerRing.clear()
+                powerEntries.takeLast(DiagnosticSanitizer.MAX_HOST_POWER_DIAGNOSTICS)
+                    .forEach { hostPowerRing.appendRawPersistedLine(it.formatLine()) }
+                val stabilityEntries = (restoredEntries.filter { it.tag == DisplayStabilityTrace.TAG } + stabilityRing.snapshot())
+                    .distinctBy { it.formatLine() }.takeLast(DiagnosticSanitizer.MAX_STABILITY_DIAGNOSTICS)
+                stabilityRing.clear()
+                stabilityEntries.forEach { stabilityRing.appendRawPersistedLine(it.formatLine()) }
                 live.forEach { entry ->
                     ring.append(entry.level, entry.tag, entry.message, entry.timestampMs)
                 }
                 _entriesFlow.value = ring.snapshot()
             }
-            if (file.length() > MAX_FILE_BYTES) {
-                file.writeText(tail.joinToString("\n") + "\n", StandardCharsets.UTF_8)
+            if (committed && file.length() > MAX_FILE_BYTES) {
+                file.writeText(tail.joinToString("\n", postfix = if (tail.isEmpty()) "" else "\n"), StandardCharsets.UTF_8)
             }
         }
     }
 
-    private fun loadDaemonTailFromDisk(file: File) {
+    private fun loadDaemonTailFromDisk(file: File, expected: Long) {
         if (!file.isFile || file.length() <= 0L) return
         runCatching {
             val rawLines = file.readLines(StandardCharsets.UTF_8)
                 .map { it.trimEnd() }
                 .filter { it.isNotBlank() }
             if (rawLines.isEmpty()) return
-            val kept = DiagnosticSanitizer.selectDaemonLinesPreservingStartup(rawLines, KEEP_DAEMON_FILE_TAIL_LINES)
+            val kept = DiagnosticSanitizer.selectDaemonDiskTail(rawLines, KEEP_DAEMON_FILE_TAIL_LINES, MAX_DAEMON_FILE_BYTES.toInt())
             val text = kept.joinToString("\n")
-            synchronized(daemonLock) {
+            val committed = daemonLock.commit(expected) {
                 if (_daemonLogsFlow.value.isBlank() && text.isNotBlank()) {
                     _daemonLogsFlow.value = stripUploadedDaemonPrefix(text, lastUploadedDaemonTail, lastUploadedDisplayLines)
                 }
             }
-            if (file.length() > MAX_DAEMON_FILE_BYTES) {
+            if (committed && file.length() > MAX_DAEMON_FILE_BYTES) {
                 file.writeText(if (text.isNotEmpty()) "$text\n" else "", StandardCharsets.UTF_8)
             }
         }
@@ -696,7 +712,7 @@ object OpalLogStore {
                     .map { it.trimEnd() }
                     .filter { it.isNotBlank() }
                     .toList()
-                val kept = DiagnosticSanitizer.selectDaemonLinesPreservingStartup(lines, KEEP_DAEMON_FILE_TAIL_LINES)
+                val kept = DiagnosticSanitizer.selectDaemonDiskTail(lines, KEEP_DAEMON_FILE_TAIL_LINES, MAX_DAEMON_FILE_BYTES.toInt())
                 val out = kept.joinToString("\n")
                 file.writeText(if (out.isNotEmpty()) "$out\n" else "", StandardCharsets.UTF_8)
             }
@@ -705,18 +721,15 @@ object OpalLogStore {
 
     private fun appendLineToDisk(file: File, line: String) {
         runCatching {
-            if (file.exists() && file.length() > MAX_FILE_BYTES) {
+            val bytes = line.toByteArray(StandardCharsets.UTF_8)
+            if (bytes.size > MAX_FILE_BYTES) return
+            if (file.exists() && file.length() + bytes.size > MAX_FILE_BYTES) {
                 val lines = file.readLines(StandardCharsets.UTF_8)
-                val kept = if (lines.size > KEEP_FILE_TAIL_LINES) {
-                    lines.subList(lines.size - KEEP_FILE_TAIL_LINES, lines.size)
-                } else {
-                    lines
-                }
-                file.writeText(kept.joinToString("\n") + "\n", StandardCharsets.UTF_8)
+                val budget = (MAX_FILE_BYTES * 3 / 4 - bytes.size).coerceAtLeast(0).toInt()
+                val kept = DiagnosticSanitizer.selectHelperTailPreservingPower(lines, KEEP_FILE_TAIL_LINES, budget)
+                file.writeText(kept.joinToString("\n", postfix = if (kept.isEmpty()) "" else "\n"), StandardCharsets.UTF_8)
             }
-            FileOutputStream(file, true).use { fos ->
-                fos.write(line.toByteArray(StandardCharsets.UTF_8))
-            }
+            FileOutputStream(file, true).use { fos -> fos.write(bytes) }
         }
     }
 

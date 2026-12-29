@@ -43,6 +43,24 @@ public class DaemonLogBufferTest {
     }
 
     @Test
+    public void castEndRingRetainsLatestEightEvenWithDisplayAndOrdinaryChurn() {
+        for (int sid = 1; sid <= 12; sid++) {
+            DaemonLogBuffer.recordLine(false, DaemonLogBuffer.CAST_END_MARKER + "sid=" + sid + " reason=peer_closed");
+        }
+        for (int n = 0; n <= DaemonLogBuffer.MAX_DISPLAY_DIAGNOSTIC_LINES; n++) {
+            DaemonLogBuffer.recordLine(false, "OPALDESK_DISPLAY_DIAG layout=" + n);
+        }
+        for (int n = 0; n <= DaemonLogBuffer.DEFAULT_MAX_LINES; n++) DaemonLogBuffer.recordLine(false, "noise-" + n);
+        String snapshot = DaemonLogBuffer.snapshotTail(300);
+        assertEquals(300, snapshot.split("\n").length);
+        assertFalse(snapshot.contains("CAST_END sid=4 "));
+        for (int sid = 5; sid <= 12; sid++) assertTrue(snapshot.contains("CAST_END sid=" + sid + " "));
+        assertTrue(snapshot.length() <= DaemonLogBuffer.MAX_SNAPSHOT_CHARS);
+        DaemonLogBuffer.clear();
+        assertEquals("", DaemonLogBuffer.snapshotTail(300));
+    }
+
+    @Test
     public void statusInsetPathAndProviderSampleSurviveOrdinaryTailOverflow() {
         DaemonLogBuffer.recordLine(false, "OPALDESK_STATUS_INSET_FALLBACK displayId=4 reason=provider_api_missing");
         DaemonLogBuffer.recordLine(false, "OPALDESK_TASK_INSET_SUBMITTED displayId=4 taskId=7 width=526");
@@ -54,6 +72,91 @@ public class DaemonLogBufferTest {
         assertTrue(tail.contains("reason=provider_api_missing"));
         assertTrue(tail.contains("taskId=7 width=526"));
         assertTrue(tail.contains("source=provider_view status=1"));
+    }
+
+    @Test
+    public void powerRequestsAndPassiveSamplesSurviveDisplayAndOrdinaryLogFlood() {
+        String request = "OPALDESK_HOST_SCREEN_REQUEST on=false source=PHYSICAL_OFF_REQUEST";
+        String backend = "OPALDESK_HOST_SCREEN_BACKEND on=false route=DISPLAY_MANAGER accepted=true";
+        String sampled = "OPALDESK_HOST_DISPLAY_STATE phase=after_off elapsedMs=1000 state=1 committedState=1";
+        String restored = "OPALDESK_HOST_SCREEN_REQUEST on=true source=HELPER_COMMAND";
+        String hint = "OPALDESK_HOST_SCREEN_BROADCAST source=screen_on result=logical_not_reconciled";
+        String detail = "OPALDESK_HOST_DISPLAY_BROADCAST_STATE state=1 committedState=1 result=OFF_OBSERVED";
+        String trigger = "OPALDESK_DOUBLE_TAP_WAKE_TRIGGERED origin=internal_kernel uptimeMs=5000";
+        for (String line : new String[]{request, backend, sampled, trigger, restored, hint, detail}) {
+            DaemonLogBuffer.recordLine(false, line);
+        }
+        for (int i = 0; i < 2 * DaemonLogBuffer.DEFAULT_MAX_LINES; i++) {
+            DaemonLogBuffer.recordLine(false, "OPALDESK_DISPLAY_DIAG sample=" + i);
+            DaemonLogBuffer.recordLine(false, "ordinary-" + i);
+        }
+        String snapshot = DaemonLogBuffer.snapshotTail(200);
+        assertTrue(snapshot.contains(request));
+        assertTrue(snapshot.contains(backend));
+        assertTrue(snapshot.contains(sampled));
+        assertTrue(snapshot.contains(trigger));
+        assertTrue(snapshot.contains(restored));
+        assertTrue(snapshot.contains(hint));
+        assertTrue(snapshot.contains(detail));
+        assertEquals(200, snapshot.split("\\n").length);
+        assertEquals(snapshot.indexOf(request), snapshot.lastIndexOf(request));
+        assertTrue(snapshot.contains("ordinary-999"));
+        assertTrue(snapshot.contains("sample=999"));
+        DaemonLogBuffer.clear();
+        assertEquals("", DaemonLogBuffer.snapshotTail(200));
+    }
+
+    @Test
+    public void cleanActivationReplacementRetainsOnlyBoundedPriorPowerEvidence() throws Exception {
+        File prior = File.createTempFile("opal-power-", ".log");
+        try {
+            List<String> lines = new java.util.ArrayList<>();
+            lines.add("unrelated previous process payload");
+            for (int i = 0; i < 14; i++) {
+                lines.add("OPALDESK_HOST_SCREEN_REQUEST on=true uptimeMs=" + i + " source=HELPER_COMMAND");
+            }
+            lines.add(DaemonLogBuffer.CLEAN_SHUTDOWN_MARKER);
+            Files.write(prior.toPath(), lines, StandardCharsets.UTF_8);
+            assertEquals(0, DaemonLogBuffer.loadPreviousAbnormalLogFile(prior, 20));
+            DaemonLogBuffer.recordLine(false, "OPALDESK_HOST_DISPLAY_STATE phase=after_off state=1");
+            String snapshot = DaemonLogBuffer.snapshotTail(200);
+            assertTrue(snapshot.contains("[PREVIOUS_SESSION] I/Daemon: OPALDESK_HOST_SCREEN_REQUEST on=true uptimeMs=13 "));
+            assertTrue(snapshot.contains("phase=after_off state=1"));
+            assertFalse(snapshot.contains("unrelated previous process payload"));
+            assertFalse(snapshot.contains("uptimeMs=5 "));
+            assertEquals(8L, snapshot.lines().filter(line -> line.contains("[PREVIOUS_SESSION]")).count());
+        } finally {
+            Files.deleteIfExists(prior.toPath());
+        }
+    }
+
+    @Test
+    public void onlyBoundedRecentPowerDiagnosticsAreRetained() {
+        for (int i = 0; i < 40; i++) {
+            DaemonLogBuffer.recordLine(false, "OPALDESK_HOST_DISPLAY_STATE elapsedMs=" + i + " final=true");
+        }
+        for (int i = 0; i < 600; i++) DaemonLogBuffer.recordLine(false, "layout-" + i);
+        String snapshot = DaemonLogBuffer.snapshotTail(200);
+        assertFalse(snapshot.contains("elapsedMs=7 final"));
+        assertTrue(snapshot.contains("elapsedMs=8 final"));
+        assertTrue(snapshot.contains("elapsedMs=39 final"));
+        assertEquals(32L, snapshot.lines().filter(line -> line.contains("OPALDESK_HOST_DISPLAY_STATE")).count());
+    }
+
+    @Test
+    public void largePowerEvidenceCannotConsumeCastAndDisplayReservation() {
+        String longPayload = "x".repeat(1200);
+        for (int i = 0; i < 32; i++) {
+            DaemonLogBuffer.recordLine(false, "OPALDESK_HOST_DISPLAY_STATE sample=" + i + " " + longPayload);
+        }
+        for (int i = 0; i < 8; i++) DaemonLogBuffer.recordLine(false, DaemonLogBuffer.CAST_END_MARKER + "sid=" + i + " " + longPayload);
+        for (int i = 0; i < 600; i++) DaemonLogBuffer.recordLine(false, "OPALDESK_DISPLAY_DIAG latest-layout=" + i);
+        for (int i = 0; i < 600; i++) DaemonLogBuffer.recordLine(false, "noise-" + i);
+        String snapshot = DaemonLogBuffer.snapshotTail(300);
+        for (int i = 0; i < 8; i++) assertTrue(snapshot.contains("CAST_END sid=" + i + " "));
+        assertTrue(snapshot.contains("latest-layout=599"));
+        assertTrue(snapshot.contains("HOST_DISPLAY_STATE sample=31 "));
+        assertTrue(snapshot.length() <= DaemonLogBuffer.MAX_SNAPSHOT_CHARS);
     }
 
     @Test

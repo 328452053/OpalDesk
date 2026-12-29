@@ -1,6 +1,10 @@
 package io.github.lengsukq.opaldesk.daemon.platform;
 
+import io.github.lengsukq.opaldesk.daemon.contract.DisplayContract;
+
 import org.junit.Test;
+
+import java.lang.reflect.Method;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
@@ -45,6 +49,21 @@ public class VirtualDisplayFactoryTest {
         public Object createVirtualDisplay(String name, int w, int h, int dpi, Object surf, int flags) { return null; }
     }
 
+    public static final class AcceptingConfigBuilder {
+        boolean ignoreActivitySizeRestrictions;
+
+        public AcceptingConfigBuilder setIgnoreActivitySizeRestrictions(boolean enabled) {
+            ignoreActivitySizeRestrictions = enabled;
+            return this;
+        }
+    }
+
+    public static final class RejectingConfigBuilder {
+        public RejectingConfigBuilder setIgnoreActivitySizeRestrictions(boolean enabled) {
+            throw new IllegalArgumentException("unsupported");
+        }
+    }
+
     @Test
     public void prefersOneArgOverloadOnApi34Plus() {
         VirtualDisplayFactory.ResolvedCreateMethod resolved =
@@ -82,5 +101,66 @@ public class VirtualDisplayFactoryTest {
         VirtualDisplayFactory.ResolvedCreateMethod noConfig =
                 VirtualDisplayFactory.resolveCreateMethod(Api34DisplayManager.class, null);
         assertEquals(VirtualDisplayFactory.CreateMode.LEGACY_6_ARG, noConfig.mode);
+    }
+
+    @Test
+    public void alwaysUnlockedCandidateAddsDisplayGroupFlagsFromAndroid13() {
+        int dcor = DisplayContract.VD_FLAG_DESTROY_CONTENT_ON_REMOVAL;
+        int[] base = new int[]{
+                DisplayContract.VD_FLAGS_TRUSTED_FOCUS | dcor,
+                DisplayContract.VD_FLAGS_TRUSTED_FOCUS,
+                DisplayContract.VD_FLAGS_BASE_PUBLIC
+        };
+        int lockFlags = DisplayContract.VD_FLAG_OWN_DISPLAY_GROUP
+                | DisplayContract.VD_FLAG_ALWAYS_UNLOCKED;
+        assertEquals(base[0] | lockFlags,
+                VirtualDisplayFactory.alwaysUnlockedCandidateFlags(base, 33));
+        assertEquals(base[0] | lockFlags,
+                VirtualDisplayFactory.alwaysUnlockedCandidateFlags(base, 37));
+    }
+
+    @Test
+    public void alwaysUnlockedCandidateRequiresAndroid13() {
+        int[] base = new int[]{DisplayContract.VD_FLAGS_TRUSTED_FOCUS};
+        assertEquals(-1, VirtualDisplayFactory.alwaysUnlockedCandidateFlags(base, 32));
+        assertEquals(-1, VirtualDisplayFactory.alwaysUnlockedCandidateFlags(base, 30));
+    }
+
+    @Test
+    public void alwaysUnlockedCandidateIsNotDuplicated() {
+        int lockFlags = DisplayContract.VD_FLAG_OWN_DISPLAY_GROUP
+                | DisplayContract.VD_FLAG_ALWAYS_UNLOCKED;
+        int[] alreadyPreferred = new int[]{
+                DisplayContract.VD_FLAGS_TRUSTED_FOCUS | lockFlags,
+                DisplayContract.VD_FLAGS_TRUSTED_FOCUS
+        };
+        assertEquals(alreadyPreferred[0],
+                VirtualDisplayFactory.alwaysUnlockedCandidateFlags(alreadyPreferred, 33));
+        assertEquals(alreadyPreferred[0],
+                VirtualDisplayFactory.alwaysUnlockedCandidateFlags(alreadyPreferred, 37));
+        assertEquals(-1, VirtualDisplayFactory.alwaysUnlockedCandidateFlags(null, 33));
+        assertEquals(-1, VirtualDisplayFactory.alwaysUnlockedCandidateFlags(new int[0], 33));
+    }
+
+    @Test
+    public void ignoreActivitySizeRestrictionsAppliesWhenSetterExists() throws Exception {
+        AcceptingConfigBuilder builder = new AcceptingConfigBuilder();
+        Method setter = AcceptingConfigBuilder.class.getMethod(
+                "setIgnoreActivitySizeRestrictions", boolean.class);
+
+        assertTrue(VirtualDisplayFactory.applyIgnoreActivitySizeRestrictions(setter, builder, "OpalWin-1"));
+        assertTrue(builder.ignoreActivitySizeRestrictions);
+    }
+
+    @Test
+    public void ignoreActivitySizeRestrictionsIsOptionalAndFailureCannotBlockCreation() throws Exception {
+        AcceptingConfigBuilder builder = new AcceptingConfigBuilder();
+        assertFalse(VirtualDisplayFactory.applyIgnoreActivitySizeRestrictions(null, builder, "OpalWin-1"));
+        assertFalse(builder.ignoreActivitySizeRestrictions);
+
+        Method setter = RejectingConfigBuilder.class.getMethod(
+                "setIgnoreActivitySizeRestrictions", boolean.class);
+        assertFalse(VirtualDisplayFactory.applyIgnoreActivitySizeRestrictions(
+                setter, new RejectingConfigBuilder(), "OpalWin-1"));
     }
 }

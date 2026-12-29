@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.R
+import io.github.lengsukq.opaldesk.ui.WindowBarScale
 import io.github.lengsukq.opaldesk.ui.OpalText
 import io.github.lengsukq.opaldesk.ui.OpalGlyphIcon
 import io.github.lengsukq.opaldesk.ui.ChromeGlyph
@@ -81,7 +82,8 @@ internal fun SlotDesktopAppearancePreview(appearance: WorkspaceSlotAppearance, s
                 TopActionIcon(id, icons.style(BarKind.TOP, id), tint, 12.dp)
             }
         }
-        ExampleWindow(appearance.windowChrome == WindowChromeStyle.MINIMAL, Modifier.align(Alignment.Center)
+        val style = appearance.windowChrome ?: WindowChromeStyle.STANDARD
+        ExampleWindow(style, appearance.chromeSizes.height(style), Modifier.align(Alignment.Center)
             .fillMaxWidth(.56f).height(if (short) 61.dp else 80.dp))
         Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp).background(glass, RoundedCornerShape(7.dp))
             .padding(horizontal = 10.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -91,25 +93,28 @@ internal fun SlotDesktopAppearancePreview(appearance: WorkspaceSlotAppearance, s
 }
 
 @Composable
-private fun ExampleWindow(minimal: Boolean, modifier: Modifier) {
+private fun ExampleWindow(style: WindowChromeStyle, headerDp: Int, modifier: Modifier) {
+    val scale = WindowBarScale.forHeight(style, headerDp)
     val surface = OpalPalette.WindowCanvasBg
     val header = OpalPalette.GlassHeaderFocused
     val rim = OpalPalette.BorderSubtle
     val grip = OpalPalette.TextSecondary
     val shape = RoundedCornerShape(7.dp)
-    val headerFraction = if (minimal) .22f * COMPACT_WINDOW_HEADER_DP /
-        io.github.lengsukq.opaldesk.protocol.CompositorGeometry.HEADER_HEIGHT_DP else .22f
+    val headerFraction = .22f * headerDp / io.github.lengsukq.opaldesk.protocol.CompositorGeometry.HEADER_HEIGHT_DP
     BoxWithConstraints(modifier.clip(shape).border(1.dp, rim, shape).background(surface)) {
         Canvas(Modifier.matchParentSize()) {
             val w = size.width
             val h = size.height
-            if (minimal) {
-                drawRoundRect(grip, Offset(w * .44f, h * headerFraction / 2f - 1.dp.toPx()), Size(w * .12f, 2.dp.toPx()), CornerRadius(2.dp.toPx()))
+            if (style == WindowChromeStyle.MINIMAL) {
+                val length = w * .12f * scale.factor
+                val thickness = scale.drawingDp(2f).toPx()
+                drawRoundRect(grip, Offset((w - length) / 2f, (h * headerFraction - thickness) / 2f),
+                    Size(length, thickness), CornerRadius(thickness / 2f))
                 drawLine(grip, Offset(w * .93f, h * .90f), Offset(w * .96f, h * .84f), 1.dp.toPx())
             } else {
                 drawRect(header, size = Size(w, h * headerFraction))
                 listOf(Color(0xFFFF605C), Color(0xFFFFBD44), Color(0xFF00CA4E)).forEachIndexed { i, color ->
-                    drawCircle(color, 2.dp.toPx(), Offset(w * (.085f + i * .052f), h * .12f))
+                    drawCircle(color, scale.drawingDp(2f).toPx(), Offset(w * (.085f + i * .052f * scale.factor), h * headerFraction / 2f))
                 }
             }
             repeat(2) { i ->

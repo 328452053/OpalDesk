@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk.daemon.input;
 
+import io.github.lengsukq.opaldesk.daemon.contract.InputContract;
+
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Map;
@@ -15,6 +17,7 @@ final class PeripheralBindingRefresh {
         int boundMouseCount;
         boolean prevComboOuter, nextComboOuter;
         synchronized (self.lock) {
+            self.recoverOwnedRoutes();
             prevComboOuter = self.comboKeyboardBoundToOuter;
             int outerDisplayId = -1;
             String outerUniqueId = null;
@@ -48,6 +51,12 @@ final class PeripheralBindingRefresh {
                 self.unbindLocked();
                 nextComboOuter = self.comboKeyboardBoundToOuter;
                 boundMouseCount = 0;
+                self.routeStatus.clear();
+                if (!self.globalRoutingActive.getAsBoolean() && mouseTargetMode
+                        == InputContract.MOUSE_TARGET_EXTERNAL && !self.localDesktopPinned
+                        && !self.remoteDesktopActive) {
+                    self.routeStatus.report("target", PointerRouteReason.NO_EXTERNAL_TARGET);
+                }
             } else {
                 ExternalMouseEventSynthesizer.CandidateScanResult scan;
                 try {
@@ -56,6 +65,7 @@ final class PeripheralBindingRefresh {
                     return self.getBoundMouseCount();
                 }
                 Set<String> stillPresentKeys = new HashSet<>();
+                Set<String> statusKeys = new HashSet<>();
                 boolean sawComboKbdOnOuter = false;
                 for (Map.Entry<String, ExternalMouseEventSynthesizer.CandidateDevice> entry : scan.candidatesByKey.entrySet()) {
                     String key = entry.getKey();
@@ -64,6 +74,8 @@ final class PeripheralBindingRefresh {
                     if (!MouseRoutingPolicy.shouldAssociateDeviceToOuterDisplay(cand.isMouse, cand.isWindowKbd)) {
                         continue;
                     }
+                    PointerDeviceEligibility.DeviceClass deviceClass =
+                            PointerDeviceEligibility.classify(cand.isMouse, false, cand.sources);
 
                     int targetId = NativePeripheralCapabilities.compositeTarget(nativeActive,
                             cand.absolutePen, cand.absoluteTouch,
@@ -74,34 +86,49 @@ final class PeripheralBindingRefresh {
                     int targetPort = targetId == outerDisplayId ? outerPort : self.synthesizer.getDisplayPhysicalPort(targetId);
                     if ((targetUid == null || targetUid.isEmpty()) && targetPort < 0) continue;
                     stillPresentKeys.add(key);
-                    if (self.crossing.canRetain(cand, targetId)) continue;
+                    statusKeys.add(key);
+                    if (deviceClass == PointerDeviceEligibility.DeviceClass.COMPOSITE_POINTER
+                            && !self.compositeShunt.isShuntAllowed(targetId)) {
+                        self.routeStatus.report(key, PointerRouteReason.COMPOSITE_SHUNT_UNSUPPORTED);
+                        stillPresentKeys.remove(key);
+                        continue;
+                    }
+                    if (self.crossing.canRetain(cand, targetId)) {
+                        self.routeStatus.report(key, successReason(deviceClass));
+                        continue;
+                    }
                     ExternalMouseEventSynthesizer.BoundMouse existing = self.boundByKey.get(key);
                     boolean sameTarget = existing != null
                             && existing.isMouse == cand.isMouse
                             && existing.targetDisplayId == targetId
                             && ((targetUid == null && existing.displayUniqueId == null)
                                     || (targetUid != null && targetUid.equals(existing.displayUniqueId)));
+                    if (sameTarget && !self.ownedRoutes.stillOwned(existing)) {
+                        self.boundByKey.remove(key);
+                        self.ownedRoutes.release(existing, self.protectedDescriptor);
+                        continue;
+                    }
                     if (sameTarget && !forceRebind) {
+                        self.routeStatus.report(key, successReason(deviceClass));
                         if (cand.isMouse && cand.keyboardType == MouseRoutingPolicy.KEYBOARD_TYPE_ALPHABETIC) {
                             sawComboKbdOnOuter = true;
                         }
                         continue;
                     }
                     if (existing != null) {
-                        self.synthesizer.unbindSingle(existing);
                         self.boundByKey.remove(key);
+                        if (!self.ownedRoutes.release(existing, self.protectedDescriptor)) continue;
                     }
-                    int kind = self.synthesizer.bindSingle(cand.descriptor, cand.location, targetUid, targetPort);
-                    if (kind > 0) {
+                    var route = self.ownedRoutes.bind(cand.descriptor, cand.location, targetId, targetUid, targetPort, cand.isMouse, existing);
+                    if (route != null) {
                         if (cand.isMouse && cand.keyboardType == MouseRoutingPolicy.KEYBOARD_TYPE_ALPHABETIC) {
                             sawComboKbdOnOuter = true;
                         }
-                        self.boundByKey.put(key, new ExternalMouseEventSynthesizer.BoundMouse(
-                                cand.descriptor, cand.location, kind, targetId,
-                                targetUid, cand.isMouse));
+                        self.boundByKey.put(key, route);
+                        self.routeStatus.report(key, successReason(deviceClass));
                         System.out.println("OPALDESK_MOUSE_ROUTED name=" + cand.name
                                 + " displayId=" + targetId + " uniqueId=" + targetUid
-                                + " kind=" + kind + " src=0x" + Integer.toHexString(cand.sources)
+                                + " kind=" + route.bindKind + " src=0x" + Integer.toHexString(cand.sources)
                                 + " kbdType=" + cand.keyboardType + " dedMouse=" + scan.hasDedicatedMouse);
                     }
                 }
@@ -113,9 +140,12 @@ final class PeripheralBindingRefresh {
                 for (String stale : staleKeys) {
                     self.crossing.forgetIfMissing(stale);
                     ExternalMouseEventSynthesizer.BoundMouse bm = self.boundByKey.remove(stale);
-                    if (bm != null) self.synthesizer.unbindSingle(bm);
+                    if (bm != null) self.ownedRoutes.release(bm, self.protectedDescriptor);
                 }
 
+                self.ownedRoutes.cancelAbsent(stillPresentKeys, self.protectedDescriptor);
+                self.routeStatus.retain(statusKeys);
+                self.ownedRoutes.scheduleVerification(self);
                 self.comboKeyboardBoundToOuter = sawComboKbdOnOuter;
                 nextComboOuter = sawComboKbdOnOuter;
                 boundMouseCount = self.getBoundMouseCount();
@@ -182,6 +212,11 @@ final class PeripheralBindingRefresh {
             System.out.println("OPALDESK_EXTERNAL_TOUCH_STATE connected=" + touchDetected);
             if (notifyListener) self.notifyExternalImeContextChanged();
         }
+    }
+
+    private static int successReason(PointerDeviceEligibility.DeviceClass deviceClass) {
+        return deviceClass == PointerDeviceEligibility.DeviceClass.COMPOSITE_POINTER
+                ? PointerRouteReason.COMPOSITE_SHUNT_ACTIVE : PointerRouteReason.POINTER_ROUTED;
     }
 
     static Runnable clearPendingKbdDisconnectLocked(ExternalMouseRouter self) {

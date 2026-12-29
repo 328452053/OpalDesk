@@ -10,6 +10,11 @@ public final class MouseCrossing {
     public static final int VERIFY = -1;
     public static final int CLEAR = -2;
 
+    // Separate global-monitor transaction. Result is the verified display plus one, or zero.
+    public static final int GLOBAL_STOP = 0;
+    public static final int GLOBAL_START = 1;
+    public static final int GLOBAL_STATUS = 2;
+
     /** Android InputDevice constants. A combined keyboard/touchpad/pen must keep its original target. */
     private static final int MOUSE = 0x2002, TOUCHPAD = 0x100008, TOUCH = 0x1002, STYLUS = 0x4002,
             JOYSTICK = 0x1000010, GAMEPAD = 0x401, ALPHABETIC = 2;

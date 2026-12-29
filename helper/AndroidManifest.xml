@@ -81,8 +81,15 @@
         <service android:name="io.github.lengsukq.opaldesk.diagnostics.FeedbackReplyJobService"
             android:permission="android.permission.BIND_JOB_SERVICE"
             android:exported="true" />
-        <activity android:name="io.github.lengsukq.opaldesk.diagnostics.FeedbackReplyDetailActivity"
-            android:theme="@android:style/Theme.DeviceDefault.Dialog"
+        <activity android:name=".ui.HostFeedbackReplyDetailActivity"
+            android:theme="@style/OpalFeedbackOverlayTheme"
+            android:windowSoftInputMode="adjustResize"
+            android:excludeFromRecents="true"
+            android:exported="false" />
+        <!-- Retain the original component name for inbox intents and already-posted PendingIntents. -->
+        <activity-alias
+            android:name="io.github.lengsukq.opaldesk.diagnostics.FeedbackReplyDetailActivity"
+            android:targetActivity=".ui.HostFeedbackReplyDetailActivity"
             android:exported="false" />
 
 
@@ -196,6 +203,16 @@
             android:windowSoftInputMode="adjustNothing|stateHidden"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|touchscreen|colorMode|density|uiMode" />
+
+        <activity
+            android:name=".external.StandalonePhonePreviewActivity"
+            android:exported="false"
+            android:label="@string/phone_preview_tab"
+            android:excludeFromRecents="true"
+            android:taskAffinity="io.github.lengsukq.opaldesk.outputPreview"
+            android:resizeableActivity="true"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode" />
 
         <activity
             android:name=".external.RemoteTrackpadActivity"

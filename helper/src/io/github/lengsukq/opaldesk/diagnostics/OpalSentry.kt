@@ -115,10 +115,13 @@ object OpalSentry {
                             event.setTag("window_count", sc.windows.size.toString())
                             event.setTag("external_mode", ext.mode.name)
                             event.setTag("floating_active", (floating != null).toString())
-                            val helperTail = OpalLogStore.recentTailLines(45).joinToString("\n")
+                            val helperTail = OpalLogStore.recentTailLines(45, excludeTag = DisplayStabilityTrace.TAG).joinToString("\n")
                             if (helperTail.isNotBlank()) {
                                 event.setExtra("recent_helper_logs", DiagnosticSanitizer.sanitizeText(helperTail))
                             }
+                            event.setTag("stability_startup_log_read_finished", OpalLogStore.startupHelperLogReadFinished.toString())
+                            val stabilityTail = OpalLogStore.stabilityDiagnosticsSnapshot().joinToString("\n") { it.formatLine() }
+                            if (stabilityTail.isNotBlank()) event.setExtra("display_stability_transitions", DiagnosticSanitizer.sanitizeText(stabilityTail))
                             val daemonTail = OpalLogStore.daemonLogsFlow.value
                                 .lineSequence()
                                 .filter { it.isNotBlank() }
@@ -169,7 +172,9 @@ object OpalSentry {
                         }
                     }
                 }
-                OpalLogStore.entryListener = { entry ->
+                OpalLogStore.entryListener = listener@ { entry ->
+                    // The bounded stability field already transports these records once.
+                    if (entry.tag == DisplayStabilityTrace.TAG) return@listener
                     val crumb = Breadcrumb().apply {
                         category = entry.tag
                         message = DiagnosticSanitizer.sanitizeText(entry.message)
@@ -236,10 +241,16 @@ object OpalSentry {
             val gzipBytes: ByteArray
             val helperLogCount: Int
             val daemonLineCount: Int
+            var attachedDaemonLogText = daemonLogText
             if (includeLogs) {
                 val deviceSummary = "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
                 val generatedAt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(now)
                 val env = OpalLogStore.captureEnvironmentSnapshot(appCtx)
+                if (status.connected
+                    && BridgeClient.fetchDaemonLogs(includeWiredMouseSnapshot = env.wiredMouseSummary.isNotEmpty()).isNotBlank()
+                ) {
+                    attachedDaemonLogText = OpalLogStore.daemonLogsFlow.value
+                }
                 val sanitizedReport = DiagnosticSanitizer.buildSanitizedReportText(
                     appVersion = appVersion,
                     deviceSummary = deviceSummary,
@@ -249,7 +260,7 @@ object OpalSentry {
                     scene = scene,
                     remote = remote,
                     helperEntries = helperEntries,
-                    daemonLogText = daemonLogText,
+                    daemonLogText = attachedDaemonLogText,
                     generatedAtText = generatedAt,
                     env = env,
                     usageScene = usageScene,
@@ -257,7 +268,7 @@ object OpalSentry {
                 )
                 gzipBytes = DiagnosticSanitizer.gzipCompress(sanitizedReport)
                 helperLogCount = helperEntries.size.coerceAtMost(DiagnosticSanitizer.DEFAULT_MAX_HELPER_ENTRIES)
-                daemonLineCount = daemonLogText.lineSequence()
+                daemonLineCount = attachedDaemonLogText.lineSequence()
                     .count { it.isNotBlank() }
                     .coerceAtMost(DiagnosticSanitizer.DEFAULT_MAX_DAEMON_LINES)
             } else {
@@ -307,7 +318,7 @@ object OpalSentry {
                         kind = kind,
                     )
                     if (includeLogs) {
-                        OpalLogStore.clearAfterConfirmedUpload(daemonLogText)
+                        OpalLogStore.clearAfterConfirmedUpload(attachedDaemonLogText)
                     }
                     OpalLogStore.i(
                         "Sentry",

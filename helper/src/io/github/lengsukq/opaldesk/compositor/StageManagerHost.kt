@@ -23,47 +23,8 @@ import io.github.lengsukq.opaldesk.protocol.CompositorScene
 import io.github.lengsukq.opaldesk.protocol.CompositorWindow
 import io.github.lengsukq.opaldesk.ui.*
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-internal data class StageOrphan(val id: Int, val appKey: String, val parked: Boolean)
-
-internal fun CompositorWindow.stageOrphan(): StageOrphan? =
-    if ((stageParked || stageFrame) && multitaskFrame != true) StageOrphan(windowId, appKey, stageParked) else null
-
-// An Activity can exit Stage without its normal transition. Both the parked tasks and
-// the active app retain daemon geometry. Run outside either mode's conditional UI so
-// restoring a different app in Multitask cannot unmount this recovery mid-handoff.
-@Composable
-internal fun RecoverOrphanedStageFrames(ui: WorkspaceUiState, scene: CompositorScene, connected: Boolean) {
-    val grant = LocalDesktopRenderGrant.current
-    fun idle() = !ui.stageRequested && ui.stage.groups == null && !ui.stage.busy && ui.stage.managedWindows.isEmpty() &&
-        !ui.memory.holdFrames(ui, scene, WorkspaceMode.STAGE)
-    if (!connected || grant == null || !idle()) return
-    val orphans = scene.windows.mapNotNull { it.stageOrphan() }.sortedBy { it.id }
-    if (orphans.isEmpty()) return
-    LaunchedEffect(grant, orphans) {
-        for (entry in orphans) {
-            fun stillOwned() = BridgeClient.sceneFlow.value.windows.any { it.windowId == entry.id && it.stageOrphan() == entry }
-            for (attempt in 0..1) {
-                if (attempt > 0) delay(180L)
-                if (!idle() || !DesktopSessionCoordinator.isCurrent(grant)) return@LaunchedEffect
-                if (!stillOwned()) break
-                val restored = withContext(Dispatchers.IO) {
-                    BridgeClient.updateWindowFrameSync(entry.id, 0, 0, 0, 0, BridgeProtocol.Presentation.STAGE_RESTORE, grant)
-                }
-                if (!restored) continue
-                // Releasing geometry must never focus a manually minimized or hibernated app.
-                if (!entry.parked || !stillOwned() || !idle()) break
-                if (withContext(Dispatchers.IO) {
-                    BridgeClient.performWindowActionSync(entry.id, BridgeProtocol.WinAction.FOCUS, grant)
-                }) break
-            }
-        }
-        if (DesktopSessionCoordinator.isCurrent(grant)) withContext(Dispatchers.IO) { BridgeClient.refreshSceneSnapshot() }
-    }
-}
 
 /**
  * Stage Manager is an opt-in desktop window mode. It reuses daemon minimize/focus rather
@@ -174,10 +135,12 @@ internal fun StageManagerHost(
         }
     }
 
-    fun transition(next: StageTaskGroups, target: Int, disable: Boolean = false, explicit: Boolean = false, focusId: Int? = null, afterSuccess: () -> Unit = {}, afterFailure: () -> Unit = {}) {
+    fun transition(next: StageTaskGroups, target: Int, disable: Boolean = false, explicit: Boolean = false, focusId: Int? = null, afterSuccess: () -> Unit = {}, afterFailure: () -> Unit = {},
+        authorizeDrop: ((CompositorScene) -> Boolean)? = null) {
         if (ui.stage.busy || !connected) return
         val current = ui.stage.groups ?: return
         val latest = BridgeClient.sceneFlow.value
+        if (authorizeDrop?.invoke(latest) == false) return
         val existing = latest.windows.map { it.windowId }.toSet()
         val visible = latest.visibleWindows.map { it.windowId }.toSet()
         val planned = if (disable) StageTransition(emptySet(), current.hiddenByStage intersect existing)
@@ -209,10 +172,11 @@ internal fun StageManagerHost(
             if (animate && renderGrant != null) motion = StageGhostTransition.prepare(
                 renderGrant, latest, change, next, target, targetFrames, anchors, windowHeaderPx,
             )
-            if (!ownsStage(current, revision)) return@launch
+            if (!ownsStage(current, revision) || authorizeDrop?.invoke(BridgeClient.sceneFlow.value) == false) return@launch
             ui.stage.presentGhosts(motion)
             val outcome = withContext(Dispatchers.IO) {
-                if (!StageLaunchController.isCurrent(revision)) return@withContext null
+                if (!StageLaunchController.isCurrent(revision) ||
+                    authorizeDrop?.invoke(BridgeClient.sceneFlow.value) == false) return@withContext null
                 val stageApplied = mutableSetOf<Int>()
                 val minimized = mutableSetOf<Int>()
                 val restored = mutableSetOf<Int>()
@@ -440,9 +404,11 @@ internal fun StageManagerHost(
     val tilingRequest = ui.stage.tilingRequest
     val snapRequest = ui.stage.snapRequest
     LaunchedEffect(frameRequest, tilingRequest, snapRequest, busy, connected) {
-        if (ui.stage.busy || !connected || !ui.stageRequested || !StageLaunchController.isCurrent(ui.stage.slotRevision)) return@LaunchedEffect
-        val active = ui.stage.groups ?: return@LaunchedEffect
-        val area = stageWorkArea ?: return@LaunchedEffect
+        fun dropLinkedPreview() { if (frameRequest != null) ui.stage.linkedPreview = emptyMap() }
+        if (ui.stage.busy) return@LaunchedEffect
+        if (!connected || !ui.stageRequested || !StageLaunchController.isCurrent(ui.stage.slotRevision)) { dropLinkedPreview(); return@LaunchedEffect }
+        val active = ui.stage.groups ?: run { dropLinkedPreview(); return@LaunchedEffect }
+        val area = stageWorkArea ?: run { dropLinkedPreview(); return@LaunchedEffect }
         if (frameRequest == null && tilingRequest == null && snapRequest == null) return@LaunchedEffect
         ui.stage.frameRequest = null
         ui.stage.tilingRequest = null
@@ -450,10 +416,10 @@ internal fun StageManagerHost(
         val revision = ui.stage.slotRevision
         val snapshot = BridgeClient.sceneFlow.value
         if (snapRequest != null) {
-            val owner = active.groups.firstOrNull { snapRequest.windowId in it.windows } ?: return@LaunchedEffect
+            val owner = active.groups.firstOrNull { snapRequest.windowId in it.windows } ?: run { dropLinkedPreview(); return@LaunchedEffect }
             if (owner.id != active.activeId) {
                 transition(active, owner.id, explicit = true, afterSuccess = { ui.stage.snapRequest = snapRequest })
-                return@LaunchedEffect
+                dropLinkedPreview(); return@LaunchedEffect
             }
             if (snapshot.visibleWindows.none { it.windowId == snapRequest.windowId }) {
                 ui.stage.busy = true
@@ -467,12 +433,13 @@ internal fun StageManagerHost(
                         if (ok && ownsStage(active, revision) && BridgeClient.sceneFlow.value.visibleWindows.any { it.windowId == snapRequest.windowId }) ui.stage.snapRequest = snapRequest
                     } finally { ui.stage.busy = false }
                 }
-                return@LaunchedEffect
+                dropLinkedPreview(); return@LaunchedEffect
             }
         }
         val windows = snapshot.visibleWindows.filter { it.windowId in active.active.windows && !it.isFullscreen }
         val before = windows.associate { it.windowId to it.frame }
         if (frameRequest != null && !frameRequest.matches(active.activeId, ui.stage.slotRevision, area, active.active.windows, before)) {
+            dropLinkedPreview()
             Toast.makeText(ctx, label("布局已变化，请重试", "Layout changed; try again"), Toast.LENGTH_SHORT).show()
             return@LaunchedEffect
         }
@@ -481,8 +448,8 @@ internal fun StageManagerHost(
             ?: if (snapRequest == null && frameRequest == null && tilingRequest == WindowTilingLayout.SPLIT_4_GRID)
                 StageQuickLayoutPolicy.grid(active.activeId, windows.sortedByDescending { it.zOrder }.map { it.windowId }, area, gap)
             else null
-        if (snapRequest != null && snapPlan == null) return@LaunchedEffect
-        if (tilingRequest != null && !StageQuickLayoutPolicy.canApplyPreset(tilingRequest, windows.size)) return@LaunchedEffect
+        if (snapRequest != null && snapPlan == null) { dropLinkedPreview(); return@LaunchedEffect }
+        if (tilingRequest != null && !StageQuickLayoutPolicy.canApplyPreset(tilingRequest, windows.size)) { dropLinkedPreview(); return@LaunchedEffect }
         // A two-window preset with only one visible app previously returned the full
         // work area, making the split button appear to do nothing. Reuse split assist.
         val splitAssist = snapPlan?.assist ?: if (snapRequest == null && frameRequest == null && windows.size == 1 &&
@@ -496,11 +463,11 @@ internal fun StageManagerHost(
         val desired = snapPlan?.frames ?: frameRequest?.desired
             ?: splitAssist?.let { mapOf(it.anchorId to it.anchor) }
             ?: tilingRequest?.let { StageWorkspaceLayout.tiling(it, windows.sortedByDescending { win -> win.zOrder }.map { win -> win.windowId }, area, density.density) }.orEmpty()
-        if (desired.isEmpty()) return@LaunchedEffect
+        if (desired.isEmpty()) { dropLinkedPreview(); return@LaunchedEffect }
         ui.stage.busy = true
         if (frameRequest != null) ui.stage.linkedPreview = desired
         ui.stage.splitAssist = null
-        desired.filter { (id, frame) -> before[id] != frame }.keys.forEach { LiveWindowPreviewRegistry.armResizeBridgeSync(it, preserveAspect = true) }
+        desired.filter { (id, frame) -> before[id] != frame }.keys.forEach { LiveWindowPreviewRegistry.armCachedResizeBridge(it, preserveAspect = true) }
         scope.launch {
         try {
             val success = withContext(Dispatchers.IO) {
@@ -775,6 +742,9 @@ internal fun StageManagerHost(
             return@LaunchedEffect
         }
         transition(current.mergeIntoActive(mergeRequest), current.activeId)
+    }
+    ConsumeStageRailDrop(ui, connected, showPanel, renderGrant) { next, target, valid ->
+        transition(next, target, authorizeDrop = valid)
     }
     StageTaskRail(ui, scene, connected, showPanel, rail, canvasW, canvasH, modifier) { next, removed ->
         ui.memory.unfreeze()

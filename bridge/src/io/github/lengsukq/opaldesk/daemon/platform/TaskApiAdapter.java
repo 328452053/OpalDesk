@@ -101,32 +101,46 @@ public final class TaskApiAdapter {
     }
 
     /** Replay needs positive evidence of absence. A null/truncated task query is not that evidence. */
-    boolean replayConflictFree(String pkg, int userId, java.util.Map<Integer, Integer> ownedTasks) {
+    ReplayLaunchCheck checkReplayTasks(String pkg, int userId, java.util.Map<Integer, Integer> ownedTasks) {
         final int limit = 256;
         List<?> running = invokeTaskQuery("getTasks", limit, userId);
         List<?> recent = invokeTaskQuery("getRecentTasks", limit, userId);
+        return checkReplayTaskLists(pkg, userId, ownedTasks, running, recent, limit);
+    }
+
+    static ReplayLaunchCheck checkReplayTaskLists(String pkg, int userId, java.util.Map<Integer, Integer> ownedTasks,
+            List<?> running, List<?> recent, int limit) {
         if (running == null || running.isEmpty() || recent == null || running.size() >= limit || recent.size() >= limit) {
-            return false;
+            return ReplayLaunchCheck.TASK_QUERY_UNAVAILABLE;
         }
         Set<Integer> verified = new HashSet<>();
         for (List<?> tasks : java.util.Arrays.<List<?>>asList(running, recent)) {
             for (Object task : tasks) {
-                if (task == null) return false;
+                if (task == null) return ReplayLaunchCheck.TASK_METADATA_UNVERIFIED;
                 String name = extractTaskPkg(task);
-                if (name == null || name.isEmpty()) return false;
+                if (name == null || name.isEmpty()) return ReplayLaunchCheck.TASK_METADATA_UNVERIFIED;
                 if (!pkg.equals(name) && !pkg.equals(readComponentPkg(task, "topActivity"))
                         && !pkg.equals(readComponentPkg(task, "baseActivity"))) continue;
                 int observedUser = readIntField(task, "userId", -1);
-                if (observedUser < 0) return false;
+                if (observedUser < 0) return ReplayLaunchCheck.TASK_METADATA_UNVERIFIED;
                 if (observedUser != userId) continue;
                 int taskId = extractTaskId(task);
                 int displayId = readIntField(task, "displayId", -1);
-                if (taskId <= 0 || displayId <= 0 || !pkg.equals(name) ||
-                        !Integer.valueOf(displayId).equals(ownedTasks.get(taskId))) return false;
-                if (tasks == running) verified.add(taskId);
+                boolean runningTask = tasks == running;
+                ReplayLaunchCheck check = checkReplayTaskOwnership(pkg.equals(name), taskId, displayId, runningTask, ownedTasks);
+                if (check != ReplayLaunchCheck.CLEAR) return check;
+                if (runningTask) verified.add(taskId);
             }
         }
-        return verified.equals(ownedTasks.keySet());
+        return verified.equals(ownedTasks.keySet()) ? ReplayLaunchCheck.CLEAR : ReplayLaunchCheck.OWNED_TASK_MISSING;
+    }
+
+    static ReplayLaunchCheck checkReplayTaskOwnership(boolean exactPackage, int taskId, int displayId,
+            boolean running, java.util.Map<Integer, Integer> ownedTasks) {
+        if (taskId > 0 && displayId > 0 && exactPackage && Integer.valueOf(displayId).equals(ownedTasks.get(taskId))) {
+            return ReplayLaunchCheck.CLEAR;
+        }
+        return running ? ReplayLaunchCheck.UNOWNED_RUNNING_TASK : ReplayLaunchCheck.UNOWNED_RECENT_TASK;
     }
 
     public Set<Integer> collectAliveTaskIds() {
@@ -243,6 +257,10 @@ public final class TaskApiAdapter {
         return null;
     }
 
+    boolean canRemoveTaskOnDisplay(int taskId, int displayId) {
+        return TaskOnDisplaySelector.canRemoveTask(getTasks(), taskId, displayId);
+    }
+
     /** Strict lookup: no fallback to another package or user on this display. */
     public boolean matchesTaskIdentity(int taskId, String pkg, int userId) {
         if (taskId <= 0 || pkg == null) return false;
@@ -250,7 +268,7 @@ public final class TaskApiAdapter {
         if (running == null) return false;
         for (Object t : running) {
             if (t != null && extractTaskId(t) == taskId && pkg.equals(extractTaskPkg(t))
-                    && extractTaskUserId(t) == userId) return true;
+                    && readIntField(t, "userId", -1) == userId) return true;
         }
         return false;
     }
@@ -292,20 +310,8 @@ public final class TaskApiAdapter {
     }
 
     public int findTopTaskIdOnDisplay(int displayId, String expectedPkg, int expectedUserId) {
-        if (displayId <= 0) return -1;
-        List<?> running = getTasks();
-        if (running == null) return -1;
-        int fallbackTid = -1;
-        for (Object t : running) {
-            if (t == null || readIntField(t, "displayId", -1) != displayId) continue;
-            int tid = extractTaskId(t);
-            if (tid <= 0) continue;
-            String p = extractTaskPkg(t);
-            boolean userOk = (expectedUserId < 0) || (extractTaskUserId(t) == expectedUserId);
-            if (expectedPkg != null && expectedPkg.equals(p) && userOk) return tid;
-            if (fallbackTid <= 0 && userOk) fallbackTid = tid;
-        }
-        return fallbackTid;
+        return TaskOnDisplaySelector.find(getTasks(), displayId, expectedPkg, expectedUserId,
+                false, TaskApiAdapter::extractTaskPkg);
     }
 
     /** Returns every currently running taskId hosted on {@code displayId} (deduplicated). */
@@ -332,21 +338,14 @@ public final class TaskApiAdapter {
     }
 
     public int findTopVisibleTaskIdOnDisplay(int displayId, String expectedPkg, int expectedUserId) {
-        if (displayId <= 0) return -1;
-        List<?> running = getTasks();
-        if (running == null) return -1;
-        int fallbackTid = -1;
-        for (Object t : running) {
-            if (t == null || readIntField(t, "displayId", -1) != displayId) continue;
-            if (!isTaskVisibleAndActive(t)) continue;
-            int tid = extractTaskId(t);
-            if (tid <= 0) continue;
-            String p = extractTaskPkg(t);
-            boolean userOk = (expectedUserId < 0) || (extractTaskUserId(t) == expectedUserId);
-            if (expectedPkg != null && expectedPkg.equals(p) && userOk) return tid;
-            if (fallbackTid <= 0 && userOk) fallbackTid = tid;
-        }
-        return fallbackTid;
+        return TaskOnDisplaySelector.find(getTasks(), displayId, expectedPkg, expectedUserId,
+                true, TaskApiAdapter::extractTaskPkg);
+    }
+
+    /** A nested activity can be on its own task; keep the verified root identity, never adopt it. */
+    int findLifecycleVisibleTaskOnDisplay(int displayId, String expectedPkg, int expectedUserId, int ownedTaskId) {
+        return TaskOnDisplaySelector.findLifecycleVisible(getTasks(), displayId, expectedPkg, expectedUserId,
+                ownedTaskId, TaskApiAdapter::extractTaskPkg);
     }
 
     /**
@@ -671,6 +670,12 @@ public final class TaskApiAdapter {
     }
 
     public static String extractTaskPkg(Object info) {
+        String root = extractTaskRootPkg(info);
+        return root != null && !root.isEmpty() ? root : readComponentPkg(info, "topActivity");
+    }
+
+    /** A top activity alone cannot establish the root owner of a task. */
+    static String extractTaskRootPkg(Object info) {
         String real = readComponentPkg(info, "realActivity");
         if (real != null && !real.isEmpty()) return real;
         Object bi = readObjField(info, "baseIntent");
@@ -684,9 +689,7 @@ public final class TaskApiAdapter {
                 return intent.getPackage();
             }
         }
-        String base = readComponentPkg(info, "baseActivity");
-        if (base != null && !base.isEmpty()) return base;
-        return readComponentPkg(info, "topActivity");
+        return readComponentPkg(info, "baseActivity");
     }
 
     private static String readComponentPkg(Object info, String fieldName) {

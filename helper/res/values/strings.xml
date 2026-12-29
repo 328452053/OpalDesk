@@ -132,7 +132,7 @@
     <string name="toast_open_tether_settings_manual">Open System Settings → Portable Hotspot / USB Tethering</string>
     <string name="toast_host_screen_unsupported">Physical screen-off request failed. Retry or select the black overlay when not mirroring.</string>
     <string name="toast_host_screen_on">Host display restore requested</string>
-    <string name="toast_host_screen_off_hint">Physical screen-off requested. If the screen stays on, you can select the black overlay.</string>
+    <string name="toast_host_screen_off_hint">Requesting physical screen-off. If the screen stays on, you can select the black overlay.</string>
     <string name="toast_host_screen_off_short">Physical screen-off requested</string>
     <string name="toast_host_screen_overlay">Black overlay active. Double-tap to restore.</string>
     <string name="toast_host_screen_overlay_failed">Could not show the black overlay. Mirroring does not support it.</string>
@@ -363,6 +363,15 @@
     <string name="display_mouse_toast_local">External mouse/keyboard switched to phone screen</string>
     <string name="display_mouse_toast_ext_bound">External mouse/keyboard routed to cast/external display</string>
     <string name="display_mouse_toast_ext_pending">Set to prefer cast/external display when connected</string>
+    <string name="display_mouse_reason_composite_active">Composite mouse split active: the mouse stays on the external display; gamepad keys and axes follow Android\'s default focus</string>
+    <string name="display_mouse_reason_composite_unsupported">This composite mouse needs per-event splitting, but system injection is unavailable; not bound</string>
+    <string name="display_mouse_reason_system_refused">The system refused external input association</string>
+    <string name="display_mouse_reason_occupied">This input device is already owned by another display; not taken over</string>
+    <string name="display_mouse_reason_readback_empty">The system reported no external association (empty readback)</string>
+    <string name="display_mouse_reason_readback_pending">Waiting for the system to confirm the external association</string>
+    <string name="display_mouse_reason_readback_unavailable">Could not read the system association</string>
+    <string name="display_mouse_reason_cleanup_refused">Previous external association cleanup is unconfirmed; not taking over</string>
+    <string name="display_mouse_reason_no_target">No external target is currently available</string>
     <string name="display_pointer_speed_title">Pointer Speed (Trackpad &amp; Mouse)</string>
     <string name="display_pointer_speed_reset">%1$s · Reset</string>
     <string name="display_speed_fine">0.50× Fine</string>
@@ -389,10 +398,24 @@
     <string name="display_adaptive">Adaptive</string>
 
     <!-- Custom Resolution Panel -->
-    <string name="res_auto_reverted_toast">Unconfirmed for 15s; restored native external resolution</string>
-    <string name="res_forced_confirm_toast">Applied %1$d×%2$d; confirm within 15s</string>
+    <string name="res_auto_reverted_toast">The viewport trial has expired. Check the current output.</string>
+    <string name="res_forced_confirm_toast">Logical viewport set to %1$d×%2$d; this does not confirm a change in output timing. Confirm within 15 seconds.</string>
     <string name="res_switched_ext_toast">Switched external display to %1$s</string>
-    <string name="res_rejected_ext_toast">External display rejected resolution (ensure engine is active)</string>
+    <string name="res_actual_physical">Current physical timing: %1$d×%2$d @ %3$dHz</string>
+    <string name="res_actual_physical_unknown">Current physical timing: unavailable</string>
+    <string name="res_actual_logical">Logical viewport: %1$d×%2$d (independent of physical output)</string>
+    <string name="res_last_requested_mode">Last requested: %1$s · %2$s</string>
+    <string name="res_request_pending">checking</string>
+    <string name="res_request_physical_confirmed">physical mode confirmed at request time</string>
+    <string name="res_request_logical_applied">logical size applied, not a physical switch</string>
+    <string name="res_request_settings_sent">preference sent, physical timing unverified</string>
+    <string name="res_request_not_confirmed">not confirmed; tap a mode to retry</string>
+    <string name="res_physical_mode_confirmed">Verified: the external display is running the selected physical mode.</string>
+    <string name="res_physical_mode_unconfirmed">Physical mode change not confirmed. This selection was not written to the slot. Check the actual physical output; retry manually or send a log if unchanged.</string>
+    <string name="res_display_preference_sent">Display preference sent. The physical output mode has not been verified.</string>
+    <string name="res_preview_expired">Trial expired or display changed. No selection saved.</string>
+    <string name="res_preview_reverted">Restored the workspace size from before the trial.</string>
+    <string name="res_rejected_ext_toast">Could not apply display settings. Check the external display connection and engine status.</string>
     <string name="res_switched_cast_toast">Switched cast resolution to %1$s</string>
     <string name="res_switch_cast_failed">Failed to switch cast resolution</string>
     <string name="res_set_default_toast">Set default target %1$s (applies on next connect)</string>
@@ -401,7 +424,7 @@
     <string name="res_local_slot_notice">Slot 1 (Local Desktop) always matches your device screen and never overrides display resolution. Switch to Slots 2–5 to configure external or cast resolutions.</string>
     <string name="res_local_slot_immutable_toast">Slot 1 uses device native screen; select Slots 2–5 to bind resolution</string>
     <string name="res_jump_to_slot_btn">Switch to %1$d·%2$s</string>
-    <string name="res_restored_native_ext">Restored native external resolution</string>
+    <string name="res_restored_native_ext">Requested the system-negotiated display mode. Check the current output.</string>
     <string name="res_restore_native_failed">Failed to restore native resolution</string>
     <string name="res_restored_cast_negotiated">Restored negotiated cast resolution</string>
     <string name="res_restore_cast_failed">Failed to restore original resolution</string>
@@ -413,10 +436,10 @@
     <string name="res_idle_slot_hint">Slot %1$d (%2$s) · Adaptive EDID / peer-negotiated on connect</string>
     <string name="res_override_active">Custom override active (native %1$d×%2$d)</string>
     <string name="res_restore_native_btn">Restore Native</string>
-    <string name="res_revert_prompt">Applied custom %1$d×%2$d. Does the external display look okay? (Reverts in %3$ds)</string>
+    <string name="res_revert_prompt">Workspace set to %1$d×%2$d. Keep this size? (Reverts in %3$ds)</string>
     <string name="res_keep_btn">Keep Resolution</string>
     <string name="res_kept_toast">Confirmed %1$d×%2$d</string>
-    <string name="res_revert_now_btn">Revert Now</string>
+    <string name="res_revert_now_btn">Undo trial</string>
     <string name="res_edid_modes_title">Native EDID Modes (%1$d)</string>
     <string name="res_no_edid_hint">No standard EDID modes reported; use presets or manual Width × Height below.</string>
     <string name="res_saved_presets_title">My Custom Presets</string>

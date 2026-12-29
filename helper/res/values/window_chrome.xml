@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="window_chrome_style">Window bar style</string>
+    <string name="window_chrome_size">Window bar size</string>
+    <string name="window_chrome_size_value">Window bar size · %1$d%%</string>
+    <string name="window_chrome_reset_size">Reset size</string>
     <string name="window_chrome_standard">Classic Mac</string>
     <string name="window_chrome_minimal">Minimal</string>
     <string name="window_chrome_slot_scope">Applies to DeX and Stage Manager in this slot only. Classic controls are kept when you switch back.</string>
@@ -25,4 +28,8 @@
     <string name="window_chrome_preview">Live preview</string>
     <string name="window_chrome_setup_subtitle">Pick a look for this slot. Change it anytime in DeX Settings.</string>
     <string name="window_chrome_preview_window">Workspace sample</string>
+    <string name="slot_bars_current">Current profile: %1$d · %2$s</string>
+    <string name="slot_bars_independent">Remember the bar layout for this profile</string>
+    <string name="slot_bars_hint">Save the Dock edge and top bar visibility here. Turn this off to use the shared layout.</string>
+    <string name="slot_bars_memory_hint">For a different Dock edge and top bar on each display, open DeX Settings → Top Bar &amp; Dock → Visibility &amp; placement.</string>
 </resources>

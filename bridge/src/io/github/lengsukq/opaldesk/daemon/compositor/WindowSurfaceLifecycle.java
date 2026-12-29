@@ -202,7 +202,8 @@ final class WindowSurfaceLifecycle {
         if (surface == null) return -1;
         String pkgToLaunch, clsToLaunch;
         int userIdToLaunch, prevTaskId, assignedDisplayId;
-        boolean reusedExistingLease, forceExplicitLaunch, independentTask, waitForWidgetAction, reattachingHelper, restoreFocus;
+        boolean reusedExistingLease, forceExplicitLaunch, independentTask, waitForWidgetAction, reattachingHelper,
+                reattachingMultitask, restoreFocus;
         long attachmentGeneration;
         WorkspaceReplayController.Reservation replay;
 
@@ -228,14 +229,16 @@ final class WindowSurfaceLifecycle {
                     : (customDpi > 0 ? customDpi : io.github.lengsukq.opaldesk.input.DisplayTuningBounds.resolveResponsiveDpi(
                             self.layoutManager.responsiveWorkspaceDpiLocked(), self.config.resolveEffectiveWindowScalePct(ws.pkg))));
             ws.renderResolutionPinned = self.config.hasAppRenderResolution(ws.pkg);
-            if (ws.renderResolutionPinned) {
-                int[] pinned = self.layoutManager.computeWindowSpecLocked(ws.frame, ws.multitaskFrame || WindowContract.PRES_FULLSCREEN.equals(ws.presentation), ws.pkg);
+            if (ws.renderResolutionPinned || ws.canvasFrame) {
+                int[] pinned = self.layoutManager.computeWindowSpecLocked(ws.frame, ws.headerlessWorkspace() || WindowContract.PRES_FULLSCREEN.equals(ws.presentation), ws.pkg);
                 cw = pinned[0]; ch = pinned[1]; dpi = pinned[2];
             }
             int cfgFps = self.config.getTargetFps();
             float effFps = DisplayGeometryUtil.clampFps(cfgFps > 0 ? cfgFps : fps, 60f);
 
             reusedExistingLease = self.vdPool.getLease(windowId) != null;
+            reattachingMultitask = reusedExistingLease && ws.multitaskFrame && ws.isLive()
+                    && !self.attachedSurfaces.containsKey(windowId);
             VirtualDisplayPool.Lease lease = self.vdPool.acquireOrBind(
                     ws, surface, cw, ch, dpi, effFps, self.sessionsById.values(), self::handleWindowEvictedLocked);
             if (lease == null) {
@@ -250,6 +253,8 @@ final class WindowSurfaceLifecycle {
             ws.contentWidth = cw;
             ws.contentHeight = ch;
             ws.contentDpi = dpi;
+            if (ws.canvasGeometryUnconfirmed && !self.vdPool.hasUnconfirmedResize(windowId))
+                ws.canvasGeometryUnconfirmed = false;
             if (ws.displayId != lease.displayId) {
                 String densitySource = ws.renderResolutionPinned ? "pinned_spec"
                         : reqDpi > 0 ? "caller" : useCommittedGeometry ? "committed_window"
@@ -300,14 +305,15 @@ final class WindowSurfaceLifecycle {
         int existingTopTid = (reusedExistingLease && !forceExplicitLaunch)
                 ? self.runtimeBridge.findTopVisibleTaskIdOnDisplay(assignedDisplayId, pkgToLaunch, userIdToLaunch) : -1;
         int launchedTid;
-        if (reattachingHelper && reusedExistingLease && !forceExplicitLaunch && prevTaskId > 0
+        if ((reattachingHelper || reattachingMultitask) && reusedExistingLease && !forceExplicitLaunch && prevTaskId > 0
                 && self.runtimeBridge.taskIdentityMatches(prevTaskId, pkgToLaunch, userIdToLaunch)
                 && self.runtimeBridge.inspectTaskDisplayId(prevTaskId) == assignedDisplayId) {
             // A retained task can still exist while its input window is not visible.
             // Recover the surface without promoting an empty display to global focus.
             if (restoreFocus && existingTopTid == prevTaskId) self.runtimeBridge.focusDisplay(assignedDisplayId);
             launchedTid = prevTaskId;
-            System.out.println("OPALDESK_HELPER_REATTACH wid=" + windowId + " task=" + prevTaskId);
+            System.out.println((reattachingHelper ? "OPALDESK_HELPER_REATTACH" : "OPALDESK_MULTITASK_REATTACH")
+                    + " wid=" + windowId + " task=" + prevTaskId);
         } else if (independentTask) {
             launchedTid = self.runtimeBridge.launchIndependentFullscreenApp(pkgToLaunch, clsToLaunch, userIdToLaunch, assignedDisplayId, prevTaskId);
             synchronized (self.lock) {
@@ -330,7 +336,7 @@ final class WindowSurfaceLifecycle {
             launchedTid = self.runtimeBridge.launchOrMoveFullscreenApp(pkgToLaunch, clsToLaunch, userIdToLaunch, assignedDisplayId, prevTaskId);
         }
         if (launchedTid > 0) {
-            if (reattachingHelper || existingTopTid == launchedTid) {
+            if (reattachingHelper || reattachingMultitask || existingTopTid == launchedTid) {
                 System.out.println("OPALDESK_DISPLAY_DIAG stage=surface_reuse wid=" + windowId
                         + " display=" + assignedDisplayId + " currentTid=" + launchedTid + " previousTid=" + prevTaskId
                         + " helperReattach=" + reattachingHelper + " liveTaskObserved=" + (existingTopTid == launchedTid));
@@ -365,6 +371,27 @@ final class WindowSurfaceLifecycle {
         return self.taskReconciler.migrateLiveWindowsToCurrentDisplayDriver();
     }
 
+    /** Reproject the existing, verified producer after its consumer accepted the committed fit. */
+    static boolean refreshFittedSurface(CompositorEngine self, int id, int display, int task, String unique,
+            long generation, int width, int height, int dpi, String owner) {
+        VirtualDisplayPool.SurfaceRefreshRequest request;
+        synchronized (self.lock) {
+            WindowSession ws = self.sessionsById.get(id);
+            if (ws == null || ws.canvasGeometryUnconfirmed || !CanvasReturnFit.acceptsOwner(ws, owner) || !ws.isLive() || ws.isMinimized()
+                    || ws.renderResolutionPinned || ws.pendingActivitySwitch
+                    || WindowContract.PRES_FULLSCREEN.equals(ws.presentation)
+                    || display <= 0 || task <= 0 || generation <= 0
+                    || unique == null || unique.isEmpty() || !unique.equals(ws.vdUniqueId)
+                    || display != ws.displayId || task != ws.taskId || display != ws.taskConfirmedDisplayId
+                    || generation != ws.surfaceGeneration || width != ws.contentWidth
+                    || height != ws.contentHeight || dpi != ws.contentDpi) return false;
+            request = self.vdPool.reserveSurfaceRefresh(id, self.attachedSurfaces.get(id), display, unique,
+                    width, height, dpi);
+            if (request != null && WindowContract.PRES_CANVAS_RESTORE.equals(owner)) ws.canvasReturnFit = null;
+        }
+        return self.vdPool.applySurfaceRefresh(request);
+    }
+
     static boolean detachWindowSurface(CompositorEngine self, int windowId, boolean releaseDisplay) {
         int releasedDisplayId = -1;
         boolean becameZeroAttachedSurfaces;
@@ -375,6 +402,11 @@ final class WindowSurfaceLifecycle {
             boolean hadSurfaces = !self.attachedSurfaces.isEmpty();
             Object surf = self.attachedSurfaces.remove(windowId);
             ++ws.surfaceGeneration;
+            if (!releaseDisplay && ws.multitaskFrame && ws.isLive()) {
+                // The now-offscreen pane starts a fresh hidden-task observation period.
+                ws.emptyDisplayTicks = 0;
+                ws.emptySinceMs = 0L;
+            }
             if (releaseDisplay && ws.displayId > 0) {
                 ws.helperReattachDeadlineMs = 0L;
                 releasedDisplayId = ws.displayId;

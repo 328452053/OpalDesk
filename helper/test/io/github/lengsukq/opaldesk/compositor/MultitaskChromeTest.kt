@@ -66,9 +66,9 @@ class MultitaskChromeTest {
         for (preset in MultitaskPreset.entries) {
             val sample = multitaskDiagramSample(preset)
             assertTrue(sample.slots.keys.containsAll(sample.mainIds))
-            assertEquals(if (preset.isTwin || preset.isStacked) 2 else 1, sample.mainIds.size)
+            assertEquals(if (preset.isMixed) preset.portraitColumns + 2 else if (preset.isTwin || preset.isStacked) 2 else 1, sample.mainIds.size)
             assertEquals(preset.isStacked, sample.split != null)
-            assertTrue(sample.slots.size > sample.mainIds.size)
+            assertTrue(if (preset.isMixed) sample.slots.size == sample.mainIds.size else sample.slots.size > sample.mainIds.size)
         }
         for (edge in MultitaskRailEdge.entries) {
             val grid = MultitaskGrid(5, 2, 2, 5, edge)

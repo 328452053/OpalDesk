@@ -244,10 +244,32 @@ object OpalNotificationStore {
             queued = null
         }
 
-        override fun request(attempt: Int) {
-            runCatching { NotificationListenerService.requestRebind(component) }
-                .onSuccess { OpalLogStore.i("Notifications", "listener_rebind_requested attempt=$attempt") }
-                .onFailure { OpalLogStore.w("Notifications", "listener_rebind_failed attempt=$attempt type=${it.javaClass.simpleName}") }
+        override fun request(attempt: Int, resetBinding: Boolean) {
+            // API 34 provides the public, package-owned component overload. Unlike toggling
+            // Secure Settings this does not grant or revoke notification access. Always pair
+            // a reset with an immediate rebind while access is still granted.
+            val resetSupported = resetBinding && android.os.Build.VERSION.SDK_INT >= 34
+            NotificationBindingRequest.submit(
+                resetBinding = resetBinding,
+                supportsReset = resetSupported,
+                hasGrant = ::hasGrant,
+                reset = {
+                    NotificationListenerService.requestUnbind(component)
+                    OpalLogStore.i("Notifications", "listener_binding_reset attempt=$attempt")
+                },
+                resetFailed = {
+                    OpalLogStore.w("Notifications", "listener_binding_reset_failed attempt=$attempt type=${it.javaClass.simpleName}")
+                },
+                rebind = {
+                    runCatching { NotificationListenerService.requestRebind(component) }
+                        .onSuccess { OpalLogStore.i("Notifications", "listener_rebind_requested attempt=$attempt reset=$resetSupported") }
+                        .onFailure { OpalLogStore.w("Notifications", "listener_rebind_failed attempt=$attempt type=${it.javaClass.simpleName}") }
+                },
+            )
+        }
+
+        override fun desktopAdmitted(generation: Long) {
+            OpalLogStore.i("Notifications", "desktop_admitted generation=$generation state=${_connectionStateFlow.value}")
         }
 
         override fun timedOut(attempt: Int) {

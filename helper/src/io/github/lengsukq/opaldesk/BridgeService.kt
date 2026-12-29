@@ -495,6 +495,9 @@ class BridgeService : Service() {
         val hasAnisotropyDistortion: Boolean = false,
         val logicalMirrorCollapsed: Boolean = false,
         val canShowWiredSingleApp: Boolean = transport == ExternalDisplayTransport.WIRED,
+        val physicalMode: ExternalDisplayMode? = null,
+        val logicalWidth: Int = 0,
+        val logicalHeight: Int = 0,
     ) {
         val isWirelessDisplay: Boolean
             get() = transport == ExternalDisplayTransport.WIRELESS_TV
@@ -574,19 +577,24 @@ class BridgeService : Service() {
             val action = intent?.action ?: return
             if (action == Intent.ACTION_SCREEN_ON || action == Intent.ACTION_USER_PRESENT) {
                 if (BridgeClient.statusFlow.value.hostScreenOff) {
-                    BridgeClient.restoreHostScreenAsync()
+                    BridgeClient.reconcileHostScreenBroadcastAsync(userPresent = action == Intent.ACTION_USER_PRESENT)
                 }
             }
         }
     }
 
+    internal val wiredHotplug = createWiredHotplugJournal()
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) {
-            val name = runCatching { displayManager?.getDisplay(displayId)?.name }.getOrNull()
-            if (ExternalDisplayPolicy.isInternalOpalDisplayName(name)) return
+            if (sUserStopping || activeInstance !== this@BridgeService) return
+            val display = runCatching { displayManager?.getDisplay(displayId) }.getOrNull()
+            if (ExternalDisplayPolicy.isInternalOpalDisplayName(display?.name)) return
+            recordDisplayManagerAdd(displayId, display)
             scheduleDebouncedExternalDisplayAutoScan()
         }
         override fun onDisplayRemoved(displayId: Int) {
+            if (sUserStopping || activeInstance !== this@BridgeService) return
+            wiredHotplug.systemRemoved(displayId)
             ExternalAutoLaunchState.tracker.onDisplayRemoved(displayId)
             if (ExternalAutoLaunchState.stabilityTracker.onExternalDisplayRemoved(displayId)) {
                 OpalLogStore.w(
@@ -597,6 +605,7 @@ class BridgeService : Service() {
             scanExternalDisplays(autoLaunchNew = false)
         }
         override fun onDisplayChanged(displayId: Int) {
+            if (sUserStopping || activeInstance !== this@BridgeService) return
             val name = runCatching { displayManager?.getDisplay(displayId)?.name }.getOrNull()
             if (ExternalDisplayPolicy.isInternalOpalDisplayName(name)) return
             scanExternalDisplays(autoLaunchNew = false)

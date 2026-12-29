@@ -1,5 +1,8 @@
 package io.github.lengsukq.opaldesk.daemon.stream;
 
+import io.github.lengsukq.opaldesk.daemon.compositor.DesktopOwnership;
+import io.github.lengsukq.opaldesk.daemon.platform.HostScreenPowerOrigin;
+import io.github.lengsukq.opaldesk.daemon.platform.PhonePreviewLockPolicy;
 import io.github.lengsukq.opaldesk.daemon.util.Cleanup;
 
 import android.hardware.display.VirtualDisplay;
@@ -166,7 +169,8 @@ public class ProjectionDesktopResources implements io.github.lengsukq.opaldesk.d
             int[] chosen = new int[1];
             display = VirtualDisplayFactory.createWithFlagFallback(services.displayManager,
                     "OpalDesk-Projection", width, height, sink.getDpi(),
-                    OpalCastStandaloneSessionHandler.desktopVdCandidates(), requested.fps, surface, chosen);
+                    OpalCastStandaloneSessionHandler.desktopVdCandidates(),
+                    requested.fps, surface, chosen, config.isKeepCastUnlocked());
             if (display == null || display.getDisplay() == null) {
                 return false;
             }
@@ -214,19 +218,69 @@ public class ProjectionDesktopResources implements io.github.lengsukq.opaldesk.d
     public synchronized int height() { return height; }
 
     private final ProjectionPhoneTrackpad phoneTrackpad = new ProjectionPhoneTrackpad();
+    private long phoneTrackpadRendererGeneration;
+    private boolean phoneTrackpadFocusAware;
+    private final ProjectionPreviewContactOwner previewContact = new ProjectionPreviewContactOwner();
+    private final ProjectionReceiverContact receiverContact = new ProjectionReceiverContact();
 
     @Override public synchronized long phoneTrackpadToken(int expectedDisplayId) {
         return displayId == expectedDisplayId && isReady() ? desktopToken : 0L;
     }
 
+    @Override public synchronized boolean phoneTrackpadHasFocus(long token, int expectedDisplayId) {
+        if (!ownsTrackpad(token, expectedDisplayId)) return false;
+        var ownership = DesktopOwnership.INSTANCE;
+        long generation = ownership.projectionPreviewRendererGeneration(token, displayId);
+        if (generation <= 0 || !ownership.beginDirectRemoteInput(displayId, generation)) return false;
+        try {
+            return PhonePreviewLockPolicy.isUnlocked(services)
+                    && PhoneOutputFocusPolicy.verifiedWorkspaceFocus(services, compositor, displayId);
+        } finally { ownership.endSurface(); }
+    }
+
     @Override public synchronized boolean injectPhoneTrackpad(long token, int expectedDisplayId, long gestureToken,
-            int action, float x, float y, float hScroll, float vScroll, int buttons) {
-        if (token <= 0 || token != phoneTrackpadToken(expectedDisplayId)
-                || !io.github.lengsukq.opaldesk.daemon.compositor.DesktopOwnership.INSTANCE.isExpected(-1, token, displayId)) {
-            return false;
+            int action, float x, float y, float hScroll, float vScroll, int buttons,
+            boolean focusAware, boolean sourceFocusLost) {
+        if (!ownsTrackpad(token, expectedDisplayId) || (sourceFocusLost && !focusAware)) return false;
+        boolean matching = phoneTrackpad.ownsContact(gestureToken) && focusAware == phoneTrackpadFocusAware;
+        if (phoneTrackpad.hasContact() && !matching) return false;
+        long now = android.os.SystemClock.uptimeMillis();
+        if (action == MotionEvent.ACTION_CANCEL) {
+            if (!matching) return false;
+            phoneTrackpad.cancel(now, this::injectPhoneMotion);
+            return true;
         }
-        return phoneTrackpad.dispatch(action, x, y, hScroll, vScroll, buttons, gestureToken,
-                width, height, android.os.SystemClock.uptimeMillis(), this::injectPhoneMotion);
+        var ownership = DesktopOwnership.INSTANCE;
+        long generation = ownership.projectionPreviewRendererGeneration(token, displayId);
+        boolean admitted = focusAware && generation > 0 && (!matching || generation == phoneTrackpadRendererGeneration)
+                && ownership.beginDirectRemoteInput(displayId, generation);
+        try {
+            if (!PhonePreviewLockPolicy.isUnlocked(services) || !receiverContact.allowsPhone(previewContact.active(),
+                    phoneTrackpad.hasContact(), directMouseHit != null || directTouch.isDirect())
+                    || (focusAware && !admitted)
+                    || (sourceFocusLost && !ScopedMouseContinuation.permits(action, matching,
+                            phoneTrackpad.heldButtons(), buttons, true,
+                            PhoneOutputFocusPolicy.verifiedWorkspaceFocus(services, compositor, displayId)))) {
+                if (matching) phoneTrackpad.cancel(now, this::injectPhoneMotion);
+                return false;
+            }
+            boolean accepted = phoneTrackpad.dispatch(action, x, y, hScroll, vScroll, buttons, gestureToken,
+                    width, height, now, this::injectPhoneMotion);
+            if (accepted && action == MotionEvent.ACTION_DOWN) {
+                phoneTrackpadRendererGeneration = generation;
+                phoneTrackpadFocusAware = focusAware;
+            }
+            if (sourceFocusLost && !accepted && phoneTrackpad.ownsContact(gestureToken))
+                phoneTrackpad.cancel(now, this::injectPhoneMotion);
+            return accepted;
+        } finally {
+            if (admitted) ownership.endSurface();
+        }
+    }
+
+    private boolean ownsTrackpad(long token, int expectedDisplayId) {
+        return token > 0 && token == phoneTrackpadToken(expectedDisplayId)
+                && DesktopOwnership.INSTANCE.isExpected(-1, token, displayId);
     }
 
     private boolean ownsDisplay() {
@@ -280,11 +334,44 @@ public class ProjectionDesktopResources implements io.github.lengsukq.opaldesk.d
         return committer!=null&&committer.tryCommitText(text,displayId,"",false);
     }
 
+    synchronized RemoteStreamSink phonePreviewSink(long token, int id) {
+        return phoneTrackpadToken(id) == token && token > 0 ? sink : null;
+    }
+
+    synchronized boolean injectPhonePreview(long token, int id, long owner, MotionEvent motion) {
+        if (owner <= 0 || phonePreviewSink(token, id) == null) return false;
+        int action = motion.getActionMasked();
+        boolean receiverBusy = receiverContact.active()
+                || phoneTrackpad.hasContact() || directMouseHit != null || directTouch.isDirect();
+        if (!previewContact.begin(owner, action, receiverBusy)) return false;
+        boolean accepted = injectInput(motion, false);
+        previewContact.finish(action, accepted);
+        return accepted;
+    }
+
     public synchronized boolean injectMotion(android.view.MotionEvent event) {
         return injectInput(event);
     }
     public synchronized boolean injectInput(android.view.InputEvent event) {
-        return injectInput(event, false);
+        if (!(event instanceof MotionEvent)) return injectInput(event, false);
+        var motion = (MotionEvent) event;
+        boolean mouse = motion.isFromSource(android.view.InputDevice.SOURCE_MOUSE);
+        int action = motion.getActionMasked();
+        if (!receiverContact.begin(mouse, action, motion.getDownTime(),
+                previewContact.active() || phoneTrackpad.hasContact())) return false;
+        boolean accepted = false;
+        try {
+            accepted = injectInput(event, false);
+            return accepted;
+        } finally {
+            try {
+                if (!accepted && action == MotionEvent.ACTION_UP) {
+                    MotionEvent cancel = MotionEvent.obtain(motion);
+                    try { cancel.setAction(MotionEvent.ACTION_CANCEL); injectInput(cancel, false); }
+                    finally { cancel.recycle(); }
+                }
+            } finally { receiverContact.finish(action, accepted); }
+        }
     }
 
     private boolean injectPhoneMotion(MotionEvent event) {
@@ -297,7 +384,7 @@ public class ProjectionDesktopResources implements io.github.lengsukq.opaldesk.d
             android.view.MotionEvent motion = (android.view.MotionEvent) event;
             int action = motion.getActionMasked();
             if (motion.isFromSource(android.view.InputDevice.SOURCE_MOUSE)) {
-                if (action == android.view.MotionEvent.ACTION_DOWN && directTouch.isDirect()) directTouch.cancel(input);
+                if (action == MotionEvent.ACTION_DOWN && directTouch.isDirect()) return false;
                 if (directMouseHit != null) {
                     if (motion.getDownTime() != directMouseDownTime) {
                         // A late edge from an earlier contact must never end this gesture.
@@ -329,9 +416,8 @@ public class ProjectionDesktopResources implements io.github.lengsukq.opaldesk.d
                         }
                     }
                 }
-            } else if (directMouseHit != null && action == android.view.MotionEvent.ACTION_DOWN) {
-                input.cancelDirectRemotePrimary(directMouseHit, directMouseDownTime);
-                directMouseCancelled = true;
+            } else if (directMouseHit != null && action == MotionEvent.ACTION_DOWN) {
+                return false; // Reject a competing contact rather than cancelling its owner's drag.
             }
             if (motion.isFromSource(android.view.InputDevice.SOURCE_TOUCHSCREEN)) {
                 Boolean direct = directTouch.route(input, motion, displayId, width, height, directMouseHit == null);
@@ -400,7 +486,7 @@ public class ProjectionDesktopResources implements io.github.lengsukq.opaldesk.d
                 handler.releaseVirtualDisplayResources(display, owned ? displayId : -1, false, "", owned));
         if (sink != null) Cleanup.run("projection encoder", sink::stop);
         Cleanup.run("host power", () -> {
-            if (displayId > 0 && services.isHostScreenOff()) services.setPrimaryPhysicalDisplayPower(true);
+            if (displayId > 0 && services.isHostScreenOff()) services.setPrimaryPhysicalDisplayPower(true, HostScreenPowerOrigin.PROJECTION_RELEASED);
         });
         display = null;
         sink = null;

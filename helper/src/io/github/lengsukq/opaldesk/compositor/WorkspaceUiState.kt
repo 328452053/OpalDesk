@@ -29,6 +29,8 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
     internal val memory = WorkspaceMemorySession(this)
     internal val stage = StageSessionState()
     internal val multitask = MultitaskState()
+    internal val canvas = CanvasSessionState()
+    internal var canvasFrameBusy by mutableStateOf(false)
     internal var windowDockInsets by mutableStateOf(DockEdgeInsetsDp())
     internal var windowTopInsetDp by mutableStateOf(io.github.lengsukq.opaldesk.protocol.CompositorGeometry.TOP_BAR_DP)
     internal var workMode by mutableStateOf(WorkspaceMode.DESKTOP)
@@ -39,6 +41,8 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
     internal var multitaskRequested: Boolean
         get() = workMode == WorkspaceMode.MULTITASK
         set(value) = switchWorkspace(if (value) WorkspaceMode.MULTITASK else WorkspaceMode.DESKTOP)
+    internal val canvasRequested: Boolean
+        get() = workMode == WorkspaceMode.CANVAS
 
     internal var consumedLaunchRequest by mutableStateOf<Long?>(null)
 
@@ -52,6 +56,7 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
         if (next == workMode) return
         memory.changingMode()
         workspaceModeRevision++
+        canvas.grabCamera()
         if (multitaskRequested) multitask.leaveMode()
         dismissAllPopovers()
         exposeMotion.clear()
@@ -255,8 +260,14 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
         else showSpotlight = false
     }
 
+    // Canvas overlays participate in the existing window-local dismissal and keyboard focus policy.
+    internal var canvasOverlayDismiss: (() -> Boolean)? = null
+
+    internal fun canvasOverlayOpen(): Boolean =
+        canvasRequested && (canvas.settingsOpen || canvas.cropEditing)
+
     fun localOverlayNeedsFocus(hasPendingPairing: Boolean): Boolean =
-        multitask.pickerOpen || multitask.interacting || multitask.splitToolsOpen || stage.menuGroupId != null || stage.splitAssist != null || showSpotlight ||
+        canvasOverlayOpen() || multitask.pickerOpen || multitask.interacting || multitask.splitToolsOpen || stage.menuGroupId != null || stage.splitAssist != null || showSpotlight ||
             showAppDrawer ||
             showExposeOverview ||
             showWorkstationMenu ||
@@ -281,7 +292,7 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
             hasPendingPairing
 
     fun hasAnyOpenOverlay(ignoreAppDrawer: Boolean = false, ignoreStageEditor: Boolean = false): Boolean =
-        (!ignoreStageEditor && stage.menuGroupId != null) || multitask.pickerOpen || multitask.splitToolsOpen ||
+        canvasOverlayOpen() || (!ignoreStageEditor && stage.menuGroupId != null) || multitask.pickerOpen || multitask.splitToolsOpen ||
             multitask.interacting || showSpotlight ||
             (showAppDrawer && !ignoreAppDrawer) ||
             showExposeOverview ||
@@ -309,6 +320,11 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
     fun dismissAnyOpenOverlay(): Boolean {
         // Esc dismisses one layer. An independent settings window stays open behind popovers.
         when {
+            canvasOverlayOpen() -> {
+                canvasOverlayDismiss?.let { return it() }
+                canvas.settingsOpen = false
+                canvas.cancelCropEdit()
+            }
             multitask.splitDrag != null -> multitask.splitDrag = null
             multitask.drag != null -> multitask.drag = null
             multitask.splitToolsOpen -> multitask.splitToolsOpen = false
@@ -348,6 +364,11 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
     }
 
     fun dismissAllPopovers() {
+        if (canvasOverlayOpen()) {
+            canvasOverlayDismiss?.invoke()
+            canvas.settingsOpen = false
+            canvas.cancelCropEdit()
+        }
         multitask.pickerOpen = false
         multitask.splitToolsOpen = false
         multitask.splitDrag = null

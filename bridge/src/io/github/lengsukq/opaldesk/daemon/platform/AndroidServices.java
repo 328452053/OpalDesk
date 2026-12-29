@@ -68,7 +68,7 @@ public final class AndroidServices {
     public final Method setForcedDisplaySizeMethod;
     public final Method clearForcedDisplaySizeMethod;
     public final Method setForcedDisplayScalingModeMethod;
-    private final Method getCursorPositionInLogicalDisplayMethod;
+    private volatile Method getCursorPositionInLogicalDisplayMethod;
     private volatile boolean cursorPositionBinderBlocked = false;
 
     private final AndroidDisplayPowerHelper displayPowerHelper;
@@ -138,8 +138,6 @@ public final class AndroidServices {
                 ? findMethodOrNull(iWindowManager.getClass(), "clearForcedDisplaySize", int.class) : null;
         this.setForcedDisplayScalingModeMethod = (iWindowManager != null)
                 ? findMethodOrNull(iWindowManager.getClass(), "setForcedDisplayScalingMode", int.class, int.class) : null;
-        this.getCursorPositionInLogicalDisplayMethod = (iInputManager != null)
-                ? findMethodOrNull(iInputManager.getClass(), "getCursorPositionInLogicalDisplay", int.class) : null;
 
         this.displayPowerHelper = new AndroidDisplayPowerHelper(this);
         this.imePolicyHelper = new AndroidImePolicyHelper(this);
@@ -235,6 +233,15 @@ public final class AndroidServices {
 
     /** Only skip focus mutation when the platform itself confirms the focused root task.
      * Missing/denied APIs retain the established focus recovery behavior. */
+    /** Used to distinguish legitimate remote focus from losing the local preview to another app. */
+    public int readFocusedRootDisplayId() {
+        if (focusedRootTaskInfoMethod == null || iActivityTaskManager == null) return -1;
+        try {
+            Object task = focusedRootTaskInfoMethod.invoke(iActivityTaskManager);
+            return task == null ? -1 : task.getClass().getField("displayId").getInt(task);
+        } catch (ReflectiveOperationException | RuntimeException unavailable) { return -1; }
+    }
+
     public void focusDisplayIfNeeded(int displayId) {
         if (focusedRootTaskInfoMethod != null && iActivityTaskManager != null) {
             try {
@@ -258,6 +265,13 @@ public final class AndroidServices {
     public String hostBlackoutMode() { return displayPowerHelper.hostBlackoutMode(); }
     public int enableConnectedExternalDisplays() { return displayPowerHelper.enableDisabledConnectedExternalDisplays(); }
     public boolean setPrimaryPhysicalDisplayPower(boolean screenOn) { return displayPowerHelper.setPrimaryPhysicalDisplayPower(screenOn); }
+    public boolean setPrimaryPhysicalDisplayPower(boolean screenOn, HostScreenPowerOrigin origin) {
+        return displayPowerHelper.setPrimaryPhysicalDisplayPower(screenOn, origin);
+    }
+    public void requestPrimaryPhysicalDisplayOff() { displayPowerHelper.requestPrimaryPhysicalDisplayOff(); }
+    public boolean reconcileHostScreenBroadcast(long receivedUptime, boolean userPresent) {
+        return displayPowerHelper.reconcileHostScreenBroadcast(receivedUptime, userPresent);
+    }
     public void configurePseudoBlackout(java.util.function.BooleanSupplier preferred,
             java.util.function.BooleanSupplier allowed, HostScreenBlackOverlay overlay) {
         displayPowerHelper.configurePseudoBlackout(preferred, allowed, overlay);
@@ -277,10 +291,17 @@ public final class AndroidServices {
         return displayPowerHelper.setWiredDisplayRotation(displayId, rotation);
     }
     public boolean setExternalDisplayMode(int displayId, int width, int height, float fps, int scalingModePref) {
-        return displayPowerHelper.setExternalDisplayMode(displayId, width, height, fps, scalingModePref);
+        return io.github.lengsukq.opaldesk.input.DisplayModeOutcome.applied(setExternalDisplayModeDetailed(displayId, width, height, fps, scalingModePref, null, 0, false));
+    }
+    public int setExternalDisplayModeDetailed(int id, int w, int h, float hz, int scale, String identity, long preview, boolean physicalOnly) {
+        return displayPowerHelper.modeSession.apply(id, w, h, hz, scale, identity, preview, physicalOnly);
+    }
+    public String getExternalModeConnection(int id) { return displayPowerHelper.modeSession.identity(id); }
+    public boolean finishExternalModePreview(int displayId, long ticket, boolean keep) {
+        return displayPowerHelper.modeSession.finish(displayId, ticket, keep);
     }
     static boolean isSyntheticOrAnisotropyMode(Display.Mode mode) { return AndroidDisplayPowerHelper.isSyntheticOrAnisotropyMode(mode); }
-    public boolean setExternalDisplayRefreshRate(int displayId, float fps) { return displayPowerHelper.setExternalDisplayRefreshRate(displayId, fps); }
+    public boolean setExternalDisplayRefreshRate(int displayId, float fps) { return displayPowerHelper.modeSession.setRefresh(displayId, fps); }
     public boolean setForcedExternalDisplayScalingMode(int displayId, int mode) { return displayPowerHelper.setForcedExternalDisplayScalingMode(displayId, mode); }
     public boolean setForcedExternalDisplaySize(int displayId, int width, int height) { return displayPowerHelper.setForcedExternalDisplaySize(displayId, width, height); }
     public boolean clearForcedExternalDisplaySize(int displayId) { return displayPowerHelper.clearForcedExternalDisplaySize(displayId); }
@@ -539,9 +560,12 @@ public final class AndroidServices {
     }
 
     public boolean hasDirectCursorPositionApi() {
-        return iInputManager != null
-                && getCursorPositionInLogicalDisplayMethod != null
-                && !cursorPositionBinderBlocked;
+        if (iInputManager == null || cursorPositionBinderBlocked) return false;
+        if (getCursorPositionInLogicalDisplayMethod == null) {
+            getCursorPositionInLogicalDisplayMethod =
+                    findMethodOrNull(iInputManager.getClass(), "getCursorPositionInLogicalDisplay", int.class);
+        }
+        return getCursorPositionInLogicalDisplayMethod != null;
     }
 
     /**

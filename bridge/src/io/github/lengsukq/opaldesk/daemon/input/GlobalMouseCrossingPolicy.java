@@ -1,5 +1,8 @@
 package io.github.lengsukq.opaldesk.daemon.input;
 
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
 /**
  * Pure-JVM seam geometry, dwell/debounce and re-arm state machine for optional daemon-level
  * global mouse crossing between the built-in display (0) and one wired external display.
@@ -75,6 +78,82 @@ public final class GlobalMouseCrossingPolicy {
             this.targetX = targetX;
             this.targetY = targetY;
         }
+    }
+
+    /**
+     * Match the framework descriptor, never just a product name. Unknown dump formats,
+     * partial enumerations, compound nodes and ambiguous descriptors disable global mode.
+     * Only path, descriptor, enabled flag and device classes in the Event Hub are used.
+     */
+    static String mouseNode(String dump, String descriptor) {
+        if (dump == null || descriptor == null || descriptor.isEmpty()) return null;
+        int start = dump.indexOf("Event Hub State:");
+        Matcher reader = Pattern.compile("(?m)^Input Reader State(?: \\(Nums of device: [0-9]+\\))?:$").matcher(dump);
+        if (start < 0 || !reader.find(start)) return null;
+        int end = reader.start();
+        String found = null;
+        String[] nodes = dump.substring(start, end).split("(?m)^    -?[0-9]+: ");
+        for (int i = 1; i < nodes.length; i++) {
+            String node = nodes[i];
+            String path = null, classes = null;
+            boolean matches = false, enabled = false;
+            for (String line : node.split("\n")) {
+                line = line.trim();
+                if (line.equals("Descriptor: " + descriptor)) matches = true;
+                if (line.equals("Enabled: true")) enabled = true;
+                if (line.startsWith("Path: ")) path = line.substring(6);
+                if (line.startsWith("Classes: ")) classes = line.substring(9).replace(" ", "");
+            }
+            if (!matches) continue;
+            if (found != null || !enabled || path == null || !path.matches("/dev/input/event[0-9]+")
+                    || !("CURSOR|EXTERNAL".equals(classes) || "EXTERNAL|CURSOR".equals(classes))) return null;
+            found = path;
+        }
+        return found;
+    }
+
+    /** Coalesce each movement burst, but always sample the final point and any dwell deadline. */
+    static final class Samples {
+        private static final int BTN_MOUSE = 0x110;
+        private static final int BTN_TASK = 0x117;
+        private static final int EV_KEY = 1;
+        private static final int EV_REL = 2;
+        private int buttons;
+        private long due = Long.MAX_VALUE;
+
+        void observe(int type, int code, int value, long now, GlobalMouseCrossingPolicy policy) {
+            if (type == EV_KEY && code >= BTN_MOUSE && code <= BTN_TASK) {
+                int bit = 1 << (code - BTN_MOUSE);
+                buttons = value == 0 ? buttons & ~bit : buttons | bit;
+                due = Long.MAX_VALUE;
+                policy.cancel();
+            } else if (type == EV_REL && (code == 0 || code == 1) && value != 0 && buttons == 0) {
+                due = Math.min(due, now + 16L);
+            }
+        }
+
+        int timeout(long now, GlobalMouseCrossingPolicy policy) {
+            long deadline = policy.hasPendingDwell() ? Math.min(due, policy.edgeSinceMs + DWELL_MS) : due;
+            return deadline == Long.MAX_VALUE ? -1 : (int) Math.max(0, deadline - now);
+        }
+
+        void sampled() { due = Long.MAX_VALUE; }
+    }
+
+    /** Bound an orphaned reader to four missed Helper status reports. Times include sleep. */
+    static final class Heartbeat {
+        private static final int TTL_MS = 6_000;
+        private volatile long expires;
+
+        Heartbeat(long now) { expires = now + TTL_MS; }
+
+        boolean renew(long now) {
+            if (now >= expires) return false;
+            expires = now + TTL_MS;
+            return true;
+        }
+
+        int remaining(long now) { return (int) Math.max(0L, expires - now); }
     }
 
     private SeamConfig config;
@@ -154,8 +233,9 @@ public final class GlobalMouseCrossingPolicy {
         }
         int seamStart = local ? cfg.hostSeamStart : cfg.extSeamStart;
         int seamEnd = local ? cfg.hostSeamEnd : cfg.extSeamEnd;
-        float span = seamEnd - seamStart;
-        float safeCorner = Math.min(CORNER_PX, Math.max(0f, span - 1f) / 2f);
+        int span = seamEnd - seamStart;
+        // Same integer quarter-span rule as CrossingSeam.usable in Helper.
+        float safeCorner = Math.min(CORNER_PX, Math.max(0, span) / 4);
         boolean insideSeam = span > 0f && along >= seamStart + safeCorner && along < seamEnd - safeCorner;
         if (!insideSeam || (distance > EDGE_PX && edgeSinceMs >= 0L)) {
             resetGesture();

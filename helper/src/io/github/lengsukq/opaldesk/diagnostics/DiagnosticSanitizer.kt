@@ -13,6 +13,9 @@ object DiagnosticSanitizer {
     const val DEFAULT_MAX_HELPER_ENTRIES = 200
     const val DEFAULT_MAX_DAEMON_LINES = 200
     const val MAX_DISPLAY_DIAGNOSTICS = 100
+    private const val MAX_CAST_ENDS = 8
+    const val MAX_HOST_POWER_DIAGNOSTICS = 32
+    const val MAX_STABILITY_DIAGNOSTICS = 64
     const val DEFAULT_MAX_GZIP_BYTES = 512 * 1024
 
     private val USER_HOME_PATH_REGEX = Regex("""(/(?:Users|home)/)([^/\s"'`]+)""")
@@ -65,19 +68,30 @@ object DiagnosticSanitizer {
         usageScene: FeedbackUsageScene? = null,
         displayDiagnosticEntries: List<OpalLogEntry> = emptyList(),
     ): String {
-        val recentHelper = if (helperEntries.size > maxHelperEntries) {
-            helperEntries.takeLast(maxHelperEntries)
+        val ordinaryHelper = helperEntries.filterNot { it.tag == DisplayStabilityTrace.TAG }
+        val recentHelper = if (ordinaryHelper.size > maxHelperEntries) {
+            ordinaryHelper.takeLast(maxHelperEntries)
         } else {
-            helperEntries
+            ordinaryHelper
         }
         val daemonLines = daemonLogText.lineSequence()
             .map { it.trimEnd() }
             .filter { it.isNotBlank() }
             .toList()
         val recentDaemon = selectDaemonLinesPreservingStartup(daemonLines, maxDaemonLines)
-        val displayDaemon = daemonLines.filter(::isDisplayDiagnosticLine)
+        val castEnds = daemonLines.filter(::isCastEnd).map { it.removePrefix("[DISPLAY_DIAG] ") }.distinct().takeLast(MAX_CAST_ENDS)
+        val powerDaemon = latestHostPowerLines(daemonLines, MAX_HOST_POWER_DIAGNOSTICS).map(::unmarkDisplay)
+        val powerHelper = preferLatest(
+            helperEntries.filter { it.tag == "ScreenPower" },
+            displayDiagnosticEntries.filter { it.tag == "ScreenPower" },
+            MAX_HOST_POWER_DIAGNOSTICS,
+            OpalLogEntry::formatLine,
+        )
+        val stability = preferLatest(helperEntries.filter { it.tag == DisplayStabilityTrace.TAG },
+            displayDiagnosticEntries.filter { it.tag == DisplayStabilityTrace.TAG }, MAX_STABILITY_DIAGNOSTICS, OpalLogEntry::formatLine)
+        val displayDaemon = daemonLines.filter { isDisplayDiagnosticLine(it) && !isCastEnd(it) && !isHostPowerDiagnosticLine(it) }
             .map { it.removePrefix("[DISPLAY_DIAG] ") }.distinct().takeLast(MAX_DISPLAY_DIAGNOSTICS)
-        val displayHelper = (displayDiagnosticEntries + helperEntries.filter { it.tag == "DisplayDiag" })
+        val displayHelper = (displayDiagnosticEntries + helperEntries).filter { it.tag == "DisplayDiag" }
             .distinctBy { it.formatLine() }.takeLast(MAX_DISPLAY_DIAGNOSTICS)
         val baseReport = OpalLogFilter.buildDiagnosticReport(
             appVersion = appVersion,
@@ -85,8 +99,8 @@ object DiagnosticSanitizer {
             status = status,
             scene = scene,
             remote = remote,
-            helperEntries = recentHelper,
-            daemonLogText = recentDaemon.joinToString("\n"),
+            helperEntries = recentHelper.filterNot { it.tag == "ScreenPower" || it.tag == DisplayStabilityTrace.TAG },
+            daemonLogText = recentDaemon.filterNot(::isHostPowerDiagnosticLine).joinToString("\n"),
             generatedAtText = generatedAtText,
             env = env,
         )
@@ -98,6 +112,22 @@ object DiagnosticSanitizer {
             appendLine()
         }
         val displayReport = buildString {
+            if (powerHelper.isNotEmpty() || powerDaemon.isNotEmpty()) {
+                appendLine()
+                appendLine("=== Host screen power diagnostics (logical state, not panel measurement) ===")
+                powerHelper.forEach { appendLine(it.formatLine()) }
+                powerDaemon.forEach { appendLine(it) }
+            }
+            if (stability.isNotEmpty()) {
+                appendLine()
+                appendLine("=== Display stability transitions (first frame observations, no continuous sampling) ===")
+                stability.forEach { appendLine(it.formatLine()) }
+            }
+            if (castEnds.isNotEmpty()) {
+                appendLine()
+                appendLine("=== 投屏断链（Host 观察；首帧指已编码，不代表接收端已显示）===")
+                castEnds.forEach { appendLine(it) }
+            }
             if (displayHelper.isNotEmpty() || displayDaemon.isNotEmpty()) {
                 appendLine()
                 appendLine("=== 显示配置专项诊断 (TaskInfo 非应用进程 Resources) ===")
@@ -107,6 +137,88 @@ object DiagnosticSanitizer {
         }
         return sanitizeText(header + baseReport + displayReport)
     }
+
+    /** Match actual UTF-8 disk cost, including the terminating newline of each kept line. */
+    internal fun selectHelperTailPreservingPower(lines: List<String>, maxLines: Int, maxBytes: Int): List<String> {
+        // Stability evidence has its own strict retention cap even when unused ordinary-tail
+        // space remains. Do not let older stability records consume that ordinary log budget.
+        val cutoff = lines.indices.filter { isHelperTag(lines[it], DisplayStabilityTrace.TAG) }
+            .takeLast(MAX_STABILITY_DIAGNOSTICS).firstOrNull() ?: 0
+        val bounded = lines.filterIndexed { index, line ->
+            index >= cutoff || !isHelperTag(line, DisplayStabilityTrace.TAG)
+        }
+        return boundedDiskTail(bounded, maxLines, maxBytes, listOf(
+            DiskReservation(MAX_HOST_POWER_DIAGNOSTICS, maxBytes / 4, ::isHelperPowerLine),
+            DiskReservation(MAX_STABILITY_DIAGNOSTICS, maxBytes / 8) { isHelperTag(it, DisplayStabilityTrace.TAG) },
+        ))
+    }
+
+    internal fun selectDaemonDiskTail(lines: List<String>, maxLines: Int, maxBytes: Int): List<String> =
+        boundedDiskTail(lines, maxLines, maxBytes, listOf(
+            DiskReservation(MAX_HOST_POWER_DIAGNOSTICS, maxBytes / 6, ::isHostPowerDiagnosticLine),
+            DiskReservation(MAX_CAST_ENDS, maxBytes / 6, ::isCastEnd),
+            DiskReservation(4, maxBytes / 12, ::isStickyStartupLine),
+            DiskReservation(12, maxBytes / 12, ::isStickyPrevCrashLine),
+            DiskReservation(MAX_DISPLAY_DIAGNOSTICS, maxBytes / 6) {
+                isDisplayDiagnosticLine(it) && !isHostPowerDiagnosticLine(it) && !isCastEnd(it)
+            },
+        ))
+
+    private data class DiskReservation(val maxLines: Int, val maxBytes: Int, val matches: (String) -> Boolean)
+
+    private fun boundedDiskTail(
+        lines: List<String>, maxLines: Int, maxBytes: Int, reservations: List<DiskReservation>,
+    ): List<String> {
+        if (maxLines <= 0 || maxBytes <= 0) return emptyList()
+        val costs = lines.map { it.toByteArray(Charsets.UTF_8).size + 1 }
+        val selected = mutableSetOf<Int>()
+        var remaining = maxBytes
+        fun take(index: Int): Boolean {
+            if (index in selected || selected.size >= maxLines || costs[index] > remaining) return false
+            selected.add(index)
+            remaining -= costs[index]
+            return true
+        }
+        for (reserve in reservations) {
+            var budget = reserve.maxBytes
+            var count = 0
+            val priorityOrder = lines.indices.reversed().sortedByDescending { lines[it].startsWith("[DISPLAY_DIAG] ") }
+            for (index in priorityOrder) {
+                if (count >= minOf(reserve.maxLines, maxLines / 3)) break
+                if (costs[index] <= budget && reserve.matches(lines[index]) && take(index)) {
+                    budget -= costs[index]
+                    count++
+                }
+            }
+        }
+        for (index in lines.indices.reversed()) {
+            if (selected.size >= maxLines || remaining == 0) break
+            take(index)
+        }
+        return selected.sorted().map { lines[it] }
+    }
+
+    private fun unmarkDisplay(line: String): String = line.removePrefix("[DISPLAY_DIAG] ")
+
+    private fun <T> preferLatest(
+        fallback: List<T>, reserved: List<T>, limit: Int, key: (T) -> String,
+    ): List<T> {
+        val preferred = reserved.distinctBy(key).takeLast(limit)
+        val keys = preferred.mapTo(hashSetOf(), key)
+        return fallback.distinctBy(key).filterNot { key(it) in keys }.takeLast(limit - preferred.size) + preferred
+    }
+
+    private fun latestHostPowerLines(lines: List<String>, limit: Int): List<String> {
+        val (reserved, fallback) = lines.filter(::isHostPowerDiagnosticLine).partition { it.startsWith("[DISPLAY_DIAG] ") }
+        return preferLatest(fallback, reserved, limit, ::unmarkDisplay)
+    }
+
+    private fun isHelperPowerLine(line: String): Boolean = isHelperTag(line, "ScreenPower")
+
+    private fun isHelperTag(line: String, tag: String): Boolean =
+        line.indexOf(" ") == 12 && line.substring(13).let {
+            it.isNotEmpty() && it[0] in "IWE" && it.startsWith("/$tag: ", 1)
+        }
 
     internal fun selectDaemonLinesPreservingStartup(
         daemonLines: List<String>,
@@ -123,7 +235,11 @@ object DiagnosticSanitizer {
             emptyList()
         }
         val displayBudget = minOf(MAX_DISPLAY_DIAGNOSTICS, maxDaemonLines / 3)
-        val stickyDisplay = daemonLines.filter(::isDisplayDiagnosticLine).takeLast(displayBudget)
+        val castEnds = daemonLines.filter(::isCastEnd).takeLast(minOf(MAX_CAST_ENDS, displayBudget))
+        val powerBudget = minOf(MAX_HOST_POWER_DIAGNOSTICS, displayBudget - castEnds.size)
+        val stickyPower = latestHostPowerLines(daemonLines, powerBudget)
+        val stickyDisplay = daemonLines.filter { isDisplayDiagnosticLine(it) && !isCastEnd(it) && !isHostPowerDiagnosticLine(it) }
+            .takeLast(displayBudget - castEnds.size - stickyPower.size) + castEnds + stickyPower
         val sticky = (stickyStartup + stickyPrevCrash + stickyDisplay).distinct()
         if (sticky.isEmpty()) return daemonLines.takeLast(maxDaemonLines)
         val tailBudget = (maxDaemonLines - sticky.size).coerceAtLeast(0)
@@ -138,11 +254,31 @@ object DiagnosticSanitizer {
     private fun isStickyStartupLine(line: String): Boolean =
         line.contains("[STARTUP]") || line.contains("OPALDESK_UNIVERSAL_COMPOSITOR_DAEMON_STARTED")
 
+    private fun isCastEnd(line: String): Boolean =
+        line.contains("/Daemon: OPALDESK_CAST_END ") || line.startsWith("[POSTMORTEM] OPALDESK_CAST_END ") ||
+            line.startsWith("[PREV_CRASH] OPALDESK_CAST_END ")
+
+    private val hostPowerPrefixes = listOf(
+        "OPALDESK_HOST_SCREEN_REQUEST ", "OPALDESK_HOST_SCREEN_BACKEND ", "OPALDESK_HOST_SCREEN_POWER ",
+        "OPALDESK_HOST_SCREEN_WAKE_FAILED ", "OPALDESK_HOST_DISPLAY_POWER_DISPATCH ",
+        "OPALDESK_HOST_DISPLAY_POWER_ALREADY_ON ", "OPALDESK_HOST_DISPLAY_STATE ",
+        "OPALDESK_HOST_SCREEN_BROADCAST ", "OPALDESK_HOST_DISPLAY_BROADCAST_STATE ",
+        "OPALDESK_BLACKOUT_POLICY ", "OPALDESK_PSEUDO_BLACKOUT active=",
+        "OPALDESK_WAKE_MONITOR_SKIP reason=", "OPALDESK_WAKE_MONITOR_SKIP no readable ",
+        "OPALDESK_HOST_WAKE_INPUT ", "OPALDESK_DOUBLE_TAP_WAKE_TRIGGERED ", "OPALDESK_VOLUME_KEY_WAKE_TRIGGERED ",
+    )
+
+    internal fun isHostPowerDiagnosticLine(line: String): Boolean {
+        val payload = line.substringAfter("/Daemon: ", "")
+        return hostPowerPrefixes.any { payload.startsWith(it) }
+    }
+
     internal fun isDisplayDiagnosticLine(line: String): Boolean =
-        line.startsWith("[DISPLAY_DIAG] ") || line.contains("/Daemon: OPALDESK_DISPLAY_DIAG ") ||
+        line.startsWith("[DISPLAY_DIAG] ") || isHostPowerDiagnosticLine(line) || isCastEnd(line) || line.contains("/Daemon: OPALDESK_DISPLAY_DIAG ") ||
             line.contains("/Daemon: OPALDESK_HOST_TASK_CONFIG") || line.contains("/Daemon: OPALDESK_TASK_INSET_") ||
             line.contains("/Daemon: OPALDESK_STATUS_INSET_") || line.contains("/Daemon: OPALDESK_VD_INSET_DIAG ") ||
-            line.contains("/Daemon: OPALDESK_TASK_DISPLAY_EVENTS") || line.contains("/Daemon: OPALDESK_DENSITY ")
+            line.contains("/Daemon: OPALDESK_TASK_DISPLAY_EVENTS") || line.contains("/Daemon: OPALDESK_NATIVE_CONTACT ") ||
+            line.contains("/Daemon: OPALDESK_EXT_MODE_VERIFY ") || line.contains("/Daemon: OPALDESK_DENSITY ")
 
     private fun isStickyPrevCrashLine(line: String): Boolean =
         line.contains("[PREV_CRASH]") && (

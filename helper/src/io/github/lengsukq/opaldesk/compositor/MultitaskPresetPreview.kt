@@ -11,6 +11,9 @@ internal data class MultitaskPresetViewport(
     val topInsetDp: Float,
     val order: List<Int>,
     val focusedMain: Int?,
+    val toolbarHidden: Boolean = false,
+    val toolbarAutoHide: Boolean = false,
+    val vdCapacity: Int = Int.MAX_VALUE,
 ) {
     fun preview(
         key: String,
@@ -22,12 +25,14 @@ internal data class MultitaskPresetViewport(
         val windows = if (sample) (1..sampleCount(preset, grid)).toList() else order
         val plan = MultitaskLayoutPolicy.plan(width, height, density, topInsetDp, windows,
             requestedPage = 0, requestedPreset = preset, focusedMainId = if (sample) null else focusedMain,
-            custom = grid, splitPermille = splitPermille) ?: return null
+            custom = grid, splitPermille = splitPermille, toolbarHidden = toolbarHidden,
+            toolbarAutoHide = toolbarAutoHide, vdCapacity = vdCapacity) ?: return null
         return MultitaskPresetPreview(key, plan, sample, adapted = preset != MultitaskPreset.AUTO && plan.preset != preset)
     }
 
     private fun sampleCount(preset: MultitaskPreset, grid: MultitaskGrid?): Int = when {
         grid != null -> grid.mainRows * grid.mainColumns + grid.railRows * grid.railColumns
+        preset.isMixed -> preset.portraitColumns + 2
         preset.isGrid4 -> 5
         preset.isGrid6 -> 7
         preset.isTwin -> 12
@@ -73,4 +78,4 @@ internal object MultitaskPresetRecommendations {
 }
 
 internal fun MultitaskLayout.presetViewport(density: Float, topInsetDp: Float): MultitaskPresetViewport =
-    MultitaskPresetViewport(toolbar.width, canvasBottom, density, topInsetDp, order, primary)
+    MultitaskPresetViewport(toolbar.width, canvasBottom, density, topInsetDp, order, primary, toolbarHidden, toolbarAutoHide, vdCapacity)

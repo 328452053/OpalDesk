@@ -38,6 +38,8 @@ data class WorkspaceSlotAppearance(
     val barIcons: BarIconStyle? = null,
     val wallpaper: WorkspaceWallpaper? = null,
     val onlineWallpaperId: String? = null,
+    val bars: WorkspaceBars? = null,
+    val chromeSizes: WindowChromeSizes = WindowChromeSizes.defaults,
 ) {
     internal companion object {
         fun fromSaved(windowChrome: String?, icons: String?, wallpaper: String?, onlineId: String?): WorkspaceSlotAppearance {

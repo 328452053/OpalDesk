@@ -1,5 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="wired_composite_mouse_pad">鼠标和手柄共用一个设备时，请在手机的这块触控区域内移动或点击。区域外仍由系统处理。</string>
+    <string name="wired_mouse_phone_pad">鼠标还在手机上？在此触控区域移动、点击即可控制外屏，也可以用手指。</string>
+    <string name="wired_mouse_finger_pad">外接鼠标转发不可用，请用手指操作触控板。</string>
+    <string name="session_peripherals_hint">在当前工作区使用接到手机的键鼠。投屏桌面请打开该会话的手机触控板；退出会话后停止转发。</string>
+    <string name="session_peripherals_host_override">已手动选中「手机本机屏」。要让键鼠跟随工作区，请将「外接鼠标默认目标屏」切回「外接 DeX 屏」。</string>
+    <string name="session_peripherals_off">已关闭。不改变原有鼠标目标、键盘焦点或有线外设设置。</string>
+    <string name="session_peripherals_route_override">已暂停跟随：手动外设路由正在使用或恢复中，优先保留这次选择。</string>
     <!-- Diagnostics Log Tab, Feedback Tracking & Report Issue Modal -->
     <string name="diag_disconnected_postmortem_toast">守护进程未连接，正在尝试补采崩溃与系统缓存日志</string>
     <string name="diag_hero_title">反馈、需求与诊断</string>
@@ -166,6 +173,7 @@
     <string name="taskbar_cc_tab_display">显示</string>
     <string name="taskbar_cc_bluetooth">蓝牙</string>
     <string name="taskbar_cc_dnd">免打扰</string>
+    <string name="local_desktop_orientation_hint">仅影响本机桌面。跟随系统时遵循系统旋转锁；未锁定且已开启「跟随应用方向请求」时，全屏应用可临时转向。</string>
     <string name="taskbar_cc_orientation">屏幕方向</string>
     <string name="taskbar_cc_orient_land">锁定横屏</string>
     <string name="taskbar_cc_orient_port">锁定竖屏</string>
@@ -457,6 +465,9 @@
     <string name="dash_faq_entry_btn">查看 ›</string>
     <string name="window_header_more">更多窗口操作</string>
     <string name="window_header_pin">窗口置顶</string>
+    <string name="window_size_portrait">手机 · 9:16</string>
+    <string name="window_size_tablet">平板 · 4:3</string>
+    <string name="window_size_desktop">桌面 · 16:10</string>
     <string name="window_header_reload">重新加载应用</string>
     <string name="app_display_editor_title">应用显示设置</string>
     <string name="dpi_integer_required">请输入 %1$d 到 %2$d 之间的整数 DPI</string>

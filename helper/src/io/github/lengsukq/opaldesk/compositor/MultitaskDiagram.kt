@@ -17,6 +17,7 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -34,12 +35,13 @@ import io.github.lengsukq.opaldesk.ui.packStringResource as stringResource
 internal fun multitaskDiagramSample(preset: MultitaskPreset, grid: MultitaskGrid? = null): MultitaskLayout {
     val count = when {
         grid != null -> grid.mainRows * grid.mainColumns + grid.railRows * grid.railColumns
+        preset.isMixed -> preset.portraitColumns + 2
         preset.isGrid4 -> 5
         preset.isGrid6 -> 7
         preset.isTwin -> 12
         else -> 4
     }
-    val width = if (grid == null) 1000 else 1800
+    val width = if (preset.isMixed) 1920 else if (grid == null) 1000 else 1800
     val height = if (grid == null) 800 else 1800
     return requireNotNull(MultitaskLayoutPolicy.plan(width, height, 1f, 0f, (1..count).toList(), 0, preset, custom = grid))
 }
@@ -60,7 +62,7 @@ internal fun MultitaskDiagram(
         val dx = (size.width - width * sx) / 2f
         val dy = (size.height - height * sy) / 2f
         val margin = if (keepAspect) 1.dp.toPx() else .55.dp.toPx()
-        plan.emptyLower?.let { empty ->
+        (listOfNotNull(plan.emptyLower) + plan.emptyMains).forEach { empty ->
             val corner = CornerRadius(3.dp.toPx())
             val inset = 2.dp.toPx()
             val w = empty.width * sx - inset * 2
@@ -107,9 +109,14 @@ internal fun MultitaskPresetChoice(
     name: String, active: Boolean, modifier: Modifier,
     preview: MultitaskPresetPreview, inUse: Boolean, onClick: () -> Unit,
 ) {
-    val tint = if (active) OpalPalette.AccentBlue else OpalPalette.TextSecondary
+    val currentLabel = stringResource(R.string.multitask_preview_current)
+    val previewLabel = stringResource(R.string.multitask_preview_candidate)
+    val tint = if (active || inUse) OpalPalette.AccentBlue else OpalPalette.TextSecondary
     Row(modifier.heightIn(min = 54.dp).workspaceGlass(selected = active)
-        .semantics { selected = active }.pointerHoverIcon(PointerIcon.Hand)
+        .semantics {
+            selected = active
+            if (inUse || active) stateDescription = if (inUse) currentLabel else previewLabel
+        }.pointerHoverIcon(PointerIcon.Hand)
         .clickable(role = Role.RadioButton, onClick = onClick)
         .padding(horizontal = 10.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -117,8 +124,7 @@ internal fun MultitaskPresetChoice(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             OpalText(name, fontSize = 13.sp, maxLines = 2,
                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium)
-            OpalText(if (inUse) stringResource(R.string.multitask_preview_current)
-                else multitaskPreviewSummary(preview), fontSize = 11.sp, maxLines = 2, color = OpalPalette.TextSecondary)
+            OpalText(if (inUse) currentLabel else if (active) previewLabel else multitaskPreviewSummary(preview), fontSize = 11.sp, maxLines = 2, color = OpalPalette.TextSecondary)
         }
         if (active) WorkspaceCheck()
     }

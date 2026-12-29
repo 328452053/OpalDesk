@@ -219,6 +219,8 @@ class OpalCastWebApp extends CastAppEvents {
         this.sendOpalFrame(TYPE_INPUT_TEXT, FLAG_CLIPBOARD_IMAGE_PNG, encodeImageClipboardEvent(TEXT_MODE_COMMIT_PASTE, this.textSeq++, pngBytes));
         this.showToast(t('cast.clipboardImgSyncedToast'));
       },
+      fileDropSurface: $('canvasWrap'),
+      fileDropOverlay: $('dropOverlay'),
       onFileDrop: (files) => sendDroppedFiles(this, files),
       onUserGesture: () => this.audio.resumeFromGesture(),
       onSoftKeyboardStateChange: (open) => syncKeyboardUi(open),
@@ -658,15 +660,14 @@ class OpalCastWebApp extends CastAppEvents {
       `ActiveStandaloneWindows: ${this.standalone?.getActiveCount() || 0}/3`,
       this.audio.diagnosticSummary(),
     ];
-    if (this.activeHost) parts.push(`Peer: ${this.activeHost}:${this.activePort}`);
     return parts.join(' | ');
   }
 
-  setCastError(msg) {
+  setCastError(msg, diagnosticMessage = msg) {
     const box = $('castErrorBox');
     box.hidden = !msg;
     box.textContent = msg || '';
-    if (msg) this.diagnostics?.log('W', 'Cast', msg);
+    if (msg && diagnosticMessage) this.diagnostics?.log('W', 'Cast', diagnosticMessage);
   }
 
   showBrowserWarn(msg) {

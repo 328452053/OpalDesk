@@ -25,6 +25,7 @@ import io.github.lengsukq.opaldesk.daemon.ipc.DaemonControlSocket;
 import io.github.lengsukq.opaldesk.daemon.ipc.HelperClientBridge;
 import io.github.lengsukq.opaldesk.daemon.platform.AndroidDisplayDriver;
 import io.github.lengsukq.opaldesk.daemon.platform.AndroidServices;
+import io.github.lengsukq.opaldesk.daemon.platform.HostScreenPowerOrigin;
 import io.github.lengsukq.opaldesk.daemon.platform.RootEnhancer;
 import io.github.lengsukq.opaldesk.daemon.platform.TaskApiAdapter;
 import io.github.lengsukq.opaldesk.daemon.platform.TaskStackObserver;
@@ -178,6 +179,7 @@ public final class OpalDeskDaemon implements Runnable {
                 new File(config.getExtImePolicyBackupFile().getParentFile(), "beta-peripheral-lock.journal"),
                 compositor::getFocusedLiveWindow, mouseRouter::getObservedExternalDisplayId);
         this.betaPeripheralRouter.setNativeRoutingSuspendedSupplier(mouseRouter::isNativeRoutingSuspended);
+        this.betaPeripheralRouter.setCompositeMouseTargetSupplier(mouseRouter::getEffectiveMouseTargetMode);
         this.mouseRouter.setNativeRoutingActiveSupplier(betaPeripheralRouter::isNativeCompatibilityActive);
         this.mouseRouter.setPeripheralRoutingListener(betaPeripheralRouter::requestRefresh);
         this.mouseRouter.setGlobalRoutingOwnership(
@@ -212,8 +214,7 @@ public final class OpalDeskDaemon implements Runnable {
                 config,
                 compositor,
                 displayDriver,
-                inputRouter,
-                mouseRouter);
+                inputRouter);
         this.remoteBridge.setPairingEventConsumer(helperBridge::pushPairingEvent);
         this.remoteBridge.setWorkspaceQuickRenderer(helperBridge::requestWorkspaceQuick);
         this.remoteBridge.setNotificationActionConsumer(helperBridge::dispatchNotificationAction);
@@ -269,7 +270,7 @@ public final class OpalDeskDaemon implements Runnable {
                 if (services != null && services.isHostScreenOff()
                         && !mouseRouter.hasPhysicalExternalDisplay()
                         && !remoteBridge.hasAnyActiveSession()) {
-                    services.setPrimaryPhysicalDisplayPower(true);
+                    services.setPrimaryPhysicalDisplayPower(true, HostScreenPowerOrigin.EXTERNAL_DISPLAY_REMOVED);
                 }
             });
         });
@@ -294,7 +295,7 @@ public final class OpalDeskDaemon implements Runnable {
             if (services != null && services.isHostScreenOff()
                     && !mouseRouter.hasPhysicalExternalDisplay()
                     && !remoteBridge.hasAnyActiveSession()) {
-                services.setPrimaryPhysicalDisplayPower(true);
+                services.setPrimaryPhysicalDisplayPower(true, HostScreenPowerOrigin.ALL_SURFACES_DETACHED);
             }
         });
         this.taskStackObserver = new TaskStackObserver(
@@ -306,12 +307,15 @@ public final class OpalDeskDaemon implements Runnable {
                     remoteBridge.refreshHostTopAppIfChanged();
                 }),
                 requests -> {
-                    if (config.isFollowAppOrientation() && compositor.getWindowCount() > 0) {
+                    if (compositor.shouldObserveAppOrientation()) {
                         bgExec.execute(() -> taskApi.dispatchAppOrientations(requests, compositor));
                     } else if (!requests.isEmpty()) {
                         System.out.println("OPALDESK_DISPLAY_DIAG orientation_skipped reason=policy_or_no_window requests=" + requests);
                     }
                 });
+        compositor.setMultitaskOrientationRefresh(() -> {
+            if (!config.shuttingDown) taskStackObserver.requestOrientationRefresh();
+        });
 
         BridgeBinderService binderService = new BridgeBinderService(
                 services,
@@ -341,7 +345,7 @@ public final class OpalDeskDaemon implements Runnable {
             // desktop whose ExternalDesktopActivity hosted inside the dead Helper process.
             try {
                 if (services != null && services.isHostScreenOff()) {
-                    services.setPrimaryPhysicalDisplayPower(true);
+                    services.setPrimaryPhysicalDisplayPower(true, HostScreenPowerOrigin.HELPER_DIED);
                 }
             } catch (RuntimeException ignored) {
             }
@@ -644,7 +648,7 @@ public final class OpalDeskDaemon implements Runnable {
         if (!shutdownDone.compareAndSet(false, true)) return;
         try {
             if (services != null && services.isHostScreenOff()) {
-                services.setPrimaryPhysicalDisplayPower(true);
+                services.setPrimaryPhysicalDisplayPower(true, HostScreenPowerOrigin.DAEMON_SHUTDOWN);
             }
         } catch (RuntimeException ignored) {
         }

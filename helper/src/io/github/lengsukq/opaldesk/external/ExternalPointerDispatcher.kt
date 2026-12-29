@@ -1,5 +1,6 @@
 package io.github.lengsukq.opaldesk.external
 
+import io.github.lengsukq.opaldesk.compositor.CanvasScrollBridge
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
@@ -11,6 +12,8 @@ import android.widget.FrameLayout
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
 import io.github.lengsukq.opaldesk.BridgeClient
+import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
+import io.github.lengsukq.opaldesk.HostScreenPowerSource
 import io.github.lengsukq.opaldesk.ExternalDesktopActivity
 import io.github.lengsukq.opaldesk.service.DisplayLaunchHelper
 
@@ -172,7 +175,7 @@ class ExternalPointerDispatcher(
             0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0,
         )
         try {
-            target.dispatchGenericMotionEvent(ev)
+            CanvasScrollBridge.fromCompanion { target.dispatchGenericMotionEvent(ev) }
         } finally {
             ev.recycle()
         }
@@ -235,6 +238,7 @@ class HardwareMouseDetectingFrameLayout(
     private var precisionTarget: View? = null
     private var pointerLayoutListener: View.OnLayoutChangeListener? = null
     private var navigationInput: ExternalNavigationInput? = null
+    private val coordinateDiagnostics = ExternalPointerCoordinateDiagnostics()
 
     internal fun bindExternalNavigation(controller: ExternalNavigationController, enabled: () -> Boolean, content: () -> View?,
         edgeDp: () -> Int, fourEnabled: () -> Boolean) {
@@ -258,8 +262,12 @@ class HardwareMouseDetectingFrameLayout(
     internal fun refreshPrecisionPointer() = precisionCapture?.refresh()
     internal fun releasePrecisionPointer() = precisionCapture?.release()
 
-    override fun dispatchCapturedPointerEvent(event: MotionEvent): Boolean =
-        precisionCapture?.dispatch(event) == true || super.dispatchCapturedPointerEvent(event)
+    override fun dispatchCapturedPointerEvent(event: MotionEvent): Boolean {
+        val captured = precisionCapture?.dispatch(event) == true
+        val consumed = captured || super.dispatchCapturedPointerEvent(event)
+        coordinateDiagnostics.record(this, event, "capture", consumed)
+        return consumed
+    }
 
     override fun onPointerCaptureChange(hasCapture: Boolean) {
         super.onPointerCaptureChange(hasCapture)
@@ -317,8 +325,11 @@ class HardwareMouseDetectingFrameLayout(
             precisionCapture?.observeNative(ev)
             syncSystemPointerIcon()
         }
-        if (super.dispatchGenericMotionEvent(ev)) return true
-        return io.github.lengsukq.opaldesk.input.LocalInputBindingExecutor.dispatchDesktopFallbackMouseGenericMotion(ev)
+        val contentHandled = super.dispatchGenericMotionEvent(ev)
+        val consumed = contentHandled ||
+            io.github.lengsukq.opaldesk.input.LocalInputBindingExecutor.dispatchDesktopFallbackMouseGenericMotion(ev)
+        coordinateDiagnostics.record(this, ev, if (contentHandled) "generic-content" else "generic-fallback", consumed)
+        return consumed
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
@@ -328,13 +339,19 @@ class HardwareMouseDetectingFrameLayout(
             val cancelled = MotionEvent.obtain(event)
             try { cancelled.action = MotionEvent.ACTION_CANCEL; super.dispatchTouchEvent(cancelled) }
             finally { cancelled.recycle() }
-        } == true) return true
+        } == true) {
+            coordinateDiagnostics.record(this, ev, "navigation", true)
+            return true
+        }
         if (isHardwareMouseEvent(ev) && ev.actionMasked != MotionEvent.ACTION_CANCEL) {
             onHardwareMouseSeen()
             syncSystemPointerIcon()
         }
-        if (super.dispatchTouchEvent(ev)) return true
-        return io.github.lengsukq.opaldesk.input.LocalInputBindingExecutor.shouldConsumeDesktopFallbackMouseTouch(ev)
+        val contentHandled = super.dispatchTouchEvent(ev)
+        val consumed = contentHandled ||
+            io.github.lengsukq.opaldesk.input.LocalInputBindingExecutor.shouldConsumeDesktopFallbackMouseTouch(ev)
+        coordinateDiagnostics.record(this, ev, if (contentHandled) "touch-content" else "touch-fallback", consumed)
+        return consumed
     }
 
     override fun dispatchDraw(canvas: android.graphics.Canvas) {
@@ -362,15 +379,16 @@ class HardwareMouseDetectingFrameLayout(
  * Direct Extended Display mode, and Wireless/USB OpalCast sessions.
  */
 object ExternalTrackpadLauncher {
-    fun openPhoneTrackpad(ctx: Context): Boolean {
+    fun openPhoneTrackpad(ctx: Context, wakeHost: Boolean = true): Boolean {
         if (BridgeClient.statusFlow.value.hostScreenOff) {
-            BridgeClient.setHostScreenPowerAsync(true)
+            if (!wakeHost) return false
+            BridgeClient.setHostScreenPowerAsync(true, HostScreenPowerSource.PHONE_TRACKPAD)
         }
         val target = ExternalTrackpadPolicy.resolveTrackpadTarget(
             remote = BridgeClient.remoteStatusFlow.value,
             session = ExternalTrackpadBridge.sessionFlow.value,
         )
-        return when (target) {
+        val launched = when (target) {
             TrackpadTargetMode.PHYSICAL_PRESENTATION -> {
                 val intent = Intent(ctx, ExternalDesktopActivity::class.java).apply {
                     addFlags(
@@ -397,5 +415,7 @@ object ExternalTrackpadLauncher {
             }
             TrackpadTargetMode.NONE -> false
         }
+        OpalLogStore.i("PhoneTrackpad", "launch target=$target dispatched=$launched")
+        return launched
     }
 }

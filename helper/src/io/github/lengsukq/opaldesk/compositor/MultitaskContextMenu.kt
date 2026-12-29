@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import io.github.lengsukq.opaldesk.BridgeClient
+import io.github.lengsukq.opaldesk.sendWindowActionAsyncImpl
 import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
@@ -54,7 +55,7 @@ internal fun MultitaskContextMenu(
     val rail = layout.previewTarget(id)
     val positions = layout.mainIds.size > 1
     val width = with(density) { (canvasW.toDp() - 20.dp).coerceIn(1.dp, 256.dp) }
-    val expectedHeight = (146 + (if (rail != null) 44 else 0) + (if (window != null) 44 else 0) +
+    val expectedHeight = (146 + (if (rail != null) 44 else 0) + (if (window != null) 88 else 0) +
         (if (positions) 26 + ((layout.mainIds.size + 4) / 5) * 46 else 0)).dp
     val limit = with(density) { (canvasH.toDp() - 20.dp).coerceAtLeast(1.dp) }
     val (x, y) = CompositorGeometry.computeAnchoredMenuPosition(
@@ -112,6 +113,17 @@ internal fun MultitaskContextMenu(
             else text("固定到应用栏", "Pin to app bar")) {
             AppPrefs.toggleDockPin(ctx, key)
             ui.contextMenuTarget = null
+        }
+        if (window != null && window.isLive && window.taskVerified && !window.isMinimized &&
+            (request == null || MultitaskPlacementOwner.stillOccupiesCell(request, scene))) {
+            val identity = MultitaskCellIdentity(window)
+            PlacementRow(ChromeGlyph.MAXIMIZE, stringResource(R.string.taskbar_ctx_maximize)) {
+                val generation = ui.multitask.modeGeneration
+                BridgeClient.sendWindowActionAsyncImpl(window.windowId, BridgeProtocol.WinAction.TOGGLE_FULLSCREEN,
+                    stillTargets = { current -> ui.multitaskRequested && generation == ui.multitask.modeGeneration &&
+                        identity.stillIn(current) && current.visibleWindows.none { it.isFullscreen } })
+                ui.contextMenuTarget = null
+            }
         }
         if (window != null) PlacementRow(ChromeGlyph.CLOSE, stringResource(R.string.taskbar_ctx_close_win)) {
             if (BridgeClient.sceneFlow.value.windows.any { it.windowId == id && it.appKey == key })

@@ -1,9 +1,6 @@
 package io.github.lengsukq.opaldesk.ui
 
-import android.graphics.Point
-import android.hardware.display.DisplayManager
 import android.hardware.input.InputManager
-import android.view.Display
 import android.view.InputDevice
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,11 +21,13 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.R
+import io.github.lengsukq.opaldesk.external.DisplayPairGeometry
 import io.github.lengsukq.opaldesk.external.DisplayPairLayout
 import io.github.lengsukq.opaldesk.external.DisplayPairLayoutPolicy
 import io.github.lengsukq.opaldesk.external.ExternalInputRescue
 import io.github.lengsukq.opaldesk.external.ExternalTrackpadBridge
 import io.github.lengsukq.opaldesk.external.MonitorSide
+import io.github.lengsukq.opaldesk.external.GlobalMouseCrossingSession
 import io.github.lengsukq.opaldesk.external.MouseCrossingController
 import io.github.lengsukq.opaldesk.external.PairAlignment
 import io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient
@@ -36,9 +35,9 @@ import io.github.lengsukq.opaldesk.ui.packStringResource as stringResource
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** Shared by the host display panel and in-desktop mouse settings. */
+/** Shared by the phone and DeX Labs pages. */
 @Composable
-internal fun MouseCrossingSettings(precision: Boolean) {
+internal fun MouseCrossingSettings(precision: Boolean, modifier: Modifier = Modifier) {
     val ext by ExternalTrackpadBridge.sessionFlow.collectAsState()
     val rescue by ExternalInputRescue.session.collectAsState()
     val binding by BetaPeripheralLockClient.state.collectAsState()
@@ -55,7 +54,7 @@ internal fun MouseCrossingSettings(precision: Boolean) {
         else -> R.string.mouse_cross_hint
     }
     val context = LocalContext.current
-    OpalGlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 18.dp, contentPadding = PaddingValues(12.dp)) {
+    OpalGlassCard(modifier = modifier.fillMaxWidth(), cornerRadius = 18.dp, contentPadding = PaddingValues(12.dp)) {
         OpalText(stringResource(R.string.mouse_cross_title), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(4.dp))
         OpalText(stringResource(message), fontSize = 11.sp,
@@ -83,10 +82,10 @@ internal fun MouseCrossingSettings(precision: Boolean) {
             val sizes = rememberDisplayPairSizes(ext.displayId)
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 DisplayPairPreview(
-                    hostW = sizes.first.first,
-                    hostH = sizes.first.second,
-                    extW = sizes.second.first,
-                    extH = sizes.second.second,
+                    hostW = sizes.host.width,
+                    hostH = sizes.host.height,
+                    extW = sizes.external.width,
+                    extH = sizes.external.height,
                     layout = state.layout,
                     active = state.displayId,
                     onLayoutChange = { MouseCrossingController.setLayout(it) },
@@ -109,17 +108,17 @@ internal fun MouseCrossingSettings(precision: Boolean) {
                     onSelect = { MouseCrossingController.setLayout(state.layout.withAlignment(PairAlignment.entries[it])) },
                 )
             }
-            if (state.selectedId != null) {
+            if (state.displayId != null) {
                 Spacer(Modifier.height(6.dp))
-                val globalSubtitle = when {
-                    state.globalActive -> R.string.mouse_cross_global_active
-                    state.globalUnavailable -> R.string.mouse_cross_global_fallback
+                val globalSubtitle = when (state.global) {
+                    GlobalMouseCrossingSession.Mode.ACTIVE -> R.string.mouse_cross_global_active
+                    GlobalMouseCrossingSession.Mode.FALLBACK -> R.string.mouse_cross_global_fallback
                     else -> R.string.mouse_cross_global_hint
                 }
                 OpalSwitchRow(
                     title = stringResource(R.string.mouse_cross_global_title),
                     subtitle = stringResource(globalSubtitle),
-                    checked = state.globalRequested,
+                    checked = state.global.requested,
                     onCheckedChange = { MouseCrossingController.setGlobalEnabled(it) },
                 )
             }
@@ -151,22 +150,13 @@ private fun rememberMice(): List<InputDevice> {
     return devices
 }
 
-@Suppress("DEPRECATION")
-@Composable
-private fun rememberDisplayPairSizes(externalDisplayId: Int): Pair<Pair<Int, Int>, Pair<Int, Int>> {
-    val context = LocalContext.current
-    return remember(context, externalDisplayId) {
-        val manager = context.getSystemService(DisplayManager::class.java)
-        fun readSize(id: Int, fallback: Pair<Int, Int>): Pair<Int, Int> {
-            if (id < 0 || manager == null) return fallback
-            val display: Display = manager.getDisplay(id) ?: return fallback
-            val point = Point()
-            display.getRealSize(point)
-            return if (point.x > 0 && point.y > 0) point.x to point.y else fallback
-        }
-        readSize(Display.DEFAULT_DISPLAY, 1440 to 900) to readSize(externalDisplayId, 1920 to 1080)
-    }
-}
+/** Only a completed drag changes the real arrangement; rotation or gesture cancellation discards this. */
+private data class DisplayPairDrag(
+    val origin: DisplayPairGeometry,
+    val scale: Float,
+    val delta: Offset,
+    val preview: DisplayPairLayout,
+)
 
 @Composable
 private fun DisplayPairPreview(
@@ -179,16 +169,12 @@ private fun DisplayPairPreview(
     onLayoutChange: (DisplayPairLayout) -> Unit,
 ) {
     val density = LocalDensity.current
-    val currentLayout by rememberUpdatedState(layout)
     val currentCallback by rememberUpdatedState(onLayoutChange)
-    val geometry = remember(hostW, hostH, extW, extH, layout) {
-        DisplayPairLayoutPolicy.resolve(hostW, hostH, extW, extH, layout)
+    var drag by remember(hostW, hostH, extW, extH, layout) { mutableStateOf<DisplayPairDrag?>(null) }
+    val previewLayout = drag?.preview ?: layout
+    val geometry = remember(hostW, hostH, extW, extH, previewLayout) {
+        DisplayPairLayoutPolicy.resolve(hostW, hostH, extW, extH, previewLayout)
     }
-    var dragOrigin by remember { mutableStateOf(geometry) }
-    var dragStartLayout by remember { mutableStateOf(layout) }
-    var dragScale by remember { mutableFloatStateOf(0.05f) }
-    var dragAccum by remember { mutableStateOf(Offset.Zero) }
-    var dragging by remember { mutableStateOf(false) }
 
     BoxWithConstraints(
         modifier = Modifier.fillMaxWidth().height(156.dp).padding(vertical = 8.dp)
@@ -197,8 +183,8 @@ private fun DisplayPairPreview(
     ) {
         val availW = with(density) { maxWidth.toPx() }
         val availH = with(density) { maxHeight.toPx() }
-        val fitBounds = if (dragging) dragOrigin.unionBounds else geometry.unionBounds
-        val scale = if (dragging) dragScale else {
+        val fitBounds = drag?.origin?.unionBounds ?: geometry.unionBounds
+        val scale = drag?.scale ?: run {
             val raw = min((availW * 0.80f) / fitBounds.width.coerceAtLeast(1), (availH * 0.80f) / fitBounds.height.coerceAtLeast(1))
             if (raw.isFinite() && raw > 0f) raw else 0.05f
         }
@@ -216,8 +202,6 @@ private fun DisplayPairPreview(
             top: Float,
             w: Float,
             h: Float,
-            seamStartPx: Int,
-            seamEndPx: Int,
             modifier: Modifier = Modifier,
         ) {
             val highlight = active != null && (active == 0) == host
@@ -225,13 +209,15 @@ private fun DisplayPairPreview(
             val shape = RoundedCornerShape(8.dp)
             val vertical = geometry.isVerticalSeam()
             val seamThickness = with(density) { 3.5.dp.toPx() }
-            val seamOffset = seamStartPx * scale
-            val seamLength = ((seamEndPx - seamStartPx).coerceAtLeast(0)) * scale
-            val face = layout.side.facing(host)
+            val seam = geometry.usableSeam(host)
+            val seamOffset = seam.start * scale
+            val seamLength = seam.length * scale
+            val face = previewLayout.side.facing(host)
             Box(
-                modifier = modifier
+                modifier = Modifier
                     .offset { IntOffset(left.roundToInt(), top.roundToInt()) }
                     .size(with(density) { w.toDp() }, with(density) { h.toDp() })
+                    .then(modifier)
                     .background(ink.copy(alpha = if (highlight) 0.16f else 0.09f), shape)
                     .border(if (highlight) 1.5.dp else 1.dp, if (highlight) ink else OpalPalette.BorderHairline, shape),
             ) {
@@ -242,7 +228,7 @@ private fun DisplayPairPreview(
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.align(Alignment.Center).padding(horizontal = 4.dp),
                 )
-                if (seamLength > 2f) {
+                if (seamLength > 0f) {
                     val sx = when (face) { MonitorSide.LEFT -> 0f; MonitorSide.RIGHT -> (w - seamThickness).coerceAtLeast(0f); else -> seamOffset }
                     val sy = when (face) { MonitorSide.ABOVE -> 0f; MonitorSide.BELOW -> (h - seamThickness).coerceAtLeast(0f); else -> seamOffset }
                     val sw = if (vertical) seamThickness else seamLength
@@ -262,8 +248,6 @@ private fun DisplayPairPreview(
             top = topOf(geometry.hostRect.top),
             w = geometry.hostRect.width * scale,
             h = geometry.hostRect.height * scale,
-            seamStartPx = geometry.hostSeamStart,
-            seamEndPx = geometry.hostSeamEnd,
         )
         ScreenRect(
             host = false,
@@ -271,35 +255,29 @@ private fun DisplayPairPreview(
             top = topOf(geometry.externalRect.top),
             w = geometry.externalRect.width * scale,
             h = geometry.externalRect.height * scale,
-            seamStartPx = geometry.externalSeamStart,
-            seamEndPx = geometry.externalSeamEnd,
-            modifier = Modifier.pointerInput(hostW, hostH, extW, extH) {
+            modifier = Modifier.pointerInput(hostW, hostH, extW, extH, layout) {
                 detectDragGestures(
                     onDragStart = {
-                        dragStartLayout = currentLayout
-                        dragOrigin = DisplayPairLayoutPolicy.resolve(hostW, hostH, extW, extH, currentLayout)
-                        dragScale = currentScale
-                        dragAccum = Offset.Zero
-                        dragging = true
+                        val origin = DisplayPairLayoutPolicy.resolve(hostW, hostH, extW, extH, layout)
+                        drag = DisplayPairDrag(origin, currentScale, Offset.Zero, layout)
                     },
-                    onDragEnd = { dragging = false },
-                    onDragCancel = {
-                        dragging = false
-                        currentCallback(dragStartLayout)
+                    onDragEnd = {
+                        val chosen = drag?.preview
+                        drag = null
+                        if (chosen != null && chosen != layout) currentCallback(chosen)
                     },
+                    onDragCancel = { drag = null },
                     onDrag = { change, dragAmount ->
-                        change.consume()
-                        dragAccum += dragAmount
-                        val next = DisplayPairLayoutPolicy.layoutFromDrag(
-                            hostW = hostW,
-                            hostH = hostH,
-                            extW = extW,
-                            extH = extH,
-                            startGeometry = dragOrigin,
-                            dxDesktop = dragAccum.x / dragScale.coerceAtLeast(0.0001f),
-                            dyDesktop = dragAccum.y / dragScale.coerceAtLeast(0.0001f),
-                        )
-                        currentCallback(next)
+                        val activeDrag = drag
+                        if (activeDrag != null) {
+                            change.consume()
+                            val delta = activeDrag.delta + dragAmount
+                            val next = DisplayPairLayoutPolicy.layoutFromDrag(
+                                hostW, hostH, extW, extH, activeDrag.origin,
+                                delta.x / activeDrag.scale, delta.y / activeDrag.scale,
+                            )
+                            drag = activeDrag.copy(delta = delta, preview = next)
+                        }
                     },
                 )
             },

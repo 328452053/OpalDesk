@@ -8,6 +8,7 @@ import android.util.LruCache
 import android.view.PixelCopy
 import android.view.Surface
 import android.view.TextureView
+import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
 import io.github.lengsukq.opaldesk.protocol.CompositorWindow
 import java.lang.ref.WeakReference
@@ -16,6 +17,10 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 /**
  * Lightweight registry of mounted live [TextureView]s so Mission Control / Exposé can capture
@@ -27,7 +32,8 @@ object LiveWindowPreviewRegistry {
     private const val STAGE_MOTION_CACHE_KB = 6 * 1024
     private val liveViews = ConcurrentHashMap<Int, WeakReference<TextureView>>()
     private val liveContainers = ConcurrentHashMap<Int, WeakReference<WindowSurfaceContainerView>>()
-    private class RenderedTexture(view: TextureView, val generation: Long, val frames: AtomicLong?) :
+    private class RenderedTexture(view: TextureView, val generation: Long, val frames: AtomicLong?,
+        val refresh: (suspend (CompositorWindow, SurfaceFitOwner, () -> Boolean) -> Boolean)?) :
         WeakReference<TextureView>(view)
     private val renderedTextures = ConcurrentHashMap<Int, RenderedTexture>()
     // Main-thread owned: never queue multiple GPU preview readbacks.
@@ -114,12 +120,44 @@ object LiveWindowPreviewRegistry {
     /** Updated only after a real buffer arrives, not merely when a Surface is attached. */
     fun markRendered(windowId: Int, view: TextureView) = markRendered(windowId, view, 0L)
 
-    internal fun markRendered(windowId: Int, view: TextureView, generation: Long, frames: AtomicLong? = null) {
+    internal fun markRendered(windowId: Int, view: TextureView, generation: Long, frames: AtomicLong? = null,
+        refresh: (suspend (CompositorWindow, SurfaceFitOwner, () -> Boolean) -> Boolean)? = null) {
         if (liveViews[windowId]?.get() === view) {
             val first = io.github.lengsukq.opaldesk.automation.McpTraceHooks.enabled() &&
                 renderedTextures[windowId]?.get() !== view
-            renderedTextures[windowId] = RenderedTexture(view, generation, frames)
+            renderedTextures[windowId] = RenderedTexture(view, generation, frames, refresh)
             if (first) io.github.lengsukq.opaldesk.automation.McpTraceHooks.surface(windowId, "first_frame")
+        }
+    }
+
+    /** Refresh the mounted producer after the native fit has returned its authoritative dimensions. */
+    internal suspend fun refreshCommittedSurface(window: CompositorWindow, generation: Long, owner: SurfaceFitOwner): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < 34) return false
+        check(Looper.myLooper() == Looper.getMainLooper())
+        val mounted = renderedTextures[window.windowId] ?: return false
+        val view = mounted.get() as? FixedBufferTextureView ?: return false
+        val refresh = mounted.refresh ?: return false
+        if (mounted.generation != generation || liveViews[window.windowId]?.get() !== view ||
+            !view.isAttachedToWindow) return false
+        val texture = view.surfaceTexture ?: return false
+        val caller = currentCoroutineContext()[Job]
+        if (caller?.isActive == false) return false
+        val size = view.beginSurfaceRefresh(window.contentWidth, window.contentHeight) ?: return false
+        return try {
+            // A queued operation may still be cancelled. Once issued, however, the consumer
+            // must retain the committed size until the synchronous producer reattach completes.
+            val ok = withContext(NonCancellable) { refresh(window, owner) { caller?.isActive != false } }
+            OpalLogStore.i("DisplayDiag", "surface_refresh wid=${window.windowId} display=${window.displayId} " +
+                "content=${size.first}x${size.second}@${window.contentDpi}dpi accepted=$ok")
+            ok
+        } finally {
+            val latest = BridgeClient.sceneFlow.value.windows.firstOrNull {
+                MultitaskSurfaceRefreshPolicy.sameSurface(window, it)
+            }
+            view.endSurfaceRefresh(size, latest?.takeIf { view.surfaceTexture === texture &&
+                liveViews[window.windowId]?.get() === view && renderedTextures[window.windowId] === mounted }?.let {
+                it.contentWidth to it.contentHeight
+            })
         }
     }
 
@@ -153,19 +191,13 @@ object LiveWindowPreviewRegistry {
     }
 
     /**
-     * Synchronously captures the currently settled TextureView frame and covers it with the
-     * in-hierarchy sibling `bridgeOverlayView` (`ImageView` strictly above `TextureView` inside
-     * the same `FrameLayout`) BEFORE `BridgeClient` dispatches `VirtualDisplay.resize()`.
-     * If a bridge is already active (rapid back-to-back resizes), preserves the pristine bitmap
-     * instead of snapshotting an intermediate SurfaceFlinger transition frame.
+     * Arm the overlay before resize without waiting for HWUI on the main thread.
+     * Reuse the existing freeze frame during a resize, or a preview from this
+     * renderer generation. With no preview, keep the live surface visible.
      */
-    fun armResizeBridgeSync(
-        windowId: Int, maxLongEdge: Int = RESIZE_BRIDGE_MAX_LONG_EDGE, preserveAspect: Boolean = false,
-    ): Boolean {
+    fun armCachedResizeBridge(windowId: Int, preserveAspect: Boolean = false): Boolean {
         val container = liveContainers[windowId]?.get() ?: return false
-        val bmp = container.resizeBridgeBitmap?.takeUnless { it.isRecycled }
-            ?: captureFresh(windowId, maxLongEdge)
-            ?: getCachedPreview(windowId)
+        val bmp = frozenFrame(windowId) ?: cachedResizeFrame(windowId)
         if (bmp != null && !bmp.isRecycled) {
             container.showResizeBridgeSync(bmp, preserveAspect = preserveAspect ||
                 (container.resizeBridgeBitmap != null && container.resizeBridgePreserveAspect))
@@ -176,6 +208,15 @@ object LiveWindowPreviewRegistry {
             return true
         }
         return false
+    }
+
+    private fun cachedResizeFrame(windowId: Int): Bitmap? {
+        val rendered = renderedTextures[windowId] ?: return null
+        val view = liveViews[windowId]?.get() ?: return null
+        if (rendered.get() !== view) return null
+        return cachedPreviews.get(windowId)?.takeIf {
+            it.generation == rendered.generation && !it.bitmap.isRecycled
+        }?.bitmap
     }
 
     /** Asynchronous GPU readback avoids blocking the main thread before a cold app preparation. */

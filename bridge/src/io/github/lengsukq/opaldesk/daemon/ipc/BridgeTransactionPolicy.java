@@ -69,6 +69,9 @@ enum BridgeTransactionPolicy {
             case TX_VIRTUAL_GAMEPAD:
             case TX_REMOTE_INPUT_HIT_MAP:
                 return WINDOW;
+            case TX_SET_COMPOSITE_POINTER_SHUNT:
+            case TX_INJECT_COMPOSITE_POINTER_EVENT:
+                return CORE;
             case TX_GET_TRUSTED_PEERS:
             case TX_REVOKE_TRUSTED_PEER:
             case TX_GET_PENDING_PAIRING:
@@ -102,18 +105,24 @@ enum BridgeTransactionPolicy {
             case TX_SET_WIFI_STREAM_ENABLED:
             case TX_REGENERATE_WIFI_PIN:
             case TX_DISCONNECT_REMOTE_STREAM:
+            case TX_EXTERNAL_MODE_GUARD:
             case TX_SET_EXTERNAL_DISPLAY_MODE:
             case TX_UPDATE_DISPLAY_PREFS:
             case TX_SET_MOUSE_TARGET:
             case TX_SET_POINTER_SPEED:
             case TX_SET_HOST_SCREEN_POWER:
+            case TX_REQUEST_HOST_PHYSICAL_OFF:
+            case TX_RECONCILE_HOST_SCREEN_BROADCAST:
             case TX_SET_LOCAL_IME_FOCUS:
+            case TX_PHONE_OUTPUT_PREVIEW:
+            case TX_CHECK_REMOTE_WORKSPACE_FOCUS:
             case TX_INJECT_REMOTE_TRACKPAD:
             case TX_GET_DAEMON_LOGS:
             case TX_SET_REMOTE_MEDIA_CONFIG:
             case TX_SET_AUDIO_ROUTE_MODE:
             case TX_SET_CAST_AUDIO_BITRATE:
             case TX_SET_PSEUDO_BLACKOUT_MODE:
+            case TX_SET_KEEP_CAST_UNLOCKED:
             case TX_HOST_BLACKOUT_DISMISSED:
             case TX_SET_BETA_PERIPHERAL_LOCK:
             case TX_GET_BETA_PERIPHERAL_STATE:

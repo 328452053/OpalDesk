@@ -1,0 +1,38 @@
+<resources>
+    <string name="canvas_fit_all">适应全部</string>
+    <string name="canvas_previous_view">返回上一视野</string>
+    <string name="canvas_overview_hint">鸟瞰 · 点窗精读</string>
+    <string name="canvas_zoom_percent">%1$d%%</string>
+    <string name="canvas_hint">在空白处拖动平移，双指缩放</string>
+    <string name="canvas_empty_title">画布是空的</string>
+    <string name="canvas_empty_body">打开一个应用，把它放到这张画布上。</string>
+    <string name="canvas_open_app">打开应用</string>
+    <string name="canvas_zoom_in">放大视野</string>
+    <string name="canvas_zoom_out">缩小视野</string>
+    <string name="canvas_minimap_collapse">收起小地图</string>
+    <string name="canvas_minimap_expand">展开小地图</string>
+    <string name="canvas_map_label">画布 ⋯</string>
+    <string name="canvas_settings_title">画布 · 视野</string>
+    <string name="canvas_bird_view">鸟瞰全局</string>
+    <string name="canvas_focus_current">精读当前窗口</string>
+    <string name="canvas_show_minimap">显示右上角小地图</string>
+    <string name="canvas_settings_shortcut">快捷键 Ctrl+Alt+= / − / 0</string>
+    <string name="canvas_action_focus">精读当前窗口</string>
+    <string name="canvas_action_original">原布局</string>
+    <string name="canvas_action_close">关闭窗口</string>
+    <string name="canvas_resize_window">调整窗口大小</string>
+    <string name="canvas_action_crop">拼装</string>
+    <string name="canvas_action_adjust_crop">调整裁切范围</string>
+    <string name="canvas_action_restore_crop">还原窗</string>
+    <string name="canvas_crop_title">拼装</string>
+    <string name="canvas_crop_hint">拖边改框，双指移动或缩放画面</string>
+    <string name="canvas_crop_cancel">取消</string>
+    <string name="canvas_crop_done">完成</string>
+    <string name="canvas_crop_free">自由</string>
+    <string name="canvas_crop_snap_on">吸附：开</string>
+    <string name="canvas_crop_snap_off">吸附：关</string>
+    <string name="canvas_widen_window">加宽窗口</string>
+    <string name="canvas_narrow_window">缩窄窗口</string>
+    <string name="canvas_taller_window">增加窗口高度</string>
+    <string name="canvas_shorter_window">降低窗口高度</string>
+</resources>

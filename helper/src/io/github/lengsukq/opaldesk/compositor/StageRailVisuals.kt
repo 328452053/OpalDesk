@@ -16,6 +16,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -23,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -34,6 +36,8 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -66,6 +70,11 @@ internal fun Modifier.stageRailGlass(lowMemory: Boolean): Modifier {
 internal fun StagePreviewTile(
     rail: StageRailPlan, group: StageTaskGroup, label: String, members: List<CompositorWindow>, previews: Map<Int, Bitmap>,
     highlighted: Boolean, dragging: Boolean, lowMemory: Boolean, modifier: Modifier, previewModifier: Modifier,
+    livePreview: Boolean = false,
+    // A carried preview is draw-only and uses the original tile's lift at pickup.
+    carryLift: (() -> Float)? = null,
+    onSourceLift: ((() -> Float) -> Unit)? = null,
+    onLiveSlotBounds: ((Int, Rect) -> Unit)? = null,
 ) {
     val motion = LocalDesktopChromeAppearance.current
     val interactions = remember { MutableInteractionSource() }
@@ -106,18 +115,19 @@ internal fun StagePreviewTile(
     val compactBadge = layout.widthDp < 66f
     val showBadge = !compactBadge || LocalDensity.current.fontScale <= 1.1f
     val tilt = if (effects && shots.firstOrNull() != null) layout.tiltDegrees(rail) else 0f
+    SideEffect { onSourceLift?.invoke { if (livePreview) 0f else lift } }
     val tint = when {
         highlighted -> accent.copy(alpha = .22f)
         over || focused -> ink.copy(alpha = .09f)
         else -> Color.Transparent
     }
-    Column(modifier.size(layout.widthDp.dp, layout.heightDp.dp).hoverable(interactions)
-        .focusable(interactionSource = interactions).graphicsLayer { alpha = opacity }
+    val interactive = if (carryLift == null) Modifier.hoverable(interactions).focusable(interactionSource = interactions) else Modifier
+    Column(modifier.size(layout.widthDp.dp, layout.heightDp.dp).then(interactive).graphicsLayer { alpha = opacity }
         .background(tint, shape).then(if (highlighted) Modifier.border(1.dp, accent, shape) else Modifier),
         horizontalAlignment = Alignment.CenterHorizontally) {
         // No fixed-width gray frame behind a portrait image. Only the visible art starts a drag.
         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-            if (iconsOnly || primary == null || (shown.size == 1 && shots.first() == null)) {
+            if (iconsOnly || primary == null || (!livePreview && shown.size == 1 && shots.first() == null)) {
                 Box(previewModifier.size(minOf(layout.heightDp - layout.captionDp, 36f).dp), contentAlignment = Alignment.Center) {
                     if (icon != null) DesktopStyledAppIcon(icon, null, Modifier.size(28.dp),
                         preserveProfileBadge = primary?.isSecondaryProfile == true)
@@ -126,16 +136,32 @@ internal fun StagePreviewTile(
             } else {
                 // Only the cached art turns. Captions, hit targets, scroll and live surfaces stay level.
                 val art = Modifier.size(layout.previewWidthDp.dp, layout.previewHeightDp.dp)
-                    .stagePreviewDepth(rail.horizontal, tilt) { lift }
+                    .then(if (livePreview) Modifier else Modifier.stagePreviewDepth(rail.horizontal, tilt, carryLift ?: { lift }))
                     .then(previewModifier)
                 Row(art,
                     horizontalArrangement = Arrangement.spacedBy(StageRailTileLayout.GAP_DP.dp)) {
-                    StageThumbnail(primary, shots.first(), Modifier.weight(layout.primaryWeight).fillMaxHeight())
-                    if (shown.size > 1) {
-                        Column(Modifier.weight(layout.stackWeight).fillMaxHeight(),
-                            verticalArrangement = Arrangement.spacedBy(StageRailTileLayout.GAP_DP.dp)) {
-                            layout.stackHeights.forEachIndexed { index, weight ->
-                                StageThumbnail(shown[index + 1], shots[index + 1], Modifier.weight(weight).fillMaxWidth())
+                    if (livePreview) {
+                        Box(Modifier.weight(layout.primaryWeight).fillMaxHeight().onGloballyPositioned {
+                            onLiveSlotBounds?.invoke(shown.first().windowId, it.boundsInRoot())
+                        })
+                        if (shown.size > 1) {
+                            Column(Modifier.weight(layout.stackWeight).fillMaxHeight(),
+                                verticalArrangement = Arrangement.spacedBy(StageRailTileLayout.GAP_DP.dp)) {
+                                layout.stackHeights.forEachIndexed { index, weight ->
+                                    Box(Modifier.weight(weight).fillMaxWidth().onGloballyPositioned {
+                                        onLiveSlotBounds?.invoke(shown[index + 1].windowId, it.boundsInRoot())
+                                    })
+                                }
+                            }
+                        }
+                    } else {
+                        StageThumbnail(primary, shots.first(), Modifier.weight(layout.primaryWeight).fillMaxHeight())
+                        if (shown.size > 1) {
+                            Column(Modifier.weight(layout.stackWeight).fillMaxHeight(),
+                                verticalArrangement = Arrangement.spacedBy(StageRailTileLayout.GAP_DP.dp)) {
+                                layout.stackHeights.forEachIndexed { index, weight ->
+                                    StageThumbnail(shown[index + 1], shots[index + 1], Modifier.weight(weight).fillMaxWidth())
+                                }
                             }
                         }
                     }
@@ -146,7 +172,7 @@ internal fun StagePreviewTile(
         if (!iconsOnly) Row(Modifier.fillMaxWidth().height(layout.captionDp.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally)) {
-            if (showBadge && icon != null && shots.firstOrNull() != null) {
+            if (showBadge && icon != null && (shots.firstOrNull() != null || livePreview)) {
                 StageGroupBadge(icon, primary?.isSecondaryProfile == true, compact = compactBadge)
             }
             OpalText(label, Modifier.weight(1f, fill = false), color = if (highlighted) accent else ink,
@@ -162,9 +188,11 @@ private fun Modifier.stagePreviewDepth(horizontal: Boolean, degrees: Float, lift
         val rest = (1f - lift()).coerceIn(0f, 1f)
         val angle = degrees * rest
         val axis = if (horizontal) size.height else size.width
-        // Tie the camera to the projected axis, not screen dpi. At the maximum yaw
-        // this leaves the near edge just inside the slot with the 6% resting inset.
-        cameraDistance = (axis / 22f).coerceAtLeast(2f)
+        val maxAngle = if (horizontal) StagePerspective.HORIZONTAL_PITCH_DEGREES
+        else StagePerspective.SIDE_YAW_DEGREES
+        val edgeRatio = if (horizontal) StagePerspective.HORIZONTAL_EDGE_RATIO
+        else StagePerspective.SIDE_EDGE_RATIO
+        cameraDistance = StagePerspective.cameraDistance(axis, angle, maxAngle, edgeRatio)
         if (horizontal) rotationX = angle else rotationY = angle
         scaleX = 1f - .06f * rest
         scaleY = scaleX

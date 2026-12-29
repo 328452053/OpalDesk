@@ -20,6 +20,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -31,6 +32,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.R
+import io.github.lengsukq.opaldesk.settings.GlobalPeripheralBindingRow
+import io.github.lengsukq.opaldesk.settings.SettingId
 import io.github.lengsukq.opaldesk.cast.BleNearbyService
 import io.github.lengsukq.opaldesk.notifications.OpalCallControlBridge
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
@@ -77,6 +80,7 @@ fun ConsoleEngineSettingsTab(
     val profileState by ProfileConfigStore.stateFlow.collectAsState()
     val currentVersion = remember(ctx) { AppUpdateManager.getInstalledVersion(ctx) }
     var updateChannel by remember(ctx) { androidx.compose.runtime.mutableStateOf(AppUpdateManager.getUpdateChannel(ctx)) }
+    var showUpdateHistory by remember { mutableStateOf(false) }
     var permRefreshTick by remember { mutableIntStateOf(0) }
 
     val callPermLauncher = rememberLauncherForActivityResult(
@@ -167,6 +171,8 @@ fun ConsoleEngineSettingsTab(
                     if (autoEnterDex) packText("ui.console_settings_tab.automatic_desktop_startup.2581fddf", "Automatic desktop startup", "自动进入桌面", zh) else packText("ui.console_settings_tab.manual_startup.a83412c8", "Manual startup", "手动进入桌面", zh)) { open(Page.DESKTOP) }
                 SettingsLink(ChromeGlyph.KEYBOARD, packText("ui.console_settings_tab.input_controls.b75ed81f", "Input & controls", "输入与控制", zh),
                     packText("ui.console_settings_tab.shortcuts_and_keyboard.c76cfc80", "Shortcuts and keyboard", "快捷键、输入法", zh)) { navController.openSettingsLink(1, Keys.KEYBOARD_SHORTCUTS) }
+                SettingsLink(ChromeGlyph.EXTERNAL_MONITOR, SettingId.GLOBAL_PERIPHERAL_BINDING.title(zh),
+                    stringResource(R.string.console_wired_input_summary)) { open(Page.WIRED_INPUT) }
             }
             ConsoleSectionTitle(stringResource(R.string.console_group_connectivity))
             MacGlassSectionCard(contentPadding = PaddingValues(6.dp)) {
@@ -281,9 +287,20 @@ fun ConsoleEngineSettingsTab(
                 navController = navController,
             )
         }
+        if (page == Page.WIRED_INPUT) {
+            MacGlassSectionCard(modifier = Modifier.consoleSearchAnchor(navController, Keys.GLOBAL_PERIPHERAL_BINDING)) {
+                GlobalPeripheralBindingRow(observePeripheralRouting(status.connected), status.connected, zh)
+                OpalText(stringResource(R.string.console_wired_input_hint), fontSize = 12.sp, color = OpalPalette.TextSecondary)
+            }
+        }
         if (page == Page.BACKUP) BackupSettingsPage(zh, Modifier.consoleSearchAnchor(navController, Keys.BACKUP))
         if (page == Page.LABS) {
-            HostLabsPage(status.connected, zh, onOpenPlugins = { navController.jumpToSection(4, Keys.PLUGINS) }) {
+            HostLabsPage(
+                status.connected,
+                zh,
+                onOpenPlugins = { navController.jumpToSection(4, Keys.PLUGINS) },
+                onOpenMouseSettings = { navController.jumpToSection(1, Keys.PERIPHERALS_WALLPAPER) },
+            ) {
                 Modifier.consoleSearchAnchor(navController, it.consoleKey)
             }
         }
@@ -392,12 +409,12 @@ fun ConsoleEngineSettingsTab(
                         modifier = Modifier.weight(1.2f),
                     )
                     OpalButton(
-                        label = "Releases ↗",
+                        label = stringResource(R.string.update_history_title),
                         compact = true,
                         filled = false,
                         accent = OpalPalette.AccentCyan,
                         onClick = {
-                            AppUpdateManager.openReleaseInBrowser(ctx, updateChannel.releasesUrl)
+                            showUpdateHistory = true
                         },
                         modifier = Modifier.weight(0.9f),
                     )
@@ -483,6 +500,9 @@ fun ConsoleEngineSettingsTab(
                 navController.openSettingsLink(3, Keys.DIAGNOSTICS_LOGS)
             }
             ConsoleSessionMaintenanceCard(status = status, navController = navController, onStopEngine = onStopEngine)
+        }
+        if (showUpdateHistory) {
+            UpdateHistoryModal(onDismiss = { showUpdateHistory = false })
         }
     }
 }

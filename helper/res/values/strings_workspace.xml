@@ -1,5 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="wired_composite_mouse_pad">With a mouse/controller combo, move or click within this phone pad. Outside the pad, Android controls the mouse.</string>
+    <string name="wired_mouse_phone_pad">Mouse still on the phone? Move and click within this pad to control the monitor. Touch works too.</string>
+    <string name="wired_mouse_finger_pad">External mouse forwarding is unavailable. Use your finger on the pad.</string>
+    <string name="session_peripherals_hint">Use the connected keyboard and mouse in the active workspace. For a cast desktop, open its phone trackpad. Leaving the session stops forwarding.</string>
+    <string name="session_peripherals_host_override">Host Screen is selected. Choose External DeX under Default Mouse Target to let your devices follow the workspace.</string>
+    <string name="session_peripherals_off">Off. Your existing mouse target, keyboard focus and wired settings are unchanged.</string>
+    <string name="session_peripherals_route_override">Paused while another input route or its recovery is active. Your manual choice takes priority.</string>
     <!-- Diagnostics Log Tab, Feedback Tracking & Report Issue Modal -->
     <string name="diag_disconnected_postmortem_toast">Daemon offline; collecting crash &amp; cached logs</string>
     <string name="diag_hero_title">Feedback, Requests &amp; Diagnostics</string>
@@ -166,6 +173,7 @@
     <string name="taskbar_cc_tab_display">Display</string>
     <string name="taskbar_cc_bluetooth">Bluetooth</string>
     <string name="taskbar_cc_dnd">Do Not Disturb</string>
+    <string name="local_desktop_orientation_hint">Only affects the on-device desktop. Follow System respects rotation lock. When unlocked, a fullscreen app can temporarily rotate the desktop if Follow App Orientation is enabled.</string>
     <string name="taskbar_cc_orientation">Orientation</string>
     <string name="taskbar_cc_orient_land">Landscape</string>
     <string name="taskbar_cc_orient_port">Portrait</string>
@@ -457,6 +465,9 @@
     <string name="dash_faq_entry_btn">View ›</string>
     <string name="window_header_more">More window actions</string>
     <string name="window_header_pin">Keep on top</string>
+    <string name="window_size_portrait">Phone · 9:16</string>
+    <string name="window_size_tablet">Tablet · 4:3</string>
+    <string name="window_size_desktop">Desktop · 16:10</string>
     <string name="window_header_reload">Reload app</string>
     <string name="app_display_editor_title">App display settings</string>
     <string name="dpi_integer_required">Enter a whole number from %1$d to %2$d DPI.</string>

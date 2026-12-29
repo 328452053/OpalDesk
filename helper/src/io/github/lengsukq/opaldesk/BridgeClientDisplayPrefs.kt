@@ -2,11 +2,18 @@ package io.github.lengsukq.opaldesk
 
 import android.content.Context
 import android.os.IBinder
+import io.github.lengsukq.opaldesk.external.WiredWindowModeVote
+import io.github.lengsukq.opaldesk.external.ModeRequestTargets
+import io.github.lengsukq.opaldesk.external.OutputModeTarget
+import io.github.lengsukq.opaldesk.external.SlotModeVersion
+import io.github.lengsukq.opaldesk.input.DisplayModeOutcome
+import java.util.concurrent.Executors
 import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
 import io.github.lengsukq.opaldesk.external.ResolutionOutputChannel
 import io.github.lengsukq.opaldesk.external.SlotResolutionAction
 import io.github.lengsukq.opaldesk.external.SlotResolutionEvalInput
 import io.github.lengsukq.opaldesk.external.SlotResolutionPolicy
+import io.github.lengsukq.opaldesk.prefs.CastAndCompanionPrefs
 import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
 import io.github.lengsukq.opaldesk.prefs.WorkspaceProfileConfig
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
@@ -14,17 +21,84 @@ import io.github.lengsukq.opaldesk.protocol.DaemonStatus
 import io.github.lengsukq.opaldesk.protocol.HostBlackoutMode
 import kotlin.math.roundToInt
 
-internal fun BridgeClient.setExternalDisplayModeAsyncImpl(
+// Keep manual and slot replay transactions in submission order without blocking the UI or other Binder work.
+private val displayModeRequests = Executors.newSingleThreadExecutor { task ->
+    Thread(task, "OpalDisplayMode").apply { isDaemon = true }
+}
+
+internal fun BridgeClient.setExternalDisplayModeDetailed(
     displayId: Int,
     width: Int,
     height: Int,
     fps: Float,
     scalingMode: Int,
-    onDone: ((Boolean) -> Unit)?,
+    previewTicket: Long = 0,
+    physicalOnly: Boolean = false,
+    automaticSlotReplay: SlotModeVersion? = null,
+    onDone: ((Int) -> Unit)?,
 ) {
-    ioExec.execute {
+    mainHandler.post {
+        val slotVersion = SlotModeVersion.from(ProfileConfigStore.stateFlow.value)
+        if (automaticSlotReplay != null && automaticSlotReplay != slotVersion) return@post
+        val requested = OutputModeTarget(width, height, fps, scalingMode)
+        val target = ModeRequestTargets.capture(appContext, mainHandler, displayId, slotVersion,
+            requested, automatic = automaticSlotReplay != null)
+        if (target == null) {
+            if (automaticSlotReplay == null) onDone?.invoke(DisplayModeOutcome.UNCONFIRMED)
+            return@post
+        }
+        if (automaticSlotReplay != null) {
+            OpalLogStore.i("Slots", "Applying Slot ${automaticSlotReplay.slotId + 1} resolution " +
+                "${width}x${height}@${fps}Hz (scaling=$scalingMode) [connection_replay]")
+        }
+        // Capture endpoint before queueing a potentially delayed request; fail closed on a legacy daemon.
+        ioExec.execute {
+            val svc = getService()
+            val key = if (svc != null && displayId > 0 && ModeRequestTargets.current(target)) {
+                transact(svc, BridgeProtocol.Tx.EXTERNAL_MODE_GUARD, false, { d ->
+                    d.writeInt(displayId); d.writeInt(DisplayModeOutcome.QUERY_CONNECTION)
+                }) { it.readString() }
+            } else null
+            mainHandler.post deliver@{
+                if (svc == null || !ModeRequestTargets.current(target) || (displayId > 0 && key.isNullOrEmpty()) ||
+                    (automaticSlotReplay != null && automaticSlotReplay != SlotModeVersion.from(ProfileConfigStore.stateFlow.value))) {
+                    ModeRequestTargets.complete(target, DisplayModeOutcome.UNCONFIRMED)
+                    ModeRequestTargets.release(target)
+                    onDone?.invoke(DisplayModeOutcome.UNCONFIRMED)
+                    return@deliver
+                }
+                val vote = WiredWindowModeVote.begin(displayId, width, height, fps, scalingMode)
+                submitExternalModeRequest(svc, target, key, width, height, fps, scalingMode, previewTicket,
+                    physicalOnly, automaticSlotReplay) { result ->
+                    WiredWindowModeVote.finish(vote, result)
+                    onDone?.invoke(result)
+                }
+            }
+        }
+    }
+}
+
+internal fun BridgeClient.finishExternalModePreview(id: Int, ticket: Long, keep: Boolean, onDone: (Boolean) -> Unit) {
+    displayModeRequests.execute {
         val svc = getService()
-        val ok = if (svc != null) {
+        val ok = svc != null && transact(svc, BridgeProtocol.Tx.EXTERNAL_MODE_GUARD, false, { d ->
+            d.writeInt(id)
+            d.writeInt(if (keep) DisplayModeOutcome.KEEP_PREVIEW else DisplayModeOutcome.REVERT_PREVIEW)
+            d.writeLong(ticket)
+        }) { it.readInt() != 0 } == true
+        BridgeService.requestExternalDisplayRescan(0)
+        mainHandler.post { onDone(ok) }
+    }
+}
+
+private fun BridgeClient.submitExternalModeRequest(svc: IBinder?, target: ModeRequestTargets.Target, key: String?,
+    width: Int, height: Int, fps: Float, scalingMode: Int, previewTicket: Long, physicalOnly: Boolean,
+    automaticSlotReplay: SlotModeVersion?, onDone: (Int) -> Unit,
+) {
+    displayModeRequests.execute {
+        val displayId = target.id
+        val outcome = if (svc != null && ModeRequestTargets.current(target) && (displayId == -1 || !key.isNullOrEmpty()) &&
+            (automaticSlotReplay == null || automaticSlotReplay == SlotModeVersion.from(ProfileConfigStore.stateFlow.value))) {
             transact(
                 svc,
                 BridgeProtocol.Tx.SET_EXTERNAL_DISPLAY_MODE,
@@ -35,12 +109,19 @@ internal fun BridgeClient.setExternalDisplayModeAsyncImpl(
                     d.writeInt(height)
                     d.writeInt((fps * 100f).toInt())
                     d.writeInt(scalingMode)
+                    d.writeString(key)
+                    d.writeLong(previewTicket)
+                    d.writeInt(if (physicalOnly) 1 else 0)
                 },
-            ) { it.readInt() != 0 } ?: false
+            ) { reply ->
+                val accepted = reply.readInt() != 0
+                if (reply.dataAvail() >= Int.SIZE_BYTES) reply.readInt()
+                else if (accepted) DisplayModeOutcome.SETTINGS_APPLIED else DisplayModeOutcome.REJECTED
+            } ?: DisplayModeOutcome.REJECTED
         } else {
-            false
+            DisplayModeOutcome.REJECTED
         }
-        if (ok) {
+        if (DisplayModeOutcome.applied(outcome) && ModeRequestTargets.current(target)) {
             if (displayId < 0) {
                 val activeRemoteId = _remoteStatusFlow.value.desktopDisplayId
                 remoteCustomResolutionOverriddenDisplayId =
@@ -54,7 +135,13 @@ internal fun BridgeClient.setExternalDisplayModeAsyncImpl(
             BridgeService.requestExternalDisplayRescan(0L)
             BridgeService.requestExternalDisplayRescan(350L)
         }
-        if (onDone != null) mainHandler.post { onDone(ok) }
+        if (outcome == DisplayModeOutcome.UNCONFIRMED) BridgeService.requestExternalDisplayRescan(0L)
+        mainHandler.post {
+            val latest = ModeRequestTargets.current(target)
+            ModeRequestTargets.complete(target, outcome)
+            ModeRequestTargets.release(target)
+            onDone(if (latest) outcome else DisplayModeOutcome.UNCONFIRMED)
+        }
     }
 }
 
@@ -82,6 +169,19 @@ internal fun BridgeClient.updateMouseTouchCompatibilityAsyncImpl(enabled: Boolea
             d.writeInt(if (enabled) 1 else 0)
         }) { it.readInt() }
         refreshStatus()
+    }
+}
+
+internal fun BridgeClient.setKeepCastUnlockedAsyncImpl(enabled: Boolean) {
+    ioExec.execute {
+        val svc = getService() ?: return@execute
+        val accepted = transact(
+            svc,
+            BridgeProtocol.Tx.SET_KEEP_CAST_UNLOCKED,
+            oneway = false,
+            writeArgs = { d -> d.writeInt(if (enabled) 1 else 0) },
+        ) { it.readInt() != 0 } ?: false
+        if (!accepted) OpalLogStore.w("Cast", "keep_cast_unlocked_sync_rejected enabled=$enabled")
     }
 }
 
@@ -116,27 +216,62 @@ internal fun hostScreenStateLabel(status: DaemonStatus): Int = when (status.host
     HostBlackoutMode.UNKNOWN -> R.string.host_screen_state_unknown
 }
 
-internal fun hostPowerMessage(
-    screenOn: Boolean, accepted: Boolean?, status: DaemonStatus?, pseudoRequested: Boolean = false,
-): Int = when {
+internal fun hostPowerMessage(screenOn: Boolean, accepted: Boolean?, status: DaemonStatus?): Int = when {
     accepted == false && screenOn -> R.string.toast_host_screen_wake_failed
-    accepted == false && pseudoRequested -> R.string.toast_host_screen_overlay_failed
-    accepted == false -> R.string.toast_host_screen_unsupported
+    accepted == false -> R.string.toast_host_screen_overlay_failed
     accepted == null || status?.connected != true || status.restartRequired || status.hostScreenOff == screenOn ->
         R.string.toast_host_screen_unconfirmed
     screenOn -> R.string.toast_host_screen_on
-    else -> when (status.hostBlackoutMode) {
-        HostBlackoutMode.PHYSICAL_REQUESTED -> R.string.toast_host_screen_off_hint
-        HostBlackoutMode.OVERLAY_PREFERRED -> R.string.toast_host_screen_overlay
-        HostBlackoutMode.UNKNOWN -> R.string.toast_host_screen_unconfirmed
+    status.hostBlackoutMode == HostBlackoutMode.OVERLAY_PREFERRED -> R.string.toast_host_screen_overlay
+    else -> R.string.toast_host_screen_unconfirmed
+}
+
+internal fun canSubmitPhysicalOff(hasBinder: Boolean, status: DaemonStatus): Boolean =
+    hasBinder && status.engineReady && status.protocolVersion == BridgeProtocol.PROTOCOL_VERSION
+
+private fun BridgeClient.submitPhysicalOff(
+    svc: IBinder?, onSubmitted: ((Boolean) -> Unit)?, onFeedback: ((Int) -> Unit)?,
+) {
+    val submit = canSubmitPhysicalOff(svc != null, _statusFlow.value)
+    if (onSubmitted != null || onFeedback != null) mainHandler.post {
+        onSubmitted?.invoke(submit)
+        onFeedback?.invoke(if (submit) R.string.toast_host_screen_off_hint else R.string.toast_host_screen_unconfirmed)
+    }
+    if (svc == null || !submit) return
+
+    OpalLogStore.i("ScreenPower", "dispatch physical-off")
+    // Preserve ordering with wake/exit on desktopControlExec. No power result is
+    // returned to the app or compared with a status poll; the daemon pushes state independently.
+    transact(svc, BridgeProtocol.Tx.REQUEST_HOST_PHYSICAL_OFF, oneway = false, writeArgs = {}) { Unit }
+}
+
+internal fun BridgeClient.requestHostPowerFeedback(
+    screenOn: Boolean, source: HostScreenPowerSource = HostScreenPowerSource.MANUAL, onFeedback: (Int) -> Unit,
+) = setHostScreenPowerAsyncImpl(screenOn, null, onFeedback, source = source)
+
+internal fun BridgeClient.restoreHostScreenAsync(source: HostScreenPowerSource) =
+    setHostScreenPowerAsyncImpl(screenOn = true, onDone = null, automaticRestore = true, source = source)
+
+/** The broadcast is a hint only; an old daemon must never fall back to an active wake request. */
+internal fun BridgeClient.reconcileHostScreenBroadcastAsync(userPresent: Boolean) {
+    val receivedUptime = android.os.SystemClock.uptimeMillis()
+    val daemon = currentBinderFast() ?: return
+    desktopControlExec.execute {
+        val status = _statusFlow.value
+        if (!canReconcileHostScreenBroadcast(currentBinderFast() === daemon, status)) return@execute
+        OpalLogStore.i("ScreenPower", "broadcast hint=${if (userPresent) "user_present" else "screen_on"}" +
+            " receivedUptime=$receivedUptime mode=${status.hostBlackoutMode} rootEnhanced=${status.rootEnhanced}")
+        transact(daemon, BridgeProtocol.Tx.RECONCILE_HOST_SCREEN_BROADCAST, oneway = false, writeArgs = {
+            it.writeLong(receivedUptime)
+            it.writeInt(if (userPresent) 1 else 0)
+        }) { it.readInt() != 0 }
+        // No explicit wake fallback: the daemon reports changes via its normal status listener.
     }
 }
 
-internal fun BridgeClient.requestHostPowerFeedback(screenOn: Boolean, onFeedback: (Int) -> Unit) =
-    setHostScreenPowerAsyncImpl(screenOn, null, onFeedback)
-
-internal fun BridgeClient.restoreHostScreenAsync() =
-    setHostScreenPowerAsyncImpl(screenOn = true, onDone = null, automaticRestore = true)
+internal fun canReconcileHostScreenBroadcast(sameDaemon: Boolean, status: DaemonStatus): Boolean =
+    sameDaemon && status.connected && !status.restartRequired && status.hostScreenOff &&
+        status.protocolVersion == BridgeProtocol.PROTOCOL_VERSION
 
 // A blackout may still be queued at disposal. Only skip a restore when we have actually
 // observed the transition from off to on, never on stale/unknown state or explicit input.
@@ -146,6 +281,7 @@ internal fun redundantHostRestore(automatic: Boolean, wasOff: Boolean, now: Daem
 internal fun BridgeClient.setHostScreenPowerAsyncImpl(
     screenOn: Boolean, onDone: ((Boolean) -> Unit)?, onFeedback: ((Int) -> Unit)? = null,
     automaticRestore: Boolean = false,
+    source: HostScreenPowerSource, wakeKey: String? = null, keyRepeat: Boolean? = null,
 ) {
     val requestedBinder = currentBinderFast()
     val originGrant = DesktopSessionCoordinator.commandGrant()
@@ -156,15 +292,22 @@ internal fun BridgeClient.setHostScreenPowerAsyncImpl(
         val svc = requestedBinder?.takeIf { currentBinderFast() === it &&
             (screenOn || DesktopSessionCoordinator.isControlOriginCurrent(originGrant)) }
         if (screenOn && svc != null && redundantHostRestore(automaticRestore, wasOff, _statusFlow.value)) {
+            OpalLogStore.i("ScreenPower", "restore already_on source=$source")
             return@execute
         }
         val start = android.os.SystemClock.elapsedRealtime()
-        OpalLogStore.i("ScreenPower", "request on=$screenOn daemon=${svc != null} previouslyOff=${_statusFlow.value.hostScreenOff} cast=${_remoteStatusFlow.value.connected}")
-        val pseudoRequested = !screenOn && ProfileConfigStore.workingConfig.displayPreferences.pseudoBlackout
-        // Do not use a stale slot mode when syncing the user's choice failed. Wake is independent.
+        OpalLogStore.i("ScreenPower", "request on=$screenOn source=$source wakeKey=$wakeKey keyRepeat=$keyRepeat daemon=${svc != null}" +
+            " previouslyOff=${_statusFlow.value.hostScreenOff} mode=${_statusFlow.value.hostBlackoutMode} cast=${_remoteStatusFlow.value.connected}" +
+            " uid=${_statusFlow.value.daemonUid} rootEnhanced=${_statusFlow.value.rootEnhanced}" +
+            " lastActivationAttempt=${AdbBootstrap.lastActivationAttemptLabel()} uptimeMs=${android.os.SystemClock.uptimeMillis()}")
+        if (!screenOn && !ProfileConfigStore.workingConfig.displayPreferences.pseudoBlackout) {
+            submitPhysicalOff(svc, onDone, onFeedback)
+            return@execute
+        }
+        // Do not use a stale slot mode when syncing the user's explicit overlay choice. Wake is independent.
         val modeReady = screenOn || (svc != null &&
             transact(svc, BridgeProtocol.Tx.SET_PSEUDO_BLACKOUT_MODE, oneway = false, writeArgs = { d ->
-                d.writeInt(if (pseudoRequested) 1 else 0)
+                d.writeInt(1)
             }) { it.readInt() } == 1)
         val accepted = if (svc != null && modeReady) {
             transact(
@@ -176,8 +319,8 @@ internal fun BridgeClient.setHostScreenPowerAsyncImpl(
         } else null
         val ok = accepted == true
         val status = refreshStatus().takeIf { svc != null && currentBinderFast() === svc }
-        val message = hostPowerMessage(screenOn, accepted, status, pseudoRequested)
-        val result = "result on=$screenOn pseudo=$pseudoRequested modeReady=$modeReady accepted=$accepted reportedOff=${status?.hostScreenOff}" +
+        val message = hostPowerMessage(screenOn, accepted, status)
+        val result = "result on=$screenOn pseudo=${!screenOn} modeReady=$modeReady accepted=$accepted reportedOff=${status?.hostScreenOff}" +
             " mode=${status?.hostBlackoutMode} uid=${status?.daemonUid} rootEnhanced=${status?.rootEnhanced}" +
             " lastActivationAttempt=${AdbBootstrap.lastActivationAttemptLabel()} elapsedMs=${android.os.SystemClock.elapsedRealtime() - start}"
         if (ok && message != R.string.toast_host_screen_unconfirmed) OpalLogStore.i("ScreenPower", result)
@@ -200,7 +343,12 @@ internal fun BridgeClient.tryWakeHostScreenFromKeyEventImpl(event: android.view.
     }
     if (!isWakeKey) return false
     if (event.action == android.view.KeyEvent.ACTION_DOWN) {
-        setHostScreenPowerAsync(true)
+        val source = runCatching {
+            val device = event.device
+            HostScreenPowerSource.keyDevice(device != null, device?.isExternal == true, device?.isVirtual == true)
+        }.getOrDefault(HostScreenPowerSource.KEY_UNKNOWN)
+        setHostScreenPowerAsyncImpl(true, null, source = source,
+            wakeKey = android.view.KeyEvent.keyCodeToString(event.keyCode), keyRepeat = event.repeatCount > 0)
     }
     return true
 }
@@ -341,61 +489,26 @@ internal fun BridgeClient.dispatchSlotResolutionAction(
     slotId: Int,
     reason: String,
 ) {
-    when (action) {
-        is SlotResolutionAction.ApplyCustom -> {
-            OpalLogStore.i(
-                "Slots",
-                "Applying Slot ${slotId + 1} custom resolution ${action.spec.width}x${action.spec.height}@${action.spec.fps}Hz " +
-                    "(scaling=${action.scalingMode}) [$reason]",
-            )
-            setExternalDisplayModeAsync(
-                displayId = targetDisplayId,
-                width = action.spec.width,
-                height = action.spec.height,
-                fps = action.spec.fps.toFloat(),
-                scalingMode = action.scalingMode,
-            )
-        }
-        is SlotResolutionAction.ApplyNative1To1 -> {
-            OpalLogStore.i(
-                "Slots",
-                "Applying Slot ${slotId + 1} 1:1 native ${action.nativeWidth}x${action.nativeHeight} [$reason]",
-            )
-            setExternalDisplayModeAsync(
-                displayId = targetDisplayId,
-                width = action.nativeWidth,
-                height = action.nativeHeight,
-                fps = 0f,
-                scalingMode = BridgeProtocol.ExternalScaling.NATIVE_1TO1,
-            )
-        }
-        is SlotResolutionAction.AutoNormalizeNative -> {
-            OpalLogStore.i(
-                "Slots",
-                "Auto-normalizing displayId=$targetDisplayId to native ${action.nativeWidth}x${action.nativeHeight} [$reason]",
-            )
-            setExternalDisplayModeAsync(
-                displayId = targetDisplayId,
-                width = action.nativeWidth,
-                height = action.nativeHeight,
-                fps = 0f,
-                scalingMode = BridgeProtocol.ExternalScaling.SMART_AUTO,
-            )
-        }
-        is SlotResolutionAction.RestoreNative -> {
-            OpalLogStore.i(
-                "Slots",
-                "Restoring native/negotiated resolution for Slot ${slotId + 1} (scaling=${action.scalingMode}) [$reason]",
-            )
-            setExternalDisplayModeAsync(
-                displayId = targetDisplayId,
-                width = 0,
-                height = 0,
-                fps = 0f,
-                scalingMode = action.scalingMode,
-            )
-        }
-        SlotResolutionAction.NoOp -> Unit
+    val mode = when (action) {
+        is SlotResolutionAction.ApplyCustom -> OutputModeTarget(action.spec.width, action.spec.height,
+            action.spec.fps.toFloat(), action.scalingMode)
+        is SlotResolutionAction.ApplyNative1To1 -> OutputModeTarget(action.nativeWidth, action.nativeHeight,
+            0f, BridgeProtocol.ExternalScaling.NATIVE_1TO1)
+        is SlotResolutionAction.AutoNormalizeNative -> OutputModeTarget(action.nativeWidth, action.nativeHeight,
+            0f, BridgeProtocol.ExternalScaling.SMART_AUTO)
+        is SlotResolutionAction.RestoreNative -> OutputModeTarget(0, 0, 0f, action.scalingMode)
+        SlotResolutionAction.NoOp -> return
+    }
+    val currentSlot = SlotModeVersion.from(ProfileConfigStore.stateFlow.value)
+    if (currentSlot.slotId != slotId) return
+    val automatic = targetDisplayId > 0 && !reason.startsWith("manual_")
+    setExternalDisplayModeDetailed(
+        displayId = targetDisplayId, width = mode.width, height = mode.height, fps = mode.fps,
+        scalingMode = mode.scalingMode, automaticSlotReplay = currentSlot.takeIf { automatic },
+    ) { outcome ->
+        // Only a completed/admitted request has a corresponding result; no retries on failure.
+        OpalLogStore.i("Slots", "Slot ${slotId + 1} resolution ${mode.width}x${mode.height}@${mode.fps}Hz " +
+            "(scaling=${mode.scalingMode}) [$reason] outcome=$outcome")
     }
 }
 
@@ -492,7 +605,7 @@ internal fun BridgeClient.syncProfileToDaemonSync(
     profile: WorkspaceProfileConfig,
     reconnect: Boolean = false,
 ) {
-    transact(
+    val inputAck = transact(
         svc,
         BridgeProtocol.Tx.UPDATE_COMPOSITOR_CONFIG,
         oneway = false,
@@ -503,8 +616,17 @@ internal fun BridgeClient.syncProfileToDaemonSync(
             d.writeInt(-1)
             d.writeInt(-1)
         },
-    ) { it.readInt() }
+    ) { it.readInputConfigAck() }
+    logInputModeRequest(if (reconnect) "reconnect" else "slot", profile.id, profile.inputBackendMode, inputAck)
     syncSlotDisplayPrefsSync(svc, profile)
+    transact(
+        svc,
+        BridgeProtocol.Tx.SET_KEEP_CAST_UNLOCKED,
+        oneway = false,
+        writeArgs = { d ->
+            d.writeInt(if (CastAndCompanionPrefs.isKeepCastUnlocked(appContext)) 1 else 0)
+        },
+    ) { it.readInt() }
     // Reconnection must not replace the daemon's newer persisted window memory
     // with the last explicitly saved slot. Explicit slot switches still apply
     // their saved bounds, without dropping entries absent from the slot.

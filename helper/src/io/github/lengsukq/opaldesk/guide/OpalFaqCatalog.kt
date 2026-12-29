@@ -129,15 +129,16 @@ object OpalFaqCatalog {
             id = ID_MOUSE_CURSOR_MISSING,
             category = OpalFaqCategory.TOUCH_INPUT,
             question = "外接鼠标光标消失或无法识别",
-            summary = "重新将外接键鼠路由切换为「优先投屏 / 外接端」，并排查第三方投屏工具是否抢占鼠标绑定。",
+            summary = "先区分正在控制本机桌面、有线显示器还是投屏。鼠标目标和应用打字焦点是两件事。",
             steps = listOf(
-                "打开控制台「显示 → 外接键鼠与桌面壁纸 → 外接键鼠输出目标」，重新切换为「优先投屏 / 外接端」。",
-                "检查蓝牙或 USB-C 扩展坞连接是否稳定，必要时重新插拔鼠标接收器或重连蓝牙。",
-                "排查后台是否同时运行 Scrcpy、系统桌面模式或其他第三方屏连工具，它们可能抢占外接鼠标焦点绑定。",
-                "在手机触控板顶部控制栏或控制台可随时点击「外接键鼠」按钮切换光标作用屏幕。",
+                "在 DeX 设置搜索「键鼠跟随当前工作区」，默认开启。想回到手机，在「外接鼠标默认目标屏」选「手机本机屏」；手动选择优先。",
+                "在本机或有线桌面点击要打字的应用。若鼠标仍在手机上，检查默认目标是否为「外接 DeX 屏」。普通键鼠不需要打开实验室的笔／触屏路由。",
+                "投屏桌面请从本轮会话打开手机触控板，再点击目标窗口。普通镜像或没有控制入口的接收器不会凭空获得反控能力。",
+                "单应用投屏请打开手机「画面」预览，左键点击或拖动相当于触摸，不支持原生右键或滚轮。点文本框后键盘仍随系统焦点；打不了字时用接收端键盘。",
+                "若仍无响应，在 DeX 设置搜「外接设备诊断」，确认已识别 USB 或蓝牙设备。若系统把设备分配给了其他屏幕，可先用手机触控板操作。",
             ),
             keywords = listOf(
-                "鼠标", "光标", "消失", "无法识别", "外接键鼠", "路由", "优先外接屏", "蓝牙鼠标", "USB鼠标",
+                "鼠标", "光标", "消失", "无法识别", "外接键鼠", "键盘", "会话绑定", "路由", "优先外接屏", "蓝牙鼠标", "USB鼠标",
             ),
         ),
         OpalFaqEntry(
@@ -175,6 +176,7 @@ object OpalFaqCatalog {
             summary = "检查 DeX 锁定输入法、投屏直通与实体键盘策略，并避免自定义键鼠映射与常用打字快捷键冲突。",
             steps = listOf(
                 "进入控制台「显示 → DeX 输入法」，确认目标锁定输入法及实体键盘软键盘显示策略设置正确。",
+                "若键盘只在手机出现，Android 可能不允许在该虚拟屏显示系统键盘。先点投屏中的输入框，再点 OpalCast 接收端工具栏的「键盘」；要用直输，可在手机系统键盘设置里启用 OpalDesk 输入法。切换强制显示位置不能解除系统限制。",
                 "连接蓝牙或 USB 实体键盘后，可使用 Shift+Space、Ctrl+Space 或地球键在当前窗口内切换中英文。",
                 "若出现按键被吞或无法上屏，前往「显示 → 键盘快捷键」检查是否启用了冲突的自定义键鼠劫持映射或全局热键。",
                 "部分应用首次切窗时需点击一次输入框重新获取焦点。",
@@ -217,11 +219,11 @@ object OpalFaqCatalog {
             id = ID_APP_ASPECT_DPI,
             category = OpalFaqCategory.DISPLAY_ACTIVATION,
             question = "部分 App 画面比例异常、黑边或字体过小",
-            summary = "通过单应用独立 DPI 调节显示密度，或切换桌面 / 平板 / 竖屏窗口预设与 1:1 点对点输出。",
+            summary = "应用内容缩放、窗口大小和外屏信号是三件事：先分清是字太小、布局没变还是画面留边。",
             steps = listOf(
-                "进入「显示 → 单 App 独立 DPI」，或在 DeX 桌面内右键/长按应用图标，或在窗口菜单与全屏控制栏中点击 DPI，单独调高或调低该应用的 DPI。",
-                "在窗口标题栏或布局菜单中切换「桌面 / 平板 / 竖屏」窗口比例预设，以适配竖屏优先的移动应用。",
-                "若 4:3 或异形便携屏两侧出现黑边，前往「显示 → 自定义分辨率与刷新率」开启「点对点原生输出（关闭系统缩放）」。",
+                "在窗口标题栏或菜单打开应用显示设置，调文字和控件的百分比，松开后保存。不想改变应用内容时，只调整窗口大小。",
+                "应用按窗口空间自动布局，无须选手机或平板预设。若改变窗口后仍未切换单双栏，可从菜单重新加载该应用。",
+                "外屏留边时，比较桌面画布与显示器报告的实际输出。例如 1920×1280 的画布在 1920×1080 的信号里等比显示，仍可能留边。",
                 "若电视画面边缘被裁切，可在「外接屏与无线投电视」中微调 0–6% 防裁边安全边距（Overscan）。",
             ),
             keywords = listOf(
@@ -238,10 +240,11 @@ object OpalFaqCatalog {
                 "在系统最近任务界面下拉或点击菜单「锁定」OpalDesk，并将其加入系统管家的自启动与防清理白名单。",
                 "无线投屏（尤其是 Miracast 投电视）时，部分机型物理息屏会导致画面冻结或断连，建议优先使用触控板顶部的「暗屏触控」。",
                 "退出 DeX 自动亮屏；软黑屏期间可双击屏幕、双击音量+或同时按音量±唤醒主机屏幕。",
+                "如需尝试保留锁屏后的投屏连接，可开启「实验室 → 锁屏时尝试保留投屏连接（Beta）」（默认关闭，重新开始投屏生效）。仅独立桌面和单应用投屏、Android 13+ 且系统允许时可用；应用可能被系统锁定，需解锁手机后再继续操作。镜像投屏仍跟随锁屏。息屏并不等于锁屏。",
             ),
             keywords = listOf(
                 "熄屏", "息屏", "黑屏", "断连", "后台", "杀后台", "电池", "省电", "白名单", "暗屏触控",
-                "自动亮屏", "音量键", "唤醒",
+                "自动亮屏", "音量键", "唤醒", "锁屏", "锁屏投屏",
             ),
         ),
         OpalFaqEntry(
@@ -335,8 +338,8 @@ object OpalFaqCatalog {
             category = OpalFaqCategory.PLUGINS_UPDATES,
             question = "如何安装、更新和卸载插件？",
             summary = "官方插件按需安装，与主程序更新独立。",
-            steps = listOf("激活引擎后进入官方插件中心下载安装。", "提示不兼容或需修复时检查主程序与插件版本。", "先断开使用中的插件会话，Moonlight 原生库已加载时按提示重启引擎。"),
-            keywords = listOf("插件", "安装", "更新", "卸载", "Moonlight", "IPv6", "CarPlay", "ICCOA"),
+            steps = listOf("激活引擎后进入手机的官方插件页。车机连接器和 AirPlay 即使列在正式目录中，功能仍属实验性。", "输入实验室使用单独的 .opinput 签名数据包：主程序和插件渠道都选内测，再到输入实验室检查更新或导入。", "提示不兼容时核对主程序与插件版本。", "先断开使用中的插件会话，Moonlight 原生库已加载时按提示重启引擎。"),
+            keywords = listOf("插件", "安装", "更新", "卸载", "Moonlight", "IPv6", "CarPlay", "ICCOA", "AirPlay", "输入实验室", "手柄", "遥控器"),
         ),
         OpalFaqEntry(
             id = "beta_channel",
@@ -377,15 +380,16 @@ object OpalFaqCatalog {
             id = ID_MOUSE_CURSOR_MISSING,
             category = OpalFaqCategory.TOUCH_INPUT,
             question = "External mouse cursor missing or not recognized",
-            summary = "Switch External Mouse / Keyboard Target back to \"Prefer Cast / Ext\" and check for third-party screen-casting tools seizing pointer focus.",
+            summary = "The pointer target and typing focus are separate. First check whether you are using the phone desktop, a wired display, or a cast session.",
             steps = listOf(
-                "Open Console → Display → Peripherals & Desktop Wallpaper → External Mouse / Keyboard Target and select \"Prefer Cast / Ext\".",
-                "Verify your Bluetooth pairing or USB-C hub connection, and replug the receiver if needed.",
-                "Close other screen-casting or desktop-mode tools (such as Scrcpy or vendor cast clients) that may hijack mouse pointer binding.",
-                "While casting, you can also toggle the pointer target directly from the Phone Trackpad top toolbar.",
+                "Search DeX Settings for Keyboard and mouse follow the workspace. It is on by default. To use the phone instead, select Host Screen under Default Mouse Target; this choice takes priority.",
+                "On the phone desktop or a wired desktop, click the app you want to type in. If the mouse stays on the phone, check that Default Mouse Target is External DeX. Ordinary keyboards and mice do not need the pen/touch experiment.",
+                "For a cast desktop, open the phone trackpad for that session, then click the target window. Mirroring or a receiver without an input channel does not gain remote control.",
+                "For a single app, open its output preview on the phone. Left click and drag behave like touch, not native right click or scroll. Click a text field; if Android keeps keyboard focus on the phone, use the receiver keyboard.",
+                "In DeX Settings, open Peripheral Diagnostics to check whether the USB or Bluetooth device was detected. Use the phone trackpad if Android assigned it to a different display.",
             ),
             keywords = listOf(
-                "mouse", "cursor", "pointer", "missing", "external", "routing", "bluetooth", "usb",
+                "mouse", "cursor", "pointer", "missing", "external", "keyboard", "session binding", "routing", "bluetooth", "usb",
             ),
         ),
         OpalFaqEntry(
@@ -426,6 +430,7 @@ object OpalFaqCatalog {
                 "With a Bluetooth or USB keyboard attached, press Shift+Space, Ctrl+Space, or the Globe key to toggle input languages.",
                 "If keys are swallowed or do not commit text, check Display → Keyboard Shortcuts for conflicting custom hijack mappings or global hotkeys.",
                 "Tap the target text field once after switching windows to ensure input focus.",
+                "If the keyboard appears only on the phone, Android may restrict its placement on this virtual display. Focus the field, then use Keyboard on the OpalCast receiver toolbar. For direct text input, enable OpalDesk in the phone’s system keyboard settings; a placement preference cannot override Android’s restriction.",
             ),
             keywords = listOf(
                 "ime", "keyboard", "physical keyboard", "typing", "chinese", "english", "language", "candidate", "dex",
@@ -465,11 +470,11 @@ object OpalFaqCatalog {
             id = ID_APP_ASPECT_DPI,
             category = OpalFaqCategory.DISPLAY_ACTIVATION,
             question = "App aspect ratio issues, black bars, or tiny fonts",
-            summary = "Adjust Per-App Custom DPI, switch Desktop / Tablet / Portrait window presets, or enable 1:1 native pixel output.",
+            summary = "App scaling, window size and the monitor’s input signal are separate. Identify which one is causing the problem before changing settings.",
             steps = listOf(
-                "Open Console → Display → Per-App Custom DPI (or right-click / long-press an app icon or use the window/fullscreen DPI menu in DeX) to tune density for that specific app.",
-                "Switch between Desktop, Tablet, and Portrait window presets to match mobile-first apps.",
-                "To fix side black bars on 4:3 or portable monitors, enable \"1:1 Native Pixel Output\" under Display → Custom Resolution & Refresh Rate.",
+                "Open app display settings from the window title bar or menu. Adjust the percentage and release to save. Resize the window instead if only its bounds should change.",
+                "Apps lay out their content automatically. If an app does not change its layout after a resize, use Reload app; no phone or tablet preset is required.",
+                "For black bars, compare the desktop canvas with the signal the monitor reports. A 1920×1280 canvas fitted into a 1920×1080 signal can still have bars.",
                 "If a TV crops screen edges or the dock, adjust TV Safe Margin (Overscan) from 0% to 6%.",
             ),
             keywords = listOf(
@@ -486,10 +491,11 @@ object OpalFaqCatalog {
                 "Lock OpalDesk in the system Recents switcher and add it to your ROM's autostart / memory cleanup allowlist.",
                 "On wireless TV (Miracast) sessions, use \"Dim Pad\" in the phone trackpad toolbar instead of physical screen-off if your ROM drops video on sleep.",
                 "Exiting DeX automatically wakes the host screen; during soft screen-off you can double-tap the screen, double-press Volume+, or press Volume+ and Volume- together to wake it.",
+                "To try retaining the Cast connection after locking the phone, enable Labs → Try to keep Cast connected on lock (Beta). It is off by default and applies when you restart casting. Only remote desktop and single-app casting on Android 13+ can try it, if the system permits. Apps may be locked; unlock the phone before continuing. Mirroring still follows the lock screen. Screen-off is not locking.",
             ),
             keywords = listOf(
                 "screen off", "black screen", "disconnect", "background", "battery", "unrestricted", "whitelist", "dim pad",
-                "auto wake", "volume key", "wake",
+                "auto wake", "volume key", "wake", "lock screen", "keyguard",
             ),
         ),
         OpalFaqEntry(
@@ -583,8 +589,8 @@ object OpalFaqCatalog {
             category = OpalFaqCategory.PLUGINS_UPDATES,
             question = "How do I install, update or remove plugins?",
             summary = "Official plugins are installed on demand and updated independently.",
-            steps = listOf("Activate the engine and open Official Plugins.", "Check host and plugin versions if compatibility or repair warnings appear.", "Stop active sessions and restart the engine if Moonlight requires it."),
-            keywords = listOf("plugin", "install", "update", "removal"),
+            steps = listOf("Activate the engine and open Plugins on the phone. Vehicle connectors and AirPlay are experimental even when listed in the stable catalog.", "For Input Lab, select beta for both the app and official plugins; download or import the signed .opinput pack in Input Lab.", "Check host and plugin versions if compatibility or repair warnings appear.", "Stop active sessions and restart the engine if Moonlight requires it."),
+            keywords = listOf("plugin", "install", "update", "removal", "AirPlay", "Input Lab", "gamepad", "remote control"),
         ),
         OpalFaqEntry(
             id = "beta_channel",

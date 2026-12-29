@@ -22,6 +22,7 @@ final class ActiveRemoteSession {
     final Object mediaTransitionLock = new Object();
     final Object inputStateLock = new Object();
     final SessionMediaQueue mediaQueue = new SessionMediaQueue();
+    final CastMouseTrace mouseTrace = new CastMouseTrace();
     final InputBindingEngine.HeldState bindingHeldState =
             new InputBindingEngine.HeldState();
 
@@ -63,6 +64,8 @@ final class ActiveRemoteSession {
     final io.github.lengsukq.opaldesk.daemon.input.RemoteTouchSequence directTouch =
             new io.github.lengsukq.opaldesk.daemon.input.RemoteTouchSequence();
     long airMouseOwnerToken = 0L;
+    long scopedHostMouseOwner = 0L;
+    boolean scopedHostMouseFocusAware;
     volatile float lastMouseX = 0f;
     volatile float lastMouseY = 0f;
     volatile int mouseTargetDisplayId = -1;
@@ -77,6 +80,7 @@ final class ActiveRemoteSession {
     final Map<Integer, float[]> activeTouchPointers = new LinkedHashMap<>();
     // Accessed under inputStateLock. No new touch sequence until the old target accepts CANCEL.
     boolean touchCancelPending;
+    long phonePreviewTouchOwner;
     volatile int lastKeyMetaState = 0;
     final AtomicInteger lastImeShowSeq = new AtomicInteger(-1);
     final AtomicLong imeProbeGen = new AtomicLong(0L);
@@ -102,6 +106,10 @@ final class ActiveRemoteSession {
         this.appActivity = cls != null ? cls : "";
         this.appUserId = Math.max(0, appUserId);
         this.clientPlatform = clientPlatform != null ? clientPlatform : "";
+    }
+
+    boolean hasUntrustedImeSurface() {
+        return setupComplete && !closed && !companion && !isMirror() && displayId > 0 && !vdTrusted;
     }
 
     boolean isMirror() { return !standalone && !companion && displayMode == OpalCastProtocol.DISPLAY_MODE_MIRROR; }

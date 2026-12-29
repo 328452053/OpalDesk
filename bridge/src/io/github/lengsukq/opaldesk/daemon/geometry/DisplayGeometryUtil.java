@@ -1,13 +1,14 @@
 package io.github.lengsukq.opaldesk.daemon.geometry;
 
 import io.github.lengsukq.opaldesk.input.FrameRatePolicy;
+import io.github.lengsukq.opaldesk.input.WindowPresetSizing;
 
 /**
  * Pure Java 11 geometry math for the Universal Per-Window Compositor:
  * dimension alignment, DPI clamping, work-area constraints, cascade placement, and snap zones.
  */
 public final class DisplayGeometryUtil {
-    public static final int MIN_WINDOW_EDGE_PX = 260;
+    public static final int MIN_WINDOW_EDGE_PX = WindowPresetSizing.MIN_EDGE_PX;
     public static final int MAX_WINDOW_EDGE_PX = 4096;
     public static final int MIN_LONG_EDGE = 640;
     public static final int MIN_SHORT_EDGE = 480;
@@ -19,7 +20,7 @@ public final class DisplayGeometryUtil {
     public static final float MAX_FPS = FrameRatePolicy.MAX_TARGET;
 
     public static final int TOP_BAR_HEIGHT_DP = 0;
-    public static final int WINDOW_CHROME_HEADER_DP = 36;
+    public static final int WINDOW_CHROME_HEADER_DP = io.github.lengsukq.opaldesk.input.WindowCaptionSizing.CLASSIC_DEFAULT_DP;
     public static final int DOCK_RESERVED_BOTTOM_DP = 70;
     public static final int SNAP_GAP_DP = 8;
 

@@ -132,7 +132,7 @@
     <string name="toast_open_tether_settings_manual">请手动前往系统「设置 → 便携式热点 / USB 网络共享」开启</string>
     <string name="toast_host_screen_unsupported">物理息屏请求失败。请重试，或在非镜像模式下手动选择伪息屏</string>
     <string name="toast_host_screen_on">已请求恢复本机显示</string>
-    <string name="toast_host_screen_off_hint">已发送物理息屏请求。若屏幕仍亮，可手动切换伪息屏</string>
+    <string name="toast_host_screen_off_hint">正在请求物理息屏。若屏幕仍亮，可手动切换伪息屏</string>
     <string name="toast_host_screen_off_short">已请求物理息屏</string>
     <string name="toast_host_screen_overlay">已启用伪息屏，双击黑色遮罩恢复</string>
     <string name="toast_host_screen_overlay_failed">伪息屏未开启。镜像投屏不支持黑色遮罩</string>
@@ -363,6 +363,15 @@
     <string name="display_mouse_toast_local">外接键鼠已切回本机屏幕</string>
     <string name="display_mouse_toast_ext_bound">已将外接键鼠优先路由至投屏/外接端</string>
     <string name="display_mouse_toast_ext_pending">已设为优先投屏端，接入外接键鼠或开始投屏后立即生效</string>
+    <string name="display_mouse_reason_composite_active">复合鼠标设备分流已生效：鼠标留在外接屏，手柄按键和摇杆交回系统默认焦点</string>
+    <string name="display_mouse_reason_composite_unsupported">复合鼠标设备需要逐事件分流，但当前系统注入路径不可用，未绑定</string>
+    <string name="display_mouse_reason_system_refused">系统拒绝了外接输入关联</string>
+    <string name="display_mouse_reason_occupied">该输入设备已被其他显示器占用，未抢占</string>
+    <string name="display_mouse_reason_readback_empty">系统尚未返回外接关联（读回为空）</string>
+    <string name="display_mouse_reason_readback_pending">外接关联正在等待系统确认</string>
+    <string name="display_mouse_reason_readback_unavailable">无法读取系统外接关联</string>
+    <string name="display_mouse_reason_cleanup_refused">旧的外接关联清理未获确认，未抢占</string>
+    <string name="display_mouse_reason_no_target">当前没有可用的外接目标</string>
     <string name="display_pointer_speed_title">指针移动速度（同步触控板与鼠标）</string>
     <string name="display_pointer_speed_reset">%1$s · 复位</string>
     <string name="display_speed_fine">0.50× 精细</string>
@@ -389,10 +398,24 @@
     <string name="display_adaptive">自适应</string>
 
     <!-- Custom Resolution Panel -->
-    <string name="res_auto_reverted_toast">15 秒未确认，已自动恢复外接屏原生分辨率</string>
-    <string name="res_forced_confirm_toast">已强制应用自定义分辨率 %1$d×%2$d，请在 15 秒内确认</string>
+    <string name="res_auto_reverted_toast">逻辑画布试用已到期，请查看当前输出。</string>
+    <string name="res_forced_confirm_toast">已设置逻辑画布 %1$d×%2$d；这不代表显示器输出模式改变。请在 15 秒内确认。</string>
     <string name="res_switched_ext_toast">已切换外接屏至 %1$s</string>
-    <string name="res_rejected_ext_toast">外接屏拒绝了该分辨率（请确认多窗引擎已激活）</string>
+    <string name="res_actual_physical">实际物理输出：%1$d×%2$d @ %3$dHz</string>
+    <string name="res_actual_physical_unknown">实际物理输出：无法读取</string>
+    <string name="res_actual_logical">逻辑画布：%1$d×%2$d（独立于物理输出）</string>
+    <string name="res_last_requested_mode">最近请求：%1$s · %2$s</string>
+    <string name="res_request_pending">正在核实</string>
+    <string name="res_request_physical_confirmed">请求时已核实物理模式</string>
+    <string name="res_request_logical_applied">已应用逻辑尺寸，非物理切换</string>
+    <string name="res_request_settings_sent">已发送设置，物理模式未验证</string>
+    <string name="res_request_not_confirmed">未确认；点击模式可手动重试</string>
+    <string name="res_physical_mode_confirmed">已核实：外接屏当前物理模式与所选模式一致。</string>
+    <string name="res_physical_mode_unconfirmed">未能确认外接屏已切换物理模式。本次选择未写入槽位；请查看实际物理输出，仍失败可手动重试并提交日志。</string>
+    <string name="res_display_preference_sent">已提交显示偏好，物理输出模式未经确认。</string>
+    <string name="res_preview_expired">试用已结束，或外接屏已变化；未保存设置。</string>
+    <string name="res_preview_reverted">已恢复试用前的工作区大小。</string>
+    <string name="res_rejected_ext_toast">未能应用显示设置，请确认外接屏已连接且多窗引擎已激活。</string>
     <string name="res_switched_cast_toast">已动态切换投屏至 %1$s</string>
     <string name="res_switch_cast_failed">切换投屏分辨率失败</string>
     <string name="res_set_default_toast">已设为默认目标 %1$s（连接投屏或外接屏后生效）</string>
@@ -401,7 +424,7 @@
     <string name="res_local_slot_notice">槽位 1「本机桌面」固定跟随手机/平板原生屏幕，不覆写主屏分辨率；如需为不同显示器或投屏设备绑定分辨率，请切换至槽位 2–5。</string>
     <string name="res_local_slot_immutable_toast">槽位 1 固定跟随本机主屏，请先切换至槽位 2–5 再绑定分辨率</string>
     <string name="res_jump_to_slot_btn">切到 %1$d·%2$s</string>
-    <string name="res_restored_native_ext">已恢复外接屏原生分辨率</string>
+    <string name="res_restored_native_ext">已请求恢复系统协商的显示模式，请以当前输出为准</string>
     <string name="res_restore_native_failed">恢复原生分辨率失败</string>
     <string name="res_restored_cast_negotiated">已恢复对端原始协商分辨率</string>
     <string name="res_restore_cast_failed">恢复原始分辨率失败</string>
@@ -413,10 +436,10 @@
     <string name="res_idle_slot_hint">槽位 %1$d「%2$s」· 连接时默认自适应 EDID / 对端原生</string>
     <string name="res_override_active">自定义逻辑覆写生效中（物理原生 %1$d×%2$d）</string>
     <string name="res_restore_native_btn">恢复原生</string>
-    <string name="res_revert_prompt">已应用自定义分辨率 %1$d×%2$d，外接屏显示是否正常？（%3$ds 后自动恢复原生）</string>
+    <string name="res_revert_prompt">工作区已设为 %1$d×%2$d。保留这个大小吗？（%3$d 秒后撤销试用）</string>
     <string name="res_keep_btn">保留此分辨率</string>
     <string name="res_kept_toast">已确认保留 %1$d×%2$d</string>
-    <string name="res_revert_now_btn">立即恢复原生</string>
+    <string name="res_revert_now_btn">撤销试用</string>
     <string name="res_edid_modes_title">已识别的显示器原生模式（%1$d 项）</string>
     <string name="res_no_edid_hint">当前显示器未上报标准 EDID 模式列表，可直接使用下方预设或手动输入宽 × 高强制生效。</string>
     <string name="res_saved_presets_title">我的自定义预设</string>

@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk.compositor
 
+import io.github.lengsukq.opaldesk.prefs.WorkspaceBarsStore
+
 import io.github.lengsukq.opaldesk.prefs.StageRailPosition
 
 import androidx.compose.animation.AnimatedVisibility
@@ -149,7 +151,6 @@ internal fun BoxScope.WorkspaceOverlayHost(
     isExternalMonitor: Boolean,
     hasFullscreenWindow: Boolean,
     canControlPhoneTrackpad: Boolean,
-    virtualCursorPosition: (() -> Offset?)?,
     onPickCustomWallpaper: () -> Unit,
     onOpenConsole: () -> Unit,
     onOpenConsoleSection: ((tabIndex: Int, sectionKey: String) -> Unit)? = null,
@@ -165,7 +166,7 @@ internal fun BoxScope.WorkspaceOverlayHost(
     val stagePrefs by remember(ctx) { io.github.lengsukq.opaldesk.prefs.StageModePrefs.observe(ctx) }.collectAsState(initial = io.github.lengsukq.opaldesk.prefs.StageModePrefs.current(ctx))
     val dockVisible = !ui.multitaskRequested && stagePrefs.dockVisible(ui.stageRequested, normalDockVisible)
     val dockScale by AppPrefs.dockScaleFlow.collectAsState()
-    val storedDockCustom by remember(ctx) { io.github.lengsukq.opaldesk.prefs.DockCustomizationStore.observe(ctx) }.collectAsState()
+    val storedDockCustom = WorkspaceBarsStore.dockConfig(ctx)
     val dockCustom = storedDockCustom.copy(orbMode = stagePrefs.dockOrbMode(ui.stageRequested, storedDockCustom.orbMode))
     val effectiveDockPos = io.github.lengsukq.opaldesk.prefs.DockCustomizationStore.resolveEffectivePosition(
         position = dockCustom.position,
@@ -603,10 +604,4 @@ internal fun BoxScope.WorkspaceOverlayHost(
         )
     }
 
-    // Crisp macOS Arrow Cursor Overlay (for External Monitor Presentation Trackpad / Mouse mode)
-    virtualCursorPosition?.let { position ->
-        Box(modifier = Modifier.fillMaxSize().zIndex(10_070f)) {
-            MacVirtualPointerCursor(positionPx = position)
-        }
-    }
 }

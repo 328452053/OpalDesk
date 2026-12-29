@@ -15,6 +15,7 @@ import io.github.lengsukq.opaldesk.daemon.compositor.DesktopOwnership;
 import io.github.lengsukq.opaldesk.daemon.compositor.WindowSession;
 import io.github.lengsukq.opaldesk.daemon.input.DexImeManager;
 import io.github.lengsukq.opaldesk.daemon.input.BetaPeripheralRouter;
+import io.github.lengsukq.opaldesk.daemon.input.CompositePointerEventPolicy;
 import io.github.lengsukq.opaldesk.daemon.input.ExternalMouseRouter;
 import io.github.lengsukq.opaldesk.daemon.input.PerDisplayInputRouter;
 import io.github.lengsukq.opaldesk.daemon.platform.AndroidDisplayDriver;
@@ -48,6 +49,7 @@ public final class BridgeBinderService extends Binder {
     volatile Runnable imePolicySyncTrigger;
     volatile BetaPeripheralRouter betaPeripheralRouter;
     private final VirtualGamepadTransactions gamepad;
+    private final PhonePreviewTransactions phonePreview;
 
     public void bindBetaPeripheralRouter(BetaPeripheralRouter router) {
         this.betaPeripheralRouter = router;
@@ -69,10 +71,13 @@ public final class BridgeBinderService extends Binder {
         this.compositor = compositor;
         this.inputRouter = inputRouter;
         this.mouseRouter = mouseRouter;
+        if (mouseRouter != null) mouseRouter.setCompositePointerInjectionSupportedSupplier(
+                inputRouter::supportsUnassociatedInputInjection);
         this.taskApi = taskApi;
         this.remoteBridge = remoteBridge;
         this.shutdownTrigger = shutdownTrigger;
         this.gamepad = new VirtualGamepadTransactions(services, compositor);
+        this.phonePreview = new PhonePreviewTransactions(remoteBridge);
         peers = new PeerControlTransactions(remoteBridge);
         profiles = new WindowProfileTransactions(config, compositor);
         attachInterface(null, BridgeProtocol.BINDER_DESC);
@@ -85,6 +90,20 @@ public final class BridgeBinderService extends Binder {
         this.displayDriver = displayDriver;
         this.imeManager = imeManager;
         this.imePolicySyncTrigger = imePolicySyncTrigger;
+    }
+
+    // A retry is a new operation. Do not extend the lifetime of the original Binder grant.
+    private boolean runIfCurrentWiredRenderer(IBinder owner, long token, int external, Runnable action) {
+        DesktopOwnership ownership = DesktopOwnership.INSTANCE;
+        if (!ownership.beginSurface(owner, token, true)) return false;
+        try {
+            if (ownership.activePhysicalRendererDisplayId() != external
+                    || (remoteBridge != null && remoteBridge.hasAnyActiveSession())) return false;
+            action.run();
+            return true;
+        } finally {
+            ownership.endSurface();
+        }
     }
 
     @Override
@@ -107,17 +126,23 @@ public final class BridgeBinderService extends Binder {
         if (policy == BridgeTransactionPolicy.PEER) return peers.dispatch(code, data, reply);
         if (policy == BridgeTransactionPolicy.PROFILE) return profiles.dispatch(code, data, reply);
 
+        IBinder windowGrantOwner = null;
         long windowGrantGeneration = 0L;
         if (policy.requiresGrant) {
-            IBinder owner = data.readStrongBinder();
+            windowGrantOwner = data.readStrongBinder();
             windowGrantGeneration = data.readLong();
-            if (!policy.beginWindow(DesktopOwnership.INSTANCE, owner, windowGrantGeneration)) {
+            if (!policy.beginWindow(DesktopOwnership.INSTANCE, windowGrantOwner, windowGrantGeneration)) {
                 if (reply != null) reply.writeInt(policy.deniedReply);
                 return true;
             }
         }
         try {
         switch (code) {
+            case BridgeProtocol.TX_PHONE_OUTPUT_PREVIEW: {
+                long identity = Binder.clearCallingIdentity();
+                try { return phonePreview.dispatch(data, reply); }
+                finally { Binder.restoreCallingIdentity(identity); }
+            }
             case BridgeProtocol.TX_VIRTUAL_GAMEPAD: {
                 long identity = Binder.clearCallingIdentity();
                 try { return gamepad.dispatch(data, reply, windowGrantGeneration); }
@@ -153,7 +178,10 @@ public final class BridgeBinderService extends Binder {
                 boolean castActive = remoteBridge != null && remoteBridge.hasAnyActiveSession();
                 long identity = Binder.clearCallingIdentity();
                 try {
-                    int result = mouseRouter.crossMouse(external, device, descriptor, source, castActive);
+                    IBinder owner = windowGrantOwner;
+                    long token = windowGrantGeneration;
+                    int result = mouseRouter.crossMouse(external, device, descriptor, source, castActive,
+                            action -> runIfCurrentWiredRenderer(owner, token, external, action));
                     reply.writeInt(result + 1); // 0 = refused, 1 = host, otherwise displayId + 1
                 } finally {
                     Binder.restoreCallingIdentity(identity);
@@ -161,41 +189,59 @@ public final class BridgeBinderService extends Binder {
                 return true;
             }
             case BridgeProtocol.TX_MOUSE_CROSSING_GLOBAL: {
-                if (reply == null || data.dataAvail() < 36) return false;
-                boolean enable = data.readInt() != 0;
-                int external = data.readInt(), device = data.readInt();
-                String descriptor = data.readString();
-                int side = data.readInt(), hostW = data.readInt(), hostH = data.readInt(),
-                        extW = data.readInt(), extH = data.readInt(), offsetPx = data.readInt();
-                if (data.dataAvail() != 0 || mouseRouter == null) {
-                    reply.writeInt(0);
-                    return true;
-                }
-                if (!enable) {
-                    long identity = Binder.clearCallingIdentity();
-                    try {
-                        mouseRouter.configureGlobalMouseCrossing(false, -1, -1, "", 0, 0, 0, 0, 0, 0, false);
-                        reply.writeInt(0);
-                    } finally {
-                        Binder.restoreCallingIdentity(identity);
-                    }
-                    return true;
-                }
-                if (descriptor == null || descriptor.isEmpty() || descriptor.length() > 256
-                        || external <= 0 || device <= 0
-                        || DesktopOwnership.INSTANCE.activePhysicalRendererDisplayId() != external) {
-                    reply.writeInt(0);
-                    return true;
-                }
-                boolean castActive = remoteBridge != null && remoteBridge.hasAnyActiveSession();
+                IBinder owner = windowGrantOwner;
+                long token = windowGrantGeneration;
                 long identity = Binder.clearCallingIdentity();
                 try {
-                    boolean ok = mouseRouter.configureGlobalMouseCrossing(
-                            true, external, device, descriptor, side, hostW, hostH, extW, extH, offsetPx, castActive);
-                    reply.writeInt(ok ? 1 : 0);
+                    return GlobalMouseCrossingTransaction.dispatch(data, reply, mouseRouter,
+                            remoteBridge != null && remoteBridge.hasAnyActiveSession(),
+                            (external, action) -> runIfCurrentWiredRenderer(owner, token, external, action));
                 } finally {
                     Binder.restoreCallingIdentity(identity);
                 }
+            }
+            case BridgeProtocol.TX_SET_COMPOSITE_POINTER_SHUNT: {
+                if (data == null || data.dataAvail() < 8) return false;
+                int external = data.readInt();
+                boolean ready = data.readInt() != 0;
+                boolean ok = mouseRouter != null && external > 0
+                        && mouseRouter.setCompositePointerShuntReady(external, ready);
+                if (reply != null) reply.writeInt(ok ? 1 : 0);
+                return true;
+            }
+            case BridgeProtocol.TX_INJECT_COMPOSITE_POINTER_EVENT: {
+                if (data == null || data.dataAvail() < 8) return false;
+                int external = data.readInt();
+                int kind = data.readInt();
+                boolean ok = false;
+                if (mouseRouter != null && inputRouter != null && external > 0
+                        && (kind == 1 || kind == 2) && mouseRouter.isCompositeShuntAllowedFor(external)
+                        && data.dataAvail() > 0 && data.dataAvail() <= 262144) {
+                    android.view.InputEvent event = null;
+                    try {
+                        event = kind == 1
+                                ? android.view.MotionEvent.CREATOR.createFromParcel(data)
+                                : KeyEvent.CREATOR.createFromParcel(data);
+                        boolean gamepad = event instanceof android.view.MotionEvent
+                                ? CompositePointerEventPolicy.isPureGamepadMotion(
+                                    ((android.view.MotionEvent) event).getActionMasked(), event.getSource(),
+                                    ((android.view.MotionEvent) event).getPointerCount(),
+                                    ((android.view.MotionEvent) event).getToolType(0),
+                                    ((android.view.MotionEvent) event).getButtonState(),
+                                    ((android.view.MotionEvent) event).getAxisValue(android.view.MotionEvent.AXIS_RELATIVE_X),
+                                    ((android.view.MotionEvent) event).getAxisValue(android.view.MotionEvent.AXIS_RELATIVE_Y))
+                                : CompositePointerEventPolicy.isPureGamepadKey(
+                                    ((KeyEvent) event).getAction(), event.getSource(),
+                                    CompositePointerEventPolicy.isGamepadKeyCode(((KeyEvent) event).getKeyCode()));
+                        if (data.dataAvail() == 0 && gamepad) ok = inputRouter.injectUnassociatedInput(event);
+                    } catch (RuntimeException malformed) {
+                    } finally {
+                        if (event instanceof android.view.MotionEvent) {
+                            ((android.view.MotionEvent) event).recycle();
+                        }
+                    }
+                }
+                if (reply != null) reply.writeInt(ok ? 1 : 0);
                 return true;
             }
             case BridgeProtocol.TX_REMOTE_INPUT_HIT_MAP: {
@@ -329,6 +375,7 @@ public final class BridgeBinderService extends Binder {
                     reply.writeInt(inputRouter.supportsNativeWindowMotion() ? 1 : 0);
                     reply.writeInt(inputRouter.supportsNativeWindowMotion() ? 1 : 0);
                     reply.writeString(blackoutMode); // Optional tail; keep the v4 prefix unchanged.
+                    reply.writeInt(mouseRouter != null ? mouseRouter.getMouseRouteReason() : 0);
                 }
                 return true;
             }
@@ -346,13 +393,13 @@ public final class BridgeBinderService extends Binder {
             case BridgeProtocol.TX_GET_GAMESTREAM_STATE:
             case BridgeProtocol.TX_GAMESTREAM_COMMAND:
                 return PluginTransactions.dispatch(this, code, data, reply);
-            case BridgeProtocol.TX_HOST_BLACKOUT_DISMISSED: {
-                boolean ok = services != null && services.notifyHostBlackoutDismissed(data.readString());
-                if (reply != null) reply.writeInt(ok ? 1 : 0);
-                return true;
-            }
             case BridgeProtocol.TX_SET_PSEUDO_BLACKOUT_MODE: {
                 config.setPseudoBlackoutPreferred(data.readInt() != 0);
+                if (reply != null) reply.writeInt(1);
+                return true;
+            }
+            case BridgeProtocol.TX_SET_KEEP_CAST_UNLOCKED: {
+                config.setKeepCastUnlocked(data.readInt() != 0);
                 if (reply != null) reply.writeInt(1);
                 return true;
             }
@@ -454,17 +501,8 @@ public final class BridgeBinderService extends Binder {
                 if (reply != null) reply.writeInt(ok ? 1 : 0);
                 return true;
             }
-            case BridgeProtocol.TX_UPDATE_WINDOW_FRAME: {
-                int winId = data.readInt();
-                int left = data.readInt();
-                int top = data.readInt();
-                int right = data.readInt();
-                int bottom = data.readInt();
-                String pres = data.readString();
-                boolean ok = compositor.updateWindowFrame(winId, left, top, right, bottom, pres);
-                if (reply != null) reply.writeInt(ok ? 1 : 0);
-                return true;
-            }
+            case BridgeProtocol.TX_UPDATE_WINDOW_FRAME:
+                return WindowFrameTransactions.update(compositor, windowGrantGeneration, data, reply);
             case BridgeProtocol.TX_RESIZE_WINDOW_DISPLAY: {
                 int winId = data.readInt();
                 int cw = data.readInt();
@@ -477,6 +515,8 @@ public final class BridgeBinderService extends Binder {
             case BridgeProtocol.TX_WINDOW_ACTION: {
                 int winId = data.readInt();
                 int action = data.readInt();
+                if (action == BridgeProtocol.WIN_ACTION_REFRESH_MULTITASK_SURFACE)
+                    return WindowFrameTransactions.refresh(compositor, winId, windowGrantGeneration, data, reply);
                 if (action == BridgeProtocol.WIN_ACTION_CLOSE_VERIFIED) {
                     if (windowGrantGeneration == 0L || data.dataAvail() < 12) return false;
                     int expectedDisplay = data.readInt();
@@ -710,6 +750,7 @@ public final class BridgeBinderService extends Binder {
             case BridgeProtocol.TX_DISCONNECT_REMOTE_STREAM:
             case BridgeProtocol.TX_ENABLE_CONNECTED_EXTERNAL_DISPLAYS:
             case BridgeProtocol.TX_SET_WIRED_DISPLAY_ROTATION:
+            case BridgeProtocol.TX_EXTERNAL_MODE_GUARD:
             case BridgeProtocol.TX_SET_EXTERNAL_DISPLAY_MODE:
             case BridgeProtocol.TX_UPDATE_DISPLAY_PREFS:
             case BridgeProtocol.TX_SET_BETA_PERIPHERAL_LOCK:
@@ -717,8 +758,12 @@ public final class BridgeBinderService extends Binder {
             case BridgeProtocol.TX_SET_MOUSE_TARGET:
             case BridgeProtocol.TX_SET_POINTER_SPEED:
             case BridgeProtocol.TX_SET_HOST_SCREEN_POWER:
+            case BridgeProtocol.TX_REQUEST_HOST_PHYSICAL_OFF:
+            case BridgeProtocol.TX_RECONCILE_HOST_SCREEN_BROADCAST:
+            case BridgeProtocol.TX_HOST_BLACKOUT_DISMISSED:
             case BridgeProtocol.TX_SET_LOCAL_IME_FOCUS:
             case BridgeProtocol.TX_INJECT_REMOTE_TRACKPAD:
+            case BridgeProtocol.TX_CHECK_REMOTE_WORKSPACE_FOCUS:
             case BridgeProtocol.TX_GET_DAEMON_LOGS:
             case BridgeProtocol.TX_SET_REMOTE_MEDIA_CONFIG:
             case BridgeProtocol.TX_SET_AUDIO_ROUTE_MODE:

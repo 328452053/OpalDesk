@@ -1,9 +1,13 @@
 package io.github.lengsukq.opaldesk
 
 import io.github.lengsukq.opaldesk.gamepad.GamepadDesktopInput
+import io.github.lengsukq.opaldesk.settings.settingsCaptionOwnsBack
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ActivityInfo
+import io.github.lengsukq.opaldesk.compositor.systemAllowsPlaybackRotation
+import io.github.lengsukq.opaldesk.prefs.AppPrefs
+import io.github.lengsukq.opaldesk.prefs.DisplayAndInputPrefs
+import io.github.lengsukq.opaldesk.prefs.LocalDesktopOrientation
 import android.os.Bundle
 import android.view.Display
 import android.view.KeyEvent
@@ -53,6 +57,7 @@ import io.github.lengsukq.opaldesk.ui.OpalImeFocusTracker
 import io.github.lengsukq.opaldesk.ui.OpalPalette
 import io.github.lengsukq.opaldesk.ui.OpalText
 import io.github.lengsukq.opaldesk.ui.OpalTheme
+import io.github.lengsukq.opaldesk.compositor.dispatchCanvasAndWorkspaceShortcut
 import io.github.lengsukq.opaldesk.ui.WorkstationKeyDispatcher
 import io.github.lengsukq.opaldesk.ui.liquidGlassSurface
 import io.github.lengsukq.opaldesk.ui.rememberNativeImeHostController
@@ -70,28 +75,18 @@ class DesktopActivity : ComponentActivity() {
         super.attachBaseContext(OpalLocalePolicy.wrapContext(newBase))
     }
 
-    private var savedAppHostOrientation: Int? = null
-    private var appliedAppHostOrientation: Int? = null
+    internal var landscapeShortcut by mutableStateOf(false)
+        private set
 
-    private fun applyTemporaryAppOrientation(direction: Int) {
-        val desired = when (direction) {
-            1 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-            2 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            else -> null
+    internal fun clearLandscapeShortcut() {
+        landscapeShortcut = false
+        intent?.removeExtra(EXTRA_FORCE_LANDSCAPE)
+    }
+
+    private fun updateHostOrientation(orientation: Int) {
+        if (ownsDesktopSession && DesktopSessionCoordinator.canEnterLocal() && requestedOrientation != orientation) {
+            requestedOrientation = orientation
         }
-        if (desired == null) {
-            val saved = savedAppHostOrientation
-            if (saved != null && requestedOrientation == appliedAppHostOrientation) requestedOrientation = saved
-            savedAppHostOrientation = null
-            appliedAppHostOrientation = null
-            return
-        }
-        if (!ownsDesktopSession || !DesktopSessionCoordinator.canEnterLocal()) return
-        // An explicit host orientation change during playback takes precedence.
-        if (appliedAppHostOrientation != null && requestedOrientation != appliedAppHostOrientation) return
-        if (savedAppHostOrientation == null) savedAppHostOrientation = requestedOrientation
-        appliedAppHostOrientation = desired
-        if (requestedOrientation != desired) requestedOrientation = desired
     }
 
     companion object {
@@ -137,6 +132,9 @@ class DesktopActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState?.containsKey(EXTRA_FORCE_LANDSCAPE) == true) {
+            intent?.putExtra(EXTRA_FORCE_LANDSCAPE, savedInstanceState.getBoolean(EXTRA_FORCE_LANDSCAPE))
+        }
         OpalLogStore.init(applicationContext)
         val currentDisplayId = display?.displayId
             ?: Display.DEFAULT_DISPLAY
@@ -194,7 +192,10 @@ class DesktopActivity : ComponentActivity() {
         }
         ownsDesktopSession = true
         DesktopSessionCoordinator.finishDesktopStart(DesktopStartTarget.LOCAL, launchStart)
-        applyOrientationPreference(intent)
+        AppPrefs.hydrateFlows(this)
+        landscapeShortcut = intent?.getBooleanExtra(EXTRA_FORCE_LANDSCAPE, false) == true
+        val initialDirection = if (landscapeShortcut) LocalDesktopOrientation.LANDSCAPE else DisplayAndInputPrefs.localDesktopOrientation.value
+        updateHostOrientation(initialDirection.requested())
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
@@ -206,6 +207,7 @@ class DesktopActivity : ComponentActivity() {
             this,
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
+                    if (io.github.lengsukq.opaldesk.compositor.CanvasShortcutBridge.systemBack(window.decorView)) return
                     WorkstationKeyDispatcher.handleDesktopBack(
                         hostSoftImeVisible = imeVisible,
                         onHideHostSoftIme = { activeImeController?.hideKeyboard() },
@@ -249,9 +251,11 @@ class DesktopActivity : ComponentActivity() {
                 }
                 val playbackDirection = if (status.connected && status.followAppOrientation && !remote.connected)
                     directionWindow?.appOrientationDirection ?: 0 else 0
-                LaunchedEffect(playbackDirection) {
-                    applyTemporaryAppOrientation(playbackDirection)
-                }
+                val preference by DisplayAndInputPrefs.localDesktopOrientation.collectAsState()
+                val mode = if (landscapeShortcut) LocalDesktopOrientation.LANDSCAPE else preference
+                val systemAutoRotation = systemAllowsPlaybackRotation(mode == LocalDesktopOrientation.SYSTEM && playbackDirection != 0)
+                val hostOrientation = mode.requested(playbackDirection, systemAutoRotation)
+                LaunchedEffect(hostOrientation) { updateHostOrientation(hostOrientation) }
                 val pointerConfig by MousePointerPrefs.config.collectAsState()
                 val externalSession by ExternalTrackpadBridge.sessionFlow.collectAsState()
                 val virtualPointerVisible = pointer.showVirtualCursorState.value
@@ -353,7 +357,7 @@ class DesktopActivity : ComponentActivity() {
                         imeActive = imeVisible,
                         onToggleSoftKeyboard = { imeController.toggleKeyboard(imeVisible) },
                         onLocalOverlayNeedsFocusChanged = { localOverlayNeedsFocus = it },
-                        onPickCustomWallpaper = { wallpaperPicker.launch(arrayOf("image/*", "video/*")) },
+                        onPickCustomWallpaper = { WallpaperPickerHandler.launch(this@DesktopActivity, wallpaperPicker) },
                         onOpenConsole = ::openConsole,
                         onOpenConsoleSection = { tab, sectionKey -> openConsoleSection(tab, sectionKey) },
                         onExitDesktop = { finish() },
@@ -397,16 +401,12 @@ class DesktopActivity : ComponentActivity() {
             return
         }
         // Reopening an active desktop is not a new mode launch, including mode-specific tiles.
-        applyOrientationPreference(intent)
+        landscapeShortcut = intent.getBooleanExtra(EXTRA_FORCE_LANDSCAPE, false)
     }
 
-    private fun applyOrientationPreference(srcIntent: Intent?) {
-        val forceLandscape = srcIntent?.getBooleanExtra(EXTRA_FORCE_LANDSCAPE, false) == true
-        requestedOrientation = if (forceLandscape) {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        }
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (ownsDesktopSession) outState.putBoolean(EXTRA_FORCE_LANDSCAPE, landscapeShortcut)
     }
 
     override fun onStart() {
@@ -493,7 +493,7 @@ class DesktopActivity : ComponentActivity() {
         if (DesktopSessionCoordinator.ownsCurrentDaemon(this)) {
             BridgeClient.setLocalDesktopMousePinAsync(false)
             BridgeClient.setDexImeSessionActive("local_desktop", false)
-            if (BridgeClient.statusFlow.value.hostScreenOff) BridgeClient.setHostScreenPowerAsync(true)
+            if (BridgeClient.statusFlow.value.hostScreenOff) BridgeClient.setHostScreenPowerAsync(true, HostScreenPowerSource.LOCAL_DESKTOP_EXIT)
         }
         super.onDestroy()
         DesktopSessionCoordinator.release(this)
@@ -525,8 +525,8 @@ class DesktopActivity : ComponentActivity() {
         if (BridgeClient.tryWakeHostScreenFromKeyEvent(event)) return true
         if (gamepadInput.key(event)) return true
         if (WorkstationKeyDispatcher.consumeDuplicateMouseBackKey(event)) return true
-        if (WorkstationKeyDispatcher.handleGlobalShortcut(event)) return true
-        if (WorkstationKeyDispatcher.handleActiveSpotlightKeyEvent(event)) return true
+        if (dispatchCanvasAndWorkspaceShortcut(window.decorView, event)) return true
+        if (window.settingsCaptionOwnsBack(event)) return super.dispatchKeyEvent(event)
 
         val isPhysicalKey = WorkstationKeyDispatcher.isPhysicalKeyboardEvent(event)
         val forwardImeSwitch = WorkstationKeyDispatcher.shouldForwardImeSwitchToWindow(
@@ -593,7 +593,9 @@ class DesktopActivity : ComponentActivity() {
     }
 
     override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent?): Boolean {
+        if (io.github.lengsukq.opaldesk.compositor.cancelPrimaryMouseChord(ev) { dispatchTouchEvent(it) }) return true
         if (gamepadInput.motion(ev)) return true
+        if (ev != null && io.github.lengsukq.opaldesk.compositor.CanvasScrollBridge.handle(window.decorView, ev)) return true
         io.github.lengsukq.opaldesk.input.WindowMouseLifecycleDiagnostics.host(ev)
         if (super.dispatchGenericMotionEvent(ev)) return true
         return io.github.lengsukq.opaldesk.input.LocalInputBindingExecutor.dispatchDesktopFallbackMouseGenericMotion(ev)
@@ -604,6 +606,7 @@ class DesktopActivity : ComponentActivity() {
     override fun dispatchTouchEvent(ev: android.view.MotionEvent?): Boolean {
         gamepadInput.yieldTouchMapping(ev)
         io.github.lengsukq.opaldesk.input.WindowMouseLifecycleDiagnostics.host(ev)
+        if (ev != null && io.github.lengsukq.opaldesk.compositor.CanvasPinchBridge.intercept(window.decorView, ev) { super.dispatchTouchEvent(it) }) return true
         try {
             if (mouseCancelRelay.dispatch(ev) { super.dispatchTouchEvent(ev) }) return true
         } catch (e: IllegalStateException) {

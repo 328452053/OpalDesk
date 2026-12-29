@@ -2,13 +2,15 @@
 <resources>
     <string name="labs_link_hint">Preview casting, decoding, and wired desktop features</string>
     <string name="labs_link_to">Open Labs</string>
-    <string name="labs_cast_link_hint">USB tethering, AV1, and Moonlight</string>
+    <string name="labs_cast_link_hint">USB tethering, Cast connection retention on lock, AV1, and Moonlight</string>
     <string name="labs_intro">Try experimental features</string>
     <string name="labs_scope">Experiments apply to this device, not a profile. Transport and latency still adapt automatically. Standard casting and quality settings are unchanged.</string>
     <string name="labs_cast">Casting &amp; decoding</string>
     <string name="labs_external">Wired desktop &amp; input</string>
     <string name="labs_usb">USB tethering</string>
     <string name="labs_usb_hint">Discover peers over Android USB tethering without ADB. Appears immediately in Interconnect; turning off stops USB-only sharing on this device.</string>
+    <string name="labs_locked_cast">Try to keep Cast connected on lock (Beta)</string>
+    <string name="labs_locked_cast_hint">Off by default. On Android 13+, remote desktop and single-app casting try to retain the connection after the phone locks, if the system permits. Apps may be locked or show the lock screen; unlock the phone before continuing. Screen-off is not the same as locking. Restart casting to apply. Mirroring still follows the phone lock screen.</string>
     <string name="labs_av1">Prefer AV1 when receiving</string>
     <string name="labs_av1_hint">Receiving only. Both devices need compatible hardware. Takes effect when you reconnect.</string>
     <string name="labs_av1_unavailable">No compatible AV1 hardware decoder. Standard decoding is unaffected.</string>
@@ -31,6 +33,10 @@
     <string name="labs_peripheral_global">First turn off global peripheral binding in DeX input settings.</string>
     <string name="labs_peripheral_recovery">Restoration is unverified. Reconnect the device or restart the engine.</string>
     <string name="labs_peripheral_failed">Could not change binding. Check system and engine support.</string>
+    <string name="peripheral_binding_unsupported">This system does not expose the APIs required to bind peripherals.</string>
+    <string name="peripheral_binding_unknown">System support could not be confirmed. If enabling this fails, try reactivating the engine.</string>
+    <string name="peripheral_binding_mouse_hint">Only need a mouse on the external screen? Try changing its default target, then check Peripheral Diagnostics in DeX settings to see if it is detected.</string>
+    <string name="peripheral_binding_mouse_settings">Open external mouse settings</string>
     <string name="labs_peripheral_changing">Changing associations · %1$d verified</string>
     <string name="labs_peripheral_active">%1$d verified · %2$d failed or retrying</string>
     <string name="labs_host_target">Host / system</string>
@@ -40,7 +46,20 @@
     <string name="labs_peripheral_targets_hint">Keyboard and gamepad routing are unchanged. A shared HID interface uses the pen target.</string>
     <string name="labs_restore">Reset experiment preferences</string>
     <string name="labs_restore_hint">Resets saved experiment preferences only. Use the individual switches to stop Moonlight or peripheral routing.</string>
-    <string name="labs_restore_confirmation">Turn off USB tethering, AV1, navigation gestures, and four-finger exit, and reset the edge width. This stops any USB-only sharing in progress. Profiles, layouts, pairing, and other settings are unchanged.</string>
+    <string name="labs_restore_confirmation">Turn off USB tethering, Cast connection retention on lock, AV1, navigation gestures, and four-finger exit, and reset the edge width. This stops any USB-only sharing in progress. Profiles, layouts, pairing, and other settings are unchanged.</string>
     <string name="labs_restore_confirm">Reset experiment preferences</string>
     <string name="labs_av1_saved_unavailable">AV1 was enabled earlier, but no compatible decoder is available. Standard decoding is used; you can turn this off.</string>
+    <string name="console_wired_input_summary">Manage wired keyboards, pointers and touch from your phone</string>
+    <string name="console_wired_input_hint">Off by default. Enable only to route supported external devices to a wired desktop. The original DeX switch controls the same setting.</string>
+    <string name="labs_composite_mouse">Composite mouse (whole device)</string>
+    <string name="labs_composite_mouse_hint">Experimental, off by default. Select one combined mouse/controller to route the entire device to the wired desktop so you can try using it with the phone screen off. Its controller and any shared keys will follow the mouse. Leaving the workspace or disconnecting releases it; select it again next time.</string>
+    <string name="labs_composite_mouse_unknown">Selected device</string>
+    <string name="labs_composite_mouse_bound">%1$s · native association verified</string>
+    <string name="labs_composite_mouse_unverified">%1$s · native association not yet verified</string>
+    <string name="labs_composite_mouse_release">Release selected device</string>
+    <string name="labs_composite_mouse_engine">Reactivate OpalDesk to update the engine before using this experiment.</string>
+    <string name="labs_composite_mouse_prerequisite">Start a wired desktop, select the external mouse target and enable Global Peripheral Binding first. Other mouse crossing or rescue modes must be off.</string>
+    <string name="labs_composite_mouse_empty">No eligible combined mouse/controller detected.</string>
+    <string name="labs_composite_mouse_bind">Bind %1$s (#%2$d)</string>
+    <string name="labs_composite_mouse_failed">Binding failed or could not be verified. Try releasing it or reconnecting the device.</string>
 </resources>

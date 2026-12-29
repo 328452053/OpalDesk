@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk.daemon.ipc;
 
+import io.github.lengsukq.opaldesk.input.DisplayModeOutcome;
+
 import android.os.Binder;
 import android.os.Parcel;
 import android.os.RemoteException;
@@ -8,6 +10,7 @@ import android.os.SystemClock;
 import io.github.lengsukq.opaldesk.daemon.config.DaemonConfig;
 import io.github.lengsukq.opaldesk.daemon.compositor.DesktopOwnership;
 import io.github.lengsukq.opaldesk.daemon.compositor.WindowSession;
+import io.github.lengsukq.opaldesk.daemon.contract.InputContract;
 import io.github.lengsukq.opaldesk.daemon.input.DexImeManager;
 import io.github.lengsukq.opaldesk.daemon.input.BetaPeripheralRouter;
 import io.github.lengsukq.opaldesk.daemon.stream.RemoteStatusSnapshot;
@@ -81,10 +84,13 @@ final class DeviceTransactions {
                         ? self.inputRouter.onInputBackendConfigChanged(nextInputMode)
                         : self.inputRouter.getLastInjectStatus();
                 if (nextInputMode != prevInputMode || nextMaxVd != prevMaxVd) {
-                    System.out.println("OPALDESK_CFG_UPDATE inputMode=" + prevInputMode + "->" + nextInputMode
+                    System.out.println("OPALDESK_DISPLAY_DIAG input_config previous=" + prevInputMode + " request=" + inputMode + " configured=" + nextInputMode
                             + " injectStatus=" + status + " maxVd=" + prevMaxVd + "->" + nextMaxVd);
                 }
-                if (reply != null) reply.writeInt(status);
+                if (reply != null) {
+                    reply.writeInt(status);
+                    reply.writeInt(nextInputMode); // Optional result for newer clients; no extra Binder round trip.
+                }
                 return true;
                 } finally {
                     if (geometryOwned) DesktopOwnership.INSTANCE.endSurface();
@@ -133,6 +139,7 @@ final class DeviceTransactions {
                     reply.writeInt(self.remoteBridge != null && self.remoteBridge.isGameStreamActive() ? 1 : 0);
                     reply.writeInt(io.github.lengsukq.opaldesk.daemon.plugin.OfficialPluginRuntime.ipv6Available() ? 1 : 0);
                     reply.writeLong(st.projectionTrackpadToken);
+                    reply.writeLong(st.nativeDesktopSessionToken);
                 }
                 return true;
             }
@@ -188,6 +195,20 @@ final class DeviceTransactions {
                 if (reply != null) reply.writeInt(ok ? 1 : 0);
                 return true;
             }
+            case BridgeProtocol.TX_EXTERNAL_MODE_GUARD: {
+                int id = data.readInt(), action = data.readInt();
+                if (reply == null) return true;
+                if (action == DisplayModeOutcome.QUERY_CONNECTION) {
+                    reply.writeString(id > 0 && self.services != null ? self.services.getExternalModeConnection(id) : null);
+                } else {
+                    long ticket = data.readLong();
+                    boolean validAction = action == DisplayModeOutcome.KEEP_PREVIEW || action == DisplayModeOutcome.REVERT_PREVIEW;
+                    boolean ok = validAction && id > 0 && self.services != null
+                            && self.services.finishExternalModePreview(id, ticket, action == DisplayModeOutcome.KEEP_PREVIEW);
+                    reply.writeInt(ok ? 1 : 0);
+                }
+                return true;
+            }
             case BridgeProtocol.TX_SET_EXTERNAL_DISPLAY_MODE: {
                 int displayId = data.readInt();
                 int reqW = data.readInt();
@@ -197,18 +218,29 @@ final class DeviceTransactions {
                         ? data.readInt()
                         : BridgeProtocol.EXTERNAL_SCALING_SMART_AUTO;
                 float reqFps = fpsX100 / 100f;
-                boolean ok;
-                if (self.remoteBridge != null && self.remoteBridge.hasActiveDesktopSession()
-                        && (displayId <= 0 || displayId == self.remoteBridge.getActiveDesktopDisplayId())) {
-                    ok = self.remoteBridge.reconfigureActiveDesktop(reqW, reqH, reqFps);
+                String expected = data.dataAvail() > 0 ? data.readString() : null;
+                long preview = data.dataAvail() >= 8 ? data.readLong() : 0;
+                boolean physicalOnly = data.dataAvail() >= 4 && data.readInt() != 0;
+                int outcome;
+                boolean remote = self.remoteBridge != null && self.remoteBridge.hasActiveDesktopSession();
+                boolean sameRemote = remote && displayId > 0 && displayId == self.remoteBridge.getActiveDesktopDisplayId();
+                if (remote && (displayId == -1 || (sameRemote && expected == null))) {
+                    outcome = self.remoteBridge.reconfigureActiveDesktop(reqW, reqH, reqFps)
+                            ? DisplayModeOutcome.SETTINGS_APPLIED : DisplayModeOutcome.REJECTED;
+                } else if (sameRemote) {
+                    outcome = DisplayModeOutcome.UNCONFIRMED;
                 } else {
-                    ok = self.services != null
-                            && self.services.setExternalDisplayMode(displayId, reqW, reqH, reqFps, scalingMode);
+                    outcome = self.services == null ? DisplayModeOutcome.REJECTED
+                            : self.services.setExternalDisplayModeDetailed(displayId, reqW, reqH, reqFps, scalingMode, expected, preview, physicalOnly);
                 }
+                boolean ok = DisplayModeOutcome.applied(outcome);
                 System.out.println("OPALDESK_EXT_DISPLAY_MODE displayId=" + displayId
                         + " req=" + reqW + "x" + reqH + "@" + reqFps
-                        + " scaling=" + scalingMode + " ok=" + ok);
-                if (reply != null) reply.writeInt(ok ? 1 : 0);
+                        + " scaling=" + scalingMode + " ok=" + ok + " outcome=" + outcome);
+                if (reply != null) {
+                    reply.writeInt(ok ? 1 : 0);
+                    reply.writeInt(outcome);
+                }
                 return true;
             }
             case BridgeProtocol.TX_UPDATE_DISPLAY_PREFS: {
@@ -257,12 +289,17 @@ final class DeviceTransactions {
                 boolean active = data.readInt() != 0;
                 long generation = data.readLong();
                 int configBytes = data.dataAvail();
-                if (configBytes != 8 && configBytes != 16) return false;
-                boolean supportsGlobal = configBytes == 16;
+                if (configBytes != 8 && configBytes != 16 && configBytes < 24) return false;
+                boolean supportsComposite = configBytes >= 24;
+                boolean supportsGlobal = configBytes >= 16;
                 boolean penExternal = data.readInt() != 0;
                 boolean touchExternal = data.readInt() != 0;
                 boolean global = supportsGlobal && data.readInt() != 0;
                 int globalDisplay = supportsGlobal ? data.readInt() : -1;
+                int compositeDevice = supportsComposite ? data.readInt() : BridgeProtocol.BETA_COMPOSITE_KEEP;
+                String compositeDescriptor = supportsComposite ? data.readString() : null;
+                if (data.dataAvail() != 0 || compositeDevice < BridgeProtocol.BETA_COMPOSITE_KEEP
+                        || compositeDevice == 0 || (compositeDevice < 0 && compositeDescriptor != null)) return false;
                 BetaPeripheralRouter beta = self.betaPeripheralRouter;
                 long identity = Binder.clearCallingIdentity();
                 boolean ok = false;
@@ -272,6 +309,7 @@ final class DeviceTransactions {
                             boolean wasNative = beta.isNativeCompatibilityActive();
                             boolean oldPen = beta.isPenExternal(), oldTouch = beta.isTouchExternal();
                             ok = beta.applySnapshot(generation, enabled, active, penExternal, touchExternal, global, globalDisplay);
+                            if (ok && supportsComposite) ok = beta.selectComposite(generation, compositeDevice, compositeDescriptor);
                             if (wasNative != beta.isNativeCompatibilityActive()
                                     || (beta.isNativeCompatibilityActive() && (oldPen != beta.isPenExternal() || oldTouch != beta.isTouchExternal()))) {
                                 self.inputRouter.releaseLocalInputSequences();
@@ -293,13 +331,14 @@ final class DeviceTransactions {
                     reply.writeInt(beta != null && beta.isPenExternal() ? 1 : 0);
                     reply.writeInt(beta != null && beta.isTouchExternal() ? 1 : 0);
                     if (supportsGlobal) writeGlobalPeripheralConfiguration(reply, beta);
+                    if (supportsComposite) writeCompositeConfiguration(reply, beta);
                 }
                 return true;
             }
             case BridgeProtocol.TX_GET_BETA_PERIPHERAL_STATE: {
                 BetaPeripheralRouter beta = self.betaPeripheralRouter;
                 boolean includeDiagnostics = data.dataAvail() >= 4 && data.readInt() != 0;
-                boolean supportsGlobal = data.dataAvail() == 4 && data.readInt() != 0;
+                int statusSchema = data.dataAvail() == Integer.BYTES ? data.readInt() : 0;
                 if (reply != null) {
                     reply.writeString(beta != null ? beta.status() : "");
                     long identity = Binder.clearCallingIdentity();
@@ -321,7 +360,12 @@ final class DeviceTransactions {
                     }
                     reply.writeInt(beta != null && beta.isPenExternal() ? 1 : 0);
                     reply.writeInt(beta != null && beta.isTouchExternal() ? 1 : 0);
-                    if (supportsGlobal) writeGlobalPeripheralConfiguration(reply, beta);
+                    if (statusSchema != 0) writeGlobalPeripheralConfiguration(reply, beta);
+                    if (statusSchema == BridgeProtocol.BETA_PERIPHERAL_STATE_WITH_CAPABILITY) {
+                        reply.writeInt(beta == null ? InputContract.PERIPHERAL_CAPABILITY_UNKNOWN : beta.bindingCapability());
+                    } else if (statusSchema == BridgeProtocol.BETA_PERIPHERAL_STATE_WITH_COMPOSITE) {
+                        writeCompositeConfiguration(reply, beta);
+                    }
                 }
                 return true;
             }
@@ -338,6 +382,9 @@ final class DeviceTransactions {
                 int boundCount = (self.mouseRouter != null)
                         ? self.mouseRouter.setMouseTarget(targetMode, externalDisplayId, persist)
                         : 0;
+                if (self.mouseRouter != null) {
+                    self.mouseRouter.recordMouseTargetDiagnostics(externalDisplayId, targetMode, boundCount);
+                }
                 BetaPeripheralRouter beta = self.betaPeripheralRouter;
                 if (beta != null) beta.requestRefresh();
                 if (reply != null) {
@@ -352,10 +399,45 @@ final class DeviceTransactions {
                 if (reply != null) reply.writeInt(ok ? 1 : 0);
                 return true;
             }
+            case BridgeProtocol.TX_HOST_BLACKOUT_DISMISSED: {
+                boolean ok = self.services != null && self.services.notifyHostBlackoutDismissed(data.readString());
+                if (reply != null) reply.writeInt(ok ? 1 : 0);
+                return true;
+            }
             case BridgeProtocol.TX_SET_HOST_SCREEN_POWER: {
                 boolean screenOn = data.readInt() != 0;
-                boolean ok = self.services != null && self.services.setPrimaryPhysicalDisplayPower(screenOn);
-                if (reply != null) reply.writeInt(ok ? 1 : 0);
+                long identity = Binder.clearCallingIdentity();
+                try {
+                    boolean ok = self.services != null && self.services.setPrimaryPhysicalDisplayPower(screenOn);
+                    if (reply != null) reply.writeInt(ok ? 1 : 0);
+                } finally {
+                    Binder.restoreCallingIdentity(identity);
+                }
+                return true;
+            }
+            case BridgeProtocol.TX_RECONCILE_HOST_SCREEN_BROADCAST: {
+                if (data.dataAvail() != 12) return false;
+                long receivedUptime = data.readLong();
+                int source = data.readInt();
+                if (source != 0 && source != 1) return false;
+                long identity = Binder.clearCallingIdentity();
+                try {
+                    boolean reconciled = self.services != null
+                            && self.services.reconcileHostScreenBroadcast(receivedUptime, source == 1);
+                    if (reply != null) reply.writeInt(reconciled ? 1 : 0);
+                } finally {
+                    Binder.restoreCallingIdentity(identity);
+                }
+                return true;
+            }
+            case BridgeProtocol.TX_REQUEST_HOST_PHYSICAL_OFF: {
+                if (data.dataAvail() != 0) return false;
+                long identity = Binder.clearCallingIdentity();
+                try {
+                    if (self.services != null) self.services.requestPrimaryPhysicalDisplayOff();
+                } finally {
+                    Binder.restoreCallingIdentity(identity);
+                }
                 return true;
             }
             case BridgeProtocol.TX_SET_LOCAL_IME_FOCUS: {
@@ -391,6 +473,18 @@ final class DeviceTransactions {
                 if (reply != null) reply.writeInt(1);
                 return true;
             }
+            case BridgeProtocol.TX_CHECK_REMOTE_WORKSPACE_FOCUS: {
+                boolean focused = false;
+                if (self.remoteBridge != null && data.dataAvail() == Integer.BYTES + Long.BYTES) {
+                    int displayId = data.readInt();
+                    long owner = data.readLong();
+                    long identity = Binder.clearCallingIdentity();
+                    try { focused = self.remoteBridge.checkRemoteWorkspaceFocus(displayId, owner); }
+                    finally { Binder.restoreCallingIdentity(identity); }
+                }
+                if (reply != null) reply.writeInt(focused ? 1 : 0);
+                return true;
+            }
             case BridgeProtocol.TX_INJECT_REMOTE_TRACKPAD: {
                 int action = data.readInt();
                 float x = data.readFloat();
@@ -404,8 +498,18 @@ final class DeviceTransactions {
             }
             case BridgeProtocol.TX_GET_DAEMON_LOGS: {
                 int maxLines = data.readInt();
-                String logs = DaemonLogBuffer.snapshotTail(maxLines);
-                if (reply != null) reply.writeString(logs);
+                boolean wiredMouseSnapshot = data.dataAvail() == Integer.BYTES && data.readInt() != 0;
+                if (reply != null) {
+                    if (wiredMouseSnapshot && self.mouseRouter != null) {
+                        long identity = Binder.clearCallingIdentity();
+                        try {
+                            self.mouseRouter.captureWiredMouseDiagnostics();
+                        } finally {
+                            Binder.restoreCallingIdentity(identity);
+                        }
+                    }
+                    reply.writeString(DaemonLogBuffer.snapshotTail(maxLines));
+                }
                 return true;
             }
             case BridgeProtocol.TX_SET_REMOTE_MEDIA_CONFIG: {
@@ -506,7 +610,8 @@ final class DeviceTransactions {
                         bridgeImeActive,
                         self.config.getShowImeWithHardKeyboard(),
                         lockedSystemIme);
-                String json = (mgr != null) ? mgr.toStateJson(effPolicy, physKbd) : "{}";
+                String json = (mgr != null) ? mgr.toStateJson(effPolicy, physKbd,
+                        self.remoteBridge != null && self.remoteBridge.hasUntrustedCastImeDisplay()) : "{}";
                 if (reply != null) reply.writeString(json);
                 return true;
             }
@@ -616,20 +721,33 @@ final class DeviceTransactions {
         reply.writeInt(beta != null && beta.isGlobalRequested() ? 1 : 0);
         reply.writeInt(beta != null ? beta.getGlobalTargetState() : 0);
     }
+    private static void writeCompositeConfiguration(Parcel reply, BetaPeripheralRouter beta) {
+        reply.writeInt(beta == null ? InputContract.PERIPHERAL_CAPABILITY_UNKNOWN : beta.bindingCapability());
+        if (beta == null) {
+            reply.writeInt(-1);
+            reply.writeInt(0);
+            return;
+        }
+        synchronized (beta) {
+            reply.writeInt(beta.selectedCompositeId());
+            reply.writeInt(beta.selectedCompositeBound() ? 1 : 0);
+        }
+    }
+
     private static boolean injectTrackpad(BridgeBinderService self, android.os.Parcel data,
             int action, float x, float y, float hScroll, float vScroll, int buttons) {
         if (self.remoteBridge == null) return false;
         int remaining = data.dataAvail();
+        if (!TrackpadParcelContract.validSize(remaining)) return false;
         if (remaining == 0) {
-            return self.remoteBridge.injectHostTrackpadEvent(action, x, y, hScroll, vScroll, buttons, -1, 0L, 0L);
+            return self.remoteBridge.injectHostTrackpadEvent(action, x, y, hScroll, vScroll, buttons, -1, 0L, 0L, false, false);
         }
-        int nativeTargetSize = Integer.BYTES + Long.BYTES;
-        if (remaining != nativeTargetSize && remaining != nativeTargetSize + Long.BYTES) return false;
         int displayId = data.readInt();
         long gesture = data.readLong();
-        long projectionToken = remaining == nativeTargetSize ? 0L : data.readLong();
-        if (remaining != nativeTargetSize && projectionToken <= 0L) return false;
+        long projectionToken = remaining >= TrackpadParcelContract.SCOPED_BYTES ? data.readLong() : 0L;
+        int focusLost = remaining == TrackpadParcelContract.FOCUS_BYTES ? data.readInt() : 0;
+        if (!TrackpadParcelContract.validScope(remaining, projectionToken, focusLost)) return false;
         return self.remoteBridge.injectHostTrackpadEvent(action, x, y, hScroll, vScroll, buttons,
-                displayId, gesture, projectionToken);
+                displayId, gesture, projectionToken, remaining == TrackpadParcelContract.FOCUS_BYTES, focusLost == 1);
     }
 }

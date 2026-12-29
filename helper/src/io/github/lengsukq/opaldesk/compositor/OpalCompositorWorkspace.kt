@@ -1,5 +1,9 @@
 package io.github.lengsukq.opaldesk.compositor
 
+import io.github.lengsukq.opaldesk.input.WindowCaptionSizing
+import io.github.lengsukq.opaldesk.prefs.WindowChromeStyle
+import io.github.lengsukq.opaldesk.prefs.WorkspaceBarsStore
+
 import android.widget.Toast
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxWithConstraintsScope
@@ -24,6 +28,8 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import io.github.lengsukq.opaldesk.prefs.projectionProfileTarget
+import io.github.lengsukq.opaldesk.plugins.ProjectionConnectionService
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Density
 import io.github.lengsukq.opaldesk.BridgeClient
@@ -182,7 +188,10 @@ internal fun OpalCompositorWorkspace(
         io.github.lengsukq.opaldesk.bar.LocalSlotBarIconStyle provides slotAppearance.barIcons,
         LocalAppCatalogRevision provides catalogRevision,
     ) {
-    ProvideOpalModalPortal(modifier = Modifier.fillMaxSize()) { modalPortal ->
+    val cursorForeground: (@Composable () -> Unit)? = if (virtualCursorPosition != null) {
+        { MacVirtualPointerCursor(positionPx = virtualCursorPosition) }
+    } else null
+    ProvideOpalModalPortal(modifier = Modifier.fillMaxSize(), foreground = cursorForeground) { modalPortal ->
         // Handler belongs to this particular host, not the global shortcut dispatcher.
         val navigationHandler by rememberUpdatedState<(ExternalNavigationAction) -> Unit>({ action ->
             if (BridgeClient.statusFlow.value.connected && !ui.stage.busy) {
@@ -234,9 +243,12 @@ internal fun OpalCompositorWorkspace(
         })
         DisposableEffect(externalNavigationController, ui) {
             val handler: (ExternalNavigationAction) -> Unit = { navigationHandler(it) }
+            val dismissModal: () -> Boolean = { modalPortal.dismissTop() }
             externalNavigationController?.actionHandler = handler
+            externalNavigationController?.hostModalBack = dismissModal
             onDispose {
                 if (externalNavigationController?.actionHandler === handler) externalNavigationController.actionHandler = null
+                if (externalNavigationController?.hostModalBack === dismissModal) externalNavigationController.hostModalBack = null
             }
         }
         val fullscreenGestureTarget by rememberUpdatedState<() -> Int?>({
@@ -257,7 +269,8 @@ internal fun OpalCompositorWorkspace(
             )
         }
         val localOverlayNeedsFocus = ui.localOverlayNeedsFocus(hasPendingPairing = pendingPairing != null) || modalPortal.hasOpenModal
-        val directInputAllowed = status.connected && !status.restartRequired && extSession.isRemoteCastDisplay &&
+        val directInputAllowed = status.connected && !status.restartRequired && !ui.canvasRequested &&
+            extSession.isRemoteCastDisplay &&
             suppressFullscreenExitOverlay && !ui.stage.busy && ui.stage.menuGroupId == null && ui.stage.splitAssist == null &&
             !localOverlayNeedsFocus && !ui.hasAnyOpenOverlay() && ui.snapPreviewRect == null && !imeActive && !phoneTrackpadVisible
         LaunchedEffect(localOverlayNeedsFocus) {
@@ -392,7 +405,6 @@ internal fun OpalCompositorWorkspace(
                     isExternalMonitor = isExternalMonitor,
                     externalMonitorSummary = externalMonitorSummary,
                     suppressFullscreenExitOverlay = suppressFullscreenExitOverlay,
-                    virtualCursorPosition = virtualCursorPosition,
                     imeActive = imeActive,
                     onToggleSoftKeyboard = onToggleSoftKeyboard,
                     onPickCustomWallpaper = onPickCustomWallpaper,
@@ -418,7 +430,6 @@ private fun BoxWithConstraintsScope.WorkspaceCanvasContent(
     isExternalMonitor: Boolean,
     externalMonitorSummary: String,
     suppressFullscreenExitOverlay: Boolean,
-    virtualCursorPosition: (() -> Offset?)?,
     imeActive: Boolean,
     onToggleSoftKeyboard: (() -> Unit)?,
     onPickCustomWallpaper: () -> Unit,
@@ -436,12 +447,12 @@ private fun BoxWithConstraintsScope.WorkspaceCanvasContent(
     val extDisplay by io.github.lengsukq.opaldesk.BridgeService.externalDisplayFlow.collectAsState()
     val extSession by ExternalTrackpadBridge.sessionFlow.collectAsState()
     val normalDockVisible by AppPrefs.dockVisibleFlow.collectAsState()
-    val normalTopBarVisible by AppPrefs.topBarVisibleFlow.collectAsState()
+    val normalTopBarVisible = WorkspaceBarsStore.topBarVisible()
     val stagePrefs by remember(ctx) { io.github.lengsukq.opaldesk.prefs.StageModePrefs.observe(ctx) }.collectAsState(initial = io.github.lengsukq.opaldesk.prefs.StageModePrefs.current(ctx))
     val dockVisible = !ui.multitaskRequested && stagePrefs.dockVisible(ui.stageRequested, normalDockVisible)
     val topBarVisible = !ui.multitaskRequested && stagePrefs.topVisible(ui.stageRequested, normalTopBarVisible)
     val dockScale by AppPrefs.dockScaleFlow.collectAsState()
-    val storedDockCustom by remember(ctx) { DockCustomizationStore.observe(ctx) }.collectAsState()
+    val storedDockCustom = WorkspaceBarsStore.dockConfig(ctx)
     val dockCustom = storedDockCustom.copy(orbMode = stagePrefs.dockOrbMode(ui.stageRequested, storedDockCustom.orbMode))
     val profileState by io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.stateFlow.collectAsState()
 
@@ -516,7 +527,11 @@ private fun BoxWithConstraintsScope.WorkspaceCanvasContent(
         else -> ctx.packString(R.string.workspace_canvas_label, canvasW, canvasH, activeDisplayMetrics.first)
     }
 
+    val projection by ProjectionConnectionService.status.collectAsState()
+    val activePluginId = projection.id?.value?.takeIf { projection.active }
+    val rendererDisplayId = LocalView.current.display?.displayId ?: -1
     val currentTarget = remember(
+        remote.hasActiveProjectionDesktop, remote.desktopDisplayId, rendererDisplayId, activePluginId, profileState.slots,
         isExternalMonitor,
         remote.connected,
         remote.peerName,
@@ -544,7 +559,7 @@ private fun BoxWithConstraintsScope.WorkspaceCanvasContent(
             externalHeight = if (isExternalMonitor && !remote.connected) (extDisplay?.height ?: canvasH) else 0,
             externalNativeWidth = if (isExternalMonitor && !remote.connected) (extDisplay?.nativeWidth ?: 0) else 0,
             externalNativeHeight = if (isExternalMonitor && !remote.connected) (extDisplay?.nativeHeight ?: 0) else 0,
-        )
+        ).let { remote.projectionProfileTarget(it, rendererDisplayId, activePluginId, profileState.slots) }
     }
 
     // Automatically select & sync the matching profile slot for the active display / cast receiver
@@ -586,7 +601,7 @@ private fun BoxWithConstraintsScope.WorkspaceCanvasContent(
         syncingSlot != (profileState.activeSlotId to profileState.loadRevision)
     WorkspaceMemoryCoordinator(ui, profileState, scene, ctx, launchRequest,
         target = currentTarget.key.takeIf { launchTargetReady && status.connected },
-        local = !isExternalMonitor && !remote.connected && !remote.moonlightActive,
+        local = !isExternalMonitor && !remote.connected && !remote.moonlightActive && !remote.hasActiveProjectionDesktop,
         canvasW = canvasW, canvasH = canvasH, density = density.density)
     WorkspaceQuickBinding(ui, canControlPhoneTrackpad && launchTargetReady && status.connected && !status.restartRequired,
         remote.desktopDisplayId.takeIf { remote.hasActiveDesktopCast } ?: extSession.displayId, remote.hasActiveDesktopCast, density.density)
@@ -594,8 +609,10 @@ private fun BoxWithConstraintsScope.WorkspaceCanvasContent(
     // Sync physical canvas dimensions, effective DPI & dynamic top/bottom insets with daemon compositor
     val geometryGrant = LocalDesktopRenderGrant.current
     val allowMinimal = supportsMinimalWindowChrome(ui.workMode, rail.workArea != null)
-    val requestedHeaderPx = windowChromeRequestPx(profileState.workingConfig.windowChromeStyle, allowMinimal, density)
-    val windowChrome = workspaceWindowChrome(allowMinimal, requestedHeaderPx > 0, scene, geometryGrant?.generation)
+    val appearance = profileState.workingConfig.appearance
+    val requestedHeaderPx = windowChromeRequestPx(appearance.windowChrome, allowMinimal, density,
+        appearance.chromeSizes, WindowCaptionSizing.maxRequestPx(canvasH, dpiInt))
+    val windowChrome = workspaceWindowChrome(allowMinimal, appearance.windowChrome == WindowChromeStyle.MINIMAL, scene, geometryGrant?.generation)
     // Don't change live buffer geometry underneath a strict saved-layout replay.
     val headerConfig = requestedHeaderPx.takeIf {
         ui.workspaceModeResolved && (!ui.memory.busy || scene.windows.isEmpty())
@@ -689,7 +706,6 @@ private fun BoxWithConstraintsScope.WorkspaceCanvasContent(
         isExternalMonitor = isExternalMonitor,
         hasFullscreenWindow = fullscreenWin != null,
         canControlPhoneTrackpad = canControlPhoneTrackpad,
-        virtualCursorPosition = virtualCursorPosition,
         onPickCustomWallpaper = onPickCustomWallpaper,
         onOpenConsole = onOpenConsole,
         onOpenConsoleSection = onOpenConsoleSection,

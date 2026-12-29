@@ -7,6 +7,7 @@ internal object NotificationRebindPolicy {
     const val INITIAL_DELAY_MS = 1_500L
     const val CONNECTION_TIMEOUT_MS = 15_000L
     const val MAX_ATTEMPTS = 3
+    const val RESET_BINDING_ATTEMPT = 2
 
     fun shouldRequest(granted: Boolean, connected: Boolean, lastAttemptMs: Long?, nowMs: Long): Boolean =
         granted && !connected &&

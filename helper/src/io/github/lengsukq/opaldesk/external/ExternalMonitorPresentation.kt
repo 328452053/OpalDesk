@@ -1,6 +1,14 @@
 package io.github.lengsukq.opaldesk.external
 
+import io.github.lengsukq.opaldesk.applyPreferredPeakDisplayMode
+
+import io.github.lengsukq.opaldesk.compositor.CanvasPinchBridge
+import io.github.lengsukq.opaldesk.compositor.CanvasScrollBridge
+import io.github.lengsukq.opaldesk.compositor.cancelPrimaryMouseChord
 import io.github.lengsukq.opaldesk.gamepad.GamepadDesktopInput
+import io.github.lengsukq.opaldesk.diagnostics.DisplayStabilityTrace
+import io.github.lengsukq.opaldesk.diagnostics.DisplayStabilityTrace.Phase
+import io.github.lengsukq.opaldesk.diagnostics.DisplayStabilityTrace.Source
 import android.app.Presentation
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
@@ -59,6 +67,7 @@ import io.github.lengsukq.opaldesk.ui.OpalImeFocusTracker
 import io.github.lengsukq.opaldesk.ui.OpalPalette
 import io.github.lengsukq.opaldesk.ui.OpalText
 import io.github.lengsukq.opaldesk.ui.OpalTheme
+import io.github.lengsukq.opaldesk.compositor.dispatchCanvasAndWorkspaceShortcut
 import io.github.lengsukq.opaldesk.ui.WorkstationKeyDispatcher
 import io.github.lengsukq.opaldesk.ui.liquidGlassSurface
 import io.github.lengsukq.opaldesk.ui.rememberNativeImeHostController
@@ -369,11 +378,14 @@ class ExternalMonitorPresentation(
     }
 
     override fun onStart() {
+        DisplayStabilityTrace.transition(Source.PRESENTATION, Phase.STARTED, DisplayStabilityTrace.presentationDisplay(this))
         super.onStart()
         ownLifecycle.onResume()
     }
 
     override fun onStop() {
+        DisplayStabilityTrace.transition(Source.PRESENTATION, Phase.STOPPED, DisplayStabilityTrace.presentationDisplay(this))
+        io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.onExternalOutputLost(hostActivity, display.displayId)
         resetGamepadInput()
         rootContainer?.releasePrecisionPointer()
         ownLifecycle.onStop()
@@ -381,6 +393,7 @@ class ExternalMonitorPresentation(
     }
 
     override fun dismiss() {
+        DisplayStabilityTrace.transition(Source.PRESENTATION, Phase.DESTROYED, DisplayStabilityTrace.presentationDisplay(this))
         rootContainer?.releasePrecisionPointer()
         rootContainer = null
         composeView = null
@@ -389,6 +402,9 @@ class ExternalMonitorPresentation(
     }
 
     fun moveCursorBy(dxPx: Float, dyPx: Float) = pointerDispatcher.moveCursorBy(dxPx, dyPx)
+
+    internal fun trackpadSurfaceSize() = PhoneOutputSize(pointerDispatcher.currentSurfaceWidthPx(),
+        pointerDispatcher.currentSurfaceHeightPx())
 
     fun setPrimaryButton(pressed: Boolean) = pointerDispatcher.setPrimaryButton(pressed)
 
@@ -419,6 +435,7 @@ class ExternalMonitorPresentation(
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
+        if (io.github.lengsukq.opaldesk.compositor.CanvasShortcutBridge.systemBack(window?.decorView)) return
         // Shield pure desktop state so clicking mouse side-back or KEYCODE_BACK never dismisses Presentation.
         WorkstationKeyDispatcher.handleDesktopBack(
             hostSoftImeVisible = imeVisible,
@@ -432,18 +449,25 @@ class ExternalMonitorPresentation(
     private val physicalSingleApp get() = externalLaunchRequest?.singleApp
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
-        if (!hasFocus) resetGamepadInput()
+        DisplayStabilityTrace.transition(Source.PRESENTATION, if (hasFocus) Phase.FOCUS_GAIN else Phase.FOCUS_LOSS, DisplayStabilityTrace.presentationDisplay(this))
+        if (!hasFocus) {
+            resetGamepadInput()
+            io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient.onExternalOutputLost(hostActivity, display.displayId)
+        }
         super.onWindowFocusChanged(hasFocus)
     }
 
     override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean {
+        if (cancelPrimaryMouseChord(ev) { dispatchTouchEvent(it) }) return true
         if (offerGamepadMotion(ev)) return true
+        if (CanvasScrollBridge.handle(window?.decorView, ev)) return true
         io.github.lengsukq.opaldesk.external.MouseCrossingController.observe(window, ev)
         return super.dispatchGenericMotionEvent(ev)
     }
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
         gamepadInput.yieldTouchMapping(ev)
         io.github.lengsukq.opaldesk.external.MouseCrossingController.cancelDwell()
+        if (CanvasPinchBridge.intercept(window?.decorView, ev) { super.dispatchTouchEvent(it) }) return true
         return super.dispatchTouchEvent(ev)
     }
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -454,8 +478,7 @@ class ExternalMonitorPresentation(
         if (event.action == KeyEvent.ACTION_DOWN)
             io.github.lengsukq.opaldesk.compositor.WorkspaceMemoryExit.input(DesktopSessionCoordinator.renderGrant(hostActivity))
         if (WorkstationKeyDispatcher.consumeDuplicateMouseBackKey(event)) return true
-        if (WorkstationKeyDispatcher.handleGlobalShortcut(event)) return true
-        if (WorkstationKeyDispatcher.handleActiveSpotlightKeyEvent(event)) return true
+        if (dispatchCanvasAndWorkspaceShortcut(window?.decorView, event)) return true
         val isPhysicalKey = WorkstationKeyDispatcher.isPhysicalKeyboardEvent(event)
         val forwardImeSwitch = WorkstationKeyDispatcher.shouldForwardImeSwitchToWindow(
             localComposeTextFieldFocused = OpalImeFocusTracker.localComposeTextFieldFocused,
@@ -537,38 +560,7 @@ class ExternalMonitorPresentation(
             ?: 60f).roundToInt().coerceAtLeast(24)
 
     private fun applyPreferredRefreshRate(targetFps: Int) {
-        val win = window ?: return
-        val disp = activeDisplay
-        val cur = disp.mode ?: return
-        val supported = disp.supportedModes ?: return
-        val candidates = supported.map {
-            ExternalDisplayPolicy.DisplayModeCandidate(
-                modeId = it.modeId,
-                width = it.physicalWidth,
-                height = it.physicalHeight,
-                refreshRate = it.refreshRate,
-            )
-        }
-        val chosen = ExternalDisplayPolicy.selectDisplayModeForTargetFps(
-            modes = candidates,
-            currentWidth = cur.physicalWidth,
-            currentHeight = cur.physicalHeight,
-            targetFps = targetFps,
-        )
-        val lp = win.attributes
-        if (chosen == null) {
-            if (lp.preferredDisplayModeId != 0 || lp.preferredRefreshRate != 0f) {
-                lp.preferredDisplayModeId = 0
-                lp.preferredRefreshRate = 0f
-                win.attributes = lp
-            }
-            return
-        }
-        if (lp.preferredDisplayModeId != chosen.modeId || kotlin.math.abs(lp.preferredRefreshRate - chosen.refreshRate) > 0.5f) {
-            lp.preferredDisplayModeId = chosen.modeId
-            lp.preferredRefreshRate = chosen.refreshRate
-            win.attributes = lp
-        }
+        window?.let { applyPreferredPeakDisplayMode(it, activeDisplay, targetFps) }
     }
 
     private fun resolvePeakRefreshRateMode(display: Display): Display.Mode? {

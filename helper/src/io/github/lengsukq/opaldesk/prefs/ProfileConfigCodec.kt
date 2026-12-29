@@ -140,9 +140,16 @@ internal object ProfileConfigCodec {
             append(",\"autoRestoreLayout\":").append(p.autoRestoreLayout)
             append(",\"startupMode\":").append(MiniJson.quote(p.startupMode.name))
             append(",\"windowChromeStyle\":").append(MiniJson.quote(p.windowChromeStyle?.name ?: "UNSET"))
+            val sizes = p.appearance.chromeSizes
+            if (sizes.classicDp != WindowChromeSizes.defaults.classicDp) append(",\"slotClassicHeaderDp\":").append(sizes.classicDp)
+            if (sizes.minimalDp != WindowChromeSizes.defaults.minimalDp) append(",\"slotMinimalHeaderDp\":").append(sizes.minimalDp)
             p.appearance.barIcons?.let { append(",\"slotBarIcons\":").append(MiniJson.quote(it.name)) }
             p.appearance.wallpaper?.let { append(",\"slotWallpaper\":").append(MiniJson.quote(it.name)) }
             p.appearance.onlineWallpaperId?.let { append(",\"slotOnlineWallpaper\":").append(MiniJson.quote(it)) }
+            p.appearance.bars?.let { bars ->
+                append(",\"slotDockEdge\":").append(MiniJson.quote(bars.position.name))
+                append(",\"slotTopVisible\":").append(bars.topVisible)
+            }
             appendMultitaskLayouts(p.multitaskLayouts)
             append(",\"autoCustomResolutionEnabled\":").append(p.autoCustomResolutionEnabled && !p.isLocalOnlySlot)
             append(",\"externalNative1To1\":").append(p.externalNative1To1 && !p.isLocalOnlySlot)
@@ -216,12 +223,18 @@ internal object ProfileConfigCodec {
         book.selected?.let { append("\"selected\":").append(MiniJson.quote(it)).append(',') }
         if (book.stackedPermille != 0) append("\"stackedPermille\":").append(book.stackedPermille).append(',')
         if (book.stackedRightPermille != 0) append("\"stackedRightPermille\":").append(book.stackedRightPermille).append(',')
+        if (book.toolbarHidden) append("\"toolbarHidden\":true,")
+        if (book.toolbarAutoHide) append("\"toolbarAutoHide\":true,")
         append("\"layouts\":[")
         book.layouts.forEachIndexed { i, entry ->
             if (i > 0) append(',')
             append("{\"id\":").append(MiniJson.quote(entry.id))
             append(",\"name\":").append(MiniJson.quote(entry.name))
-            append(",\"grid\":").append(MiniJson.quote(entry.grid.key())).append('}')
+            append(",\"grid\":").append(MiniJson.quote(entry.grid.legacyKey()))
+            if (entry.grid.key() != entry.grid.legacyKey()) {
+                append(",\"orientedGrid\":").append(MiniJson.quote(entry.grid.key()))
+            }
+            append('}')
         }
         append("]}")
     }
@@ -232,12 +245,15 @@ internal object ProfileConfigCodec {
             val entry = it as? Map<*, *> ?: return@mapNotNull null
             val id = entry["id"] as? String ?: return@mapNotNull null
             val name = (entry["name"] as? String)?.trim() ?: return@mapNotNull null
-            val grid = MultitaskGrid.fromKey(entry["grid"] as? String) ?: return@mapNotNull null
+            val grid = MultitaskGrid.preferredStoredGrid(entry["grid"] as? String, entry["orientedGrid"] as? String)
+                ?: return@mapNotNull null
             MultitaskNamedLayout(id, name, grid)
         }
         return MultitaskLayoutBook.decode(obj["selected"] as? String, entries).copy(
             stackedPermille = MultitaskLayoutBook.splitOrAuto(obj.int("stackedPermille", 0)),
             stackedRightPermille = MultitaskLayoutBook.splitOrAuto(obj.int("stackedRightPermille", 0)),
+            toolbarHidden = obj["toolbarHidden"] == true,
+            toolbarAutoHide = obj["toolbarAutoHide"] == true,
         )
     }
 
@@ -343,6 +359,9 @@ internal object ProfileConfigCodec {
                         appearance = WorkspaceSlotAppearance.fromSaved(
                             po["windowChromeStyle"] as? String, po["slotBarIcons"] as? String,
                             po["slotWallpaper"] as? String, po["slotOnlineWallpaper"] as? String,
+                        ).copy(
+                            bars = WorkspaceBars.fromSaved(po["slotDockEdge"], po["slotTopVisible"]),
+                            chromeSizes = WindowChromeSizes.fromSaved(po.int("slotClassicHeaderDp", -1), po.int("slotMinimalHeaderDp", -1)),
                         ),
                         displayPreferences = SlotDisplayPreferences(
                             desktopUiScale = po.double("desktopUiScale", legacy.desktopUiScale.toDouble()).toFloat(),

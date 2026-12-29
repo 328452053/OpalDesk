@@ -232,6 +232,141 @@ public class DexImeManagerTest {
     }
 
     @Test
+    public void keepsFailedBridgeRestoreAcrossRestartThenRemovesBackupAfterSuccess() throws Exception {
+        DaemonConfig cfg = newTempConfig();
+        FakeImeBridge bridge = new FakeImeBridge();
+        DexImeManager mgr = new DexImeManager(cfg, bridge);
+        mgr.setRemoteSessionActive(true);
+        bridge.failSetIme = true;
+        mgr.setRemoteSessionActive(false);
+        assertEquals(BridgeProtocol.OPALDESK_BRIDGE_IME_ID, bridge.currentIme);
+        assertEquals(IME_SOGOU, mgr.getBackedUpOriginalImeId());
+        assertTrue(cfg.getImeBackupFile().isFile());
+
+        bridge.failSetIme = false;
+        new DexImeManager(cfg, bridge).recoverFromPreviousCrashIfNeeded();
+        assertEquals(IME_SOGOU, bridge.currentIme);
+        assertFalse(cfg.getImeBackupFile().exists());
+    }
+
+    @Test
+    public void doesNotOverwriteManualImeAfterFailedRestoreAndRestart() throws Exception {
+        DaemonConfig cfg = newTempConfig();
+        FakeImeBridge bridge = new FakeImeBridge();
+        DexImeManager mgr = new DexImeManager(cfg, bridge);
+        mgr.setRemoteSessionActive(true);
+        bridge.failSetIme = true;
+        mgr.setRemoteSessionActive(false);
+        assertTrue(cfg.getImeBackupFile().isFile());
+
+        bridge.failSetIme = false;
+        bridge.currentIme = IME_WETYPE;
+        int calls = bridge.setImeCalls;
+        new DexImeManager(cfg, bridge).recoverFromPreviousCrashIfNeeded();
+        assertEquals(calls, bridge.setImeCalls);
+        assertEquals(IME_WETYPE, bridge.currentIme);
+        assertFalse(cfg.getImeBackupFile().exists());
+    }
+
+    @Test
+    public void doesNotOverwriteManualImeWhenCastReleasesBridge() throws Exception {
+        DaemonConfig cfg = newTempConfig();
+        FakeImeBridge bridge = new FakeImeBridge();
+        DexImeManager mgr = new DexImeManager(cfg, bridge);
+        mgr.setRemoteSessionActive(true);
+        bridge.currentIme = IME_WETYPE;
+        int calls = bridge.setImeCalls;
+        mgr.setRemoteSessionActive(false);
+        assertEquals(calls, bridge.setImeCalls);
+        assertEquals(IME_WETYPE, bridge.currentIme);
+        assertFalse(cfg.getImeBackupFile().exists());
+    }
+
+    @Test
+    public void boundsFailedBridgeRestoreAttemptsWithoutPollingUntilNextSession() throws Exception {
+        DaemonConfig cfg = newTempConfig();
+        FakeImeBridge bridge = new FakeImeBridge();
+        DexImeManager mgr = new DexImeManager(cfg, bridge);
+        mgr.setRemoteSessionActive(true);
+        int beforeRelease = bridge.setImeCalls;
+        bridge.failSetIme = true;
+        mgr.setRemoteSessionActive(false);
+        for (int i = 0; i < 12; i++) mgr.onConfigUpdated();
+        mgr.onDaemonShutdown();
+        assertEquals(beforeRelease + 2, bridge.setImeCalls);
+        assertTrue(cfg.getImeBackupFile().isFile());
+
+        bridge.failSetIme = false;
+        mgr.setRemoteSessionActive(true);
+        mgr.setRemoteSessionActive(false);
+        assertEquals(IME_SOGOU, bridge.currentIme);
+        assertFalse(cfg.getImeBackupFile().exists());
+    }
+
+    @Test
+    public void unreadableImeDoesNotUseOrForgetBridgeRecovery() throws Exception {
+        DaemonConfig cfg = newTempConfig();
+        FakeImeBridge bridge = new FakeImeBridge();
+        DexImeManager mgr = new DexImeManager(cfg, bridge);
+        mgr.setRemoteSessionActive(true);
+        bridge.currentIme = "";
+        int calls = bridge.setImeCalls;
+        mgr.setRemoteSessionActive(false);
+        assertEquals(calls, bridge.setImeCalls);
+        assertTrue(cfg.getImeBackupFile().isFile());
+
+        bridge.currentIme = BridgeProtocol.OPALDESK_BRIDGE_IME_ID;
+        mgr.onConfigUpdated();
+        assertEquals(IME_SOGOU, bridge.currentIme);
+        assertFalse(cfg.getImeBackupFile().exists());
+    }
+
+    @Test
+    public void usesUserSelectedKeyboardAsBaselineForNextCastAfterPendingRestore() throws Exception {
+        DaemonConfig cfg = newTempConfig();
+        FakeImeBridge bridge = new FakeImeBridge();
+        DexImeManager mgr = new DexImeManager(cfg, bridge);
+        mgr.setRemoteSessionActive(true);
+        bridge.failSetIme = true;
+        mgr.setRemoteSessionActive(false);
+        bridge.currentIme = IME_WETYPE;
+        bridge.failSetIme = false;
+        mgr.setRemoteSessionActive(true);
+        assertEquals(BridgeProtocol.OPALDESK_BRIDGE_IME_ID, bridge.currentIme);
+        mgr.setRemoteSessionActive(false);
+        assertEquals(IME_WETYPE, bridge.currentIme);
+    }
+
+    @Test
+    public void recoversOldAutoBridgeBackupWithoutOverridingManualChoice() throws Exception {
+        DaemonConfig cfg = newTempConfig();
+        FakeImeBridge bridge = new FakeImeBridge();
+        File backup = cfg.getImeBackupFile();
+        String oldFormat = "originalImeId=" + IME_SOGOU + "\noriginalShowWithHardKbd=-1\n";
+        java.nio.file.Files.writeString(backup.toPath(), oldFormat);
+        bridge.currentIme = IME_WETYPE;
+        new DexImeManager(cfg, bridge).recoverFromPreviousCrashIfNeeded();
+        assertEquals(IME_WETYPE, bridge.currentIme);
+        assertEquals(0, bridge.setImeCalls);
+
+        java.nio.file.Files.writeString(backup.toPath(), oldFormat);
+        bridge.currentIme = BridgeProtocol.OPALDESK_BRIDGE_IME_ID;
+        new DexImeManager(cfg, bridge).recoverFromPreviousCrashIfNeeded();
+        assertEquals(IME_SOGOU, bridge.currentIme);
+        assertFalse(backup.exists());
+    }
+
+    @Test
+    public void doesNotAcquireBridgeIfOriginalImeCannotBeRead() throws Exception {
+        DaemonConfig cfg = newTempConfig();
+        FakeImeBridge bridge = new FakeImeBridge();
+        bridge.currentIme = "";
+        new DexImeManager(cfg, bridge).setRemoteSessionActive(true);
+        assertEquals(0, bridge.setImeCalls);
+        assertFalse(cfg.getImeBackupFile().exists());
+    }
+
+    @Test
     public void recoversOriginalImeAndHardKeyboardSettingAfterAbnormalDaemonCrash() throws Exception {
         DaemonConfig cfg = newTempConfig();
         FakeImeBridge bridge = new FakeImeBridge();

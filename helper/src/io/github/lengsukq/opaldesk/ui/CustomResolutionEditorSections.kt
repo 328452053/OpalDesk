@@ -72,10 +72,12 @@ internal fun EdidModesSection(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     pair.forEach { m ->
-                        val isCurrent = !extDisplay.isCustomSizeOverride &&
-                            m.width == extDisplay.width &&
-                            m.height == extDisplay.height &&
-                            abs(m.refreshRateHz - extDisplay.refreshRateHz) <= 2
+                        val physical = extDisplay.physicalMode
+                        val isCurrent = if (!extDisplay.isWirelessDisplay && !m.isAnisotropySynthetic) {
+                            physical != null && m.width == physical.width && m.height == physical.height &&
+                                abs(m.refreshRateHz - physical.refreshRateHz) <= 2
+                        } else !extDisplay.isCustomSizeOverride && m.width == extDisplay.width &&
+                            m.height == extDisplay.height && abs(m.refreshRateHz - extDisplay.refreshRateHz) <= 2
                         val suffix = when {
                             m.isNativePhysical && extDisplay.hasAnisotropyDistortion -> " · $nativeBadge"
                             m.isAnisotropySynthetic -> " · $anisoBadge"

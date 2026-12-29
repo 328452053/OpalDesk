@@ -2,6 +2,7 @@ package io.github.lengsukq.opaldesk.daemon.platform;
 
 import io.github.lengsukq.opaldesk.daemon.contract.DisplayContract;
 import android.hardware.display.DisplayManager;
+import io.github.lengsukq.opaldesk.input.DisplayModeOutcome;
 import android.os.SystemClock;
 import android.view.Display;
 
@@ -55,11 +56,12 @@ final class ExternalDisplayModes {
     }
 
     @SuppressWarnings("deprecation")
-    static boolean setExternalDisplayMode(AndroidDisplayPowerHelper self, int displayId, int width, int height, float fps, int scalingModePref) {
-        if (displayId <= 0 || self.services.displayManager == null) return false;
+    static int setExternalDisplayMode(AndroidDisplayPowerHelper self, int displayId, int width, int height, float fps,
+            int scalingModePref, boolean physicalOnly, boolean guardedPreview, boolean canRestoreLogical, String expected) {
+        if (displayId <= 0 || self.services.displayManager == null) return DisplayModeOutcome.REJECTED;
         try {
             Display disp = self.services.displayManager.getDisplay(displayId);
-            if (disp == null) return false;
+            if (disp == null || !disp.isValid()) return DisplayModeOutcome.REJECTED;
             Display.Mode curMode = disp.getMode();
             int nativeW = (curMode != null) ? curMode.getPhysicalWidth() : 0;
             int nativeH = (curMode != null) ? curMode.getPhysicalHeight() : 0;
@@ -82,16 +84,23 @@ final class ExternalDisplayModes {
             boolean hasAnisotropy = DisplayGeometryUtil.hasExternalPixelAnisotropy(
                     nativeW, nativeH, extMetrics.xdpi, extMetrics.ydpi, widths, heights, syntheticFlags);
 
+            if (expected != null && !expected.equals(self.modeSession.identity(displayId))) return DisplayModeOutcome.UNCONFIRMED;
             if (width <= 0 || height <= 0) {
-                return self.resetExternalDisplayMode(displayId, disp, nativeW, nativeH, extMetrics, hasAnisotropy, scalingModePref);
+                return self.resetExternalDisplayMode(displayId, disp, nativeW, nativeH, extMetrics, hasAnisotropy, scalingModePref)
+                        ? DisplayModeOutcome.SETTINGS_APPLIED : DisplayModeOutcome.REJECTED;
             }
+
+            int exactIdx = DisplayGeometryUtil.selectBestEdidModeIndex(widths, heights, rates, syntheticFlags, width, height, fps);
+            boolean realTiming = exactIdx >= 0 && !syntheticFlags[exactIdx];
+            if (physicalOnly && !realTiming) return DisplayModeOutcome.UNCONFIRMED;
 
             boolean disableScaling = DisplayGeometryUtil.shouldDisableScalingForNativeAnisotropy(
                     width, height, nativeW, nativeH, hasAnisotropy, scalingModePref);
-            if (disableScaling) {
+            if (disableScaling && !physicalOnly) {
+                if (guardedPreview && !canRestoreLogical) return DisplayModeOutcome.REJECTED;
                 int[] aligned = DisplayGeometryUtil.alignExternalForcedSize(width, height);
-                if (aligned == null) return false;
-                if (fps > 1f && modeCount > 0) {
+                if (aligned == null) return DisplayModeOutcome.REJECTED;
+                if (!guardedPreview && fps > 1f && modeCount > 0) {
                     int fpsIdx = DisplayGeometryUtil.selectBestEdidModeIndex(
                             widths, heights, rates, syntheticFlags, nativeW, nativeH, fps);
                     if (fpsIdx >= 0 && !syntheticFlags[fpsIdx]) {
@@ -99,7 +108,7 @@ final class ExternalDisplayModes {
                     }
                 }
                 boolean forcedOk = self.setForcedExternalDisplaySize(displayId, aligned[0], aligned[1]);
-                boolean scalingOffOk = self.setForcedExternalDisplayScalingMode(displayId, 1);
+                boolean scalingOffOk = forcedOk && self.setForcedExternalDisplayScalingMode(displayId, 1);
                 System.out.println("OPALDESK_SET_DISP_MODE_NATIVE_1TO1 id=" + displayId
                         + " req=" + width + "x" + height + "@" + fps
                         + " native=" + nativeW + "x" + nativeH
@@ -107,29 +116,36 @@ final class ExternalDisplayModes {
                         + " anisotropy=" + hasAnisotropy
                         + " applied=" + aligned[0] + "x" + aligned[1]
                         + " scalingOff=" + scalingOffOk + " ok=" + forcedOk);
-                return forcedOk && (scalingModePref != DisplayContract.EXTERNAL_SCALING_NATIVE_1TO1 || scalingOffOk);
+                return ExternalModeSession.finishNativeSize(forcedOk, scalingOffOk,
+                        guardedPreview || scalingModePref == DisplayContract.EXTERNAL_SCALING_NATIVE_1TO1, guardedPreview);
             }
 
-            if (self.overrideJournal.hasScalingOverride(displayId)
-                    || scalingModePref == DisplayContract.EXTERNAL_SCALING_FORCE_SYSTEM_AUTO) {
-                self.setForcedExternalDisplayScalingMode(displayId, 0);
+            boolean physicalRequest = realTiming && ExternalPhysicalModeRequest.needsConfirmation(disp);
+            if (physicalRequest) {
+                int outcome = ExternalPhysicalModeRequest.apply(self, disp, modes[exactIdx], fps, "resolution", expected);
+                // An ignored physical preference must not silently become a logical size override.
+                // Preserve existing viewport and scaling if the physical link did not switch.
+                if (outcome == DisplayModeOutcome.PHYSICAL_CONFIRMED && (expected == null || expected.equals(self.modeSession.identity(displayId)))) {
+                    if (self.overrideJournal.hasSizeOverride(displayId)) self.clearForcedExternalDisplaySize(displayId);
+                    resetScalingIfNeeded(self, displayId, scalingModePref);
+                }
+                return outcome;
             }
-
-            int exactIdx = DisplayGeometryUtil.selectBestEdidModeIndex(
-                    widths, heights, rates, syntheticFlags, width, height, fps);
-            if (exactIdx >= 0) {
+            if (physicalOnly) return DisplayModeOutcome.UNCONFIRMED;
+            if (guardedPreview && !canRestoreLogical && !realTiming) return DisplayModeOutcome.REJECTED;
+            if (!guardedPreview) resetScalingIfNeeded(self, displayId, scalingModePref);
+            if (exactIdx >= 0 && (!guardedPreview || realTiming)) {
                 self.clearForcedExternalDisplaySize(displayId);
                 if (self.applyUserPreferredDisplayMode(disp, displayId, modes[exactIdx])) {
-                    System.out.println("OPALDESK_SET_DISP_MODE_EDID id=" + displayId
-                            + " mode=" + widths[exactIdx] + "x" + heights[exactIdx] + "@" + rates[exactIdx]
-                            + " synthetic=" + syntheticFlags[exactIdx]);
-                    return true;
+                    // Virtual/synthetic timing accepted, not evidence of a physical link change.
+                    return syntheticFlags[exactIdx] ? DisplayModeOutcome.LOGICAL_SIZE : DisplayModeOutcome.SETTINGS_APPLIED;
                 }
             }
 
+            if (guardedPreview && !canRestoreLogical) return DisplayModeOutcome.REJECTED;
             int[] aligned = DisplayGeometryUtil.alignExternalForcedSize(width, height);
-            if (aligned == null) return false;
-            if (fps > 1f && modeCount > 0) {
+            if (aligned == null) return DisplayModeOutcome.REJECTED;
+            if (!guardedPreview && fps > 1f && modeCount > 0) {
                 int fpsIdx = DisplayGeometryUtil.selectBestEdidModeForRefreshRate(
                         widths, heights, rates, nativeW, nativeH, fps);
                 if (fpsIdx >= 0) {
@@ -137,14 +153,22 @@ final class ExternalDisplayModes {
                 }
             }
             boolean forcedOk = self.setForcedExternalDisplaySize(displayId, aligned[0], aligned[1]);
+            if (forcedOk && guardedPreview) resetScalingIfNeeded(self, displayId, scalingModePref);
             System.out.println("OPALDESK_SET_DISP_MODE_FORCED id=" + displayId
                     + " req=" + width + "x" + height + "@" + fps
                     + " applied=" + aligned[0] + "x" + aligned[1] + " ok=" + forcedOk);
-            return forcedOk;
+            return forcedOk ? DisplayModeOutcome.LOGICAL_SIZE : DisplayModeOutcome.REJECTED;
         } catch (RuntimeException e) {
             System.err.println("OPALDESK_SET_DISP_MODE_WARN id=" + displayId + ": " + AndroidServices.unwrapMessage(e));
         }
-        return false;
+        return DisplayModeOutcome.REJECTED;
+    }
+
+    private static void resetScalingIfNeeded(AndroidDisplayPowerHelper self, int displayId, int scalingModePref) {
+        if (self.overrideJournal.hasScalingOverride(displayId)
+                || scalingModePref == DisplayContract.EXTERNAL_SCALING_FORCE_SYSTEM_AUTO) {
+            self.setForcedExternalDisplayScalingMode(displayId, 0);
+        }
     }
 
     @SuppressWarnings("deprecation")
@@ -249,6 +273,12 @@ final class ExternalDisplayModes {
             int curH = (cur != null) ? cur.getPhysicalHeight() : 0;
             int idx = DisplayGeometryUtil.selectBestEdidModeForRefreshRate(widths, heights, rates, curW, curH, fps);
             if (idx < 0) return false;
+            if (ExternalPhysicalModeRequest.needsConfirmation(disp)) {
+                // A frame-rate preference must not change the resolution chosen for this connector.
+                if (widths[idx] != curW || heights[idx] != curH || isSyntheticOrAnisotropyMode(modes[idx])
+                        || !DisplayModeOutcome.supportsRequestedRate(fps, rates[idx])) return false;
+                return ExternalPhysicalModeRequest.apply(self, disp, modes[idx], fps, "refresh", null) == DisplayModeOutcome.PHYSICAL_CONFIRMED;
+            }
             boolean ok = self.applyUserPreferredDisplayMode(disp, displayId, modes[idx]);
             if (ok) {
                 System.out.println("OPALDESK_SET_EXT_FPS_EDID id=" + displayId
@@ -263,10 +293,11 @@ final class ExternalDisplayModes {
 
     static boolean applyUserPreferredDisplayMode(AndroidDisplayPowerHelper self, Display disp, int displayId, Display.Mode chosen) {
         if (displayId <= 0 || chosen == null) return false;
+        boolean alreadyOwned = self.overrideJournal.hasPreferredModeOverride(displayId);
         self.overrideJournal.markPreferredMode(displayId, true);
         boolean ok = self.invokeSetUserPreferredDisplayMode(disp, displayId, chosen);
         if (!ok) {
-            self.overrideJournal.markPreferredMode(displayId, false);
+            self.overrideJournal.markPreferredMode(displayId, alreadyOwned);
         }
         return ok;
     }
@@ -379,6 +410,7 @@ final class ExternalDisplayModes {
     static boolean setForcedExternalDisplayScalingMode(AndroidDisplayPowerHelper self, int displayId, int mode) {
         if (displayId <= 0) return false;
         int safeMode = (mode == 1) ? 1 : 0;
+        boolean previouslyOwned = self.overrideJournal.hasScalingOverride(displayId);
         if (self.services.iWindowManager != null && self.services.setForcedDisplayScalingModeMethod != null) {
             if (safeMode == 1) self.overrideJournal.markScaling(displayId, true);
             try {
@@ -386,6 +418,7 @@ final class ExternalDisplayModes {
                 if (safeMode == 0) self.overrideJournal.markScaling(displayId, false);
                 return true;
             } catch (ReflectiveOperationException | RuntimeException e) {
+                self.overrideJournal.markScaling(displayId, previouslyOwned);
                 System.err.println("OPALDESK_FORCED_SCALING_BINDER_WARN id=" + displayId
                         + " mode=" + safeMode + ": " + AndroidServices.unwrapMessage(e));
             }
@@ -398,6 +431,7 @@ final class ExternalDisplayModes {
 
     static boolean setForcedExternalDisplaySize(AndroidDisplayPowerHelper self, int displayId, int width, int height) {
         if (displayId <= 0 || width <= 0 || height <= 0) return false;
+        boolean previouslyOwned = self.overrideJournal.hasSizeOverride(displayId);
         self.overrideJournal.markSize(displayId, true);
         if (self.services.iWindowManager != null && self.services.setForcedDisplaySizeMethod != null) {
             try {
@@ -413,16 +447,16 @@ final class ExternalDisplayModes {
         if (res.isSuccess()) {
             return true;
         }
-        self.overrideJournal.markSize(displayId, false);
+        self.overrideJournal.markSize(displayId, previouslyOwned);
         return false;
     }
 
     static boolean clearForcedExternalDisplaySize(AndroidDisplayPowerHelper self, int displayId) {
         if (displayId <= 0) return false;
-        self.overrideJournal.markSize(displayId, false);
         if (self.services.iWindowManager != null && self.services.clearForcedDisplaySizeMethod != null) {
             try {
                 self.services.clearForcedDisplaySizeMethod.invoke(self.services.iWindowManager, displayId);
+                self.overrideJournal.markSize(displayId, false);
                 return true;
             } catch (ReflectiveOperationException | RuntimeException e) {
                 System.err.println("OPALDESK_CLEAR_FORCED_SIZE_BINDER_WARN id=" + displayId + ": " + AndroidServices.unwrapMessage(e));
@@ -431,6 +465,7 @@ final class ExternalDisplayModes {
         ShellCommand.Result res = ShellCommand.runWithTimeout(
                 new String[]{"/system/bin/cmd", "window", "size", "reset", "-d", Integer.toString(displayId)},
                 2500L);
+        if (res.isSuccess()) self.overrideJournal.markSize(displayId, false);
         return res.isSuccess();
     }
 

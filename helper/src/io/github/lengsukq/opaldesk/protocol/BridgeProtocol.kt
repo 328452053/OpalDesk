@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk.protocol
 
+import io.github.lengsukq.opaldesk.input.WindowPresetSizing
+
 import android.os.IBinder
 import android.os.Process
 import android.util.Log
@@ -79,6 +81,7 @@ object BridgeProtocol {
         const val REGENERATE_WIFI_PIN = 25
         const val DISCONNECT_REMOTE_STREAM = 26
         const val SET_EXTERNAL_DISPLAY_MODE = 27
+        const val EXTERNAL_MODE_GUARD = 135
         const val UPDATE_DISPLAY_PREFS = 28
         const val SET_MOUSE_TARGET = 29
         const val SET_POINTER_SPEED = 30
@@ -155,7 +158,14 @@ object BridgeProtocol {
         const val SCREENSHOT_CLIP = 124
         const val MOUSE_CROSSING = 125
         const val VIRTUAL_GAMEPAD = 126
-        const val MOUSE_CROSSING_GLOBAL = 127
+        const val REQUEST_HOST_PHYSICAL_OFF = 128
+        const val SET_KEEP_CAST_UNLOCKED = 129
+        const val PHONE_OUTPUT_PREVIEW = 130
+        const val CHECK_REMOTE_WORKSPACE_FOCUS = 131
+        const val SET_COMPOSITE_POINTER_SHUNT = 132
+        const val INJECT_COMPOSITE_POINTER_EVENT = 133
+        const val RECONCILE_HOST_SCREEN_BROADCAST = 134
+        const val MOUSE_CROSSING_GLOBAL = 136
         // Transaction 60 retired: old independent-window parcel layout.
         const val OPEN_INDEPENDENT_WINDOW = 69
         const val HOLD_RESOURCE_RECLAIM = 61
@@ -180,6 +190,20 @@ object BridgeProtocol {
         const val BUDGET = -4
         const val INVALID = -5
         const val CONFLICT = -6
+    }
+
+    object MouseRouteReason {
+        const val UNKNOWN = 0
+        const val POINTER_ROUTED = 1
+        const val COMPOSITE_SHUNT_ACTIVE = 2
+        const val NO_EXTERNAL_TARGET = 3
+        const val COMPOSITE_SHUNT_UNSUPPORTED = 4
+        const val SYSTEM_REFUSED = 5
+        const val OCCUPIED_BY_OTHER_DISPLAY = 6
+        const val READBACK_UNAVAILABLE = 7
+        const val READBACK_EMPTY = 8
+        const val READBACK_PENDING = 9
+        const val CLEANUP_REFUSED = 10
     }
 
 
@@ -213,9 +237,9 @@ object BridgeProtocol {
     }
 
     object WindowPreset {
-        const val PORTRAIT = 0
-        const val TABLET = 1
-        const val DESKTOP = 2
+        const val PORTRAIT = WindowPresetSizing.PORTRAIT
+        const val TABLET = WindowPresetSizing.TABLET
+        const val DESKTOP = WindowPresetSizing.DESKTOP
     }
 
     object ExternalScaling {
@@ -259,6 +283,16 @@ object BridgeProtocol {
         const val APPROVE_PERMANENT = 2
     }
 
+    object BetaPeripheralState {
+        /** The legacy engine interprets any nonzero schema as a request for global fields. */
+        const val WITH_CAPABILITY = 2
+        const val WITH_COMPOSITE = 3
+        const val COMPOSITE_KEEP = -2
+        const val COMPOSITE_NONE = -1
+        const val CAPABILITY_AVAILABLE = 1
+        const val CAPABILITY_UNSUPPORTED = 2
+    }
+
     object MouseTarget {
         const val LOCAL = 0
         const val EXTERNAL = 1
@@ -277,6 +311,8 @@ object BridgeProtocol {
         const val FLOATING = "FLOATING"
         const val STAGE_AREA = "STAGE_AREA"
         const val STAGE_RESTORE = "STAGE_RESTORE"
+        const val CANVAS_AREA = "CANVAS_AREA"
+        const val CANVAS_RESTORE = "CANVAS_RESTORE"
         const val MULTITASK_AREA = "MULTITASK_AREA"
         const val MULTITASK_RESTORE = "MULTITASK_RESTORE"
         const val MAXIMIZED = "MAXIMIZED"
@@ -299,6 +335,7 @@ object BridgeProtocol {
         const val WAKE = 6
         // Actions 7, 8 and 9 are retired.
         const val CLOSE_VERIFIED = 14
+        const val REFRESH_MULTITASK_SURFACE = 15
         const val RELOAD_APP = 10
         const val TOGGLE_FULLSCREEN = 11
         const val TOGGLE_ORIENTATION = 12

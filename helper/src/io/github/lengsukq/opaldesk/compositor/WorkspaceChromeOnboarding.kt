@@ -40,8 +40,9 @@ internal fun WorkspaceChromeOnboarding(
             val result = withContext(Dispatchers.IO) {
                 ProfileConfigStore.updateSlotAppearance(ctx, owner.slot, owner.revision, true, verifyOwner = {
                     ui.canOfferSlotAppearance(owner) && BridgeClient.sceneFlow.value.visibleWindows.none { it.isFullscreen }
-                }) { appearance }
+                }) { current -> appearance.copy(bars = current.bars, chromeSizes = current.chromeSizes) }
             }
+            io.github.lengsukq.opaldesk.diagnostics.OpalLogStore.i("WorkspaceSetup", "appearance_saved=$result")
             if (!result && ui.canOfferSlotAppearance(owner)) Toast.makeText(ctx, failure, Toast.LENGTH_SHORT).show()
             saving = false
         }

@@ -1,6 +1,11 @@
 package io.github.lengsukq.opaldesk.ui
 
 import android.widget.Toast
+import java.util.concurrent.atomic.AtomicLong
+import androidx.compose.runtime.DisposableEffect
+import io.github.lengsukq.opaldesk.input.DisplayModeOutcome
+import io.github.lengsukq.opaldesk.setExternalDisplayModeDetailed
+import io.github.lengsukq.opaldesk.finishExternalModePreview
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -47,8 +52,6 @@ private data class PendingExternalRevert(
     val appliedSpec: CustomResolutionSpec,
     val token: Long,
     val isNative1To1Trigger: Boolean = false,
-    val revertScalingMode: Int = BridgeProtocol.ExternalScaling.SMART_AUTO,
-    val revertNative1To1Pref: Boolean = false,
 )
 
 /**
@@ -92,7 +95,9 @@ fun OutputResolutionSectionContent(
         )
     }
 
-    var pendingRevert by remember { mutableStateOf<PendingExternalRevert?>(null) }
+    val selection = remember { AtomicLong() }
+    DisposableEffect(activeSlotId, extDisplay?.displayId) { onDispose { selection.incrementAndGet() } }
+    var pendingRevert by remember(activeSlotId, extDisplay?.displayId) { mutableStateOf<PendingExternalRevert?>(null) }
     var revertSecondsLeft by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) {
@@ -135,22 +140,9 @@ fun OutputResolutionSectionContent(
         if (pendingRevert?.token == guard.token) {
             pendingRevert = null
             revertSecondsLeft = 0
-            if (guard.revertNative1To1Pref) {
-                ProfileConfigStore.persistSlotResolutionConfig(
-                    ctx = ctx,
-                    slotId = guard.targetSlotId,
-                    externalNative1To1 = false,
-                )
-            }
-            BridgeClient.setExternalDisplayModeAsync(
-                guard.displayId,
-                0,
-                0,
-                0f,
-                scalingMode = guard.revertScalingMode,
-            ) { _ ->
-                Toast.makeText(ctx, ctx.packString(R.string.res_auto_reverted_toast), Toast.LENGTH_LONG).show()
-            }
+            // The daemon owns the deadline even if the page/slot disappears. Never reset a display by bare ID here.
+            BridgeService.requestExternalDisplayRescan(0L)
+            Toast.makeText(ctx, ctx.packString(R.string.res_auto_reverted_toast), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -163,16 +155,18 @@ fun OutputResolutionSectionContent(
         inputError = ""
     }
 
-    fun applyResolutionNow(spec: CustomResolutionSpec, isKnownEdidMode: Boolean = false) {
+    fun applyResolutionNow(spec: CustomResolutionSpec) {
+        val request = selection.incrementAndGet()
+        pendingRevert = null
         syncEditorFields(spec)
         val editingSlotId = activeSlotId
         val editingLocalSlot = editingSlotId == 0
         when {
             extDisplay != null -> {
                 val targetId = extDisplay.displayId
-                val matchesEdid = isKnownEdidMode || extDisplay.supportedModes.any {
-                    it.width == spec.width && it.height == spec.height
-                }
+                val preview = android.os.SystemClock.elapsedRealtimeNanos()
+                val advertisedPhysical = extDisplay.transport == io.github.lengsukq.opaldesk.external.ExternalDisplayTransport.WIRED &&
+                    extDisplay.supportedModes.any { it.width == spec.width && it.height == spec.height && !it.isAnisotropySynthetic }
                 val isNativeTarget = (spec.width == extDisplay.nativeWidth && spec.height == extDisplay.nativeHeight) ||
                     (spec.width == extDisplay.nativeHeight && spec.height == extDisplay.nativeWidth)
                 val scalingMode = if (native1To1Enabled && isNativeTarget) {
@@ -180,20 +174,23 @@ fun OutputResolutionSectionContent(
                 } else {
                     BridgeProtocol.ExternalScaling.SMART_AUTO
                 }
-                BridgeClient.setExternalDisplayModeAsync(
+                BridgeClient.setExternalDisplayModeDetailed(
                     targetId,
                     spec.width,
                     spec.height,
                     spec.fps.toFloat(),
                     scalingMode = scalingMode,
-                ) { ok ->
-                    if (ok) {
-                        if (!matchesEdid) {
+                    previewTicket = preview,
+                    physicalOnly = advertisedPhysical && scalingMode != BridgeProtocol.ExternalScaling.NATIVE_1TO1,
+                ) { outcome ->
+                    if (request != selection.get()) return@setExternalDisplayModeDetailed
+                    if (DisplayModeOutcome.applied(outcome)) {
+                        if (outcome == DisplayModeOutcome.LOGICAL_SIZE) {
                             pendingRevert = PendingExternalRevert(
                                 displayId = targetId,
                                 targetSlotId = editingSlotId,
                                 appliedSpec = spec,
-                                token = System.currentTimeMillis(),
+                                token = preview,
                             )
                             Toast.makeText(
                                 ctx,
@@ -202,7 +199,7 @@ fun OutputResolutionSectionContent(
                             ).show()
                         } else {
                             pendingRevert = null
-                            if (!editingLocalSlot) {
+                            if (!editingLocalSlot && (outcome == DisplayModeOutcome.PHYSICAL_CONFIRMED || extDisplay.isWirelessDisplay)) {
                                 ProfileConfigStore.persistSlotResolutionConfig(
                                     ctx = ctx,
                                     slotId = editingSlotId,
@@ -212,14 +209,16 @@ fun OutputResolutionSectionContent(
                             }
                             Toast.makeText(
                                 ctx,
-                                ctx.packString(R.string.res_switched_ext_toast, spec.displayText),
+                                ctx.packString(if (outcome == DisplayModeOutcome.PHYSICAL_CONFIRMED)
+                                    R.string.res_physical_mode_confirmed else R.string.res_display_preference_sent),
                                 Toast.LENGTH_SHORT,
                             ).show()
                         }
                     } else {
                         Toast.makeText(
                             ctx,
-                            ctx.packString(R.string.res_rejected_ext_toast),
+                            ctx.packString(if (outcome == DisplayModeOutcome.UNCONFIRMED)
+                                R.string.res_physical_mode_unconfirmed else R.string.res_rejected_ext_toast),
                             Toast.LENGTH_SHORT,
                         ).show()
                     }
@@ -266,18 +265,25 @@ fun OutputResolutionSectionContent(
     }
 
     fun resetToNativeNow(forceSystemAutoScaling: Boolean = false) {
+        selection.incrementAndGet()
         val guard = pendingRevert
         pendingRevert = null
         revertSecondsLeft = 0
-        val targetSlotId = guard?.targetSlotId ?: activeSlotId
-        if (forceSystemAutoScaling || guard?.revertNative1To1Pref == true) {
+        if (guard != null) {
+            BridgeClient.finishExternalModePreview(guard.displayId, guard.token, false) { ok ->
+                Toast.makeText(ctx, ctx.packString(if (ok) R.string.res_preview_reverted else R.string.res_preview_expired), Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
+        val targetSlotId = activeSlotId
+        if (forceSystemAutoScaling) {
             ProfileConfigStore.persistSlotResolutionConfig(
                 ctx = ctx,
                 slotId = targetSlotId,
                 autoCustomResolutionEnabled = false,
                 externalNative1To1 = false,
             )
-        } else if (guard == null && targetSlotId > 0) {
+        } else if (targetSlotId > 0) {
             ProfileConfigStore.persistSlotResolutionConfig(
                 ctx = ctx,
                 slotId = targetSlotId,
@@ -286,7 +292,6 @@ fun OutputResolutionSectionContent(
         }
         val scalingMode = when {
             forceSystemAutoScaling -> BridgeProtocol.ExternalScaling.FORCE_SYSTEM_AUTO
-            guard != null -> guard.revertScalingMode
             native1To1Enabled -> BridgeProtocol.ExternalScaling.NATIVE_1TO1
             else -> BridgeProtocol.ExternalScaling.SMART_AUTO
         }
@@ -379,7 +384,9 @@ fun OutputResolutionSectionContent(
                 val statusLine = when {
                     extDisplay != null -> {
                         val prefix = stringResource(if (extDisplay.isWirelessDisplay) R.string.res_prefix_wireless_tv else R.string.res_prefix_wired_ext)
-                        "$prefix：${extDisplay.name} · ${extDisplay.width}×${extDisplay.height} @ ${extDisplay.refreshRateHz}Hz"
+                        if (extDisplay.isWirelessDisplay) {
+                            "$prefix：${extDisplay.name} · ${extDisplay.width}×${extDisplay.height} @ ${extDisplay.refreshRateHz}Hz"
+                        } else "$prefix：${extDisplay.name}"
                     }
                     remote.connected -> {
                         val fps = (remote.fpsX100 / 100f).roundToInt().coerceAtLeast(24)
@@ -395,7 +402,9 @@ fun OutputResolutionSectionContent(
                     fontSize = 12.sp,
                     color = if (isConnected) OpalPalette.AccentCyan else OpalPalette.TextSecondary,
                 )
-                if (extDisplay != null && extDisplay.isCustomSizeOverride) {
+                if (extDisplay != null && !extDisplay.isWirelessDisplay) {
+                    WiredResolutionReadback(extDisplay)
+                } else if (extDisplay != null && extDisplay.isCustomSizeOverride) {
                     OpalText(
                         text = stringResource(R.string.res_override_active, extDisplay.nativeWidth, extDisplay.nativeHeight),
                         fontSize = 11.sp,
@@ -446,27 +455,33 @@ fun OutputResolutionSectionContent(
                         onClick = {
                             pendingRevert = null
                             revertSecondsLeft = 0
-                            if (guard.targetSlotId > 0) {
-                                if (guard.isNative1To1Trigger) {
-                                    ProfileConfigStore.persistSlotResolutionConfig(
-                                        ctx = ctx,
-                                        slotId = guard.targetSlotId,
-                                        externalNative1To1 = true,
-                                    )
-                                } else {
-                                    ProfileConfigStore.persistSlotResolutionConfig(
-                                        ctx = ctx,
-                                        slotId = guard.targetSlotId,
-                                        customResolution = guard.appliedSpec,
-                                        autoCustomResolutionEnabled = true,
-                                    )
+                            BridgeClient.finishExternalModePreview(guard.displayId, guard.token, true) { kept ->
+                                if (!kept) {
+                                    Toast.makeText(ctx, ctx.packString(R.string.res_preview_expired), Toast.LENGTH_SHORT).show()
+                                    return@finishExternalModePreview
                                 }
+                                if (guard.targetSlotId > 0) {
+                                    if (guard.isNative1To1Trigger) {
+                                        ProfileConfigStore.persistSlotResolutionConfig(
+                                            ctx = ctx,
+                                            slotId = guard.targetSlotId,
+                                            externalNative1To1 = true,
+                                        )
+                                    } else {
+                                        ProfileConfigStore.persistSlotResolutionConfig(
+                                            ctx = ctx,
+                                            slotId = guard.targetSlotId,
+                                            customResolution = guard.appliedSpec,
+                                            autoCustomResolutionEnabled = true,
+                                        )
+                                    }
+                                }
+                                Toast.makeText(
+                                    ctx,
+                                    ctx.packString(R.string.res_kept_toast, guard.appliedSpec.width, guard.appliedSpec.height),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
                             }
-                            Toast.makeText(
-                                ctx,
-                                ctx.packString(R.string.res_kept_toast, guard.appliedSpec.width, guard.appliedSpec.height),
-                                Toast.LENGTH_SHORT,
-                            ).show()
                         },
                         modifier = Modifier.weight(1f),
                     )
@@ -476,9 +491,7 @@ fun OutputResolutionSectionContent(
                         filled = false,
                         accent = OpalPalette.AccentAmber,
                         onClick = {
-                            resetToNativeNow(
-                                forceSystemAutoScaling = guard.revertScalingMode == BridgeProtocol.ExternalScaling.FORCE_SYSTEM_AUTO,
-                            )
+                            resetToNativeNow()
                         },
                         modifier = Modifier.weight(1f),
                     )
@@ -490,7 +503,7 @@ fun OutputResolutionSectionContent(
         if (extDisplay != null) {
             EdidModesSection(
                 extDisplay = extDisplay,
-                onApplySpec = { spec, known -> applyResolutionNow(spec, isKnownEdidMode = known) },
+                onApplySpec = { spec, _ -> applyResolutionNow(spec) },
             )
         }
 
@@ -506,7 +519,7 @@ fun OutputResolutionSectionContent(
             )
         }
 
-        // 5. Built-in Quick Presets (1080p / 2K / 4K / 16:10 / 21:9 / 720p / 9:16 Portrait)
+        // 5. Built-in Quick Presets (1080p / 2K / 4K / 16:10 / 3:2 / 21:9 / 720p / 9:16 Portrait)
         BuiltinResolutionPresetsSection(
             hasExternalDisplay = extDisplay != null,
             isConnected = isConnected,
@@ -584,6 +597,7 @@ fun OutputResolutionSectionContent(
             subtitle = stringResource(R.string.res_native_1to1_sub),
             checked = native1To1Enabled,
             onCheckedChange = { enabled ->
+                selection.incrementAndGet()
                 if (isLocalSlot) {
                     Toast.makeText(ctx, ctx.packString(R.string.res_local_slot_immutable_toast), Toast.LENGTH_SHORT).show()
                     return@OpalSwitchRow
@@ -594,22 +608,24 @@ fun OutputResolutionSectionContent(
                     if (enabled) {
                         val nativeW = extDisplay.nativeWidth
                         val nativeH = extDisplay.nativeHeight
-                        BridgeClient.setExternalDisplayModeAsync(
+                        val preview = android.os.SystemClock.elapsedRealtimeNanos()
+                        val request = selection.get()
+                        BridgeClient.setExternalDisplayModeDetailed(
                             targetId,
                             nativeW,
                             nativeH,
                             0f,
                             scalingMode = BridgeProtocol.ExternalScaling.NATIVE_1TO1,
-                        ) { ok ->
-                            if (ok) {
+                            previewTicket = preview,
+                        ) { outcome ->
+                            if (request != selection.get()) return@setExternalDisplayModeDetailed
+                            if (outcome == DisplayModeOutcome.LOGICAL_SIZE) {
                                 pendingRevert = PendingExternalRevert(
                                     displayId = targetId,
                                     targetSlotId = editingSlotId,
                                     appliedSpec = CustomResolutionSpec(nativeW, nativeH),
-                                    token = System.currentTimeMillis(),
+                                    token = preview,
                                     isNative1To1Trigger = true,
-                                    revertScalingMode = BridgeProtocol.ExternalScaling.FORCE_SYSTEM_AUTO,
-                                    revertNative1To1Pref = true,
                                 )
                                 Toast.makeText(
                                     ctx,
@@ -664,6 +680,7 @@ fun OutputResolutionSectionContent(
             },
             checked = autoCustomEnabled,
             onCheckedChange = { enabled ->
+                selection.incrementAndGet()
                 if (isLocalSlot) {
                     Toast.makeText(ctx, ctx.packString(R.string.res_local_slot_immutable_toast), Toast.LENGTH_SHORT).show()
                     return@OpalSwitchRow

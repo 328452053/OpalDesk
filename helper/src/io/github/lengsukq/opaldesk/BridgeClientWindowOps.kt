@@ -174,9 +174,14 @@ internal fun BridgeClient.updateWindowFrameAsyncImpl(
     }
 }
 
-/** Ordered frame update for stage layout transactions; call off the main thread. */
+internal data class CanvasFrameTarget(val displayId: Int, val taskId: Int, val displayUniqueId: String)
+
+/** Only the canvas extension writes its observed target tuple; original frame transactions keep their wire layout. */
 internal fun BridgeClient.updateWindowFrameSync(windowId: Int, left: Int, top: Int, right: Int, bottom: Int, presentation: String,
-    grant: DesktopRenderGrant? = DesktopSessionCoordinator.commandGrant(), idle: IdleMaintenance? = null): Boolean {
+    grant: DesktopRenderGrant? = DesktopSessionCoordinator.commandGrant(), idle: IdleMaintenance? = null,
+    canvasTarget: CanvasFrameTarget? = null): Boolean {
+        val canvas = presentation == BridgeProtocol.Presentation.CANVAS_AREA || presentation == BridgeProtocol.Presentation.CANVAS_RESTORE
+        if (canvas != (canvasTarget != null) || canvas && grant == null) return false
         val svc = grant?.takeIf { DesktopSessionCoordinator.isCurrent(it) }?.daemon ?: idle?.service() ?: return false
         return transact(
             svc,
@@ -190,6 +195,11 @@ internal fun BridgeClient.updateWindowFrameSync(windowId: Int, left: Int, top: I
                 d.writeInt(right)
                 d.writeInt(bottom)
                 d.writeString(presentation)
+                canvasTarget?.let {
+                    d.writeInt(it.displayId)
+                    d.writeInt(it.taskId)
+                    d.writeString(it.displayUniqueId)
+                }
             },
         ) { it.readInt() != 0 } ?: false
 }
@@ -260,6 +270,27 @@ internal fun BridgeClient.performWindowActionSync(windowId: Int, action: Int,
                 d.writeInt(target.taskId)
                 d.writeString(target.uniqueId)
             }
+        },
+    ) { it.readInt() != 0 } ?: false
+}
+
+/** Refresh only the committed, authenticated renderer surface; never launch an app or alter geometry. */
+internal fun BridgeClient.refreshFittedSurfaceSync(grant: DesktopRenderGrant, window: io.github.lengsukq.opaldesk.protocol.CompositorWindow, owner: String?): Boolean {
+    val svc = grant.takeIf { DesktopSessionCoordinator.isCurrent(it) }?.daemon ?: return false
+    return transact(
+        svc, BridgeProtocol.Tx.WINDOW_ACTION, oneway = false,
+        writeArgs = { d ->
+            d.writeDesktopGrant(grant)
+            d.writeInt(window.windowId)
+            d.writeInt(BridgeProtocol.WinAction.REFRESH_MULTITASK_SURFACE)
+            d.writeInt(window.displayId)
+            d.writeInt(window.taskId)
+            d.writeString(window.displayUniqueId)
+            d.writeLong(window.surfaceGeneration)
+            d.writeInt(window.contentWidth)
+            d.writeInt(window.contentHeight)
+            d.writeInt(window.contentDpi)
+            owner?.let { d.writeString(it) }
         },
     ) { it.readInt() != 0 } ?: false
 }
@@ -504,13 +535,17 @@ internal fun BridgeClient.updateCompositorConfigAsyncImpl(
     geometryGrant: DesktopRenderGrant? = null,
     compactHeaderPx: Int = -1,
 ) {
+    val slotId = if (inputBackendMode >= 0) io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.workingConfig.id else -1
     val executor = if (geometryGrant != null) desktopControlExec else ioExec
     executor.execute {
         val svc = if (geometryGrant != null) {
             if (!DesktopSessionCoordinator.isCurrent(geometryGrant)) return@execute
             geometryGrant.daemon
-        } else getService() ?: return@execute
-        transact(
+        } else getService() ?: run {
+            if (inputBackendMode >= 0) logInputModeRequest("settings", slotId, inputBackendMode, null)
+            return@execute
+        }
+        val ack = transact(
             svc,
             BridgeProtocol.Tx.UPDATE_COMPOSITOR_CONFIG,
             oneway = false,
@@ -532,8 +567,10 @@ internal fun BridgeClient.updateCompositorConfigAsyncImpl(
                     if (compactHeaderPx >= 0) d.writeInt(compactHeaderPx)
                 }
             },
-        ) { it.readInt() }
-        refreshStatus()
+        ) { it.readInputConfigAck() }
+        val readback = refreshStatus()
+        if (inputBackendMode >= 0) logInputModeRequest("settings", slotId, inputBackendMode, ack,
+            readback.inputBackendMode.takeIf { readback.connected && !readback.restartRequired && currentBinderFast() === svc })
         refreshSceneSnapshot()
     }
 }
@@ -618,13 +655,20 @@ internal fun BridgeClient.restoreLayoutWindowsAsync(
     }
 }
 
-internal fun BridgeClient.fetchDaemonLogsImpl(maxLines: Int): String {
+internal fun BridgeClient.fetchDaemonLogsImpl(
+    maxLines: Int,
+    includeWiredMouseSnapshot: Boolean = false,
+): String {
     val svc = getService() ?: return ""
     val logs = transact(
         svc,
         BridgeProtocol.Tx.GET_DAEMON_LOGS,
         oneway = false,
-        writeArgs = { d -> d.writeInt(maxLines.coerceIn(20, 500)) },
+        writeArgs = { d ->
+            d.writeInt(maxLines.coerceIn(20, 500))
+            // An older daemon ignores this optional tail and still returns its ordinary log.
+            if (includeWiredMouseSnapshot) d.writeInt(1)
+        },
     ) { it.readString().orEmpty() }.orEmpty()
     if (logs.isNotBlank()) {
         OpalLogStore.updateDaemonLogs(logs)

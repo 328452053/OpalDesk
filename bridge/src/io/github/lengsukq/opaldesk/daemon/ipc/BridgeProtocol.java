@@ -94,6 +94,7 @@ public final class BridgeProtocol {
     public static final int TX_REGENERATE_WIFI_PIN = 25;
     public static final int TX_DISCONNECT_REMOTE_STREAM = 26;
     public static final int TX_SET_EXTERNAL_DISPLAY_MODE = 27;
+    public static final int TX_EXTERNAL_MODE_GUARD = 135;
     public static final int TX_UPDATE_DISPLAY_PREFS = 28;
     public static final int TX_SET_MOUSE_TARGET = 29;
     public static final int TX_SET_POINTER_SPEED = 30;
@@ -117,6 +118,10 @@ public final class BridgeProtocol {
     // 83/84 retired: old parcel layout. Never reuse those transaction IDs.
     public static final int TX_SET_BETA_PERIPHERAL_LOCK = 93;
     public static final int TX_GET_BETA_PERIPHERAL_STATE = 94;
+    // The old status request used 1 for the global fields and accepts any nonzero value.
+    public static final int BETA_PERIPHERAL_STATE_WITH_CAPABILITY = 2;
+    public static final int BETA_PERIPHERAL_STATE_WITH_COMPOSITE = 3;
+    public static final int BETA_COMPOSITE_KEEP = -2;
     public static final int TX_GET_GAMESTREAM_STATE = 85;
     public static final int TX_GAMESTREAM_COMMAND = 86;
     public static final int TX_PROJECTION_CONNECTOR = 117;
@@ -171,7 +176,15 @@ public final class BridgeProtocol {
     public static final int TX_SCREENSHOT_CLIP = 124;
     public static final int TX_MOUSE_CROSSING = 125;
     public static final int TX_VIRTUAL_GAMEPAD = 126;
-    public static final int TX_MOUSE_CROSSING_GLOBAL = 127;
+    public static final int TX_REQUEST_HOST_PHYSICAL_OFF = 128;
+    /** Labs opt-in: attempt always-unlocked independent displays for remote desktop / app casting. */
+    public static final int TX_SET_KEEP_CAST_UNLOCKED = 129;
+    public static final int TX_PHONE_OUTPUT_PREVIEW = 130;
+    public static final int TX_CHECK_REMOTE_WORKSPACE_FOCUS = 131;
+    public static final int TX_SET_COMPOSITE_POINTER_SHUNT = 132;
+    public static final int TX_INJECT_COMPOSITE_POINTER_EVENT = 133;
+    public static final int TX_RECONCILE_HOST_SCREEN_BROADCAST = 134;
+    public static final int TX_MOUSE_CROSSING_GLOBAL = 136;
     // Transaction 60 retired: old independent-window parcel layout.
     public static final int TX_OPEN_INDEPENDENT_WINDOW = 69;
     public static final int TX_HOLD_RESOURCE_RECLAIM = 61;
@@ -287,6 +300,8 @@ public final class BridgeProtocol {
     // Transient frame commands; never persisted as normal window presentation.
     public static final String PRES_STAGE_AREA = WindowContract.PRES_STAGE_AREA;
     public static final String PRES_STAGE_RESTORE = WindowContract.PRES_STAGE_RESTORE;
+    public static final String PRES_CANVAS_AREA = WindowContract.PRES_CANVAS_AREA;
+    public static final String PRES_CANVAS_RESTORE = WindowContract.PRES_CANVAS_RESTORE;
     public static final String PRES_MULTITASK_AREA = WindowContract.PRES_MULTITASK_AREA;
     public static final String PRES_MULTITASK_RESTORE = WindowContract.PRES_MULTITASK_RESTORE;
     public static final String PRES_MAXIMIZED = WindowContract.PRES_MAXIMIZED;
@@ -304,6 +319,7 @@ public final class BridgeProtocol {
     public static final int WIN_ACTION_TOGGLE_MAXIMIZE = WindowContract.WIN_ACTION_TOGGLE_MAXIMIZE;
     public static final int WIN_ACTION_CLOSE = WindowContract.WIN_ACTION_CLOSE;
     public static final int WIN_ACTION_CLOSE_VERIFIED = WindowContract.WIN_ACTION_CLOSE_VERIFIED;
+    public static final int WIN_ACTION_REFRESH_MULTITASK_SURFACE = WindowContract.WIN_ACTION_REFRESH_MULTITASK_SURFACE;
     public static final int WIN_ACTION_SEND_BACK = WindowContract.WIN_ACTION_SEND_BACK;
     public static final int WIN_ACTION_WAKE = WindowContract.WIN_ACTION_WAKE;
     // Actions 7, 8, 9 and 13 are retired; do not reuse them.

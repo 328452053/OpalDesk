@@ -1,0 +1,38 @@
+<resources>
+    <string name="canvas_fit_all">Fit all</string>
+    <string name="canvas_previous_view">Previous view</string>
+    <string name="canvas_overview_hint">Overview · tap a window to focus</string>
+    <string name="canvas_zoom_percent">%1$d%%</string>
+    <string name="canvas_hint">Drag empty space to pan · pinch to zoom</string>
+    <string name="canvas_empty_title">The canvas is empty</string>
+    <string name="canvas_empty_body">Open an app to place it on this board.</string>
+    <string name="canvas_open_app">Open an app</string>
+    <string name="canvas_zoom_in">Zoom in</string>
+    <string name="canvas_zoom_out">Zoom out</string>
+    <string name="canvas_minimap_collapse">Collapse minimap</string>
+    <string name="canvas_minimap_expand">Expand minimap</string>
+    <string name="canvas_map_label">Canvas ⋯</string>
+    <string name="canvas_settings_title">Canvas · View</string>
+    <string name="canvas_bird_view">Bird\'s-eye view</string>
+    <string name="canvas_focus_current">Focus current window</string>
+    <string name="canvas_show_minimap">Show upper-right minimap</string>
+    <string name="canvas_settings_shortcut">Ctrl+Alt+= / − / 0</string>
+    <string name="canvas_action_focus">Read this window</string>
+    <string name="canvas_action_original">Original layout</string>
+    <string name="canvas_action_close">Close window</string>
+    <string name="canvas_resize_window">Resize window</string>
+    <string name="canvas_action_crop">Splice view</string>
+    <string name="canvas_action_adjust_crop">Adjust splice</string>
+    <string name="canvas_action_restore_crop">Restore full window</string>
+    <string name="canvas_crop_title">Splice view</string>
+    <string name="canvas_crop_hint">Drag an edge to crop. Use two fingers to move or zoom the picture.</string>
+    <string name="canvas_crop_cancel">Cancel</string>
+    <string name="canvas_crop_done">Done</string>
+    <string name="canvas_crop_free">Free</string>
+    <string name="canvas_crop_snap_on">Snap on</string>
+    <string name="canvas_crop_snap_off">Snap off</string>
+    <string name="canvas_widen_window">Increase width</string>
+    <string name="canvas_narrow_window">Decrease width</string>
+    <string name="canvas_taller_window">Increase height</string>
+    <string name="canvas_shorter_window">Decrease height</string>
+</resources>

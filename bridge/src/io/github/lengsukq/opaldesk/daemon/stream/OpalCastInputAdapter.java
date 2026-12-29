@@ -267,26 +267,30 @@ final class OpalCastInputAdapter {
     }
 
     static void clearMouseState(ActiveRemoteSession s) {
-        s.mouseOwner = 0;
-        s.directMouseHit = null;
-        s.directMouseCancelled = false;
-        s.airMouseOwnerToken = 0L;
-        s.mouseButtons = 0;
-        s.mouseDownTimeMs = 0L;
-        s.mouseTargetDisplayId = -1;
+        PointerState.clearMouseState(s);
     }
 
     void handleMouseEvent(ActiveRemoteSession s, OpalCastProtocol.MouseEventMsg msg) {
         if (s == null || s.closed || s.companion || msg == null) return;
         synchronized (s.inputStateLock) {
-            handleMouseEventLocked(s, msg);
+            if (s.phonePreviewTouchOwner == 0) handleMouseEventLocked(s, msg);
+            else traceMouse(s, msg, -1, "phone_preview_owns_input", 0, false);
         }
+    }
+
+    private void traceMouse(ActiveRemoteSession s, OpalCastProtocol.MouseEventMsg msg, int display,
+            String route, int backend, Boolean accepted) {
+        if (msg.action != OpalCastProtocol.MOUSE_BUTTON_DOWN && msg.action != OpalCastProtocol.MOUSE_BUTTON_UP) return;
+        CastMouseTrace.edge(s, msg, display, route, backend, accepted, inputRouter.configuredInputMode(),
+                localHostTextFieldFocusedSupplier.getAsBoolean());
     }
 
     private void handleMouseEventLocked(ActiveRemoteSession s, OpalCastProtocol.MouseEventMsg msg) {
         io.github.lengsukq.opaldesk.input.DisplayGeometrySnapshot geometry = s.readInputGeometry();
-        if (geometry == null) return;
-        if (s.mouseOwner == 2 || s.mouseOwner == 3 || !Float.isFinite(msg.x) || !Float.isFinite(msg.y)) return;
+        if (geometry == null || s.mouseOwner == 2 || s.mouseOwner == 3 || !Float.isFinite(msg.x) || !Float.isFinite(msg.y)) {
+            traceMouse(s, msg, -1, geometry == null ? "no_geometry" : s.mouseOwner >= 2 ? "other_owner" : "invalid_point", 0, false);
+            return;
+        }
         if (s.mouseOwner == 1 && !PointerState.matchesMouseTarget(s, geometry)) {
             // A resize/session handoff invalidates the coordinate space. Cancel only
             // the original identity (never inject into a reused display ID).
@@ -313,9 +317,8 @@ final class OpalCastInputAdapter {
                     inputRouter.cancelDirectRemotePrimary(s.directMouseHit, s.mouseDownTimeMs);
                     clearMouseState(s);
                 }
-                if (match.actionId != null) {
-                    executeInputBindingAction(match.actionId, s);
-                }
+                Boolean delivered = match.actionId == null ? null : executeInputBindingAction(match.actionId, s);
+                traceMouse(s, msg, targetDisplayId, "binding_consumed", 0, delivered);
                 return;
             }
         }
@@ -325,14 +328,20 @@ final class OpalCastInputAdapter {
         String targetUid = geometry.uniqueId;
         float x = geometry.mapX(msg.x);
         float y = geometry.mapY(msg.y);
-        if (!s.isInputGeometryCurrent(geometry)) return;
+        if (!s.isInputGeometryCurrent(geometry)) {
+            traceMouse(s, msg, targetDisplayId, "stale_geometry", 0, false);
+            return;
+        }
         long now = SystemClock.uptimeMillis();
 
         final boolean buttonDown = msg.action == OpalCastProtocol.MOUSE_BUTTON_DOWN;
         final boolean buttonUp = msg.action == OpalCastProtocol.MOUSE_BUTTON_UP;
         final ButtonEdge edge = buttonDown || buttonUp
                 ? ButtonEdge.of(s.mouseButtons, msg.buttons, msg.actionButton, buttonDown) : null;
-        if ((buttonDown || buttonUp) && (edge == null || (buttonUp && s.mouseOwner != 1))) return;
+        if ((buttonDown || buttonUp) && (edge == null || (buttonUp && s.mouseOwner != 1))) {
+            traceMouse(s, msg, targetDisplayId, "unmatched_edge", 0, false);
+            return;
+        }
         final int buttons = edge != null ? edge.next : s.mouseButtons;
         final int androidAction;
         if (edge != null) {
@@ -378,6 +387,8 @@ final class OpalCastInputAdapter {
                     inputRouter.cancelDirectRemotePrimary(s.directMouseHit, s.mouseDownTimeMs);
                     s.directMouseCancelled = true;
                 }
+                traceMouse(s, msg, s.directMouseHit.displayId, "direct_window", InputContract.INJECT_STATUS_SYSTEM,
+                        !s.directMouseCancelled);
                 s.mouseButtons = buttons;
                 if (buttons == 0) clearMouseState(s);
                 return;
@@ -394,6 +405,7 @@ final class OpalCastInputAdapter {
                         s.mouseOwner = 1; s.mouseDownTimeMs = downTime; s.mouseButtons = buttons;
                         s.mouseTargetDisplayId = targetDisplayId; s.mouseTargetUniqueId = targetUid;
                         s.mouseTargetWidth = targetW; s.mouseTargetHeight = targetH;
+                        traceMouse(s, msg, hit.displayId, "direct_window", InputContract.INJECT_STATUS_SYSTEM, result);
                         s.directMouseCancelled = !result;
                         if (s.directMouseCancelled) inputRouter.cancelDirectRemotePrimary(hit, downTime);
                         return;
@@ -411,7 +423,9 @@ final class OpalCastInputAdapter {
                                     : MotionEvent.ACTION_BUTTON_RELEASE, edge.changed, buttons);
                 }
             }
-            accepted = inputRouter.injectRawEventToDisplay(ev, targetDisplayId, targetUid, targetW, targetH);
+            int backend = inputRouter.injectRawEventWithBackend(ev, targetDisplayId, targetUid, targetW, targetH);
+            accepted = backend != InputContract.INJECT_STATUS_BLOCKED;
+            if (edge != null) traceMouse(s, msg, targetDisplayId, "surface", backend, accepted);
             if (accepted && edge != null && !inputRouter.isUsingUhid()) {
                 if (edge.motionAction == MotionEvent.ACTION_DOWN) {
                     nativeEdgeAccepted = inputRouter.injectNativeMouseSupplement(ev, targetDisplayId, targetUid,
@@ -450,25 +464,66 @@ final class OpalCastInputAdapter {
     void handleTouchEvent(ActiveRemoteSession s, OpalCastProtocol.TouchEventMsg msg) {
         if (s == null || s.closed || s.companion || msg == null) return;
         synchronized (s.inputStateLock) {
-            handleTouchEventLocked(s, msg);
+            if (s.phonePreviewTouchOwner == 0) handleTouchEventLocked(s, msg);
         }
     }
 
-    private void handleTouchEventLocked(ActiveRemoteSession s, OpalCastProtocol.TouchEventMsg msg) {
+    boolean injectPhonePreviewTouch(ActiveRemoteSession s, long owner,
+            io.github.lengsukq.opaldesk.input.DisplayGeometrySnapshot expected, MotionEvent event) {
+        synchronized (s.inputStateLock) {
+            if (owner <= 0 || s.closed || s.isMirror() || s.companion || !s.isInputGeometryCurrent(expected)) {
+                cancelPhonePreviewTouch(s, owner);
+                return false;
+            }
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_CANCEL) {
+                cancelPhonePreviewTouch(s, owner);
+                return true;
+            }
+            if (action == MotionEvent.ACTION_DOWN) {
+                if (s.phonePreviewTouchOwner != 0 || s.mouseOwner != 0 || !s.activeTouchPointers.isEmpty()
+                        || s.touchCancelPending) return false;
+                s.phonePreviewTouchOwner = owner;
+            } else if (s.phonePreviewTouchOwner != owner) return false;
+            var pointers = new OpalCastProtocol.TouchPointer[event.getPointerCount()];
+            for (int i = 0; i < pointers.length; i++) {
+                pointers[i] = new OpalCastProtocol.TouchPointer(event.getPointerId(i), event.getX(i),
+                        event.getY(i), event.getPressure(i));
+            }
+            var message = new OpalCastProtocol.TouchEventMsg(action, event.getActionIndex(), pointers);
+            if (!PointerState.matchesTouchContacts(s, message)) {
+                cancelPhonePreviewTouch(s, owner);
+                return false;
+            }
+            boolean accepted = handleTouchEventLocked(s, message);
+            if (!accepted || action == MotionEvent.ACTION_UP) cancelPhonePreviewTouch(s, owner);
+            return accepted;
+        }
+    }
+
+    void cancelPhonePreviewTouch(ActiveRemoteSession s, long owner) {
+        synchronized (s.inputStateLock) {
+            if (s.phonePreviewTouchOwner != owner || owner == 0) return;
+            PointerState.cancelOwnedTouch(s, () -> sendOwnedTouchCancel(s), false);
+            s.phonePreviewTouchOwner = 0;
+        }
+    }
+
+    private boolean handleTouchEventLocked(ActiveRemoteSession s, OpalCastProtocol.TouchEventMsg msg) {
         if (s.directMouseHit != null && msg.action == OpalCastProtocol.TOUCH_DOWN) {
             inputRouter.cancelDirectRemotePrimary(s.directMouseHit, s.mouseDownTimeMs);
             s.directMouseCancelled = true;
         }
         // A token-owned phone swipe is a real touchscreen gesture, not a second mouse.
-        if (s.mouseOwner == 3 && s.mouseButtons == InputContract.TRACKPAD_TOUCH_SWIPE) return;
+        if (s.mouseOwner == 3 && s.mouseButtons == InputContract.TRACKPAD_TOUCH_SWIPE) return false;
         io.github.lengsukq.opaldesk.input.DisplayGeometrySnapshot geometry = s.readInputGeometry();
-        if (geometry == null) return;
+        if (geometry == null) return false;
         // Never pass a continuation from a rejected pointer transition to the backend.
         // A fresh DOWN can start immediately after we have canceled the old contact set.
         if (s.touchCancelPending || msg.action == OpalCastProtocol.TOUCH_CANCEL) {
-            if (!PointerState.resumeAfterCancellation(s, msg.action, geometry, () -> sendOwnedTouchCancel(s))) return;
+            if (!PointerState.resumeAfterCancellation(s, msg.action, geometry, () -> sendOwnedTouchCancel(s))) return false;
         }
-        if (!PointerState.matchesTouchContacts(s, msg)) return;
+        if (!PointerState.matchesTouchContacts(s, msg)) return false;
         int targetDisplayId = geometry.displayId;
         int targetW = geometry.targetWidth;
         int targetH = geometry.targetHeight;
@@ -478,7 +533,7 @@ final class OpalCastInputAdapter {
         MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[count];
         boolean isTouchEnd = (msg.action == OpalCastProtocol.TOUCH_UP || msg.action == OpalCastProtocol.TOUCH_CANCEL);
         for (int i = 0; i < count; i++) {
-            if (!Float.isFinite(msg.pointers[i].x) || !Float.isFinite(msg.pointers[i].y)) return;
+            if (!Float.isFinite(msg.pointers[i].x) || !Float.isFinite(msg.pointers[i].y)) return false;
             props[i] = new MotionEvent.PointerProperties();
             props[i].id = msg.pointers[i].pointerId;
             props[i].toolType = MotionEvent.TOOL_TYPE_FINGER;
@@ -495,7 +550,7 @@ final class OpalCastInputAdapter {
         } else if (action == OpalCastProtocol.TOUCH_POINTER_UP) {
             action = MotionEvent.ACTION_POINTER_UP | (msg.actionIndex << MotionEvent.ACTION_POINTER_INDEX_SHIFT);
         }
-        if (!s.isInputGeometryCurrent(geometry)) return;
+        if (!s.isInputGeometryCurrent(geometry)) return false;
         final long touchDownTs = msg.action == OpalCastProtocol.TOUCH_DOWN || s.touchDownTimeMs <= 0L ? now : s.touchDownTimeMs;
         if (msg.action == OpalCastProtocol.TOUCH_DOWN
                 && (s.standalone || s.isMirror())
@@ -524,6 +579,7 @@ final class OpalCastInputAdapter {
         if (accepted && s.standalone && msg.action == OpalCastProtocol.TOUCH_UP) {
             scheduleStandaloneImeProbe(s, touchDownTs);
         }
+        return accepted;
     }
 
     void handleKeyEvent(ActiveRemoteSession s, OpalCastProtocol.KeyEventMsg msg) {
@@ -655,6 +711,7 @@ final class OpalCastInputAdapter {
             }
         }
 
+        s.phonePreviewTouchOwner = 0;
         Cleanup.run("touch", () -> PointerState.cancelOwnedTouch(s, () -> sendOwnedTouchCancel(s), true));
         Cleanup.run("direct touch", () -> s.directTouch.finish(inputRouter));
 

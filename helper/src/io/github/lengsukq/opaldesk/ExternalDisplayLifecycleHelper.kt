@@ -21,7 +21,9 @@ import io.github.lengsukq.opaldesk.external.ExternalDisplayPolicy
 import io.github.lengsukq.opaldesk.external.ExternalDisplayTransport
 import io.github.lengsukq.opaldesk.external.ExternalPointerDispatcher
 import io.github.lengsukq.opaldesk.external.ExternalTrackpadBridge
+import io.github.lengsukq.opaldesk.external.WiredWindowModeVote
 import io.github.lengsukq.opaldesk.external.WirelessDisplayHelper
+import io.github.lengsukq.opaldesk.external.selectExternalLaunchTarget
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
@@ -70,18 +72,15 @@ internal fun applyPreferredPeakDisplayMode(
         currentHeight = cur.physicalHeight,
         targetFps = targetFps,
     )
+    val fallback = ExternalDisplayPolicy.windowRefreshVote(
+        disp.displayId, WirelessDisplayHelper.queryDisplayTypeSafe(disp),
+        (disp.flags and Display.FLAG_PRIVATE) != 0, targetFps, chosen,
+    )
+    val vote = WiredWindowModeVote.bind(window, disp, fallback)
     val lp = window.attributes
-    if (chosen == null) {
-        if (lp.preferredDisplayModeId != 0 || lp.preferredRefreshRate != 0f) {
-            lp.preferredDisplayModeId = 0
-            lp.preferredRefreshRate = 0f
-            window.attributes = lp
-        }
-        return
-    }
-    if (lp.preferredDisplayModeId != chosen.modeId || kotlin.math.abs(lp.preferredRefreshRate - chosen.refreshRate) > 0.5f) {
-        lp.preferredDisplayModeId = chosen.modeId
-        lp.preferredRefreshRate = chosen.refreshRate
+    if (lp.preferredDisplayModeId != vote.modeId || kotlin.math.abs(lp.preferredRefreshRate - vote.refreshRate) > 0.5f) {
+        lp.preferredDisplayModeId = vote.modeId
+        lp.preferredRefreshRate = vote.refreshRate
         window.attributes = lp
     }
 }
@@ -149,12 +148,14 @@ internal fun maybeAutoNormalizeExternalDisplay(
             "real=${realPt.x}x${realPt.y} -> native=${nativeW}x${nativeH} " +
             "(anisotropy=$hasAnisotropy, native1To1=$userNative1To1)",
     )
-    BridgeClient.setExternalDisplayModeAsync(
+    BridgeClient.setExternalDisplayModeDetailed(
         displayId = targetDisplay.displayId,
         width = nativeW,
         height = nativeH,
         fps = 0f,
         scalingMode = scalingMode,
+        automaticSlotReplay = io.github.lengsukq.opaldesk.external.SlotModeVersion.from(ProfileConfigStore.stateFlow.value),
+        onDone = null,
     )
     return targetDisplay.displayId
 }
@@ -230,7 +231,7 @@ internal fun buildAndPublishDirectSession(
 }
 
 internal fun createDirectTrackpadSink(
-    activity: ComponentActivity,
+    activity: ExternalDesktopActivity,
     extDisplayId: Int,
     dispatcher: ExternalPointerDispatcher,
 ): DirectExternalTrackpadSink = object : DirectExternalTrackpadSink {
@@ -248,6 +249,16 @@ internal fun createDirectTrackpadSink(
     override fun setPrimaryButton(pressed: Boolean) = dispatchIfCurrent { dispatcher.setPrimaryButton(pressed) }
     override fun tapPrimary() = dispatchIfCurrent { dispatcher.tapPrimary() }
     override fun tapAirSecondary() = dispatchIfCurrent { dispatcher.tapAirSecondary() }
+    override fun sendBack() = dispatchIfCurrent {
+        if (!DesktopSessionCoordinator.ownsCurrentDaemon(activity)) return@dispatchIfCurrent
+        val modalHandled = activity.directNavigationController.dispatchTrackpadBack {
+            val focused = BridgeClient.sceneFlow.value.focusedWindow
+            if (focused != null && !focused.isMinimized) {
+                BridgeClient.sendWindowActionAsync(focused.windowId, io.github.lengsukq.opaldesk.protocol.BridgeProtocol.WinAction.SEND_BACK)
+            }
+        }
+        OpalLogStore.i("PhoneTrackpad", "back host_modal=$modalHandled")
+    }
     override fun scrollAtCursor(hScroll: Float, vScroll: Float) = dispatchIfCurrent { dispatcher.scrollAtCursor(hScroll, vScroll) }
     override fun hideCursor() = dispatchIfCurrent { dispatcher.hideCursor() }
     override fun closeExternalDesktop() = dispatchIfCurrent {
@@ -255,13 +266,18 @@ internal fun createDirectTrackpadSink(
     }
 }
 
+internal fun ExternalDesktopActivity.finishTaskAfterExternalDisplayRemoval(): Boolean =
+    finishRemovedDisplayTask(::finishAndRemoveTask, ::finish) { step ->
+        OpalLogStore.w(EXT_LIFECYCLE_TAG, "Android rejected the removed display's task exit: step=$step")
+    }
+
 internal fun exitExternalDesktopByUser(
     activity: ComponentActivity,
     externalDisplayId: Int,
 ) {
     ExternalAutoLaunchState.stabilityTracker.onDirectExtendedEndedNormally(externalDisplayId)
     BridgeService.markExternalDisplayUserDismissed(externalDisplayId)
-    ExternalTrackpadBridge.clearSessionIfOwner(activity)
+    // The renderer releases its own routing lease before clearing ownership in onDestroy.
     activity.finishAndRemoveTask()
 }
 
@@ -273,21 +289,17 @@ internal fun findExternalDisplay(
     val dm = displayManager ?: return null
     val remoteDesktopId = BridgeClient.remoteStatusFlow.value.desktopDisplayId
     val candidates = WirelessDisplayHelper.inspectExternalDisplays(ctx, dm, remoteDesktopId)
-    if (preferredId > Display.DEFAULT_DISPLAY) {
-        candidates.firstOrNull { it.display.displayId == preferredId }?.let { return it }
-    }
-    return candidates.firstOrNull { ExternalDisplayPolicy.isAutoProjectable(it.transport) }
-        ?: candidates.firstOrNull()
+    return candidates.selectExternalLaunchTarget(
+        preferredId, { it.display.displayId }, { ExternalDisplayPolicy.isAutoProjectable(it.transport) },
+    )
 }
 
 internal fun syncExternalMouseRouting(ctx: Context, extDisplayId: Int) {
     if (extDisplayId <= Display.DEFAULT_DISPLAY) return
-    if (ExternalTrackpadBridge.sessionFlow.value.isRemoteCastDisplay) {
-        // Isolate host USB/Bluetooth peripherals on Display 0 while casting to Windows/macOS
-        // so attached USB mice do not jump onto the virtual cast display or paint a duplicate cursor.
-        BridgeClient.releaseExternalMouseRoutingAsync()
-        return
-    }
+    val live = ExternalTrackpadBridge.ownershipFlow.value.session
+    // The daemon owns Cast's temporary Display-0 anchor. A virtual renderer never
+    // acquires or releases the user's physical-monitor selection.
+    if (!live.isPhysicalActive || live.isRemoteCastDisplay || live.displayId != extDisplayId) return
     val mode = AppPrefs.getMouseTarget(ctx)
     if (io.github.lengsukq.opaldesk.external.ExternalInputRescue.owns(extDisplayId)) return
     BridgeClient.setMouseTargetAsync(mode, extDisplayId)
@@ -296,13 +308,10 @@ internal fun syncExternalMouseRouting(ctx: Context, extDisplayId: Int) {
 internal fun scheduleShellDirectLaunchFallback(
     appCtx: Context,
     targetId: Int,
+    launchToken: Long,
     isWireless: Boolean,
     reason: String,
 ) {
-    val launchToken = ExternalAutoLaunchState.tracker.beginFallback(
-        targetId, ExternalAutoLaunchState.tracker.currentLaunchToken(),
-    )
-    if (launchToken < 0) return
     OpalLogStore.i(
         EXT_LIFECYCLE_TAG,
         "Escalating external desktop to shell-daemon Direct Extended launch on displayId=$targetId ($reason)",

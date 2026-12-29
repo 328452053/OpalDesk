@@ -4,6 +4,7 @@ import io.github.lengsukq.opaldesk.*
 import io.github.lengsukq.opaldesk.prefs.*
 import io.github.lengsukq.opaldesk.protocol.*
 import kotlinx.coroutines.*
+import kotlin.math.roundToInt
 
 /** Sequential reservations. The lease, never a package lookup or a "normal" launch, is the authority. */
 internal suspend fun WorkspaceMemorySession.replayMissing(
@@ -11,6 +12,7 @@ internal suspend fun WorkspaceMemorySession.replayMissing(
     entries: List<SavedLayoutWindow>,
     frame: (SavedLayoutWindow) -> WindowRect?,
     current: () -> Boolean,
+    canvasSnapshot: WorkspaceSnapshot? = null,
     confirmed: (SavedLayoutWindow, Int, WindowRect) -> Unit,
 ): Boolean {
     var complete = true
@@ -22,11 +24,12 @@ internal suspend fun WorkspaceMemorySession.replayMissing(
             if (occupied.size != 1 || !StageSlotPolicy.matchesInstance(occupied.first(), entry)) complete = false
             continue
         }
-        val rect = frame(entry)?.takeUnless { it.isEmpty } ?: return false
-        val presentation = when (mode) {
+        val useDesktopBase = mode == WorkspaceLaunchMode.CANVAS && usesDesktopReplayBase(canvasSnapshot, entry)
+        val rect = if (useDesktopBase) DAEMON_DESKTOP_BASE else frame(entry)?.takeUnless { it.isEmpty } ?: return false
+        val presentation = if (useDesktopBase) BridgeProtocol.Presentation.FLOATING else when (mode) {
             WorkspaceLaunchMode.STAGE -> BridgeProtocol.Presentation.STAGE_AREA
             WorkspaceLaunchMode.MULTITASK -> BridgeProtocol.Presentation.MULTITASK_AREA
-            WorkspaceLaunchMode.DESKTOP -> entry.presentation
+            WorkspaceLaunchMode.DESKTOP, WorkspaceLaunchMode.CANVAS -> entry.presentation
         }
         val result = WorkspaceReplay.create(lease, entry.copy(presentation = presentation), rect, current)
         val id = result.windowId
@@ -50,7 +53,41 @@ private fun WorkspaceMemorySession.multiPlan(snapshot: WorkspaceSnapshot, owner:
     density: Float, ids: List<Int>, page: Int, focus: Int? = null) =
     MultitaskLayoutPolicy.plan(owner.width, owner.height, density, ui.windowTopInsetDp, ids, page,
         MultitaskPreset.entries.firstOrNull { it.name == snapshot.preset } ?: MultitaskPreset.AUTO, focus,
-        custom = MultitaskGrid.fromKey(snapshot.preset), splitPermille = snapshot.splitPermille)
+        custom = MultitaskGrid.fromKey(snapshot.preset), splitPermille = snapshot.splitPermille,
+        toolbarHidden = ProfileConfigStore.stateFlow.value.takeIf { it.activeSlotId == owner.slot }
+            ?.workingConfig?.multitaskLayouts?.toolbarHidden == true,
+        toolbarAutoHide = ProfileConfigStore.stateFlow.value.takeIf { it.activeSlotId == owner.slot }
+            ?.workingConfig?.multitaskLayouts?.toolbarAutoHide == true,
+        vdCapacity = BridgeClient.sceneFlow.value.let { minOf(it.maxVdCount, it.softVdBudget) })
+
+/**
+ * Replay v4 requires a nonempty creation rectangle. A 1×1 request is below the daemon's minimum
+ * explicit window size, so its regular allocation chooses this instance's remembered DeX geometry
+ * (including snaps), or the current desktop preset. FLOATING replay leaves that choice intact.
+ * No actual 1×1 virtual display is created. A canvas lease is acquired only after task confirmation.
+ */
+internal val DAEMON_DESKTOP_BASE = WindowRect(0, 0, 1, 1)
+
+internal fun usesDesktopReplayBase(snapshot: WorkspaceSnapshot?, entry: SavedLayoutWindow): Boolean =
+    snapshot?.canvas?.tiles?.any { it.key == entry.geometryMemoryKey && it.freeSize } == true
+
+private fun canvasReplayFrame(snapshot: WorkspaceSnapshot, entry: SavedLayoutWindow, scene: CompositorScene): WindowRect {
+    val viewport = CanvasViewport.of(scene.canvasWidth, scene.canvasHeight)
+    val saved = snapshot.canvas?.tiles?.firstOrNull { it.key == entry.geometryMemoryKey }
+    if (saved != null) {
+        // The daemon owns a launched window's size and expects an on-screen creation frame.
+        // Canvas keeps the tile's world center separately, so center the launch rect here
+        // instead of asking the window manager to create a task off-screen.
+        val width = (saved.width * viewport.basePx).roundToInt()
+            .coerceIn(1, scene.canvasWidth.coerceAtLeast(1))
+        val height = (saved.height * viewport.basePx).roundToInt()
+            .coerceIn(1, scene.canvasHeight.coerceAtLeast(1))
+        val left = ((scene.canvasWidth - width) / 2).coerceAtLeast(0)
+        val top = ((scene.canvasHeight - height) / 2).coerceAtLeast(0)
+        return WindowRect(left, top, left + width, top + height)
+    }
+    return WorkspaceSnapshotPolicy.desktopFrame(entry, scene)
+}
 
 private fun WorkspaceMemorySession.restoreMulti(snapshot: WorkspaceSnapshot, owner: WorkspaceBinding,
     density: Float, scene: CompositorScene, warm: Boolean) {
@@ -115,6 +152,7 @@ private suspend fun applyDesktopTemplate(snapshot: WorkspaceSnapshot, initial: C
         if (!current() || win.windowId != original.windowId || win.taskId != original.taskId ||
             win.displayId != original.displayId || !win.taskVerified || !win.isLive || win.isMinimized ||
             win.stageFrame || win.multitaskFrame == true || win.isFullscreen) return false
+        if (win.canvasFrame == true) return false
         val frame = WorkspaceSnapshotPolicy.desktopFrame(entry, scene)
         if (frame == win.frame && entry.presentation == win.presentation) continue
         val ok = withContext(Dispatchers.IO) {
@@ -124,6 +162,81 @@ private suspend fun applyDesktopTemplate(snapshot: WorkspaceSnapshot, initial: C
         if (!ok) return false
     }
     return current()
+}
+
+private suspend fun applyCanvasTemplate(snapshot: WorkspaceSnapshot, initial: CompositorScene,
+    owner: WorkspaceBinding, current: () -> Boolean): Boolean {
+    for (entry in WorkspaceSnapshotPolicy.requests(snapshot)) {
+        val original = initial.windows.singleOrNull { StageSlotPolicy.matchesInstance(it, entry) } ?: continue
+        if (!original.isLive || original.isMinimized || original.isFullscreen || !original.taskVerified) continue
+        val scene = owner.fresh() ?: return false
+        val win = scene.windows.singleOrNull { StageSlotPolicy.matchesInstance(it, entry) } ?: return false
+        if (!current() || win.windowId != original.windowId || win.taskId != original.taskId ||
+            win.displayId != original.displayId || !win.taskVerified || !win.isLive || win.isMinimized ||
+            win.stageFrame || win.multitaskFrame == true || win.isFullscreen) return false
+        // User-sized canvases own a *temporary* native frame. Never resize the underlying
+        // DeX window here: adopting the saved tile reconciles the canvas lease after replay.
+        if (win.canvasFrame == true || usesDesktopReplayBase(snapshot, entry)) continue
+        val frame = canvasReplayFrame(snapshot, entry, scene)
+        if (frame == win.frame && win.presentation == BridgeProtocol.Presentation.FLOATING) continue
+        val ok = withContext(Dispatchers.IO) {
+            BridgeClient.updateWindowFrameSync(win.windowId, frame.left, frame.top, frame.right, frame.bottom,
+                BridgeProtocol.Presentation.FLOATING, owner.grant)
+        }
+        if (!ok) return false
+    }
+    return current()
+}
+
+/**
+ * Adopt the saved camera after the scene (and possibly its window frames) has been restored.
+ * The anchor is re-evaluated here so a layout saved in one orientation does not stay fitted
+ * to a screen size that no longer exists.
+ */
+private fun WorkspaceMemorySession.adoptCanvasLayout(snapshot: WorkspaceSnapshot?, scene: CompositorScene,
+    owner: WorkspaceBinding, density: Float) {
+    val viewport = CanvasViewport.of(owner.width, owner.height)
+    val state = ui.canvas
+    val saved = snapshot?.canvas
+    if (saved == null || saved.tiles.isEmpty()) {
+        // Rotation/fold recreates the binding and re-enters the warm branch without a snapshot.
+        // Keep the live world/camera in that case; only a genuinely new session is seeded.
+        if (!state.hasSeed) state.seed(scene.windows)
+        else state.syncWindows(scene.windows, viewport)
+        return
+    }
+    state.restoreTiles(saved.tiles, scene.windows, viewport)
+    val visibleKeys = scene.visibleWindows.mapTo(hashSetOf()) { WorkspaceSnapshotPolicy.key(it) }
+    val focusKey = snapshot.focusKey?.takeIf { it in visibleKeys }
+    val anchor = when (saved.anchor) {
+        SavedCanvasAnchor.FOCUS -> if (focusKey != null) CanvasAnchor.FOCUS else CanvasAnchor.FREE
+        SavedCanvasAnchor.FIT -> CanvasAnchor.FIT
+        SavedCanvasAnchor.FREE -> CanvasAnchor.FREE
+    }
+    val camera = CanvasCamera(saved.camera.centerX, saved.camera.centerY, saved.camera.zoom)
+        .takeIf { it.valid } ?: CanvasCamera.origin()
+    val attention = if (camera.zoom <= CanvasGeometry.OVERVIEW_ENTER_ZOOM) CanvasAttention.OVERVIEW
+        else CanvasAttention.READING
+    state.adopt(camera, anchor, attention, viewport)
+    val visible = state.tiles.filterKeys { it in visibleKeys }.values.toList()
+    when (anchor) {
+        CanvasAnchor.FOCUS -> {
+            val tile = focusKey?.let(state.tiles::get)
+            val target = tile?.let { CanvasGeometry.alignedTo(it, viewport, CanvasGeometry.FIT_PADDING_PX * density) }
+            if (target != null) state.snapTo(target, CanvasAnchor.FOCUS, CanvasAttention.READING)
+            else state.snapTo(camera, CanvasAnchor.FREE, attention)
+        }
+        CanvasAnchor.FIT -> {
+            val target = CanvasGeometry.fit(visible, viewport, CanvasGeometry.FIT_PADDING_PX * density)
+            if (target != null) {
+                state.allowZoomOutTo(target.zoom)
+                state.snapTo(target, CanvasAnchor.FIT,
+                    CanvasGeometry.attentionAfterZoom(CanvasAttention.READING, target.zoom))
+            }
+            else state.snapTo(camera, CanvasAnchor.FREE, attention)
+        }
+        CanvasAnchor.FREE -> Unit
+    }
 }
 
 internal suspend fun WorkspaceMemorySession.applySnapshot(owner: WorkspaceBinding, lease: WorkspaceReplay.Lease,
@@ -146,6 +259,7 @@ internal suspend fun WorkspaceMemorySession.applySnapshot(owner: WorkspaceBindin
             state.originals = adopted
             if (snapshot != null && state.order.isEmpty()) restoreMulti(snapshot, owner, density, initial, warm = true)
         }
+        if (ui.canvasRequested) adoptCanvasLayout(snapshot, initial, owner, density)
         return true
     }
     if (snapshot == null) return !manual
@@ -166,11 +280,17 @@ internal suspend fun WorkspaceMemorySession.applySnapshot(owner: WorkspaceBindin
             WorkspaceLaunchMode.MULTITASK -> {
                 // Requests are in saved pane order. Do not briefly launch a lower-pane app
                 // at the pinned video's aspect before restoring its actual fit.
-                if (multi?.split != null && entry != entries.firstOrNull()) multi.slots[2] ?: multi.main else multi?.main
+                val index = entries.indexOf(entry) + 1
+                when {
+                    multi?.split != null && index > 1 -> multi.slots[2] ?: multi.main
+                    multi != null && (multi.custom != null || multi.preset.isMixed) -> multitaskReplayFrame(multi, index)
+                    else -> multi?.main
+                }
             }
             WorkspaceLaunchMode.DESKTOP -> WorkspaceSnapshotPolicy.desktopFrame(entry, initial)
+            WorkspaceLaunchMode.CANVAS -> canvasReplayFrame(snapshot, entry, initial)
         }
-    }, current = current) { entry, id, rect ->
+    }, current = current, canvasSnapshot = snapshot) { entry, id, rect ->
         if (entry.geometryMemoryKey == snapshot.focusKey || StageSlotPolicy.key(entry) == focus ||
             snapshot.focusKey == null && focus == null && (focusId == null || !ui.multitaskRequested)) focusId = id
         if (ui.stageRequested) ui.stage.managedWindows.add(id)
@@ -199,6 +319,12 @@ internal suspend fun WorkspaceMemorySession.applySnapshot(owner: WorkspaceBindin
                 } == true
                 if (!done) complete = false
             } else bindStage(snapshot.stage, scene, warm = false)
+        }
+        WorkspaceLaunchMode.CANVAS -> {
+            if (manual && initial.windows.isNotEmpty() && !applyCanvasTemplate(snapshot, initial, owner, current)) {
+                complete = false
+            }
+            adoptCanvasLayout(snapshot, owner.fresh() ?: scene, owner, density)
         }
     }
     if (current() && initial.windows.isEmpty()) focusId?.let { WorkspaceReplay.focus(lease, it) }

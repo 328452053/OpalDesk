@@ -3,6 +3,8 @@ package io.github.lengsukq.opaldesk.compositor
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.LayoutCoordinates
 import io.github.lengsukq.opaldesk.protocol.CompositorGeometry
 import io.github.lengsukq.opaldesk.protocol.CompositorWindow
@@ -15,17 +17,35 @@ internal val LocalWindowVisualGeometry = staticCompositionLocalOf<WindowVisualGe
 /** One instance per workspace host. Coordinates are read on demand, including the live GPU layer matrix. */
 internal class WindowVisualGeometryRegistry {
     private val nodes = mutableMapOf<Int, LayoutCoordinates>()
-    private val contentNodes = mutableMapOf<Int, LayoutCoordinates>()
+    private data class Content(val layout: LayoutCoordinates, val gripSurface: (CompositorWindow) -> CanvasGripSurface?)
+    private val contentNodes = mutableMapOf<Int, Content>()
     var canvasOrigin = Offset.Zero
+    var canvasProjectionActive = false
 
     fun update(id: Int, coordinates: LayoutCoordinates) { nodes[id] = coordinates }
     fun remove(id: Int) { nodes.remove(id); contentNodes.remove(id) }
-    fun updateContent(id: Int, coordinates: LayoutCoordinates) { contentNodes[id] = coordinates }
+    fun updateContent(id: Int, coordinates: LayoutCoordinates, gripSurface: (CompositorWindow) -> CanvasGripSurface? = { null }) {
+        contentNodes[id] = Content(coordinates, gripSurface)
+    }
+
+    /** A tap on the DeX grip still belongs to the visible app. Do not synthesize input in fit margins. */
+    fun canvasGripHit(target: CompositorWindow, root: Offset, visible: List<CompositorWindow>): CanvasGripHit? {
+        if (!canvasProjectionActive) return null
+        val content = contentNodes[target.windowId] ?: return null
+        val node = content.layout.takeIf { it.isAttached } ?: return null
+        if (!node.boundsInRoot().contains(root) || node.size.width <= 0 || node.size.height <= 0) return null
+        val local = node.localPositionOf(node.findRootCoordinates(), root)
+        if (!CanvasInputInverse.inside(local.x, local.y, node.size.width, node.size.height) ||
+            isOccluded(target, local.x, local.y, visible, contentHeaderPx = 0)) return null
+        val surface = content.gripSurface(target) ?: return null
+        val inverse = CanvasInputInverse.from(node) ?: return null
+        return CanvasGripHit(local, node.size.width, node.size.height, inverse, surface)
+    }
 
     /** Use settled renderer geometry, never an estimated header height or animated logical frame. */
     fun directInputBounds(window: CompositorWindow): WindowRect? {
         if (!isSettledForDirectInput(window)) return null
-        val node = contentNodes[window.windowId]?.takeIf { it.isAttached } ?: return null
+        val node = contentNodes[window.windowId]?.layout?.takeIf { it.isAttached } ?: return null
         val a = node.localToRoot(Offset.Zero)
         val b = node.localToRoot(Offset(node.size.width.toFloat(), node.size.height.toFloat()))
         if (!a.x.isFinite() || !a.y.isFinite() || !b.x.isFinite() || !b.y.isFinite() ||
@@ -64,25 +84,54 @@ internal class WindowVisualGeometryRegistry {
 
     fun isOccluded(target: CompositorWindow, localX: Float, localY: Float, visible: List<CompositorWindow>,
         contentHeaderPx: Int? = null): Boolean {
-        val contentNode = if (contentHeaderPx != null && target.renderResolutionPinned)
-            contentNodes[target.windowId]?.takeIf { it.isAttached } else null
-        // During a letterbox layout transition the surface origin is unknown. Fail closed
-        // rather than forward a native event to an incorrect underlying window.
-        if (contentHeaderPx != null && target.renderResolutionPinned && contentNode == null) return true
-        val node = contentNode ?: coordinates(target.windowId)
-        val point = node?.localToRoot(Offset(localX, localY - if (contentNode != null) (contentHeaderPx ?: 0) else 0))
-        if (point == null || !point.x.isFinite() || !point.y.isFinite()) {
-            if (contentHeaderPx != null && target.renderResolutionPinned) return true
-            return CompositorGeometry.isPointOccludedByHigherWindow(target, target.frame.left + localX, target.frame.top + localY, visible)
+        if (!localX.isFinite() || !localY.isFinite()) return true
+        val id = target.windowId
+        // Surface events are in source-local pixels. A normal (unpinned) canvas window
+        // can be cropped just as a pinned one can be letterboxed. Project from the layer
+        // where the point was measured; the outer frame does not include the crop matrix.
+        val contentPoint = contentHeaderPx?.let { header ->
+            (contentNodes[id]?.layout).project(Offset(localX, localY - header))
         }
+        val point = contentPoint ?: run {
+            if (contentHeaderPx != null && contentProjectionRequired(target)) return true
+            coordinates(id).project(Offset(localX, localY))
+        }
+        if (point == null) {
+            if (canvasProjectionActive) return true
+            return CompositorGeometry.isPointOccludedByHigherWindow(
+                target, target.frame.left + localX, target.frame.top + localY, visible,
+            )
+        }
+        // The transformed surface may extend beyond the visible tile's clipped bounds.
+        if (canvasProjectionActive && contentHeaderPx != null && bounds(id)?.contains(point) != true) return true
         val pinned = OpalWindowPinStore.currentIds()
         val targetZ = CompositorGeometry.effectiveZOrder(target, pinned)
         return visible.any { other ->
-            other.windowId != target.windowId &&
-                WindowVisualGeometryPolicy.isHigher(targetZ, target.focused, CompositorGeometry.effectiveZOrder(other, pinned), other.focused) &&
-                (bounds(other.windowId) ?: other.frame.toVisualRect().translate(canvasOrigin)).contains(point)
+            if (other.windowId == id) return@any false
+            val otherZ = CompositorGeometry.effectiveZOrder(other, pinned)
+            val higher = if (canvasProjectionActive) {
+                // Equal zIndex windows are placed in stable windowId order on the canvas.
+                otherZ > targetZ || (otherZ == targetZ && other.windowId > id)
+            } else WindowVisualGeometryPolicy.isHigher(targetZ, target.focused, otherZ, other.focused)
+            if (!higher) return@any false
+            val visualBounds = bounds(other.windowId)?.takeUnless { it.isEmpty }
+            if (visualBounds != null) visualBounds.contains(point)
+            else canvasProjectionActive || other.frame.toVisualRect().translate(canvasOrigin).contains(point)
         }
     }
+
+    private fun contentProjectionRequired(window: CompositorWindow): Boolean {
+        if (canvasProjectionActive || window.renderResolutionPinned) return true
+        val visual = bounds(window.windowId) ?: return false
+        val logical = window.frame.toVisualRect().translate(canvasOrigin)
+        return kotlin.math.abs(visual.left - logical.left) > 1f || kotlin.math.abs(visual.top - logical.top) > 1f ||
+            kotlin.math.abs(visual.right - logical.right) > 1f || kotlin.math.abs(visual.bottom - logical.bottom) > 1f
+    }
+}
+
+private fun LayoutCoordinates?.project(point: Offset): Offset? {
+    if (this == null || !isAttached || size.width < 1 || size.height < 1) return null
+    return localToRoot(point).takeIf { it.x.isFinite() && it.y.isFinite() }
 }
 
 internal object WindowVisualGeometryPolicy {

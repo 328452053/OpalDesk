@@ -1,6 +1,7 @@
 package io.github.lengsukq.opaldesk
 
 import io.github.lengsukq.opaldesk.diagnostics.DiagnosticSanitizer
+import io.github.lengsukq.opaldesk.diagnostics.DiagnosticEnvironmentSnapshot
 import io.github.lengsukq.opaldesk.diagnostics.FeedbackKind
 import io.github.lengsukq.opaldesk.diagnostics.FeedbackQuotaStorage
 import io.github.lengsukq.opaldesk.diagnostics.FeedbackRateLimiter
@@ -8,6 +9,7 @@ import io.github.lengsukq.opaldesk.diagnostics.ManualReportPayload
 import io.github.lengsukq.opaldesk.diagnostics.ManualReportSubmitGuard
 import io.github.lengsukq.opaldesk.diagnostics.OpalLogEntry
 import io.github.lengsukq.opaldesk.diagnostics.OpalLogLevel
+import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
 import io.github.lengsukq.opaldesk.diagnostics.ReportVersionCheckPolicy
 import io.github.lengsukq.opaldesk.diagnostics.ReportVersionDecision
 import io.github.lengsukq.opaldesk.diagnostics.SentryEnvelopeTransport
@@ -51,6 +53,58 @@ class SentryFeedbackTest {
             raw, listOf(oldNormal), setOf(oldDisplay),
         )
         assertEquals("$newDisplay\n$newNormal", result)
+    }
+
+    @Test
+    fun optInGzipRetainsCastClosureAcrossNoiseAndClearsTheAlreadyUploadedTrace() {
+        val old = "09:00:00.000 I/Daemon: OPALDESK_CAST_END sid=31 role=desktop reason=peer_closed"
+        val latest = "09:00:01.000 I/Daemon: OPALDESK_CAST_END sid=32 role=desktop sink=3 authFrameUs=12340 " +
+            "encoderStarted=true displayAttached=true desktopReady=false firstEncodedFrame=true reason=send_socket_error"
+        val overlappingTail = "09:00:02.000 I/Daemon: uploaded-tail"
+        val source = buildList {
+            add("[DISPLAY_DIAG] $old")
+            add("[DISPLAY_DIAG] $latest")
+            add(overlappingTail)
+            repeat(210) { add("09:01:00.000 I/Daemon: OPALDESK_DISPLAY_DIAG display-noise=$it") }
+            repeat(210) { add("09:02:00.000 I/Daemon: ordinary-noise=$it") }
+        }.joinToString("\n")
+        val retained = io.github.lengsukq.opaldesk.diagnostics.OpalLogStore.stripUploadedDaemonPrefix(
+            source, listOf(overlappingTail), setOf(old),
+        )
+        val report = DiagnosticSanitizer.buildSanitizedReportText(
+            appVersion = "1.0.45", deviceSummary = "fixture", reporterName = "", problemDescription = "",
+            status = DaemonStatus(), scene = CompositorScene(), remote = RemoteStreamStatus(),
+            helperEntries = emptyList(), daemonLogText = retained, generatedAtText = "now",
+        )
+        val attached = GZIPInputStream(ByteArrayInputStream(DiagnosticSanitizer.gzipCompress(report)))
+            .bufferedReader().use { it.readText() }
+        val castSection = attached.substringAfter("=== 投屏断链").substringBefore("=== 显示配置专项诊断")
+        assertTrue(castSection.contains(latest))
+        assertFalse(attached.contains(old))
+        assertFalse(castSection.contains("display-noise"))
+    }
+
+    @Test
+    fun wiredMouseRetestRemainsInTheOptInReport() {
+        val notes = "external=5 crossing=active selectedId=7 verifiedDisplay=0"
+        val failedBinding = "14:45:00.000 I/Daemon: OPALDESK_DISPLAY_DIAG wired_mouse_target state=NO_RECORDED_BINDING"
+        val verifiedRoute = "14:46:00.000 I/Daemon: OPALDESK_DISPLAY_DIAG wired_mouse_snapshot [id=7 associated=0 owner=CROSSING]"
+        val report = DiagnosticSanitizer.buildSanitizedReportText(
+            appVersion = "1.0.45",
+            deviceSummary = "Synthetic test",
+            reporterName = "",
+            problemDescription = "Wired mouse retest",
+            status = DaemonStatus(),
+            scene = CompositorScene(),
+            remote = RemoteStreamStatus(),
+            helperEntries = emptyList(),
+            daemonLogText = listOf(failedBinding, verifiedRoute).plus(List(250) { "noise-$it" }).joinToString("\n"),
+            generatedAtText = "2026-12-21 14:48:00",
+            env = DiagnosticEnvironmentSnapshot(wiredMouseSummary = notes),
+        )
+        assertTrue(report.contains(notes))
+        assertTrue(report.contains(failedBinding))
+        assertTrue(report.contains(verifiedRoute))
     }
 
     @Test
@@ -98,6 +152,117 @@ class SentryFeedbackTest {
         assertTrue(diagnostics.contains("stage=launch_route route=reparent_attempt"))
         assertTrue(diagnostics.contains("stage=user_reload display=4 forceStopRequested=true"))
         assertFalse(diagnostics.contains("noise-350"))
+    }
+
+    @Test
+    fun powerObservationSurvivesIndependentLayoutFloodAndIsExportedOnce() {
+        val request = "09:00:00.000 I/Daemon: OPALDESK_HOST_SCREEN_REQUEST on=false source=PHYSICAL_OFF_REQUEST"
+        val off = "09:00:01.000 I/Daemon: OPALDESK_HOST_DISPLAY_STATE phase=after_off elapsedMs=1000 state=1 committedState=1"
+        val wake = "09:00:46.000 I/Daemon: OPALDESK_HOST_SCREEN_REQUEST on=true source=HELPER_COMMAND"
+        val hint = "09:00:40.000 I/Daemon: OPALDESK_HOST_SCREEN_BROADCAST source=screen_on result=logical_not_reconciled"
+        val detail = "09:00:40.000 I/Daemon: OPALDESK_HOST_DISPLAY_BROADCAST_STATE state=1 committedState=1 result=OFF_OBSERVED"
+        val lines = listOf("[DISPLAY_DIAG] $request", off, hint, detail, wake, request) +
+            List(500) { "09:01:00.000 I/Daemon: OPALDESK_DISPLAY_DIAG layout=$it" }
+        val selected = DiagnosticSanitizer.selectDaemonLinesPreservingStartup(lines, 200)
+        assertEquals(200, selected.size)
+        assertTrue(selected.contains(off))
+        assertTrue(selected.contains(wake))
+        val helperPower = OpalLogEntry(1, 0, "09:00:46.000", OpalLogLevel.INFO, "ScreenPower",
+            "request on=true source=LOCAL_TOUCH_GESTURE")
+        val report = DiagnosticSanitizer.buildSanitizedReportText(
+            appVersion = "1.0.46-r6", deviceSummary = "fixture", reporterName = "", problemDescription = "",
+            status = DaemonStatus(), scene = CompositorScene(), remote = RemoteStreamStatus(),
+            helperEntries = listOf(helperPower), daemonLogText = lines.joinToString("\n"), generatedAtText = "now",
+            displayDiagnosticEntries = listOf(helperPower),
+        )
+        assertTrue(report.contains("logical state, not panel measurement"))
+        for (evidence in listOf(request, off, hint, detail, wake, helperPower.formatLine())) {
+            assertTrue(report.contains(evidence))
+            assertEquals(report.indexOf(evidence), report.lastIndexOf(evidence))
+        }
+        val newPower = "09:00:50.000 I/Daemon: OPALDESK_HOST_DISPLAY_STATE phase=after_restore state=2"
+        val remaining = OpalLogStore.stripUploadedDaemonPrefix(
+            listOf("[DISPLAY_DIAG] $request", "[DISPLAY_DIAG] $newPower").joinToString("\n"),
+            emptyList(), setOf(request),
+        )
+        assertEquals("[DISPLAY_DIAG] $newPower", remaining)
+    }
+
+    @Test
+    fun previousActivationWakeInputRemainsPowerEvidence() {
+        val prior = "[DISPLAY_DIAG] [PREVIOUS_SESSION] I/Daemon: OPALDESK_DOUBLE_TAP_WAKE_TRIGGERED origin=internal_kernel uptimeMs=32000"
+        val current = "09:00:02.000 I/Daemon: OPALDESK_HOST_SCREEN_BACKEND on=true route=DISPLAY_MANAGER"
+        val noise = List(450) { "09:01:00.000 I/Daemon: layout=$it" }
+        assertTrue(DiagnosticSanitizer.isHostPowerDiagnosticLine(prior))
+        val kept = DiagnosticSanitizer.selectDaemonDiskTail(listOf(prior, current) + noise, 350, 128 * 1024)
+        assertTrue(prior in kept && current in kept)
+    }
+
+    @Test
+    fun helperDiskTailKeepsLatestPowerAcrossRestartsWithoutExceedingLimit() {
+        val request = "09:00:00.000 I/ScreenPower: request on=false"
+        val wake = "09:00:46.000 W/ScreenPower: request on=true"
+        val noise = List(450) { "09:01:00.000 I/DisplayDiag: layout=$it" }
+        val kept = DiagnosticSanitizer.selectHelperTailPreservingPower(listOf(request, wake) + noise, 350, 192 * 1024)
+        assertEquals(350, kept.size)
+        assertEquals(listOf(request, wake), kept.take(2))
+        assertEquals(noise.last(), kept.last())
+        assertEquals(1, kept.count { it == wake })
+    }
+
+    @Test
+    fun utf8DiskBudgetRetainsRecentPowerAndCastAndNormalTail() {
+        val power = "09:00:00.000 I/ScreenPower: request on=false"
+        val daemonPower = "09:00:00.000 I/Daemon: OPALDESK_HOST_SCREEN_REQUEST on=false"
+        val cast = "09:00:01.000 I/Daemon: OPALDESK_CAST_END sid=1 reason=peer_closed"
+        val noise = List(350) { "09:01:00.000 I/Daemon: layout=$it " + "界".repeat(900) }
+        fun bytes(lines: List<String>) = lines.sumOf { it.toByteArray(Charsets.UTF_8).size + 1 }
+        val helper = DiagnosticSanitizer.selectHelperTailPreservingPower(listOf(power) + noise, 350, 192 * 1024)
+        val daemon = DiagnosticSanitizer.selectDaemonDiskTail(listOf(daemonPower, cast) + noise, 350, 128 * 1024)
+        assertTrue(bytes(helper) <= 192 * 1024)
+        assertTrue(bytes(daemon) <= 128 * 1024)
+        assertTrue(power in helper && noise.last() in helper)
+        assertTrue(daemonPower in daemon && cast in daemon && noise.last() in daemon)
+        assertTrue(DiagnosticSanitizer.selectDaemonDiskTail(listOf("界".repeat(100)), 350, 20).isEmpty())
+        assertTrue(DiagnosticSanitizer.selectHelperTailPreservingPower(listOf("界".repeat(100)), 350, 20).isEmpty())
+    }
+
+    @Test
+    fun startupAndCrashEvidenceSurviveHeavyMarkedDisplayAndOrdinaryLogFlood() {
+        val startup = "09:00:00.000 I/Daemon: [STARTUP] OPALDESK_UNIVERSAL_COMPOSITOR_DAEMON_STARTED"
+        val crash = "[PREV_CRASH] FATAL previous daemon exception"
+        val power = "[DISPLAY_DIAG] 09:00:01.000 I/Daemon: OPALDESK_HOST_DISPLAY_STATE state=1"
+        val cast = "[DISPLAY_DIAG] 09:00:02.000 I/Daemon: OPALDESK_CAST_END sid=1"
+        val display = List(100) { "[DISPLAY_DIAG] 09:00:03.000 I/Daemon: OPALDESK_DISPLAY_DIAG layout=$it" }
+        val ordinary = List(400) { "09:01:00.000 I/Daemon: normal=$it " + "界".repeat(100) }
+        val kept = DiagnosticSanitizer.selectDaemonDiskTail(
+            listOf(startup, crash, power, cast) + display + ordinary, 350, 128 * 1024,
+        )
+        for (line in listOf(startup, crash, power, cast, display.last(), ordinary.last())) assertTrue(line in kept)
+        assertTrue(kept.size <= 350)
+        assertTrue(kept.sumOf { it.toByteArray(Charsets.UTF_8).size + 1 } <= 128 * 1024)
+    }
+
+    @Test
+    fun powerDiagnosticsPreferLatestReservedEntriesOverOlderOverlappingTail() {
+        val ordinary = (1..64).map { n ->
+            OpalLogEntry(n.toLong(), n.toLong(), "09:00:00.000", OpalLogLevel.INFO, "ScreenPower", "helper-sample=$n end=true")
+        }
+        fun daemon(n: Int) = "09:00:00.000 I/Daemon: OPALDESK_HOST_DISPLAY_STATE sample=$n end=true"
+        val lines = (33..64).map { "[DISPLAY_DIAG] ${daemon(it)}" } + (1..48).map(::daemon)
+        val report = DiagnosticSanitizer.buildSanitizedReportText(
+            appVersion = "1.0.46-r6", deviceSummary = "fixture", reporterName = "", problemDescription = "",
+            status = DaemonStatus(), scene = CompositorScene(), remote = RemoteStreamStatus(),
+            helperEntries = ordinary, daemonLogText = lines.joinToString("\n"), generatedAtText = "now",
+            displayDiagnosticEntries = ordinary.takeLast(32),
+        )
+        assertTrue(ordinary.last().formatLine() in report)
+        assertTrue(daemon(64) in report)
+        assertTrue(daemon(33) in report)
+        assertFalse(daemon(32) in report)
+        assertFalse(ordinary[31].formatLine() in report)
+        val kept = DiagnosticSanitizer.selectDaemonDiskTail(lines + List(200) { "noise-$it" }, 60, 24 * 1024)
+        assertTrue("[DISPLAY_DIAG] ${daemon(64)}" in kept)
     }
 
     @Test

@@ -3,6 +3,8 @@ package io.github.lengsukq.opaldesk
 import android.content.Context
 import android.os.IBinder
 import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
+import io.github.lengsukq.opaldesk.external.ExternalTrackpadBridge
+import io.github.lengsukq.opaldesk.input.CompositePointerShunt
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import io.github.lengsukq.opaldesk.protocol.DexImeRuntimeState
@@ -11,7 +13,17 @@ import io.github.lengsukq.opaldesk.protocol.DexImeStateParser
 internal data class PendingExternalMouseTarget(
     val mode: Int,
     val externalDisplayId: Int,
-)
+    val epoch: Long,
+) {
+    fun stillOwns(snapshot: ExternalTrackpadBridge.OwnershipSnapshot): Boolean =
+        snapshot.owner != null && snapshot.epoch == epoch && snapshot.session.displayId == externalDisplayId &&
+            snapshot.session.isPhysicalActive && !snapshot.session.isRemoteCastDisplay
+
+    companion object {
+        fun capture(mode: Int, displayId: Int, snapshot: ExternalTrackpadBridge.OwnershipSnapshot) =
+            PendingExternalMouseTarget(mode, displayId, snapshot.epoch).takeIf { it.stillOwns(snapshot) }
+    }
+}
 
 internal fun BridgeClient.replayPendingMouseTargetsSync(svc: IBinder) {
     if (localDesktopMousePinned) {
@@ -21,12 +33,13 @@ internal fun BridgeClient.replayPendingMouseTargetsSync(svc: IBinder) {
         }) { it.readInt() }
     }
     val pendingExt = pendingExternalMouseTarget
-    if (pendingExt != null && pendingExt.externalDisplayId > android.view.Display.DEFAULT_DISPLAY) {
+    if (pendingExt != null && pendingExt.stillOwns(ExternalTrackpadBridge.ownershipFlow.value)) {
         transact(svc, BridgeProtocol.Tx.SET_MOUSE_TARGET, oneway = false, writeArgs = { d ->
             d.writeInt(pendingExt.mode)
             d.writeInt(pendingExt.externalDisplayId)
         }) { it.readInt() }
     }
+    CompositePointerShunt.refreshFromCurrentState()
 }
 
 internal fun BridgeClient.setMouseTargetAsyncImpl(
@@ -35,19 +48,25 @@ internal fun BridgeClient.setMouseTargetAsyncImpl(
     onDone: ((Int) -> Unit)?,
     persist: Boolean = true,
 ) {
-    if (persist) pendingExternalMouseTarget = if (
-        externalDisplayId > android.view.Display.DEFAULT_DISPLAY &&
-        targetMode != BridgeProtocol.MouseTarget.RELEASE_EXTERNAL
-    ) {
-        PendingExternalMouseTarget(targetMode, externalDisplayId)
-    } else {
-        null
+    val ownership = ExternalTrackpadBridge.ownershipFlow.value
+    if (targetMode != BridgeProtocol.MouseTarget.EXTERNAL || externalDisplayId <= 0) {
+        CompositePointerShunt.withdraw()
     }
+    // Workspace controls persist their preference in AppPrefs. A virtual renderer is not
+    // a physical monitor handle, even when both controls share a numeric display ID later.
+    if (ownership.session.isRemoteCastDisplay && ownership.session.displayId == externalDisplayId && externalDisplayId > 0) {
+        CompositePointerShunt.withdraw()
+        if (onDone != null) mainHandler.post { onDone(0) }
+        return
+    }
+    val physical = PendingExternalMouseTarget.capture(targetMode, externalDisplayId, ownership)
+    if (persist) pendingExternalMouseTarget = physical.takeUnless { targetMode == BridgeProtocol.MouseTarget.RELEASE_EXTERNAL }
     val requestedBinder = currentBinderFast()
     val originGrant = DesktopSessionCoordinator.commandGrant()
     desktopControlExec.execute {
         val svc = requestedBinder?.takeIf { currentBinderFast() === it && DesktopSessionCoordinator.isControlOriginCurrent(originGrant) }
-        val bound = if (svc != null) {
+        CompositePointerShunt.syncForTarget(targetMode, externalDisplayId)
+        val bound = if (svc != null && (physical == null || physical.stillOwns(ExternalTrackpadBridge.ownershipFlow.value))) {
             transact(
                 svc,
                 BridgeProtocol.Tx.SET_MOUSE_TARGET,
@@ -85,6 +104,7 @@ internal fun BridgeClient.setLocalDesktopMousePinAsyncImpl(pinned: Boolean) {
     val requestedBinder = currentBinderFast()
     val originGrant = DesktopSessionCoordinator.commandGrant()
     desktopControlExec.execute {
+        if (pinned) CompositePointerShunt.withdraw() else CompositePointerShunt.refreshFromCurrentState()
         val svc = requestedBinder?.takeIf { currentBinderFast() === it && DesktopSessionCoordinator.isControlOriginCurrent(originGrant) } ?: return@execute
         transact(
             svc,
@@ -104,6 +124,7 @@ internal fun BridgeClient.releaseExternalMouseRoutingAsyncImpl() {
     val requestedBinder = currentBinderFast()
     val originGrant = DesktopSessionCoordinator.commandGrant()
     desktopControlExec.execute {
+        CompositePointerShunt.withdraw()
         val svc = requestedBinder?.takeIf { currentBinderFast() === it && DesktopSessionCoordinator.isControlOriginCurrent(originGrant) } ?: return@execute
         transact(
             svc,
@@ -125,6 +146,7 @@ internal fun BridgeClient.onHostTaskRemovedImpl(hasPhysicalExternal: Boolean) {
     val requestedBinder = currentBinderFast()
     val originGrant = DesktopSessionCoordinator.commandGrant()
     desktopControlExec.execute {
+        CompositePointerShunt.withdraw()
         val start = android.os.SystemClock.elapsedRealtime()
         val svc = requestedBinder?.takeIf { currentBinderFast() === it && DesktopSessionCoordinator.isControlOriginCurrent(originGrant) } ?: run {
             OpalLogStore.w("InputFocus", "task_removed skipped daemon_disconnected")

@@ -443,10 +443,14 @@ object BridgeClient {
         fps: Float,
         scalingMode: Int = BridgeProtocol.ExternalScaling.SMART_AUTO,
         onDone: ((Boolean) -> Unit)? = null,
-    ) = setExternalDisplayModeAsyncImpl(displayId, width, height, fps, scalingMode, onDone)
+    ) = setExternalDisplayModeDetailed(displayId, width, height, fps, scalingMode) { outcome ->
+        onDone?.invoke(io.github.lengsukq.opaldesk.input.DisplayModeOutcome.applied(outcome))
+    }
 
-    fun setHostScreenPowerAsync(screenOn: Boolean, onDone: ((Boolean) -> Unit)? = null) =
-        setHostScreenPowerAsyncImpl(screenOn, onDone)
+    fun setHostScreenPowerAsync(
+        screenOn: Boolean, source: HostScreenPowerSource = HostScreenPowerSource.MANUAL,
+        onDone: ((Boolean) -> Unit)? = null,
+    ) = setHostScreenPowerAsyncImpl(screenOn, onDone, source = source)
 
     fun tryWakeHostScreenFromKeyEvent(event: android.view.KeyEvent): Boolean =
         tryWakeHostScreenFromKeyEventImpl(event)
@@ -460,6 +464,7 @@ object BridgeClient {
     fun updateDefaultWindowPresetAsync(preset: Int) = updateDefaultWindowPresetAsyncImpl(preset)
     fun updateFollowAppOrientationAsync(enabled: Boolean) = updateFollowAppOrientationAsyncImpl(enabled)
     fun updateMouseTouchCompatibilityAsync(enabled: Boolean) = updateMouseTouchCompatibilityAsyncImpl(enabled)
+    fun setKeepCastUnlockedAsync(enabled: Boolean) = setKeepCastUnlockedAsyncImpl(enabled)
 
     internal fun launchExternalDesktopOnDisplayAsync(
         displayId: Int,
@@ -708,7 +713,8 @@ object BridgeClient {
         onDone: ((Int) -> Unit)? = null,
     ) = restoreSavedLayoutAsyncImpl(profile, canvasW, canvasH, onDone)
 
-    fun fetchDaemonLogs(maxLines: Int = 300): String = fetchDaemonLogsImpl(maxLines)
+    fun fetchDaemonLogs(maxLines: Int = 300, includeWiredMouseSnapshot: Boolean = false): String =
+        fetchDaemonLogsImpl(maxLines, includeWiredMouseSnapshot)
     fun fetchDaemonLogsAsync(maxLines: Int = 300, onDone: ((String) -> Unit)? = null) =
         fetchDaemonLogsAsyncImpl(maxLines, onDone)
 

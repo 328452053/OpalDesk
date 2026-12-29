@@ -1,6 +1,5 @@
 package io.github.lengsukq.opaldesk.ui
 
-import android.content.ActivityNotFoundException
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -103,15 +102,13 @@ internal fun BackupSettingsPage(zh: Boolean, modifier: Modifier = Modifier) {
     }
 
     fun launchPicker(document: BackupDocument?) {
-        try {
-            if (document == null) open.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
-            else {
-                pendingExport = document
-                create.launch("OpalDesk-" + LocalDate.now() + ".json")
-            }
-        } catch (_: ActivityNotFoundException) {
+        pendingExport = document
+        launchDocumentPicker(onFailure = {
             pendingExport = null
-            report(text("系统文件选择器不可用。", "System file picker is unavailable."))
+            report(it.message(context))
+        }) {
+            if (document == null) open.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+            else create.launch("OpalDesk-" + LocalDate.now() + ".json")
         }
     }
 
@@ -218,7 +215,8 @@ private fun BackupPicker(
         }
         BackupDetail(text("所选设置、同编号槽位的对应布局会被替换。按应用合并，模板只新增，未选内容保留。",
             "Selected settings and corresponding layouts in matching slots are replaced. Apps merge and templates are added. Other data stays unchanged."))
-        if (chosen.any { it.type in listOf(BackupType.DESKTOP_LAYOUT, BackupType.STAGE_GROUPS, BackupType.MULTITASK_LAYOUT) }) {
+        if (chosen.any { it.type in listOf(BackupType.DESKTOP_LAYOUT, BackupType.STAGE_GROUPS,
+                BackupType.MULTITASK_LAYOUT, BackupType.CANVAS_LAYOUT) }) {
             BackupDetail(text("不会启动应用。替换的上次布局如曾自动恢复，将改为手动恢复。",
                 "No apps will open. Replaced last layouts switch from automatic to manual restore."))
         }
@@ -307,5 +305,6 @@ private fun BackupType.label(zh: Boolean): String {
         BackupType.DESKTOP_LAYOUT -> text("上次的 DeX 桌面布局", "Last DeX desktop layout")
         BackupType.STAGE_GROUPS -> text("上次的台前调度任务组", "Last Stage task groups")
         BackupType.MULTITASK_LAYOUT -> text("上次的多任务工作区", "Last multitask workspace")
+        BackupType.CANVAS_LAYOUT -> text("上次的画布布局与镜头", "Last canvas layout and camera")
     }
 }

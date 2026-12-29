@@ -5,6 +5,8 @@ import android.app.PendingIntent
 import android.app.RemoteInput
 import android.content.Intent
 import android.os.Bundle
+import android.os.IBinder
+import java.util.concurrent.atomic.AtomicLong
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
@@ -27,25 +29,62 @@ class OpalNotificationListenerService : NotificationListenerService() {
     private val replyTargets = ConcurrentHashMap<String, ReplyTarget>()
     private val actionTargets = ConcurrentHashMap<String, List<PendingIntent>>()
 
+    private val instance = nextInstance.incrementAndGet()
+    private var frameworkBound = false
+
+    override fun onBind(intent: Intent?): IBinder? {
+        val binder = super.onBind(intent)
+        frameworkBound = binder != null
+        logLifecycle("bind")
+        return binder
+    }
+
+    override fun onRebind(intent: Intent?) {
+        super.onRebind(intent)
+        frameworkBound = true
+        logLifecycle("rebind")
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        frameworkBound = false
+        logLifecycle("unbind")
+        detach("unbind")
+        return super.onUnbind(intent)
+    }
+
     override fun onListenerConnected() {
         super.onListenerConnected()
-        if (!OpalNotificationStore.bindService(this)) return
+        logLifecycle("connected_callback")
+        if (!frameworkBound || !OpalNotificationStore.bindService(this)) return
         syncActiveNotifications()
         OpalMediaSessionMonitor.start(this)
     }
 
     override fun onListenerDisconnected() {
-        replyTargets.clear()
-        actionTargets.clear()
-        OpalNotificationStore.unbindService(this, "callback")
+        logLifecycle("disconnected_callback")
+        detach("callback")
         super.onListenerDisconnected()
     }
 
     override fun onDestroy() {
+        frameworkBound = false
+        logLifecycle("destroy")
+        detach("destroy")
+        super.onDestroy()
+    }
+
+    private fun detach(reason: String) {
         replyTargets.clear()
         actionTargets.clear()
-        OpalNotificationStore.unbindService(this, "destroy")
-        super.onDestroy()
+        OpalNotificationStore.unbindService(this, reason)
+    }
+
+    private fun logLifecycle(event: String) {
+        OpalLogStore.i("Notifications", "listener_lifecycle event=$event instance=$instance bound=$frameworkBound")
+    }
+
+    companion object {
+        private val nextInstance = AtomicLong()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {

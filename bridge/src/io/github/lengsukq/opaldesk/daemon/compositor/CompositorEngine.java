@@ -113,11 +113,15 @@ public final class CompositorEngine {
         default int findTopVisibleTaskIdOnDisplay(int displayId, String expectedPkg, int userId) {
             return findTopVisibleTaskIdOnDisplay(displayId, expectedPkg);
         }
+        default int findLifecycleVisibleTaskOnDisplay(int displayId, String pkg, int userId, int ownedTaskId) {
+            return findTopVisibleTaskIdOnDisplay(displayId, pkg, userId);
+        }
         default boolean isTaskRunningWithActivities(int taskId, int displayId) {
             Set<Integer> alive = collectAliveTaskIds();
             return alive != null && alive.contains(taskId);
         }
         default int inspectTaskDisplayId(int taskId) { return -1; }
+        default boolean supportsCanvasTaskResize(int taskId, int displayId) { return false; }
         /** Never infer exit from a failed or unsupported task query. */
         default ParkedTaskState inspectParkedTask(int taskId, int displayId) {
             return inspectTaskDisplayId(taskId) == 0 ? ParkedTaskState.ON_HOST : ParkedTaskState.KEEP;
@@ -168,6 +172,7 @@ public final class CompositorEngine {
     public final WorkspaceReplayController workspaceReplay = new WorkspaceReplayController(this);
     private volatile IntConsumer backReconcileScheduler;
     private volatile java.util.function.BooleanSupplier comboKeyboardOuterSupplier;
+    private volatile Runnable multitaskOrientationRefresh;
 
     public CompositorEngine(
             DaemonConfig config,
@@ -279,6 +284,27 @@ public final class CompositorEngine {
     public Set<String> getOpenWindowPackages() { synchronized (lock) { return CompositorSceneSerializer.getOpenWindowPackages(sessionsById.values()); } }
     public List<WindowAppTarget> getOpenWindowAppTargets() { synchronized (lock) { return CompositorSceneSerializer.getOpenWindowAppTargets(sessionsById.values()); } }
     public WindowSession getWindowSnapshot(int windowId) { synchronized (lock) { return sessionsById.get(windowId); } }
+    /** Snapshot only display IDs for the read-only phone preview security check. Do not call platform under lock. */
+    public int[] liveWindowDisplayIds() {
+        synchronized (lock) {
+            return sessionsById.values().stream().filter(w -> w.displayId > 0 && w.isLive())
+                    .mapToInt(w -> w.displayId).distinct().toArray();
+        }
+    }
+    /** Current renderer's attached child only; caller holds the admitted renderer operation. */
+    public String attachedWindowDisplayUniqueId(int displayId) {
+        if (displayId <= 0) return null;
+        synchronized (lock) {
+            for (WindowSession w : sessionsById.values()) {
+                if (w.displayId == displayId && w.isLive() && !w.isMinimized() && !w.stageParked
+                        && w.taskId > 0 && w.taskConfirmedDisplayId == displayId
+                        && attachedSurfaces.containsKey(w.windowId) && w.vdUniqueId != null
+                        && !w.vdUniqueId.isEmpty()) return w.vdUniqueId;
+            }
+            return null;
+        }
+    }
+
     public WindowSession getFocusedLiveWindow() { synchronized (lock) { return CompositorSceneSerializer.getFocusedLiveWindow(sessionsById.values()); } }
 
     /** Direct input is permitted only for the current, attached, confirmed and geometrically unchanged task. */
@@ -363,6 +389,19 @@ public final class CompositorEngine {
         return WindowSurfaceLifecycle.detachWindowSurface(this, windowId, releaseDisplay);
     }
 
+    public void setMultitaskOrientationRefresh(Runnable callback) { multitaskOrientationRefresh = callback; }
+
+    public boolean shouldObserveAppOrientation() { return MultitaskOrientationObservation.shouldObserve(this); }
+
+    public Map<Integer, MultitaskOrientationObservation> captureMultitaskOrientationTargets() {
+        return MultitaskOrientationObservation.capture(this);
+    }
+
+    public boolean onMultitaskAppOrientationObserved(MultitaskOrientationObservation observed,
+            int taskId, int displayId, int userId, String pkg, String activityKey, int request, boolean runtimeRequest) {
+        return MultitaskOrientationObservation.apply(this, observed, taskId, displayId, userId, pkg, activityKey, request, runtimeRequest);
+    }
+
     /** Apply only to a confirmed live task belonging to an OpalDesk window. */
     public boolean onAppOrientationRequested(int taskId, int displayId, String activityKey, int request, boolean runtimeRequest) {
         List<CompositorLayoutManager.PendingDisplayResize> pending = new ArrayList<>(1);
@@ -375,23 +414,25 @@ public final class CompositorEngine {
                 if (target != null) return false;
                 target = ws;
             }
-            if (target == null || target.manualOrientationOverride || activityKey == null
+            if (target == null || target.multitaskFrame || target.manualOrientationOverride || activityKey == null
                     || !activityKey.startsWith(target.pkg + "/")) return false;
-            if (!layoutManager.canFollowOrientationLocked(target)) {
+            int direction = AppOrientationPolicy.direction(request);
+            boolean canvasOwnsSize = target.canvasFrame || target.canvasResizeInFlight;
+            boolean canvasYields = target.canvasFrame && direction == AppOrientationPolicy.KEEP;
+            if (!canvasOwnsSize && !layoutManager.canFollowOrientationLocked(target)) {
                 System.out.println("OPALDESK_ORIENTATION_DEFER wid=" + target.windowId + " presentation=" + target.presentation);
                 return false;
             }
-            // Manifest fallback only applies when the top Activity changes. Repeated
-            // task-stack callbacks must never override a dynamic orientation request.
-            if (!runtimeRequest && activityKey.equals(target.orientationActivityKey)) return false;
-            int direction = AppOrientationPolicy.direction(request);
-            if (activityKey.equals(target.orientationActivityKey) && target.orientationRequest == request) return false;
+            if (target.isRepeatedOrientation(activityKey, request, runtimeRequest)) return false;
+            if (canvasYields) layoutManager.releaseCanvasLocked(sessionsById.values(), target, pending);
             target.orientationActivityKey = activityKey;
             target.orientationRequest = request;
             // Retain the latest app request for deliberate fullscreen/maximize actions,
             // but never reshape an explicitly chosen floating window.
-            if (target.userAdjustedGeometry && WindowContract.PRES_FLOATING.equals(target.presentation)) return false;
-            boolean resized = layoutManager.applyAppOrientationLocked(target, direction, System.currentTimeMillis(), pending);
+            boolean userGeometry = target.userAdjustedGeometry && WindowContract.PRES_FLOATING.equals(target.presentation);
+            if (userGeometry && !canvasOwnsSize) return false;
+            boolean follows = !canvasOwnsSize || canvasYields;
+            boolean resized = follows && !userGeometry && layoutManager.canFollowOrientationLocked(target) && layoutManager.applyAppOrientationLocked(target, direction, System.currentTimeMillis(), pending);
             System.out.println("OPALDESK_ORIENTATION_REQUEST wid=" + target.windowId + " task=" + taskId
                     + " display=" + displayId + " request=" + request + " source=" + (runtimeRequest ? "runtime" : "manifest")
                     + " presentation=" + target.presentation + " resized=" + resized
@@ -425,50 +466,56 @@ public final class CompositorEngine {
     public void detachAllClientSurfaces() { detachAllClientSurfaces(false); }
 
     private void detachAllClientSurfaces(boolean recoveringHelper) {
-        WindowSurfaceLifecycle.detachAllClientSurfaces(this, recoveringHelper);
-        synchronized (lock) {
-            if (layoutManager.resetChromeLocked()) markDirtyAndNotifyLocked();
+        try {
+            WindowSurfaceLifecycle.detachAllClientSurfaces(this, recoveringHelper);
+        } finally {
+            List<CompositorLayoutManager.PendingDisplayResize> pending = new ArrayList<>();
+            boolean dirty;
+            synchronized (lock) {
+                dirty = layoutManager.resetChromeLocked();
+                for (WindowSession ws : sessionsById.values())
+                    dirty |= layoutManager.releaseCanvasLocked(sessionsById.values(), ws, pending);
+                if (dirty) stateSeq.incrementAndGet();
+            }
+            flushPendingResizes(pending);
+            if (dirty) notifySceneDirty();
         }
     }
 
     public boolean updateWindowFrame(int windowId, int left, int top, int right, int bottom, String presentation) {
+        return updateWindowFrame(windowId, left, top, right, bottom, presentation, null);
+    }
+
+    public boolean updateWindowFrame(int windowId, int left, int top, int right, int bottom, String presentation, CanvasFrameTarget target) {
+        if (CanvasFrameTarget.isRequired(presentation)) return CanvasFrameUpdates.apply(this, windowId, left, top, right, bottom, presentation, target);
         List<CompositorLayoutManager.PendingDisplayResize> pending = new ArrayList<>(1);
+        boolean enteredMultitask = false;
         synchronized (lock) {
             WindowSession ws = sessionsById.get(windowId);
-            if (ws == null) return false;
-            // Same transient geometry implementation, disjoint owners. A late restore from one
-            // workspace cannot steal the other one's saved frame, even if ids are reused.
-            boolean fit = WindowContract.PRES_MULTITASK_AREA.equals(presentation);
-            boolean release = WindowContract.PRES_MULTITASK_RESTORE.equals(presentation);
-            if (release && !ws.multitaskFrame) return true;
-            if (fit && (!ws.isLive() || ws.isMinimized() || ws.isHibernated()
-                    || WindowContract.PRES_FULLSCREEN.equals(ws.presentation)
-                    || (ws.preStageFrame != null && !ws.multitaskFrame))) return false;
-            boolean stage = WindowContract.PRES_STAGE_AREA.equals(presentation)
-                    || WindowContract.PRES_STAGE_RESTORE.equals(presentation);
-            if (stage && ws.multitaskFrame) return false;
-            // A fit queued immediately before true fullscreen no longer owns these bounds.
-            if (WindowContract.PRES_STAGE_AREA.equals(presentation)
-                    && WindowContract.PRES_FULLSCREEN.equals(ws.presentation)) return false;
-            if (fit || release) {
-                presentation = fit ? WindowContract.PRES_STAGE_AREA : WindowContract.PRES_STAGE_RESTORE;
-                ws.multitaskFrame = fit;
-                stage = true;
-            }
-            if (stage) {
+            if (ws == null || !CanvasFrameTarget.admits(target, ws, presentation)) return false;
+            TransientFrameRequest request = TransientFrameRequest.prepare(ws, presentation,
+                    (long) right - left, (long) bottom - top, config.hasAppRenderResolution(ws.pkg));
+            if (request == TransientFrameRequest.REJECTED) return false;
+            if (request == TransientFrameRequest.NO_CHANGE) return true;
+            enteredMultitask = request == TransientFrameRequest.ENTER_MULTITASK;
+            if (request == TransientFrameRequest.DESKTOP) ws.userAdjustedGeometry = true;
+            else {
                 layoutManager.applyAppOrientationLocked(ws, AppOrientationPolicy.FREE, System.currentTimeMillis(), pending);
-            } else {
-                ws.userAdjustedGeometry = true;
-                // Snap transitions preserve the original floating geometry, not a transient app fit.
             }
-            layoutManager.applyFrameUpdateLocked(
-                    sessionsById.values(), ws, left, top, right, bottom, presentation, pending);
-            if (!stage) ws.preAutoOrientationFrame = null;
-            // An explicit layout restore/snap wins over an earlier automatic orientation request.
+            layoutManager.applyFrameUpdateLocked(sessionsById.values(), ws, left, top, right, bottom,
+                    request.layoutOperation(presentation), pending);
+            if (request == TransientFrameRequest.DESKTOP) ws.preAutoOrientationFrame = null;
             stateSeq.incrementAndGet();
         }
         flushPendingResizes(pending);
         notifySceneDirty();
+        Runnable refresh = multitaskOrientationRefresh;
+        if (enteredMultitask && refresh != null) {
+            try { refresh.run(); }
+            catch (RuntimeException failure) {
+                System.err.println("OPALDESK_MULTITASK_ORIENTATION_REFRESH_FAILED " + failure.getClass().getSimpleName());
+            }
+        }
         return true;
     }
 
@@ -485,8 +532,8 @@ public final class CompositorEngine {
             dpi = (reqDpi > 0) ? DisplayGeometryUtil.clampDpi(reqDpi)
                     : (customDpi > 0 ? customDpi : io.github.lengsukq.opaldesk.input.DisplayTuningBounds.resolveResponsiveDpi(
                             layoutManager.responsiveWorkspaceDpiLocked(), config.resolveEffectiveWindowScalePct(ws.pkg)));
-            if (config.hasAppRenderResolution(ws.pkg)) {
-                int[] pinned = layoutManager.computeWindowSpecLocked(ws.frame, ws.multitaskFrame || WindowContract.PRES_FULLSCREEN.equals(ws.presentation), ws.pkg);
+            if (ws.canvasFrame || config.hasAppRenderResolution(ws.pkg)) {
+                int[] pinned = layoutManager.computeWindowSpecLocked(ws.frame, ws.headerlessWorkspace() || WindowContract.PRES_FULLSCREEN.equals(ws.presentation), ws.pkg);
                 cw = pinned[0]; ch = pinned[1]; dpi = pinned[2];
             }
             needResize = (cw != ws.contentWidth || ch != ws.contentHeight || dpi != ws.contentDpi);
@@ -500,6 +547,7 @@ public final class CompositorEngine {
         }
         if (request != null) {
             vdPool.applyResize(request);
+            CanvasFrameUpdates.confirmIfSettled(this, windowId, request);
         }
         return true;
     }
@@ -728,7 +776,16 @@ public final class CompositorEngine {
                 request = vdPool.reserveResize(req.windowId, req.width, req.height, req.dpi);
             }
             vdPool.applyResize(request);
+            CanvasFrameUpdates.confirmIfSettled(this, req.windowId, request);
         }
+    }
+
+    public boolean refreshMultitaskSurface(int id, int display, int task, String unique,
+            long generation, int width, int height, int dpi) {
+        return refreshFittedSurface(id, display, task, unique, generation, width, height, dpi, null);
+    }
+    public boolean refreshFittedSurface(int id, int display, int task, String unique, long generation, int width, int height, int dpi, String owner) {
+        return WindowSurfaceLifecycle.refreshFittedSurface(this, id, display, task, unique, generation, width, height, dpi, owner);
     }
 
     void notifySceneDirty() {

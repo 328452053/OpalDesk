@@ -8,11 +8,19 @@ import io.github.lengsukq.opaldesk.protocol.WindowRect
 import kotlin.math.roundToInt
 
 internal enum class MultitaskPreset {
-    AUTO, LEFT, RIGHT, TOP, DUAL, GRID4, GRID6, TWIN, TWIN_LEFT, GRID4_RIGHT, GRID6_RIGHT, STACKED, STACKED_RIGHT;
+    AUTO, LEFT, RIGHT, TOP, DUAL, GRID4, GRID6, TWIN, TWIN_LEFT, GRID4_RIGHT, GRID6_RIGHT, STACKED, STACKED_RIGHT,
+    MIXED4_LEFT, MIXED4_RIGHT, MIXED5_LEFT, MIXED5_RIGHT;
 
+    val portraitColumns: Int get() = when (this) {
+        MIXED4_LEFT, MIXED4_RIGHT -> 2
+        MIXED5_LEFT, MIXED5_RIGHT -> 3
+        else -> 0
+    }
+    val isMixed: Boolean get() = portraitColumns > 0
+    val mixedPortraitRight: Boolean get() = this == MIXED4_RIGHT || this == MIXED5_RIGHT
     val isStacked: Boolean get() = this == STACKED || this == STACKED_RIGHT
     val isTwin: Boolean get() = this == TWIN || this == TWIN_LEFT
-    val railOnRight: Boolean get() = this == STACKED_RIGHT || this == RIGHT || this == TWIN || this == GRID4_RIGHT || this == GRID6_RIGHT
+    val railOnRight: Boolean get() = this == STACKED_RIGHT || this == RIGHT || this == TWIN || this == GRID4_RIGHT || this == GRID6_RIGHT || mixedPortraitRight
     val isGrid4: Boolean get() = this == GRID4 || this == GRID4_RIGHT
     val isGrid6: Boolean get() = this == GRID6 || this == GRID6_RIGHT
     val isGrid: Boolean get() = isGrid4 || isGrid6
@@ -41,6 +49,12 @@ internal data class MultitaskLayout(
     },
     val split: MultitaskSplit? = null,
     val splitPermille: Int = 0,
+    val toolbarHidden: Boolean = false,
+    val nativeReference: WindowRect? = null,
+    val nativeSlotFrames: Map<Int, WindowRect> = emptyMap(),
+    val toolbarAutoHide: Boolean = false,
+    val vdCapacity: Int = Int.MAX_VALUE,
+    val emptyMains: List<WindowRect> = emptyList(),
 ) {
     val emptyLower get() = newAppRail?.takeIf { split != null && order.size == 1 }
     val workspaceTop get() = if (split == null) toolbar.top else main.top
@@ -62,6 +76,11 @@ internal data class MultitaskLayout(
         return slots.keys.firstOrNull { !isMain(it) }
     }
 
+    /** Validate an explicit placement command independently from whether an empty drop box is visible. */
+    fun allowsLaunchTarget(target: Int?): Boolean = target == null || target in slots ||
+        (target == 0 && order.isEmpty()) ||
+        (target == NEW_RAIL_TARGET && (newAppRail != null || hasRail || previewTarget(null) == NEW_RAIL_TARGET))
+
     fun isRailDestination(target: Int?): Boolean =
         target != null && target != 0 && !isMain(target) && mainIds.size == mainCapacity && railCapacity > 0
 
@@ -77,6 +96,13 @@ internal data class MultitaskLayout(
     /** New shortcuts can also target the empty main area before any app is running. */
     fun launchTarget(point: Offset): Int? {
         if (!point.x.isFinite() || !point.y.isFinite()) return null
+        // Legacy Fill presets deliberately expose a transient overlay for opening a rail.
+        // Mixed presets instead promise that a visible oriented card owns its bounds.
+        if (custom?.hasOrientedSlots == true || preset.isMixed) {
+            slots.entries.firstOrNull { (_, r) ->
+                point.x >= r.left && point.x < r.right && point.y >= r.top && point.y < r.bottom
+            }?.let { return it.key }
+        }
         if (newAppRail?.let { point.x >= it.left && point.x < it.right && point.y >= it.top && point.y < it.bottom } == true)
             return NEW_RAIL_TARGET
         if (point.x >= main.left && point.x < main.right && point.y >= main.top && point.y < main.bottom)
@@ -153,12 +179,17 @@ internal object MultitaskLayoutPolicy {
         else (h.toDouble() * sw / sh).roundToInt().coerceIn(1, w) to h
     }
 
-    fun availablePresets(widthDp: Float, heightDp: Float, stacked: Boolean = heightDp >= 240f && widthDp >= 220f):
+    fun availablePresets(widthDp: Float, heightDp: Float, stacked: Boolean = heightDp >= 240f && widthDp >= 220f,
+        density: Float = 1f, vdCapacity: Int = Int.MAX_VALUE):
         List<MultitaskPreset> = buildList {
         add(MultitaskPreset.AUTO)
         if (stacked) {
             add(MultitaskPreset.STACKED)
             add(MultitaskPreset.STACKED_RIGHT)
+        }
+        for (mixed in MultitaskPreset.entries.filter { it.isMixed }) {
+            if (MixedMultitaskPlanner.fits((widthDp * density).roundToInt(), (heightDp * density).roundToInt(),
+                    density, mixed, vdCapacity)) add(mixed)
         }
         add(MultitaskPreset.LEFT)
         if (widthDp >= 350f) add(MultitaskPreset.RIGHT)
@@ -241,6 +272,8 @@ internal object MultitaskLayoutPolicy {
         canvasW: Int, canvasH: Int, density: Float, topInsetDp: Float,
         order: List<Int>, requestedPage: Int, requestedPreset: MultitaskPreset = MultitaskPreset.AUTO,
         focusedMainId: Int? = null, custom: MultitaskGrid? = null, splitPermille: Int = 0,
+        toolbarHidden: Boolean = false, appAspects: Map<Int, Pair<Int, Int>> = emptyMap(),
+        toolbarAutoHide: Boolean = false, vdCapacity: Int = Int.MAX_VALUE,
     ): MultitaskLayout? {
         if (canvasW < 4 || canvasH < 8 || !density.isFinite() || density <= 0f || !topInsetDp.isFinite()) return null
         fun px(dp: Float) = (dp * density).roundToInt().coerceAtLeast(1)
@@ -248,7 +281,13 @@ internal object MultitaskLayoutPolicy {
         val availableHeight = canvasH - top
         if (availableHeight < 3) return null
         // One contiguous docked workspace: the toolbar and panes share exact pixel boundaries.
-        val barHeight = minOf(px(toolbarHeightDp(canvasW / density, availableHeight / density)), availableHeight / 2)
+        val compact = toolbarHidden && !requestedPreset.isStacked
+        val autoHide = toolbarAutoHide && !compact && !requestedPreset.isStacked
+        val barHeight = minOf(px(when {
+            compact -> 30f
+            autoHide -> 24f
+            else -> toolbarHeightDp(canvasW / density, availableHeight / density)
+        }), availableHeight / 2)
         val bar = WindowRect(0, top, canvasW, top + barHeight)
         val body = WindowRect(0, bar.bottom, canvasW, canvasH)
         if (requestedPreset.isStacked && custom == null) {
@@ -257,16 +296,24 @@ internal object MultitaskLayoutPolicy {
                 // Only fall back on displays too short for two native panes. Keep the chosen
                 // preset and fraction in the slot, including when the screen rotates back.
                 val fallback = if (requestedPreset.railOnRight) MultitaskPreset.TWIN else MultitaskPreset.TWIN_LEFT
-                return plan(canvasW, canvasH, density, topInsetDp, order, requestedPage, fallback, focusedMainId)
-                    ?.copy(splitPermille = splitPermille)
+                return plan(canvasW, canvasH, density, topInsetDp, order, requestedPage, fallback, focusedMainId,
+                    toolbarHidden = toolbarHidden, appAspects = appAspects, toolbarAutoHide = toolbarAutoHide,
+                    vdCapacity = vdCapacity)?.copy(splitPermille = splitPermille)
             }
             if (order.isNotEmpty()) return stackedLayout(split, canvasW, top, canvasH, density, order,
-                requestedPage, focusedMainId, requestedPreset, splitPermille)
+                requestedPage, focusedMainId, requestedPreset, splitPermille).copy(vdCapacity = vdCapacity)
             return MultitaskLayout(bar, body, emptyMap(), order, 0, 1, false, requestedPreset,
-                mainCapacity = 2, splitPermille = splitPermille)
+                mainCapacity = 2, splitPermille = splitPermille, vdCapacity = vdCapacity)
         }
         val narrow = body.width < px(350f)
-        val eligible = availablePresets(body.width / density, body.height / density)
+        val eligible = availablePresets(body.width / density, body.height / density, density = density, vdCapacity = vdCapacity)
+        if (custom == null && requestedPreset.isMixed) {
+            val mixed = sequenceOf(requestedPreset,
+                if (requestedPreset.mixedPortraitRight) MultitaskPreset.MIXED4_RIGHT else MultitaskPreset.MIXED4_LEFT)
+                .firstOrNull { it in eligible }
+            if (mixed != null) return MixedMultitaskPlanner.plan(bar, body, density, order, requestedPage,
+                focusedMainId, mixed).copy(toolbarHidden = compact, toolbarAutoHide = autoHide, vdCapacity = vdCapacity)
+        }
         val preset = when {
             narrow -> if (body.height >= px(300f)) MultitaskPreset.TOP else MultitaskPreset.LEFT
             body.width < px(600f) -> if (requestedPreset.railOnRight) MultitaskPreset.RIGHT else MultitaskPreset.LEFT
@@ -280,7 +327,8 @@ internal object MultitaskLayoutPolicy {
         if (grid != null || preset.isTwin ||
             (requestedPreset in setOf(MultitaskPreset.AUTO, MultitaskPreset.LEFT, MultitaskPreset.RIGHT) &&
                 body.width >= px(600f) && availableHeight >= px(AUTO_GRID_MIN_WORKSPACE_DP))) {
-            return MultitaskGridPlanner.plan(bar, body, density, order, requestedPage, focusedMainId, preset, grid)
+            return MultitaskGridPlanner.plan(bar, body, density, order, requestedPage, focusedMainId, preset, grid, appAspects)
+                .copy(toolbarHidden = compact, toolbarAutoHide = autoHide, vdCapacity = vdCapacity)
         }
         val horizontal = preset == MultitaskPreset.TOP
         val length = if (horizontal) body.width else body.height
@@ -302,7 +350,8 @@ internal object MultitaskLayoutPolicy {
                 else -> body.copy(right = body.left + breadth)
             }
             return MultitaskLayout(bar, body, order.firstOrNull()?.let { mapOf(it to body) }.orEmpty(),
-                order, 0, 1, horizontal, preset, newRail, railCapacity = capacity)
+                order, 0, 1, horizontal, preset, newRail, railCapacity = capacity, toolbarHidden = compact,
+                toolbarAutoHide = autoHide, vdCapacity = vdCapacity)
         }
         val pages = (order.size - 2) / capacity + 1
         val page = requestedPage.coerceIn(0, pages - 1)
@@ -346,6 +395,6 @@ internal object MultitaskLayoutPolicy {
             else -> fillRail(railIds, body.copy(right = main.left), false)
         }
         return MultitaskLayout(bar, main, slots, order, page, pages, horizontal, actualPreset,
-            railCapacity = capacity)
+            railCapacity = capacity, toolbarHidden = compact, toolbarAutoHide = autoHide, vdCapacity = vdCapacity)
     }
 }

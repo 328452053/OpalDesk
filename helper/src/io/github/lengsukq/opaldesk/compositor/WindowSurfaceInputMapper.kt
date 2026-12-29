@@ -17,6 +17,7 @@ import io.github.lengsukq.opaldesk.input.LocalInputBindingExecutor
 import io.github.lengsukq.opaldesk.input.WindowMouseLifecycleDiagnostics
 import io.github.lengsukq.opaldesk.input.extractMouseButtonCode
 import io.github.lengsukq.opaldesk.input.findMatchingMouseBinding
+import io.github.lengsukq.opaldesk.input.isPrimaryMouseChord
 import io.github.lengsukq.opaldesk.input.normalizeAndroidMetaState
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import io.github.lengsukq.opaldesk.protocol.CompositorGeometry
@@ -37,11 +38,14 @@ internal fun Modifier.windowSurfaceHoverAndScrollInput(
     getCurrentCropTopPx: () -> Int,
     hoverInputState: WindowHoverInputState,
     visualGeometry: WindowVisualGeometryRegistry?,
+    liveCanvasPixels: () -> Boolean = { true },
 ): Modifier = pointerInput(windowId, "mouse_hover_and_scroll") {
     awaitPointerEventScope {
         while (true) {
             val ev = awaitPointerEvent(PointerEventPass.Initial)
             val original = ev.motionEvent
+            if (!liveCanvasPixels() && ev.type != PointerEventType.Exit &&
+                original?.actionMasked != MotionEvent.ACTION_HOVER_EXIT) continue
             // Compose-only derived hover/scroll must not synthesize physical events in System mode.
             if (strictSystemInput() && ((original == null && !remoteCastInputDesktop()) ||
                     (original != null && isNativeGeneric(original.actionMasked) &&
@@ -322,6 +326,7 @@ internal fun handleGenericMotionForWindow(
                 executeWindowMouseBinding(rule, win, btnCode, ev.metaState)
             }
         ) return true
+        if (isPrimaryMouseChord(ev.buttonState, btnCode)) return true
         val nativeRightContact = btnCode == MotionEvent.BUTTON_SECONDARY &&
             hoverInputState.mappedMouseContact.ownsNativeRightClick(ev.deviceId, ev.downTime)
         if (masked == MotionEvent.ACTION_BUTTON_PRESS) {
