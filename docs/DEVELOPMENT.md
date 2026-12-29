@@ -37,6 +37,12 @@ python3 scripts/verify-architecture.py --classes bridge/build/classes/java/main
 
 主端独立 Release APK 使用 Android Gradle 插件压缩应用 DEX，缩小实际下载文件；Debug、接收端、守护进程 JAR 和原生库的打包不变。不要据此推断安装后占用或启动更快：ART 可能额外提取、优化代码。改动这项配置时，用相同源码、签名和构建参数比较 APK，核对解压后的 DEX 和资源，验证签名、对齐、旧版覆盖安装与首次启动。
 
+CI 在上传前对**最终主端 APK** 运行只读门禁，不会重压缩或重签名。本地可执行同一检查：
+
+```sh
+python3 scripts/verify-host-apk-packaging.py helper/build/outputs/apk/release/helper-release.apk --zipalign "$ANDROID_HOME/build-tools/37.0.0/zipalign"
+```
+
 ### Web、Windows、macOS
 
 - Web：`node --test site/cast/test/*.test.mjs`。浏览器接收端源码在 [site/cast](../site/cast/)，与产品展示页分开。[Pages](../.github/workflows/pages.yml) 部署整个 `site/`，不是 Windows 的构建目录。

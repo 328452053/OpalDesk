@@ -245,6 +245,11 @@ jobs:
               --core build/out/opaldesk.jar --helper "build/out/$APK_NAME"
           fi
 
+          # Check the exact release artifact before it is uploaded; never repack a signed APK.
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK required}}"
+          python3 scripts/test-verify-host-apk-packaging.py
+          python3 scripts/verify-host-apk-packaging.py "build/out/$APK_NAME" \
+            --zipalign "$SDK/build-tools/37.0.0/zipalign"
           python3 scripts/test-verify-r8-mapping.py
           MAPPING_UUID=$(python3 scripts/verify-r8-mapping.py "build/out/$APK_NAME")
           echo "mapping_uuid=$MAPPING_UUID" >> "$GITHUB_OUTPUT"
