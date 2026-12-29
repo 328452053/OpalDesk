@@ -40,9 +40,10 @@ class AirPlayExtensionTest {
                 ),
             ),
         )
-        val parsed = AirPlayConnector.parseSetupStreams(setupBody)
-        assertEquals(7100, parsed.videoPort)
-        assertEquals(7200, parsed.audioPort)
+        assertEquals(7100, AirPlayConnector.negotiatedVideoPort(setupBody))
+        // The old CarPlay-type audio port must never be used for a mirroring video socket.
+        assertEquals(-1, AirPlayConnector.negotiatedVideoPort(
+            BinaryPlist.encode(mapOf("streams" to listOf(mapOf("type" to 100, "dataPort" to 7200))))))
     }
 
     @Test

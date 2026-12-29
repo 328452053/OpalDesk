@@ -21,6 +21,7 @@ internal object AirPlayRelay {
     const val ACTIVATE = 1
     const val AUDIO = 2
     const val IDR = 3
+    const val STOP_AUDIO = 4
 
     // Host API 3 passes dimensions/FPS but not the negotiated bitrate. Carry it only
     // over the private local control pair before the daemon prepares the encoder.
@@ -120,10 +121,14 @@ internal class AirPlayRemoteDesktop(private val host: ProjectionConnector.Host) 
             try {
                 val input = DataInputStream(BufferedInputStream(FileInputStream(pair[0].fileDescriptor), 65_536))
                 var waitingForKey = true
+                var audioOn = true
                 while (!closed) {
                     val frame = AirPlayRelay.read(input)
                     if (!frame.video) {
-                        sink.onPcm(frame.data, frame.data.size)
+                        if (audioOn && !sink.onPcm(frame.data, frame.data.size)) {
+                            audioOn = false
+                            sendCommand(AirPlayRelay.STOP_AUDIO)
+                        }
                     } else if (frame.key || !waitingForKey) {
                         waitingForKey = !sink.onVideo(frame.data, frame.data.size, frame.key, frame.pts)
                         if (waitingForKey) requestIdr()

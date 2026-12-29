@@ -99,6 +99,18 @@ internal class AirPlayRtspClient(
     fun setupPlist(uri: String, root: Map<String, Any?>): AirPlayRtspResponse =
         request("SETUP", uri, emptyMap(), BinaryPlist.encode(root), "application/x-apple-binary-plist")
 
+    /** Stream descriptors carrying media keys must never fall back to a plaintext control socket. */
+    @Synchronized
+    fun setupEncryptedAudio(uri: String, root: Map<String, Any?>): AirPlayRtspResponse {
+        check(encOut != null && encIn != null) { "AirPlay audio requires an authenticated control channel" }
+        val encoded = BinaryPlist.encode(root)
+        return try {
+            request("SETUP", uri, emptyMap(), encoded, "application/x-apple-binary-plist")
+        } finally {
+            encoded.fill(0)
+        }
+    }
+
     /** A 453 response to this endpoint can acknowledge asynchronous PIN display.
      * It never authenticates the peer: SRP and pair-verify must still succeed.
      */

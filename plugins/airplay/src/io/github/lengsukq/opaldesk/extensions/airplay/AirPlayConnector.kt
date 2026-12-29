@@ -119,160 +119,9 @@ class AirPlayConnector : ProjectionConnector {
 
     private fun connectAndStream(receiver: AirPlayReceiver) {
         try {
-            host.state(State.JOINING, receiver.name)
-            val probe = AirPlayInfoProbe.probe(receiver)
-                ?: return fail("airplay_probe")
-            if (closed.get()) return
-            val controlPort = probe.controlPort
-            val videoProfile = AirPlayVideoProfile.resolve(probe.display, settings)
-            val peerAddr = InetAddress.getByName(receiver.host)
-
-            val socket = openSocket(peerAddr, controlPort)
-            val sessionId = UUID.randomUUID().toString().uppercase(Locale.US)
-            val clientInstance = randomHex(8)
-            var rtsp = AirPlayRtspClient(socket, sessionId, clientInstance, 8_000)
-            rtspClient = rtsp
-
-            Log.i(AUTH_LOG_TAG, "probe controlPort=$controlPort features=0x${probe.features.toULong().toString(16)} modelPresent=${probe.model.isNotBlank()}")
-            val keys = authenticate(rtsp, receiver, probe) {
-                // A failed SRP exchange may leave the receiver's connection unusable.
-                // PIN pairing must begin on a fresh, unencrypted control channel.
-                rtsp.close()
-                AirPlayRtspClient(openSocket(peerAddr, controlPort), sessionId, clientInstance, 8_000).also {
-                    rtsp = it
-                    rtspClient = it
-                }
+            AirPlayAudioSession.withVideoFallback(settings["audio"] != "false", ::releaseUnrecordedSession) { wantAudio ->
+                if (!closed.get()) connectAttempt(receiver, wantAudio)
             }
-            sessionKeys = keys
-            if (closed.get()) return
-            rtsp.enableEncryption(keys.controlWriteKey(), keys.controlReadKey())
-
-            host.state(State.NEGOTIATING, receiver.name)
-            val timing = AirPlayTimingServer(allowedPeer = peerAddr)
-            if (!timing.start()) {
-                fail("airplay_setup")
-                return
-            }
-            timingServer = timing
-
-            val streamUri = "rtsp://${socket.localAddress.hostAddress ?: "0.0.0.0"}/$sessionId"
-            activeStreamUri = streamUri
-            val streamConnectionId = (SecureRandom().nextLong() and 0x7FFF_FFFF_FFFF_FFFFL).coerceAtLeast(1L)
-
-            val setupPhase1 = rtsp.setupPlist(
-                streamUri,
-                mapOf(
-                    "deviceID" to localDeviceMac(),
-                    "macAddress" to localDeviceMac(),
-                    "model" to (Build.MODEL ?: "OpalDesk"),
-                    "name" to "OpalDesk",
-                    "osVersion" to Build.VERSION.RELEASE,
-                    "sessionUUID" to sessionId,
-                    "sourceVersion" to "550.10",
-                    "timingPort" to timing.port,
-                    "timingProtocol" to "NTP",
-                ),
-            )
-            if (setupPhase1.statusCode !in 200..299) {
-                fail("airplay_setup")
-                return
-            }
-
-            val streamList = ArrayList<Map<String, Any?>>()
-            streamList.add(
-                mapOf(
-                    "type" to 110,
-                    "streamConnectionID" to streamConnectionId,
-                    "latencyMs" to 60,
-                    "widthPixels" to videoProfile.width,
-                    "heightPixels" to videoProfile.height,
-                    "fps" to videoProfile.fps,
-                ),
-            )
-            val wantAudio = settings["audio"] != "false"
-            if (wantAudio) {
-                streamList.add(
-                    mapOf(
-                        "type" to 100,
-                        "audioFormat" to 0x40000, // 48 kHz 16-bit stereo PCM
-                        "ct" to 1, // PCM
-                        "spf" to 352,
-                        "sr" to 48000,
-                        "minLatency" to 11025,
-                        "maxLatency" to 44100,
-                    ),
-                )
-            }
-
-            val setupPhase2 = rtsp.setupPlist(streamUri, mapOf("streams" to streamList))
-            if (setupPhase2.statusCode !in 200..299) {
-                fail("airplay_setup")
-                return
-            }
-            val parsedStreams = parseSetupStreams(setupPhase2.body)
-            val videoPort = parsedStreams.videoPort
-            if (videoPort !in 1..65535) {
-                fail("airplay_setup")
-                return
-            }
-
-            val recordResp = rtsp.record(streamUri)
-            if (recordResp.statusCode !in 200..299) {
-                fail("airplay_stream")
-                return
-            }
-
-            val videoSocket = openSocket(peerAddr, videoPort)
-            val cipherMode = AirPlayMirrorSender.CipherMode.ChaCha20(keys.streamKey(streamConnectionId))
-            val sender = AirPlayMirrorSender(
-                socket = videoSocket,
-                width = videoProfile.width,
-                height = videoProfile.height,
-                cipherMode = cipherMode,
-                onFailure = { fail("airplay_stream") },
-            )
-            mirrorSender = sender
-
-            if (wantAudio && parsedStreams.audioPort in 1..65535) {
-                val audioKey = keys.streamKey(streamConnectionId + 1L)
-                try {
-                    audioSender = AirPlayAudioSender(peerAddr, parsedStreams.audioPort, audioKey)
-                } finally {
-                    audioKey.fill(0)
-                }
-            }
-
-            val remoteDesktop = AirPlayRemoteDesktop(host)
-            desktop = remoteDesktop
-            val ok = remoteDesktop.prepare(
-                videoProfile,
-                object : AirPlayMediaSink {
-                    override fun onVideo(data: ByteArray, length: Int, keyFrame: Boolean, ptsUs: Long): Boolean =
-                        sender.sendAnnexBFrame(data, length, keyFrame, ptsUs)
-
-                    override fun onPcm(samples: ByteArray, length: Int): Boolean =
-                        audioSender?.sendPcm(samples, length) ?: true
-
-                    override fun onEnded() = fail("airplay_stream")
-                },
-            )
-            if (!ok || !remoteDesktop.activate()) {
-                fail("airplay_stream")
-                return
-            }
-            if (audioSender != null) remoteDesktop.startAudio()
-
-            feedbackExec.scheduleWithFixedDelay({
-                if (!closed.get()) {
-                    try {
-                        if (rtsp.feedback().statusCode !in 200..299) fail("airplay_stream")
-                    } catch (_: IOException) {
-                        fail("airplay_stream")
-                    }
-                }
-            }, 2, 2, TimeUnit.SECONDS)
-
-            host.state(State.STREAMING, "${videoProfile.width}×${videoProfile.height}@${videoProfile.fps}")
         } catch (e: AirPlayAuthFailure) {
             logAuthFailure("authentication", e)
             fail(e.reason)
@@ -290,6 +139,163 @@ class AirPlayConnector : ProjectionConnector {
             // Close late allocations if cancellation raced a synchronous connect or pairing call.
             if (closed.get()) cleanup()
         }
+    }
+
+    private fun releaseUnrecordedSession() {
+        Log.w(AUTH_LOG_TAG, "audio control ended during SETUP; retrying once with video only")
+        activeStreamUri = null
+        runCatching { rtspClient?.close() }
+        rtspClient = null
+        runCatching { timingServer?.close() }
+        timingServer = null
+        runCatching { sessionKeys?.close() }
+        sessionKeys = null
+    }
+
+    private fun connectAttempt(receiver: AirPlayReceiver, wantAudio: Boolean) {
+        host.state(State.JOINING, receiver.name)
+        val probe = AirPlayInfoProbe.probe(receiver)
+            ?: return fail("airplay_probe")
+        if (closed.get()) return
+        val controlPort = probe.controlPort
+        val videoProfile = AirPlayVideoProfile.resolve(probe.display, settings)
+        val peerAddr = InetAddress.getByName(receiver.host)
+
+        val socket = openSocket(peerAddr, controlPort)
+        val sessionId = UUID.randomUUID().toString().uppercase(Locale.US)
+        val clientInstance = randomHex(8)
+        var rtsp = AirPlayRtspClient(socket, sessionId, clientInstance, 8_000)
+        rtspClient = rtsp
+
+        Log.i(AUTH_LOG_TAG, "probe controlPort=$controlPort features=0x${probe.features.toULong().toString(16)} modelPresent=${probe.model.isNotBlank()}")
+        val keys = authenticate(rtsp, receiver, probe) {
+            // A failed SRP exchange may leave the receiver's connection unusable.
+            // PIN pairing must begin on a fresh, unencrypted control channel.
+            rtsp.close()
+            AirPlayRtspClient(openSocket(peerAddr, controlPort), sessionId, clientInstance, 8_000).also {
+                rtsp = it
+                rtspClient = it
+            }
+        }
+        sessionKeys = keys
+        if (closed.get()) return
+        rtsp.enableEncryption(keys.controlWriteKey(), keys.controlReadKey())
+
+        host.state(State.NEGOTIATING, receiver.name)
+        val timing = AirPlayTimingServer(allowedPeer = peerAddr)
+        if (!timing.start()) {
+            fail("airplay_setup")
+            return
+        }
+        timingServer = timing
+
+        val streamUri = "rtsp://${socket.localAddress.hostAddress ?: "0.0.0.0"}/$sessionId"
+        activeStreamUri = streamUri
+        val streamConnectionId = (SecureRandom().nextLong() and 0x7FFF_FFFF_FFFF_FFFFL).coerceAtLeast(1L)
+
+        val setupPhase1 = rtsp.setupPlist(
+            streamUri,
+            mapOf(
+                "deviceID" to localDeviceMac(),
+                "macAddress" to localDeviceMac(),
+                "model" to (Build.MODEL ?: "OpalDesk"),
+                "name" to "OpalDesk",
+                "osVersion" to Build.VERSION.RELEASE,
+                "sessionUUID" to sessionId,
+                "sourceVersion" to "550.10",
+                "timingPort" to timing.port,
+                "timingProtocol" to "NTP",
+            ),
+        )
+        if (setupPhase1.statusCode !in 200..299) {
+            fail("airplay_setup")
+            return
+        }
+
+        val streamList = ArrayList<Map<String, Any?>>()
+        streamList.add(
+            mapOf(
+                "type" to 110,
+                "streamConnectionID" to streamConnectionId,
+                "latencyMs" to 60,
+                "widthPixels" to videoProfile.width,
+                "heightPixels" to videoProfile.height,
+                "fps" to videoProfile.fps,
+            ),
+        )
+        val setupPhase2 = rtsp.setupPlist(streamUri, mapOf("streams" to streamList))
+        if (setupPhase2.statusCode !in 200..299) {
+            fail("airplay_setup")
+            return
+        }
+        val videoPort = negotiatedVideoPort(setupPhase2.body)
+        if (videoPort !in 1..65535) {
+            fail("airplay_setup")
+            return
+        }
+
+        if (wantAudio) {
+            // Each media stream owns a distinct identity. The recipient receives the corresponding
+            // media key only inside the already authenticated and encrypted SETUP.
+            val audioId = AirPlayAudioSession.newStreamId(streamConnectionId)
+            val audioKey = keys.streamKey(audioId)
+            try {
+                audioSender = AirPlayAudioSession.open(peerAddr, audioId, audioKey,
+                    { offer -> rtsp.setupEncryptedAudio(streamUri, offer) },
+                    { message -> Log.i(AUTH_LOG_TAG, message) }, probe.realtimeAudioFormats)
+            } finally {
+                audioKey.fill(0)
+            }
+        }
+
+        val recordResp = rtsp.record(streamUri)
+        if (recordResp.statusCode !in 200..299) {
+            fail("airplay_stream")
+            return
+        }
+
+        val videoSocket = openSocket(peerAddr, videoPort)
+        val cipherMode = AirPlayMirrorSender.CipherMode.ChaCha20(keys.streamKey(streamConnectionId))
+        val sender = AirPlayMirrorSender(
+            socket = videoSocket,
+            width = videoProfile.width,
+            height = videoProfile.height,
+            cipherMode = cipherMode,
+            onFailure = { fail("airplay_stream") },
+        )
+        mirrorSender = sender
+
+        val remoteDesktop = AirPlayRemoteDesktop(host)
+        desktop = remoteDesktop
+        val ok = remoteDesktop.prepare(
+            videoProfile,
+            object : AirPlayMediaSink {
+                override fun onVideo(data: ByteArray, length: Int, keyFrame: Boolean, ptsUs: Long): Boolean =
+                    sender.sendAnnexBFrame(data, length, keyFrame, ptsUs)
+
+                override fun onPcm(samples: ByteArray, length: Int): Boolean =
+                    audioSender?.sendPcm(samples, length) ?: true
+
+                override fun onEnded() = fail("airplay_stream")
+            },
+        )
+        if (!ok || !remoteDesktop.activate()) {
+            fail("airplay_stream")
+            return
+        }
+        if (audioSender != null) remoteDesktop.startAudio()
+
+        feedbackExec.scheduleWithFixedDelay({
+            if (!closed.get()) {
+                try {
+                    if (rtsp.feedback().statusCode !in 200..299) fail("airplay_stream")
+                } catch (_: IOException) {
+                    fail("airplay_stream")
+                }
+            }
+        }, 2, 2, TimeUnit.SECONDS)
+
+        host.state(State.STREAMING, "${videoProfile.width}×${videoProfile.height}@${videoProfile.fps}")
     }
 
     private fun openSocket(peer: InetAddress, port: Int): Socket {
@@ -518,8 +524,6 @@ class AirPlayConnector : ProjectionConnector {
         executor.shutdownNow()
     }
 
-    internal data class NegotiatedStreams(val videoPort: Int, val audioPort: Int)
-
     companion object {
         private const val AUTH_LOG_TAG = "OpalDeskAirPlay"
 
@@ -538,22 +542,13 @@ class AirPlayConnector : ProjectionConnector {
             )
         }
 
-        @Suppress("UNCHECKED_CAST")
-        internal fun parseSetupStreams(body: ByteArray): NegotiatedStreams {
-            if (body.isEmpty()) return NegotiatedStreams(-1, -1)
-            val root = runCatching { BinaryPlist.decode(body) as? Map<String, Any?> }.getOrNull()
-                ?: return NegotiatedStreams(-1, -1)
-            val streams = root["streams"] as? List<*> ?: return NegotiatedStreams(-1, -1)
-            var videoPort = -1
-            var audioPort = -1
-            for (item in streams) {
-                val dict = item as? Map<String, Any?> ?: continue
-                val type = (dict["type"] as? Number)?.toInt() ?: continue
-                val dataPort = (dict["dataPort"] as? Number)?.toInt() ?: continue
-                if (type == 110 && dataPort in 1..65535) videoPort = dataPort
-                if (type == 100 && dataPort in 1..65535) audioPort = dataPort
-            }
-            return NegotiatedStreams(videoPort, audioPort)
+        internal fun negotiatedVideoPort(body: ByteArray): Int {
+            val root = runCatching { BinaryPlist.decode(body) as? Map<*, *> }.getOrNull()
+            val streams = root?.get("streams") as? List<*> ?: return -1
+            return streams.filterIsInstance<Map<*, *>>()
+                .filter { (it["type"] as? Number)?.toLong() == 110L }
+                .mapNotNull { (it["dataPort"] as? Number)?.toLong() }
+                .firstOrNull { it in 1..65535 }?.toInt() ?: -1
         }
 
         private fun localDeviceMac(): String = "AA:BB:CC:DD:EE:FF"

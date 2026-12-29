@@ -83,6 +83,7 @@ internal data class ReceiverProbeResult(
     val features: Long,
     val statusFlags: Long,
     val display: ReceiverDisplay?,
+    val realtimeAudioFormats: Long? = null,
 )
 
 /**
@@ -196,6 +197,8 @@ internal object AirPlayInfoProbe {
             features = features,
             statusFlags = statusFlags,
             display = display,
+            // Real-time stream capabilities are distinct from buffered or low-latency streams.
+            realtimeAudioFormats = numberToLong((root["supportedFormats"] as? Map<*, *>)?.get("audioStream")),
         )
     }
 

@@ -80,8 +80,15 @@ internal class AirPlayDesktop(
                             resources.requestIdr()
                         }
                         AirPlayRelay.AUDIO -> {
-                            if (active && settings["audio"] != "false") startPcmCapture()
+                            if (active && settings["audio"] != "false") {
+                                try {
+                                    startPcmCapture()
+                                } catch (error: RuntimeException) {
+                                    android.util.Log.w("OpalDeskAirPlay", "audio capture unavailable: ${error.javaClass.simpleName}; video continues")
+                                }
+                            }
                         }
+                        AirPlayRelay.STOP_AUDIO -> stopPcmCapture()
                         AirPlayRelay.IDR -> {
                             if (active) resources.requestIdr()
                         }
@@ -121,14 +128,30 @@ internal class AirPlayDesktop(
                 }
             }
 
-            override fun onAudioStateChanged(state: Boolean) {}
+            override fun onAudioStateChanged(state: Boolean) {
+                android.util.Log.i("OpalDeskAirPlay", "routed audio active=$state")
+            }
         })
-        val started = capture is ProjectionResources.RoutedPcmCapture && capture.startGranted()
-        if (!started || !capture.isSplitPolicyActive() || closed.get()) {
-            capture.stop()
-            return
+        var retained = false
+        try {
+            val started = capture is ProjectionResources.RoutedPcmCapture && capture.startGranted()
+            if (!started || !capture.isSplitPolicyActive() || closed.get()) {
+                android.util.Log.w("OpalDeskAirPlay", "routed capture unavailable; video continues")
+                return
+            }
+            pcmCapture = capture
+            retained = true
+            android.util.Log.i("OpalDeskAirPlay", "routed desktop capture started")
+        } finally {
+            if (!retained) runCatching { capture.stop() }
         }
-        pcmCapture = capture
+    }
+
+    @Synchronized
+    private fun stopPcmCapture() {
+        val capture = pcmCapture
+        pcmCapture = null
+        runCatching { capture?.stop() }
     }
 
     override fun onVideoConfig(config: ProjectionResources.VideoFormat?, timestampUs: Long) {
@@ -193,9 +216,8 @@ internal class AirPlayDesktop(
                 // Retain exclusive virtual display lease until all worker threads stop
             }
             try {
-                pcmCapture?.stop()
+                stopPcmCapture()
             } finally {
-                pcmCapture = null
                 try {
                     resources.close()
                 } finally {

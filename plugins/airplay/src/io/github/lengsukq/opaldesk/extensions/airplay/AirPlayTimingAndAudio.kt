@@ -7,8 +7,6 @@ import java.net.DatagramSocket
 import java.net.InetAddress
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.security.GeneralSecurityException
-import java.util.Arrays
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -95,80 +93,5 @@ internal class AirPlayTimingServer(
             bb.putLong(24, transmitNtp)
             return out
         }
-    }
-}
-
-/**
- * UDP AirPlay type-100 48 kHz 16-bit stereo PCM RTP audio sender.
- * Only available with a pairing-derived encryption key.
- */
-internal class AirPlayAudioSender(
-    private val peer: InetAddress,
-    private val remotePort: Int,
-    audioKey: ByteArray,
-    socketFactory: () -> DatagramSocket = { DatagramSocket(0) },
-) : Closeable {
-    private val socket: DatagramSocket = socketFactory()
-    private val keyCopy: ByteArray = audioKey.clone()
-    private val closed = AtomicBoolean(false)
-    private var seq = 0
-    private var timestamp = 0L
-    private var ssrc = 0x4F50414C // "OPAL"
-    private var nonceCounter = 0L
-
-    val localPort: Int get() = socket.localPort
-
-    fun sendPcm(pcm: ByteArray, length: Int): Boolean {
-        if (closed.get() || length <= 0 || length > pcm.size) return false
-        // Split into 352-frame (1408-byte) chunks for AirPlay RTP compatibility
-        var offset = 0
-        while (offset < length && !closed.get()) {
-            val chunk = minOf(length - offset, CHUNK_BYTES)
-            val packet = buildRtpPacket(pcm, offset, chunk)
-            try {
-                socket.send(DatagramPacket(packet, packet.size, peer, remotePort))
-            } catch (_: IOException) {
-                return false
-            }
-            offset += chunk
-        }
-        return true
-    }
-
-    internal fun buildRtpPacket(pcm: ByteArray, offset: Int, length: Int): ByteArray {
-        val header = ByteArray(12)
-        val bb = ByteBuffer.wrap(header).order(ByteOrder.BIG_ENDIAN)
-        header[0] = 0x80.toByte()
-        header[1] = 0x60.toByte() // dynamic payload type 96 (L16)
-        bb.putShort(2, (seq++ and 0xFFFF).toShort())
-        bb.putInt(4, (timestamp and 0xFFFF_FFFFL).toInt())
-        bb.putInt(8, ssrc)
-        val frames = length / 4
-        timestamp += frames
-
-        val payload = pcm.copyOfRange(offset, offset + length)
-        val key = keyCopy
-        val aad = header.copyOfRange(4, 12)
-        val nonce = AirPlayCrypto.nonce64(nonceCounter++)
-        val sealed = try {
-            AirPlayCrypto.chachaSeal(key, nonce, payload, aad)
-        } catch (e: GeneralSecurityException) {
-            throw IllegalStateException("Audio ChaCha20 encryption failed", e)
-        }
-        val out = ByteArray(header.size + sealed.size + 8)
-        System.arraycopy(header, 0, out, 0, header.size)
-        System.arraycopy(sealed, 0, out, header.size, sealed.size)
-        System.arraycopy(nonce, 4, out, header.size + sealed.size, 8)
-        return out
-    }
-
-    override fun close() {
-        if (!closed.compareAndSet(false, true)) return
-        Arrays.fill(keyCopy, 0)
-        runCatching { socket.close() }
-    }
-
-    companion object {
-        private const val CHUNK_BYTES = 352 * 4 // 352 stereo 16-bit frames
     }
 }
