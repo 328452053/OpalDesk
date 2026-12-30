@@ -36,7 +36,10 @@ class CanvasChromeInteractionTest {
         val view = Rect(900f, 200f, 1100f, 400f)
         val tiles = listOf(CanvasTile("near", 1000f, 300f, 100f, 100f),
             CanvasTile("far", 1400f, 300f, 200f, 200f), CanvasTile("invalid", -9999f, 0f, 0f, 0f))
-        val bounds = CanvasMinimapProjection.tileBounds(tiles)
+        val model = CanvasMinimapTiles.from(tiles)
+        val bounds = model.bounds
+        assertEquals(listOf("near", "far"), model.entries.map { it.key })
+        assertEquals(tiles.take(2).map { it.worldRect() }, model.entries.map { it.bounds })
         assertEquals(Rect(950f, 200f, 1500f, 400f), bounds)
         val map = checkNotNull(CanvasMinimapProjection.fit(view, bounds, Size(218f, 108f), 9f))
         assertPoint(Offset(9f, 20.666668f), map.toMap(view.topLeft))
@@ -52,7 +55,7 @@ class CanvasChromeInteractionTest {
         assertEquals(Rect(-230f, -420f, 770f, 80f), visible)
         assertEquals(visible, CanvasMinimapProjection.visibleWorld(camera, CanvasViewport(0f, 0f, 1000f, 500f)))
         assertNull(CanvasMinimapProjection.fit(visible, null, Size(10f, 50f), 5f))
-        assertNull(CanvasMinimapProjection.tileBounds(emptyList()))
+        assertNull(CanvasMinimapTiles.from(emptyList()).bounds)
     }
 
     @Test fun offCentreGrabKeepsCameraOffsetAndFrozenScale() {
