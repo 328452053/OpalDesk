@@ -357,13 +357,13 @@ internal fun BoxScope.WorkspaceOverlayHost(
                             ui.showAppDrawer = false
                             AppPrefs.recordAppLaunch(ctx, entry.appKey)
                             scope.launch(Dispatchers.IO) {
-                                BridgeClient.openWindow(entry.pkg, entry.activityClass, userId = entry.userId)
+                                BridgeClient.openCatalogEntry(entry)
                             }
                         }
                     },
                     onContextApp = { entry, rootPos ->
                         if (!ui.showAppDrawer) return@DexAppDrawerPopover
-                        val running = scene.windows.firstOrNull { it.pkg == entry.pkg && it.userId == entry.userId }
+                        val running = scene.windows.firstOrNull { it.appKey == entry.appKey }
                         ui.contextMenuTarget = Triple(entry.appKey, running, rootPos)
                     },
                     modifier = Modifier.graphicsLayer { alpha = if (catalogDrag.item != null || (multitaskDrag != null && ui.multitask.drag != null)) 0f else 1f },

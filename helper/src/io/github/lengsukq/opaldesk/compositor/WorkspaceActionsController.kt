@@ -94,20 +94,33 @@ internal fun openNotificationAppAction(
         WorkspaceWindowActions.focus(ui, existing)
         return
     }
-    val entry = ui.allApps.firstOrNull { it.pkg == pkg }
+    val entry = ui.allApps.firstOrNull { !it.isPinnedShortcut && it.pkg == pkg }
     val cls = entry?.activityClass.orEmpty()
     launchNewWorkspaceApp(ctx, scope, ui, pkg, cls, 0)
 }
 
 internal fun launchNewWorkspaceApp(
-    ctx: Context, scope: CoroutineScope, ui: WorkspaceUiState, pkg: String, cls: String, userId: Int,
+    ctx: Context,
+    scope: CoroutineScope,
+    ui: WorkspaceUiState,
+    pkg: String,
+    cls: String,
+    userId: Int,
+    shortcutId: String = "",
+    label: String = pkg,
 ) {
     if (ui.stageRequested) {
-        StageLaunchPolicy.enqueue(ui, InstalledAppEntry(pkg, cls, pkg, userId))
+        StageLaunchPolicy.enqueue(ui, InstalledAppEntry(pkg, cls, label, userId, shortcutId = shortcutId))
         return
     }
-    AppPrefs.recordAppLaunch(ctx, AppProfileKey.format(pkg, userId))
-    scope.launch(Dispatchers.IO) { BridgeClient.openWindow(pkg, cls, userId = userId) }
+    AppPrefs.recordAppLaunch(ctx, AppProfileKey.format(pkg, userId, shortcutId))
+    scope.launch(Dispatchers.IO) {
+        if (shortcutId.isNotEmpty()) {
+            BridgeClient.openPinnedShortcut(pkg, shortcutId, label, userId = userId)
+        } else {
+            BridgeClient.openWindow(pkg, cls, userId = userId)
+        }
+    }
 }
 
 internal fun minimizeAllVisibleWindows(scene: CompositorScene) {
@@ -128,8 +141,10 @@ internal fun launchOrToggleDockAppAction(
     pkg: String,
     cls: String,
     userId: Int,
+    shortcutId: String = "",
+    label: String = pkg,
 ) {
-    val appKey = AppProfileKey.format(pkg, userId)
+    val appKey = AppProfileKey.format(pkg, userId, shortcutId)
     val nowMs = SystemClock.uptimeMillis()
     val prevTapMs = ui.dockLastTapMsByPkg[appKey] ?: 0L
     if (nowMs - prevTapMs < 280L) return
@@ -145,7 +160,7 @@ internal fun launchOrToggleDockAppAction(
     } else if (existing != null) {
         WorkspaceWindowActions.focus(ui, existing)
     } else {
-        launchNewWorkspaceApp(ctx, scope, ui, pkg, cls, userId)
+        launchNewWorkspaceApp(ctx, scope, ui, pkg, cls, userId, shortcutId, label)
     }
 }
 
@@ -199,7 +214,7 @@ internal fun launchOrFocusSpotlightApp(
     if (existing != null) {
         WorkspaceWindowActions.focus(ui, existing)
     } else {
-        launchNewWorkspaceApp(ctx, scope, ui, app.pkg, app.activityClass, app.userId)
+        launchNewWorkspaceApp(ctx, scope, ui, app.pkg, app.activityClass, app.userId, app.shortcutId, app.label)
     }
 }
 

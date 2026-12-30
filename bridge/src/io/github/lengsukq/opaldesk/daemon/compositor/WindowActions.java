@@ -61,7 +61,7 @@ final class WindowActions {
             int windowId, int action, byte[] optionalPreMinimizeSnapshot, boolean forceStopOnClose,
             Object rejectedSurface, java.util.function.Predicate<WindowSession> guard) {
         int taskToRemove = -1, displayToRelease = -1, closeUserId = 0;
-        String pkgToClose = null, pkgToReload = null, reloadCls = "";
+        String pkgToClose = null, pkgToReload = null, reloadCls = "", reloadShortcutId = "";
         int reloadUserId = 0, reloadOldTaskId = -1, reloadDisplayId = -1;
         boolean shouldForceStopPkg = false, allSurfacesNowDetached = false, independentReload = false;
         boolean notifyDirtyAfterResize = false;
@@ -143,7 +143,7 @@ final class WindowActions {
                         pkgToClose = ws.pkg;
                         closeUserId = ws.userId;
                     }
-                    if (forceStopOnClose && ws.replay == null && !ws.widgetActionOnly && !ws.independentTask && ws.pkg != null && !ws.pkg.isEmpty()
+                    if (forceStopOnClose && ws.replay == null && !ws.widgetActionOnly && !ws.independentTask && !ws.isPinnedShortcut() && ws.pkg != null && !ws.pkg.isEmpty()
                             && !PackagePolicy.shouldSkipForceStopOnClose(ws.pkg)) {
                         boolean hasOther = false;
                         for (WindowSession other : self.sessionsById.values()) {
@@ -166,7 +166,8 @@ final class WindowActions {
                     notifyDirtyAfterResize = true;
                     break;
                 case WindowContract.WIN_ACTION_RELOAD_APP:
-                    independentReload = ws.independentTask || self.hasOtherWindowForSameAppLocked(ws);
+                    boolean isShortcutReload = ws.isPinnedShortcut();
+                    independentReload = !isShortcutReload && (ws.independentTask || self.hasOtherWindowForSameAppLocked(ws));
                     if (independentReload && (ws.displayId <= 0 ||
                             !self.runtimeBridge.supportsIndependentLaunch(ws.pkg, ws.activityClass, ws.userId))) return false;
                     if (ws.taskId > 0) {
@@ -176,6 +177,7 @@ final class WindowActions {
                         if (independentReload && !self.runtimeBridge.taskIdentityMatches(ws.taskId, ws.pkg, ws.userId)) return false;
                     }
                     pkgToReload = ws.pkg; reloadUserId = ws.userId; reloadCls = ws.activityClass;
+                    reloadShortcutId = isShortcutReload ? ws.shortcutId : "";
                     reloadDisplayId = ws.displayId; reloadOldTaskId = ws.taskId;
                     ws.taskId = -1; ws.taskConfirmedDisplayId = -1; ws.lastLaunchAtMs = now; ws.lastActiveAtMs = now;
                     ws.orientationActivityKey = "";
@@ -235,11 +237,13 @@ final class WindowActions {
                     && self.runtimeBridge.taskIdentityMatches(reloadOldTaskId, pkgToReload, reloadUserId)) {
                 self.runtimeBridge.removeTaskOnOwnedDisplay(reloadOldTaskId, reloadDisplayId);
             }
-            if (!independentReload) self.runtimeBridge.forceStopPackage(pkgToReload, reloadUserId);
+            if (!independentReload && reloadShortcutId.isEmpty()) self.runtimeBridge.forceStopPackage(pkgToReload, reloadUserId);
             if (reloadDisplayId > 0) {
-                int newTid = independentReload
-                        ? self.runtimeBridge.launchIndependentFullscreenApp(pkgToReload, reloadCls, reloadUserId, reloadDisplayId, -1)
-                        : self.runtimeBridge.relaunchFreshFullscreenApp(pkgToReload, reloadCls, reloadUserId, reloadDisplayId);
+                int newTid = !reloadShortcutId.isEmpty()
+                        ? self.runtimeBridge.launchPinnedShortcutOnDisplay(pkgToReload, reloadShortcutId, reloadUserId, reloadDisplayId, -1)
+                        : independentReload
+                                ? self.runtimeBridge.launchIndependentFullscreenApp(pkgToReload, reloadCls, reloadUserId, reloadDisplayId, -1)
+                                : self.runtimeBridge.relaunchFreshFullscreenApp(pkgToReload, reloadCls, reloadUserId, reloadDisplayId);
                 long relaunchedAt = System.currentTimeMillis();
                 synchronized (self.lock) {
                     WindowSession ws = self.sessionsById.get(windowId);

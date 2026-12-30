@@ -90,8 +90,9 @@ internal data class TaskbarAppSlot(
     val label: String,
     val userId: Int,
     val profileType: String,
+    val shortcutId: String = "",
 ) {
-    val appKey: String get() = AppProfileKey.format(pkg, userId)
+    val appKey: String get() = AppProfileKey.format(pkg, userId, shortcutId)
 }
 
 internal class DockAppSnapshot(slots: List<TaskbarAppSlot>) {
@@ -129,7 +130,7 @@ fun DexMacTaskbar(
     onToggleExpose: () -> Unit,
     onSendBackToFocused: () -> Unit,
     onShowDesktopToggle: () -> Unit,
-    onLaunchOrToggleApp: (String, String, Int) -> Unit,
+    onLaunchOrToggleApp: (String, String, Int, String, String) -> Unit,
     onContextApp: (String, CompositorWindow?, Offset) -> Unit,
     onCollapseToOrb: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -178,6 +179,7 @@ fun DexMacTaskbar(
                 label = info?.label ?: win?.title ?: parsedPkg,
                 userId = uid,
                 profileType = profileType,
+                shortcutId = info?.shortcutId ?: win?.shortcutId ?: AppProfileKey.parseShortcutId(key),
             )
         }
     }
@@ -576,6 +578,7 @@ fun DexAppDrawerPopover(
                 isPinnedDock = dockSet.contains(app.appKey),
                 userId = app.userId,
                 profileType = app.profileType,
+                shortcutId = app.shortcutId,
             )
         }
     }
@@ -587,7 +590,7 @@ fun DexAppDrawerPopover(
         maxHeight = maxHeight,
         onSelectApp = { item ->
             val entry = byKey[item.appKey]
-                ?: InstalledAppEntry(item.pkg, item.activityClass, item.label, item.userId, item.profileType)
+                ?: InstalledAppEntry(item.pkg, item.activityClass, item.label, item.userId, item.profileType, item.shortcutId)
             onLaunch(entry)
         },
         headerContent = if (multitaskMode) ({
@@ -601,7 +604,7 @@ fun DexAppDrawerPopover(
         }) else null,
         onContextApp = if (stageAddMode) null else ({ item, rootPos ->
             val entry = byKey[item.appKey]
-                ?: InstalledAppEntry(item.pkg, item.activityClass, item.label, item.userId, item.profileType)
+                ?: InstalledAppEntry(item.pkg, item.activityClass, item.label, item.userId, item.profileType, item.shortcutId)
             onContextApp(entry, rootPos)
         }),
         modifier = modifier,

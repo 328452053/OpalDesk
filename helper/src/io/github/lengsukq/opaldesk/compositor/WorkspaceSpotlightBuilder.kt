@@ -155,13 +155,20 @@ internal fun buildWorkspaceSpotlightItems(
                 category = SpotlightCategory.APP,
                 title = titleWithProfile,
                 subtitle = app.pkg,
-                badge = if (profileBadge.isNotEmpty()) {
-                    profileBadge
-                } else {
-                    ctx.getString(if (count > 0) R.string.workspace_app_frequent else R.string.workspace_app_badge)
+                badge = when {
+                    profileBadge.isNotEmpty() -> profileBadge
+                    app.isPinnedShortcut -> ctx.packString(R.string.workspace_shortcut_badge)
+                    else -> ctx.getString(if (count > 0) R.string.workspace_app_frequent else R.string.workspace_app_badge)
                 },
-                keywords = listOf(app.pkg, app.activityClass.substringAfterLast('.')) +
-                    AppProfileKey.searchKeywords(app.profileType, app.userId),
+                keywords = buildList {
+                    add(app.pkg)
+                    add(app.activityClass.substringAfterLast('.'))
+                    if (app.isPinnedShortcut) {
+                        add("快捷方式")
+                        add("shortcut")
+                    }
+                    addAll(AppProfileKey.searchKeywords(app.profileType, app.userId))
+                },
                 usageBoost = (count * 4).coerceAtMost(55),
                 payload = app.appKey,
             ),

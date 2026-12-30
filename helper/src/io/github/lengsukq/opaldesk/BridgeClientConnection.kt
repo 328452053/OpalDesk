@@ -161,6 +161,7 @@ internal fun BridgeClient.refreshStatusImpl(): DaemonStatus {
             OpalLogStore.w("IPC", "Running daemon differs from bundled engine; reactivation required")
         }
         _statusFlow.value = st
+        rememberPinnedShortcutDaemon(svc, st)
         if (st.connected && !st.restartRequired && !st.rootEnhanced && io.github.lengsukq.opaldesk.prefs.AppPrefs.remoteCameraEnabledFlow.value) {
             io.github.lengsukq.opaldesk.prefs.AppPrefs.setRemoteCameraEnabled(appContext, false)
         }

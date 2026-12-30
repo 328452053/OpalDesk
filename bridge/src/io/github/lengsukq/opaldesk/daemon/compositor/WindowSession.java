@@ -20,13 +20,22 @@ public final class WindowSession {
     public long widgetActionUntilMs = 0L;
     public boolean widgetActionOnly = false;
     public boolean independentTask = false;
+    public String shortcutId = "";
+    public boolean isPinnedShortcut() { return shortcutId != null && !shortcutId.isEmpty(); }
+    public boolean matchesShortcut(String targetPkg, int targetUserId, String targetShortcutId) {
+        String norm = (targetShortcutId != null) ? targetShortcutId : "";
+        if (!matchesApp(targetPkg, targetUserId)) return false;
+        return norm.isEmpty() ? !isPinnedShortcut() : norm.equals(this.shortcutId);
+    }
     // Transient reservation only; never exported in a scene or stored in the window profile.
     WorkspaceReplayController.Reservation replay;
     public int geometryInstanceSlot = 0;
     public String geometryMemoryKey() {
+        if (isPinnedShortcut()) return AppIdentity.formatAppKey(pkg, userId, shortcutId);
         String key = AppIdentity.formatAppKey(pkg, userId);
-        return geometryInstanceSlot == 0 ? key : key + "#w" + geometryInstanceSlot;
+        return geometryInstanceSlot == 0 ? key : key + "#w" + geometrySlotOrZero();
     }
+    private int geometrySlotOrZero() { return geometryInstanceSlot; }
     /** Bounded grace after unexpected Helper process death, not an explicit desktop exit. */
     public long helperReattachDeadlineMs;
     /** Invalidates task observations across surface ownership transitions, even within one clock tick. */
@@ -188,7 +197,7 @@ public final class WindowSession {
     }
 
     public String appKey() {
-        return AppIdentity.formatAppKey(pkg, userId);
+        return AppIdentity.formatAppKey(pkg, userId, shortcutId);
     }
 
     public boolean isLive() {
@@ -245,6 +254,9 @@ public final class WindowSession {
                 .put("hasSnapshot", hibernatedSnapshotBytes != null && hibernatedSnapshotBytes.length > 0);
         if (!profileType.isEmpty()) {
             b.put("profileType", profileType);
+        }
+        if (isPinnedShortcut()) {
+            b.put("shortcutId", shortcutId);
         }
         if (multitaskFrame) {
             int direction = multitaskAppOrientationDirection();

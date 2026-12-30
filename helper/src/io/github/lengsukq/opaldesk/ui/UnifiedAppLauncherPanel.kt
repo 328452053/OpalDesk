@@ -72,9 +72,11 @@ data class UnifiedAppItem(
     val isPinnedDock: Boolean = false,
     val userId: Int = 0,
     val profileType: String = AppProfileKey.PROFILE_PRIMARY,
+    val shortcutId: String = "",
 ) {
-    val appKey: String get() = AppProfileKey.format(pkg, userId)
+    val appKey: String get() = AppProfileKey.format(pkg, userId, shortcutId)
     val isSecondaryProfile: Boolean get() = userId > 0
+    val isPinnedShortcut: Boolean get() = shortcutId.isNotEmpty()
 }
 
 /**
@@ -94,6 +96,7 @@ object AppLauncherSorter {
             items.filter { item ->
                 item.label.lowercase(locale).contains(q) ||
                     item.pkg.lowercase(Locale.ROOT).contains(q) ||
+                    (item.isPinnedShortcut && (q.contains("shortcut") || q.contains("快捷方式"))) ||
                     (item.isSecondaryProfile && AppProfileKey.searchKeywords(item.profileType, item.userId).any { kw ->
                         kw.lowercase(locale).contains(q)
                     })
@@ -327,7 +330,7 @@ fun UnifiedAppLauncherPanel(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     items(sortedItems, key = { it.appKey }, contentType = { "app_tile" }) { app ->
-                        val icon = rememberCatalogAppIcon(app.pkg, app.userId, app.profileType)
+                        val icon = rememberCatalogAppIcon(app.pkg, app.userId, app.profileType, app.shortcutId)
                         val highlighted = app.isPinnedDesktop || app.isPinnedDock
                         val tileBg = if (highlighted) OpalPalette.ChipFill else Color.Transparent
                         val dragController = LocalSpotlightDrag.current

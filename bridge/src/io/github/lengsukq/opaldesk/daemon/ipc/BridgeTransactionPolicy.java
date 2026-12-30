@@ -46,6 +46,7 @@ enum BridgeTransactionPolicy {
             case TX_OPEN_WINDOW:
             case TX_OPEN_INDEPENDENT_WINDOW:
             case TX_RESTORE_WINDOW_INSTANCE:
+            case TX_OPEN_PINNED_SHORTCUT:
                 return MAINTENANCE_ID;
             case TX_UPDATE_WINDOW_FRAME:
             case TX_WINDOW_ACTION:
@@ -147,6 +148,7 @@ enum BridgeTransactionPolicy {
             case TX_GET_SYSTEM_IME_STATE:
             case TX_NOTIFY_BRIDGE_IME_EVENT:
             case TX_GET_SECONDARY_USER_APPS:
+            case TX_PINNED_SHORTCUTS:
             case TX_GET_WINDOW_LAYER_FPS:
             case TX_GET_DEVICE_HARDWARE:
             case TX_GET_INPUT_BINDINGS:

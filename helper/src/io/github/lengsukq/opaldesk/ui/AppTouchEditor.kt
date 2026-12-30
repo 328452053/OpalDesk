@@ -26,7 +26,7 @@ internal fun AppTouchEditor(zh: Boolean) {
     val context = LocalContext.current
     val title = { cn: String, en: String -> if (zh) cn else en }
     val apps by produceState<List<InstalledAppEntry>?>(null, context) {
-        value = AppCatalogRepository.loadLaunchableApps(context).filter { it.pkg != context.packageName }.distinctBy { it.appKey }
+        value = AppCatalogRepository.loadLaunchableApps(context).filter { !it.isPinnedShortcut && it.pkg != context.packageName }.distinctBy { it.appKey }
     }
     var app by remember { mutableStateOf<InstalledAppEntry?>(null) }
     var query by remember { mutableStateOf("") }

@@ -5,7 +5,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.LauncherApps
+import android.content.pm.ShortcutInfo
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -37,9 +39,11 @@ data class InstalledAppEntry(
     val label: String,
     val userId: Int = 0,
     val profileType: String = AppProfileKey.PROFILE_PRIMARY,
+    val shortcutId: String = "",
 ) {
-    val appKey: String get() = AppProfileKey.format(pkg, userId)
+    val appKey: String get() = AppProfileKey.format(pkg, userId, shortcutId)
     val isSecondaryProfile: Boolean get() = userId > 0
+    val isPinnedShortcut: Boolean get() = shortcutId.isNotEmpty()
 }
 
 /**
@@ -76,6 +80,13 @@ object AppCatalogRepository {
         override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) {
             changes.invalidate(packageNames)
         }
+        override fun onShortcutsChanged(packageName: String, shortcuts: MutableList<ShortcutInfo>, user: UserHandle) {
+            changes.invalidate(arrayOf(packageName))
+        }
+    }
+
+    internal fun invalidateCatalog(pkg: String? = null) {
+        changes.invalidate(arrayOf(pkg))
     }
     private val packageReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -210,6 +221,36 @@ object AppCatalogRepository {
                 }
             }
 
+            // 3. Standard Android system pinned shortcuts (daemon sees pinned shortcuts across all launchers
+            //    via shell ACCESS_SHORTCUTS; when offline or acting as default HOME, fall back to local LauncherApps).
+            val daemonShortcuts = if (daemonUsed) {
+                runCatching { AppProfileKey.parsePinnedShortcutsJson(BridgeClient.fetchPinnedShortcutsJson()) }
+                    .getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
+            for (sc in daemonShortcuts) {
+                if (sc.pkg == selfPkg || sc.pkg == "com.android.systemui") continue
+                if (!seenKeys.add(sc.appKey)) continue
+                out.add(
+                    InstalledAppEntry(
+                        pkg = sc.pkg,
+                        activityClass = sc.activityClass,
+                        label = sc.label,
+                        userId = sc.userId,
+                        profileType = sc.profileType,
+                        shortcutId = sc.shortcutId,
+                    ),
+                )
+            }
+            if (!daemonUsed || daemonShortcuts.isEmpty()) {
+                for (entry in queryLocalPinnedShortcuts(appCtx, selfPkg)) {
+                    if (seenKeys.add(entry.appKey)) {
+                        out.add(entry)
+                    }
+                }
+            }
+
             out.sortWith { a, b ->
                 val cmpLabel = collator.compare(a.label, b.label)
                 if (cmpLabel != 0) cmpLabel else a.userId.compareTo(b.userId)
@@ -271,10 +312,42 @@ object AppCatalogRepository {
         return fromSerial.coerceAtLeast(0)
     }
 
+    private fun queryLocalPinnedShortcuts(ctx: Context, selfPkg: String): List<InstalledAppEntry> {
+        val launcherApps = ctx.getSystemService(LauncherApps::class.java) ?: return emptyList()
+        if (!runCatching { launcherApps.hasShortcutHostPermission() }.getOrDefault(false)) return emptyList()
+        val query = LauncherApps.ShortcutQuery()
+            .setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED)
+        val handle = Process.myUserHandle()
+        val currentUserId = pinnedShortcutUserId(handle) ?: return emptyList()
+        val shortcuts = runCatching { launcherApps.getShortcuts(query, handle) }
+            .getOrNull().orEmpty()
+        val out = ArrayList<InstalledAppEntry>(shortcuts.size)
+        for (si in shortcuts) {
+            val pkg = si.`package`
+            val id = si.id
+            if (si.userHandle != handle || !si.isPinned || !si.isEnabled ||
+                id.isEmpty() || pkg == selfPkg || pkg == "com.android.systemui") continue
+            val label = si.shortLabel?.toString()?.trim()?.ifEmpty { null }
+                ?: si.longLabel?.toString()?.trim()?.ifEmpty { null }
+                ?: pkg
+            out.add(
+                InstalledAppEntry(
+                    pkg = pkg,
+                    activityClass = si.activity?.className.orEmpty(),
+                    label = label,
+                    userId = currentUserId,
+                    profileType = AppProfileKey.normalizeProfileType(null, currentUserId),
+                    shortcutId = id,
+                ),
+            )
+        }
+        return out
+    }
+
     /** O(1) non-blocking memory lookup safe to call directly during Compose scroll frames. */
-    fun getCachedIcon(pkg: String, userId: Int = 0): ImageBitmap? {
+    fun getCachedIcon(pkg: String, userId: Int = 0, shortcutId: String = ""): ImageBitmap? {
         if (pkg.isEmpty()) return null
-        return iconCache.get(AppProfileKey.format(pkg, userId))
+        return iconCache.get(AppProfileKey.format(pkg, userId, shortcutId))
     }
 
     /** Decodes and caches an app icon strictly on [Dispatchers.IO] without ever blocking UI frames. */
@@ -283,13 +356,14 @@ object AppCatalogRepository {
         pkg: String,
         userId: Int = 0,
         profileType: String = "",
+        shortcutId: String = "",
     ): ImageBitmap? {
         if (pkg.isEmpty()) return null
         observePackages(ctx)
-        val key = AppProfileKey.format(pkg, userId)
+        val key = AppProfileKey.format(pkg, userId, shortcutId)
         iconCache.get(key)?.let { return it }
         return withContext(Dispatchers.IO) {
-            getAppIcon(ctx, pkg, userId, profileType)
+            getAppIcon(ctx, pkg, userId, profileType, shortcutId)
         }
     }
 
@@ -299,7 +373,7 @@ object AppCatalogRepository {
         for (entry in apps) {
             ensureActive()
             if (iconCache.get(entry.appKey) == null) {
-                getAppIcon(appCtx, entry.pkg, entry.userId, entry.profileType)
+                getAppIcon(appCtx, entry.pkg, entry.userId, entry.profileType, entry.shortcutId)
             }
         }
     }
@@ -309,18 +383,23 @@ object AppCatalogRepository {
         pkg: String,
         userId: Int = 0,
         profileType: String = "",
+        shortcutId: String = "",
     ): ImageBitmap? {
         if (pkg.isEmpty()) return null
         val safeUserId = userId.coerceAtLeast(0)
-        val cacheKey = AppProfileKey.format(pkg, safeUserId)
+        val cacheKey = AppProfileKey.format(pkg, safeUserId, shortcutId)
         val iconRevision = synchronized(changes) {
             iconCache.get(cacheKey)?.let { return it }
             revision.value
         }
         return try {
             val appCtx = ctx.applicationContext
-            val drawable = resolveBaseIconDrawable(appCtx, pkg, safeUserId) ?: return null
-            val bmp = drawableToBitmap(drawable, TARGET_ICON_PX) ?: return null
+            val bmp = if (shortcutId.isNotEmpty()) {
+                loadShortcutIconBitmap(appCtx, pkg, safeUserId, shortcutId)
+                    ?: resolveBaseIconDrawable(appCtx, pkg, safeUserId)?.let { drawableToBitmap(it, TARGET_ICON_PX) }
+            } else {
+                resolveBaseIconDrawable(appCtx, pkg, safeUserId)?.let { drawableToBitmap(it, TARGET_ICON_PX) }
+            } ?: return null
             val finalBmp = if (safeUserId > 0) {
                 overlayProfileBadge(bmp, AppProfileKey.normalizeProfileType(profileType, safeUserId))
             } else {
@@ -332,6 +411,28 @@ object AppCatalogRepository {
         } catch (_: Throwable) {
             null
         }
+    }
+
+    private fun loadShortcutIconBitmap(ctx: Context, pkg: String, userId: Int, shortcutId: String): Bitmap? {
+        if (BridgeClient.isBinderAliveFast()) {
+            val png = runCatching { BridgeClient.fetchPinnedShortcutIconPng(pkg, shortcutId, userId) }.getOrNull()
+            if (png != null && png.isNotEmpty()) {
+                BitmapFactory.decodeByteArray(png, 0, png.size)?.let { return it }
+            }
+        }
+        val launcherApps = ctx.getSystemService(LauncherApps::class.java) ?: return null
+        if (!runCatching { launcherApps.hasShortcutHostPermission() }.getOrDefault(false)) return null
+        val userManager = ctx.getSystemService(UserManager::class.java)
+        val handle = if (userId <= 0) Process.myUserHandle()
+        else runCatching { launcherApps.profiles }.getOrNull().orEmpty()
+            .firstOrNull { extractUserId(it, userManager) == userId } ?: return null
+        val query = LauncherApps.ShortcutQuery()
+            .setPackage(pkg)
+            .setShortcutIds(listOf(shortcutId))
+            .setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED)
+        val si = runCatching { launcherApps.getShortcuts(query, handle)?.firstOrNull() }.getOrNull() ?: return null
+        val drawable = runCatching { launcherApps.getShortcutIconDrawable(si, 0) }.getOrNull() ?: return null
+        return drawableToBitmap(drawable, TARGET_ICON_PX)
     }
 
     private fun resolveBaseIconDrawable(ctx: Context, pkg: String, userId: Int): Drawable? {

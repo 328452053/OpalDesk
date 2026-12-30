@@ -68,7 +68,7 @@ internal class WorkspaceQuickExecutor(
             WorkspaceMode.DESKTOP, WorkspaceMode.CANVAS -> {
                 val id = withContext(Dispatchers.IO) {
                     if (!live()) return@withContext -1
-                    BridgeClient.openWindow(entry.pkg, entry.activityClass, userId = entry.userId)
+                    BridgeClient.openCatalogEntry(entry)
                         .also { if (it > 0) BridgeClient.refreshSceneSnapshot() }
                 }
                 if (id <= 0) return WorkspaceQuickState.FAILED

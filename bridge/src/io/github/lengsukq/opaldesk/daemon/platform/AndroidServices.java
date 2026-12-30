@@ -587,6 +587,19 @@ public final class AndroidServices {
         return AndroidMultiUserHelper.getPackageUidForUser(context, pkg, userId);
     }
 
+    // ---- System Pinned Shortcuts delegates (LauncherApps as com.android.shell) ----
+
+    public String queryPinnedShortcutsJson() {
+        return PinnedShortcutPolicy.encodeShortcutsJson(
+                AndroidPinnedShortcutHelper.queryPinnedShortcuts(context));
+    }
+    public byte[] loadPinnedShortcutIconPng(String pkg, String shortcutId, int userId) {
+        return AndroidPinnedShortcutHelper.loadPinnedShortcutIconPng(context, pkg, shortcutId, userId);
+    }
+    public boolean startPinnedShortcutOnDisplay(String pkg, String shortcutId, int userId, int displayId) {
+        return AndroidPinnedShortcutHelper.startPinnedShortcutOnDisplay(this, pkg, shortcutId, userId, displayId);
+    }
+
     static Object buildShellAttributionSource() throws ReflectiveOperationException {
         Class<?> asBuilderCls = Class.forName("android.content.AttributionSource$Builder");
         // Read the actual kernel UID rather than trusting a process identity cached
