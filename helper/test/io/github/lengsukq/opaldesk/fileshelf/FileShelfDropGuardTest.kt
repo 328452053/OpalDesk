@@ -100,4 +100,18 @@ class FileShelfDropGuardTest {
         guard.hover(drag, null)
         assertNull(guard.release(drag, first))
     }
+
+    @Test fun explicitWindowPickerKeepsItsOriginalSelectionAndIdentity() {
+        val selection = mutableSetOf("one", "two")
+        val candidates = mutableListOf(first)
+        val request = FileShelfTargetRequest(selection, candidates)
+        selection += "three"
+        candidates += second
+        assertEquals(setOf("one", "two"), request.files)
+        assertTrue(request.matches(first, listOf(first.copy(title = "Updated"), second)))
+        assertFalse(request.matches(second, candidates))
+        assertFalse(request.matches(first, listOf(first.copy(taskId = 999), second)))
+        assertFalse(request.matches(first, listOf(first.copy(displayUniqueId = "changed"))))
+        assertFalse(request.matches(first, emptyList()))
+    }
 }

@@ -612,6 +612,12 @@
     <string name="ddns_provider_aliyun">阿里云 DNS</string>
     <string name="ddns_provider_dnspod">腾讯云 DNSPod</string>
     <string name="file_shelf_title">文件中转站</string>
+    <string name="dock_reveal_accessible">展开 Dock</string>
+    <string name="file_shelf_send_to_window">发送到窗口…</string>
+    <string name="file_shelf_choose_window">选择接收所选文件的窗口。</string>
+    <string name="file_shelf_no_windows">没有可用窗口，可使用分享选择应用。</string>
+    <string name="file_shelf_send_destination">发送到 %1$s</string>
+    <string name="file_shelf_cancel_destination">返回文件列表</string>
     <string name="file_shelf_add">添加文件</string>
     <string name="file_shelf_empty">添加文件，或从其他应用的分享菜单发送到此处。</string>
     <string name="file_shelf_hint">选中文件后拖入应用窗口，或使用分享。</string>

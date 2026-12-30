@@ -51,13 +51,15 @@ internal object FileShelfDelivery {
         }
     }
 
-    suspend fun shareTo(ctx: Context, target: CompositorWindow, items: List<ShelfFile>): Result {
+    suspend fun shareTo(ctx: Context, target: CompositorWindow, items: List<ShelfFile>,
+        stillRequested: () -> Boolean = { true }): Result {
+        if (!stillRequested()) return Result.TARGET_CHANGED
         withContext(Dispatchers.IO) { BridgeClient.holdResourceReclaim(20_000) }
         if (!readable(ctx, items)) return Result.UNAVAILABLE
         val snapshot = withContext(Dispatchers.IO) { BridgeClient.refreshSceneSnapshot() }
         val live = snapshot.windows.firstOrNull { it.windowId == target.windowId }
             ?: return Result.TARGET_CHANGED
-        if (!BridgeClient.statusFlow.value.connected || !sameTarget(live, target)) return Result.TARGET_CHANGED
+        if (!stillRequested() || !BridgeClient.statusFlow.value.connected || !sameTarget(live, target)) return Result.TARGET_CHANGED
         val request = intent(items)?.setPackage(live.pkg) ?: return Result.UNAVAILABLE
         val dispatched = runCatching {
             val manager = ctx.getSystemService(ActivityManager::class.java) ?: return Result.NOT_ALLOWED

@@ -105,4 +105,15 @@ class MultitaskPlacementGuardTest {
         drag.move(Offset(550f, 320f))
         assertEquals(press - Offset(40f, 12f), drag.badgeOrigin(80f, 24f, 45f, 1f))
     }
+
+    @Test fun delayedMenuCloseDoesNotFollowSameWindowIdToANewTaskOrDisplay() {
+        val source = window(1)
+        val scene = CompositorScene(windows = listOf(source))
+        val captured = requireNotNull(MultitaskPlacementOwner.capture(generation, slot, scene, source, layout(listOf(1))))
+        assertTrue(captured.ownsSource(generation, slot, scene.copy(windows = listOf(source.copy(title = "New title")))))
+        assertFalse(captured.ownsSource(generation, slot, scene.copy(windows = listOf(source.copy(taskId = 999)))))
+        assertFalse(captured.ownsSource(generation, slot, scene.copy(windows = listOf(source.copy(displayUniqueId = "other")))))
+        assertFalse(captured.ownsSource(generation + 1, slot, scene))
+        assertFalse(captured.ownsSource(generation, slot.copy(loadRevision = 8), scene))
+    }
 }
