@@ -512,7 +512,7 @@ class DesktopWidgetModelsTest {
         )
         val requestedKeys = installed.map { it.appKey } + listOf(
             "com.example.notes", // duplicate should be ignored
-            "com.example.uninstalled", // missing app should be ignored
+            "com.example.uninstalled", // keep its position, but never launch an absent entry
         )
 
         val withGuide = buildDesktopGridShortcuts(
@@ -520,10 +520,11 @@ class DesktopWidgetModelsTest {
             allApps = installed,
             desktopAppKeys = requestedKeys,
         )
-        assertEquals(24, withGuide.size)
+        assertEquals(25, withGuide.size)
         assertEquals(DesktopGridShortcutItem.BuiltinDexSettings, withGuide[0])
         assertEquals(DesktopGridShortcutItem.BuiltinGuide, withGuide[1])
-        val lastWithGuide = withGuide.last() as DesktopGridShortcutItem.App
+        assertEquals(DesktopGridShortcutItem.Unavailable("com.example.uninstalled", false), withGuide.last())
+        val lastWithGuide = withGuide.filterIsInstance<DesktopGridShortcutItem.App>().last()
         assertEquals("com.example.notes", lastWithGuide.entry.pkg)
         assertEquals("笔记", lastWithGuide.entry.label)
 
@@ -532,10 +533,10 @@ class DesktopWidgetModelsTest {
             allApps = installed,
             desktopAppKeys = requestedKeys,
         )
-        assertEquals(23, withoutGuide.size)
+        assertEquals(24, withoutGuide.size)
         assertEquals(DesktopGridShortcutItem.BuiltinDexSettings, withoutGuide[0])
         assertFalse(withoutGuide.any { it is DesktopGridShortcutItem.BuiltinGuide })
-        assertEquals("com.example.notes", (withoutGuide.last() as DesktopGridShortcutItem.App).entry.pkg)
+        assertEquals("com.example.notes", withoutGuide.filterIsInstance<DesktopGridShortcutItem.App>().last().entry.pkg)
     }
 
     @Test

@@ -36,6 +36,17 @@ class AppCatalogChangesTest {
     }
 
     @Test
+    fun onlyCompletedCatalogClearsLoadingForThatRevision() {
+        changes.invalidate(arrayOf("app"))
+        val current = changes.revision.value
+        changes.publishIfCurrent(current) { /* an icon before the catalog */ }
+        changes.publishIfCurrent(current - 1, catalog = true) { error("stale") }
+        assertEquals(-1L, changes.publishedRevision.value)
+        changes.publishIfCurrent(current, catalog = true) {}
+        assertEquals(current, changes.publishedRevision.value)
+    }
+
+    @Test
     fun uncachedPackageAlsoRefreshesLauncherAndEmptyBatchIsIgnored() {
         val initial = icons.toSet()
         changes.invalidate(emptyArray())

@@ -68,6 +68,7 @@ object AppCatalogRepository {
         removeIcon = { iconCache.remove(it) },
     )
     val revision = changes.revision
+    internal val publishedRevision = changes.publishedRevision
     private var observerRegistered = false
     private var profileObserverRegistered = false
     private val profileCallback = object : LauncherApps.Callback() {
@@ -232,7 +233,7 @@ object AppCatalogRepository {
                 val cmpLabel = collator.compare(a.label, b.label)
                 if (cmpLabel != 0) cmpLabel else a.userId.compareTo(b.userId)
             }
-            changes.publishIfCurrent(loadRevision) {
+            changes.publishIfCurrent(loadRevision, catalog = true) {
                 cachedApps = out
                 cachedWithDaemonSecondary = daemonUsed
                 cachedShortcutHost = shortcutHost

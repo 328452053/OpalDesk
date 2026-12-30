@@ -12,6 +12,8 @@ internal class AppCatalogChanges(
 ) {
     private val generation = MutableStateFlow(0L)
     val revision = generation.asStateFlow()
+    private val published = MutableStateFlow(-1L)
+    val publishedRevision = published.asStateFlow()
 
     @Synchronized
     fun invalidate(packageNames: Array<out String?>) {
@@ -28,7 +30,9 @@ internal class AppCatalogChanges(
 
     /** Decoding and PM calls run outside the lock; stale work must not repopulate either cache. */
     @Synchronized
-    fun publishIfCurrent(expected: Long, publish: () -> Unit) {
-        if (generation.value == expected) publish()
+    fun publishIfCurrent(expected: Long, catalog: Boolean = false, publish: () -> Unit) {
+        if (generation.value != expected) return
+        publish()
+        if (catalog) published.value = expected
     }
 }
