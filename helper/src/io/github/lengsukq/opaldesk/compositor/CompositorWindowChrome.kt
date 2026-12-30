@@ -25,11 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.PointerType
-import androidx.compose.ui.input.pointer.isPrimaryPressed
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.contentDescription
@@ -51,6 +47,7 @@ import io.github.lengsukq.opaldesk.ui.windowBarHitSize
 import io.github.lengsukq.opaldesk.ui.ChromeGlyph
 import io.github.lengsukq.opaldesk.ui.OpalGlyphIcon
 import io.github.lengsukq.opaldesk.ui.OpalPalette
+import io.github.lengsukq.opaldesk.ui.confirmsChromePointerRelease
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
@@ -95,6 +92,22 @@ internal fun HeaderDpiButton(focused: Boolean, onClick: () -> Unit) {
     }
 }
 
+internal fun ownsResizeGripContact(samePointer: Boolean, count: Int, consumed: Boolean, action: Int?, flags: Int): Boolean =
+    samePointer && count == 1 && !consumed && action != MotionEvent.ACTION_CANCEL && flags and MotionEvent.FLAG_CANCELED == 0
+
+private fun PointerEvent.resizeChange(owner: PointerInputChange): PointerInputChange? {
+    val change = changes.singleOrNull() ?: return null
+    val raw = motionEvent
+    if (type == PointerEventType.Scroll || !ownsResizeGripContact(change.id == owner.id && change.type == owner.type,
+            raw?.pointerCount ?: changes.size, change.isConsumed, raw?.actionMasked, raw?.flags ?: 0)) return null
+    if (owner.type == PointerType.Mouse) {
+        val other = buttons.isSecondaryPressed || buttons.isTertiaryPressed || buttons.isBackPressed || buttons.isForwardPressed
+        val mask = raw?.buttonState ?: if (buttons.isPrimaryPressed) MotionEvent.BUTTON_PRIMARY else 0
+        if (other || !StageMouseButtons.continues(mask, change.pressed, raw?.actionMasked, raw?.actionButton ?: 0)) return null
+    }
+    return change
+}
+
 @Composable
 internal fun BoxScope.ResizeHandleZone(
     edge: ResizeEdge,
@@ -113,7 +126,7 @@ internal fun BoxScope.ResizeHandleZone(
     showGrip: Boolean = false,
     topBarDp: Float = CompositorGeometry.TOP_BAR_DP,
     stageArea: WindowRect? = null,
-    minimalScope: MinimalChromeRenderScope? = null,
+    renderScope: MinimalChromeRenderScope? = null,
 ) {
     val visualGeometry = LocalWindowVisualGeometry.current
     val latestWin by rememberUpdatedState(window)
@@ -134,12 +147,11 @@ internal fun BoxScope.ResizeHandleZone(
             .zIndex(20f)
             .then(sizeModifier)
             .onGloballyPositioned { handleCoords = it }
-            .pointerInput(window.windowId, edge, canvasW, canvasH, minimalScope) {
+            .pointerInput(window.windowId, edge, canvasW, canvasH, renderScope) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    if (minimalScope != null && (!minimalScope.isCurrent(window.windowId) ||
-                        currentEvent.changes.size != 1 || down.type == PointerType.Mouse && !currentEvent.buttons.isPrimaryPressed))
-                        return@awaitEachGesture
+                    if (currentEvent.resizeChange(down) == null || renderScope?.isCurrent(window.windowId) == false) return@awaitEachGesture
+                    val stillOwnsWindow = renderScope?.windowGuard(latestWin)
                     // Consume immediately so TextureView underneath never steals corner/edge resize drags;
                     // if the gesture ends without crossing drag slop, forward it as a genuine tap/click
                     // into the underlying VirtualDisplay so bottom-left / bottom-right buttons remain clickable.
@@ -163,10 +175,8 @@ internal fun BoxScope.ResizeHandleZone(
                     try {
                         while (true) {
                             val ev = awaitPointerEvent(PointerEventPass.Main)
-                            if (minimalScope != null && (ev.changes.size != 1 || !minimalScope.isCurrent(window.windowId))) break
-                            val change = ev.changes.firstOrNull { it.id == down.id }
-                                ?: ev.changes.firstOrNull()
-                                ?: break
+                            if (renderScope?.isCurrent(window.windowId) == false) break
+                            val change = ev.resizeChange(down) ?: break
                             if (change.pressed) {
                                 change.consume()
                                 val curRoot = handleCoords?.localToRoot(change.position) ?: change.position
@@ -195,7 +205,9 @@ internal fun BoxScope.ResizeHandleZone(
                                     latestOnLive(cur)
                                 }
                             } else {
-                                if (minimalScope != null && (ev.type != PointerEventType.Release || change.isConsumed)) break
+                                val raw = ev.motionEvent
+                                if (!confirmsChromePointerRelease(ev.type, change.pressed, change.previousPressed,
+                                        raw?.actionMasked, raw?.flags ?: 0) || stillOwnsWindow?.invoke() == false) break
                                 change.consume()
                                 if (moved && cur != base) {
                                     committed = true
