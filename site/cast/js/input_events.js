@@ -241,7 +241,7 @@ export function attachInputEvents(controller) {
     });
 
     add(controller.canvas, 'pointerleave', (e) => {
-      if (!controller.enabled || e.pointerType === 'touch' || e.buttons !== 0 || controller.primaryTouchPointerId !== null) return;
+      if (!controller.enabled || e.pointerType === 'touch' || e.buttons !== 0 || controller.primaryTouchPointerId !== null || controller.pressedMouseButtons !== 0) return;
       controller.flushPendingMove();
       const pt = controller.mapClientPoint(e.clientX, e.clientY);
       if (pt) controller.onMouse(MOUSE_HOVER_EXIT, pt.x, pt.y, 0, 0, 0, 0);

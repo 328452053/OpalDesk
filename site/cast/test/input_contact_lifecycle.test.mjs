@@ -38,6 +38,7 @@ test('another pen or mouse pointer cannot release, inherit, or cancel a held poi
       h.mice.length = 0;
       h.fireCanvas('pointerdown', {...mouse,button:0,buttons:1});
       h.fireCanvas('pointermove', {...pen,button:-1,buttons:0});
+      h.fireCanvas('pointerleave', {...pen,button:-1,buttons:0});
       h.fireCanvas('pointerdown', {...pen,button:2,buttons:2});
       h.fireCanvas('pointercancel', pen);
       h.fireCanvas('lostpointercapture', pen);
@@ -47,6 +48,7 @@ test('another pen or mouse pointer cannot release, inherit, or cancel a held poi
       const edges=h.mice.filter(e=>e.action===MOUSE_BUTTON_DOWN || e.action===MOUSE_BUTTON_UP);
       assert.deepEqual(edges.map(e=>[e.action,e.buttons]), [[MOUSE_BUTTON_DOWN,1],[MOUSE_BUTTON_UP,0]]);
       assert.ok(h.mice.some(e=>e.action===0 && e.buttons===1));
+      assert.ok(h.mice.every(e=>e.action===MOUSE_BUTTON_DOWN || e.action===MOUSE_BUTTON_UP || e.action===0));
     }
     h.ctrl.setPrimaryLeftAsTouch(true);
     h.fireCanvas('pointerdown',{...mouse,button:0,buttons:1});
