@@ -1,6 +1,10 @@
 package io.github.lengsukq.opaldesk.compositor
 
+import androidx.compose.animation.core.animateRectAsState
 import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.State
+import androidx.compose.runtime.key
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
@@ -49,8 +53,16 @@ internal fun multitaskDiagramSample(preset: MultitaskPreset, grid: MultitaskGrid
 /** The divider belongs inside a stacked workspace, unlike the top toolbar. */
 @Composable
 internal fun MultitaskDiagram(
-    plan: MultitaskLayout, modifier: Modifier, ink: Color, keepAspect: Boolean = false,
+    plan: MultitaskLayout, modifier: Modifier, ink: Color, keepAspect: Boolean = false, animateCells: Boolean = false,
 ) {
+    val appearance = LocalDesktopChromeAppearance.current
+    // Only the enlarged candidate animates. Thumbnails remain cheap and the actual host is never resized by a preview.
+    val animated = if (animateCells && appearance.speed != 0) buildMap<Int, State<Rect>> {
+        plan.slots.forEach { (id, cell) -> key(id) {
+            val target = Rect(cell.left.toFloat(), cell.top.toFloat(), cell.right.toFloat(), cell.bottom.toFloat())
+            put(id, animateRectAsState(target, DesktopMotionStyle.SNAP_HINT.spec(appearance), label = "layoutPreview"))
+        } }
+    } else emptyMap()
     val secondary = OpalPalette.TextSecondary
     Canvas(modifier) {
         val top = if (plan.split == null) plan.toolbar.bottom else plan.workspaceTop
@@ -72,8 +84,9 @@ internal fun MultitaskDiagram(
                 Size(w, h), corner, style = Stroke(0.75.dp.toPx()))
         }
         for ((id, cell) in plan.slots) {
-            val w = cell.width * sx
-            val h = cell.height * sy
+            val moving = animated[id]?.value
+            val w = (moving?.width ?: cell.width.toFloat()) * sx
+            val h = (moving?.height ?: cell.height.toFloat()) * sy
             val gap = minOf(margin, minOf(w, h) * .18f)
             val radius = minOf(if (keepAspect) 3.dp.toPx() else 1.7.dp.toPx(), minOf(w, h) * .24f)
             val color = when {
@@ -81,7 +94,7 @@ internal fun MultitaskDiagram(
                 plan.isMain(id) -> ink.copy(alpha = .72f)
                 else -> secondary.copy(alpha = .44f)
             }
-            drawRoundRect(color, Offset(dx + cell.left * sx + gap, dy + (cell.top - top) * sy + gap),
+            drawRoundRect(color, Offset(dx + (moving?.left ?: cell.left.toFloat()) * sx + gap, dy + ((moving?.top ?: cell.top.toFloat()) - top) * sy + gap),
                 Size(w - 2 * gap, h - 2 * gap), CornerRadius(radius))
         }
     }
@@ -126,6 +139,6 @@ internal fun MultitaskPresetChoice(
                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium)
             OpalText(if (inUse) currentLabel else if (active) previewLabel else multitaskPreviewSummary(preview), fontSize = 11.sp, maxLines = 2, color = OpalPalette.TextSecondary)
         }
-        if (active) WorkspaceCheck()
+        Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) { if (active) WorkspaceCheck() }
     }
 }
