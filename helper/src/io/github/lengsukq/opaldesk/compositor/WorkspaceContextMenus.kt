@@ -235,9 +235,11 @@ internal fun WorkspaceContextMenusHost(
         val dockPinnedPkgs by AppPrefs.dockPinnedFlow.collectAsState()
 
         val (parsedPkg, parsedUid) = io.github.lengsukq.opaldesk.protocol.AppProfileKey.parse(appKey)
+        val parsedShortcutId = io.github.lengsukq.opaldesk.protocol.AppProfileKey.parseShortcutId(appKey)
         val appEntry = ui.allApps.firstOrNull { it.appKey == appKey }
         val targetPkg = appEntry?.pkg ?: win?.pkg ?: parsedPkg
         val targetUserId = appEntry?.userId ?: win?.userId ?: parsedUid
+        val targetShortcutId = appEntry?.shortcutId ?: win?.shortcutId ?: parsedShortcutId
         val targetProfileType = appEntry?.profileType?.ifEmpty { win?.profileType.orEmpty() }
             ?: win?.profileType.orEmpty()
         val baseLabel = win?.title ?: appEntry?.label ?: targetPkg
@@ -277,7 +279,7 @@ internal fun WorkspaceContextMenusHost(
                 if (win != null) {
                     WorkspaceWindowActions.focus(ui, win)
                 } else {
-                    launchNewWorkspaceApp(ctx, scope, ui, targetPkg, appEntry?.activityClass.orEmpty(), targetUserId)
+                    launchNewWorkspaceApp(ctx, scope, ui, targetPkg, appEntry?.activityClass.orEmpty(), targetUserId, targetShortcutId, baseLabel)
                 }
             },
             onSnapLeft = {

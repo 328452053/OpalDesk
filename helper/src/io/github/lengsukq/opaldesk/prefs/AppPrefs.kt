@@ -103,6 +103,7 @@ object AppPrefs {
         SessionPeripheralPrefs.hydrate(p)
         DisplayAndInputPrefs.hydrate(p)
         MousePointerPrefs.hydrate(p)
+        MouseCrossingPrefs.hydrate(p)
         CastAndCompanionPrefs.hydrate(p)
     }
 
@@ -188,6 +189,10 @@ object AppPrefs {
     fun toggleDesktopShortcut(ctx: Context?, pkg: String): Boolean =
         DisplayAndInputPrefs.toggleDesktopShortcut(ctx, pkg)
 
+    /** Idempotently adds [key] to the desktop shortcut grid; returns true if added. */
+    fun addDesktopShortcutIfAbsent(ctx: Context?, key: String): Boolean =
+        DisplayAndInputPrefs.addDesktopShortcutIfAbsent(ctx, key)
+
     /** Idempotently removes [pkg] from the desktop shortcut grid; returns true if removed. */
     fun removeDesktopShortcut(ctx: Context?, pkg: String): Boolean =
         DisplayAndInputPrefs.removeDesktopShortcut(ctx, pkg)
@@ -270,6 +275,7 @@ object AppPrefs {
         DisplayAndInputPrefs.getMouseTarget(ctx)
 
     fun setMouseTarget(ctx: Context?, mode: Int) {
+        MouseCrossingPrefs.setAutomatic(ctx, false)
         io.github.lengsukq.opaldesk.external.MouseCrossingController.stop()
         DisplayAndInputPrefs.setMouseTarget(ctx, mode)
     }

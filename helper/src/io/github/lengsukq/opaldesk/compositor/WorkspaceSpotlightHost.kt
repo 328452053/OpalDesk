@@ -157,6 +157,7 @@ internal fun WorkspaceSpotlightHost(
                 isPinnedDock = dockSet.contains(app.appKey),
                 userId = app.userId,
                 profileType = app.profileType,
+                shortcutId = app.shortcutId,
             )
         }
     }
@@ -205,8 +206,9 @@ internal fun WorkspaceSpotlightHost(
                 appKey.isNotBlank()
             ) {
                 val (p, u) = io.github.lengsukq.opaldesk.protocol.AppProfileKey.parse(appKey)
+                val scId = io.github.lengsukq.opaldesk.protocol.AppProfileKey.parseShortcutId(appKey)
                 val pType = appsByKey[appKey]?.profileType.orEmpty()
-                rememberCatalogAppIcon(p, u, pType)
+                rememberCatalogAppIcon(p, u, pType, scId)
             } else {
                 null
             }
@@ -219,7 +221,7 @@ internal fun WorkspaceSpotlightHost(
                 embedded = true,
                 onSelectApp = { item ->
                     val entry = appsByKey[item.appKey]
-                        ?: InstalledAppEntry(item.pkg, item.activityClass, item.label, item.userId, item.profileType)
+                        ?: InstalledAppEntry(item.pkg, item.activityClass, item.label, item.userId, item.profileType, item.shortcutId)
                     ui.showSpotlight = false
                     launchOrFocusSpotlightApp(ctx, scope, ui, BridgeClient.sceneFlow.value, entry)
                 },

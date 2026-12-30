@@ -66,7 +66,7 @@ class StageTemplateActivity : Activity() {
                         } ?: error("Unavailable document")
                         StageTemplateCodec.decode(bytes)
                     } ?: error("Invalid template")
-                    val apps = AppCatalogRepository.loadLaunchableApps(this@StageTemplateActivity)
+                    val apps = AppCatalogRepository.loadLaunchableApps(this@StageTemplateActivity).filterNot { it.isPinnedShortcut }
                     chooseProfiles(snapshot, apps)
                 } else finish()
             } catch (e: CancellationException) { throw e }

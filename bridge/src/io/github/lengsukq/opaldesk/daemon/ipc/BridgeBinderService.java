@@ -188,6 +188,18 @@ public final class BridgeBinderService extends Binder {
                 }
                 return true;
             }
+            case BridgeProtocol.TX_MOUSE_CROSSING_GLOBAL: {
+                IBinder owner = windowGrantOwner;
+                long token = windowGrantGeneration;
+                long identity = Binder.clearCallingIdentity();
+                try {
+                    return GlobalMouseCrossingTransaction.dispatch(data, reply, mouseRouter,
+                            remoteBridge != null && remoteBridge.hasAnyActiveSession(),
+                            (external, action) -> runIfCurrentWiredRenderer(owner, token, external, action));
+                } finally {
+                    Binder.restoreCallingIdentity(identity);
+                }
+            }
             case BridgeProtocol.TX_SET_COMPOSITE_POINTER_SHUNT: {
                 if (data == null || data.dataAvail() < 8) return false;
                 int external = data.readInt();
@@ -768,6 +780,9 @@ public final class BridgeBinderService extends Binder {
             case BridgeProtocol.TX_PREPARE_UNINSTALL:
             case BridgeProtocol.TX_SHUTDOWN:
                 return DeviceTransactions.dispatch(this, code, data, reply);
+            case BridgeProtocol.TX_PINNED_SHORTCUTS:
+            case BridgeProtocol.TX_OPEN_PINNED_SHORTCUT:
+                return PinnedShortcutTransactions.dispatch(this, code, data, reply);
             default:
                 return super.onTransact(code, data, reply, flags);
         }

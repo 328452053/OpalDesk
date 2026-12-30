@@ -109,7 +109,7 @@ fun DesktopDockOrbHost(
     onToggleExpose: () -> Unit,
     onSendBackToFocused: () -> Unit,
     onShowDesktopToggle: () -> Unit,
-    onLaunchOrToggleApp: (String, String, Int) -> Unit,
+    onLaunchOrToggleApp: (String, String, Int, String, String) -> Unit,
     onContextApp: (String, CompositorWindow?, Offset) -> Unit,
     modifier: Modifier = Modifier,
     dexSettingsRunning: Boolean = false,

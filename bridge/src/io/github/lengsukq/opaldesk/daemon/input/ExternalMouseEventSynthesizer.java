@@ -3,6 +3,7 @@ package io.github.lengsukq.opaldesk.daemon.input;
 import android.view.InputDevice;
 
 import io.github.lengsukq.opaldesk.daemon.platform.AndroidServices;
+import io.github.lengsukq.opaldesk.input.MouseCrossing;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -61,6 +62,7 @@ class ExternalMouseEventSynthesizer {
         boolean isWindowKbd;
         boolean absolutePen;
         boolean absoluteTouch;
+        MouseCrossing.Axes crossingAxes;
 
         CandidateDevice(
                 String name, String descriptor, String location, int sources,
@@ -187,14 +189,26 @@ class ExternalMouseEventSynthesizer {
         return seen == 2;
     }
 
+    private static MouseCrossing.Axes crossingAxes(InputDevice device) {
+        if (!device.supportsSource(InputDevice.SOURCE_JOYSTICK)) return null;
+        MouseCrossing.Axes axes = new MouseCrossing.Axes();
+        for (InputDevice.MotionRange range : device.getMotionRanges()) {
+            axes.add(range.getSource(), range.getAxis(), range.getMin(), range.getMax());
+        }
+        return axes;
+    }
+
+    static boolean crossingEligible(InputDevice device) {
+        return MouseCrossing.dedicated(device.getName(), device.getSources(), device.getKeyboardType(),
+                device.isVirtual(), device.isExternal(), crossingAxes(device));
+    }
+
     boolean confirmsMouse(int deviceId, String key, int displayId) {
         InputDevice selected = null;
         for (int id : services.inputManager.getInputDeviceIds()) {
             InputDevice device = services.inputManager.getInputDevice(id);
             if (device == null || !key.equals(device.getDescriptor())) continue;
-            if (id != deviceId || selected != null || !io.github.lengsukq.opaldesk.input.MouseCrossing.dedicated(
-                    device.getName(), device.getSources(), device.getKeyboardType(),
-                    device.isVirtual(), device.isExternal())) return false;
+            if (id != deviceId || selected != null || !crossingEligible(device)) return false;
             selected = device;
         }
         Integer actual = BetaPeripheralRouter.associatedDisplay(selected);
@@ -236,8 +250,11 @@ class ExternalMouseEventSynthesizer {
                 prev = new CandidateDevice(
                         dev.getName(), descriptor, location, dev.getSources(),
                         dev.getKeyboardType(), dev.isExternal(), isMouse, isWindowKbd);
+                prev.crossingAxes = crossingAxes(dev);
                 candidatesByKey.put(key, prev);
             } else {
+                // Never combine axis evidence from different Android device IDs.
+                prev.crossingAxes = null;
                 prev.sources |= dev.getSources();
                 if (dev.getKeyboardType() == MouseRoutingPolicy.KEYBOARD_TYPE_ALPHABETIC) {
                     prev.keyboardType = dev.getKeyboardType();

@@ -673,9 +673,9 @@ internal fun BoxScope.WorkspaceWindowLayer(
                     }
                 }
             },
-            onLaunchOrToggleApp = { pkg, cls, userId ->
+            onLaunchOrToggleApp = { pkg, cls, userId, shortcutId, label ->
                 ui.dexSettingsFocused = false
-                launchOrToggleDockAppAction(ctx, scope, ui, scene, pkg, cls, userId)
+                launchOrToggleDockAppAction(ctx, scope, ui, scene, pkg, cls, userId, shortcutId, label)
             },
             onContextApp = { appKey, win, rootPos ->
                 ui.dismissAllPopovers()

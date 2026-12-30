@@ -368,6 +368,13 @@ public final class AndroidDisplayDriver
     }
 
     @Override
+    public int launchPinnedShortcutOnDisplay(String pkg, String shortcutId, int userId, int displayId, int existingTaskId) {
+        if (displayId <= 0 || PackagePolicy.isBlockedWindowPkg(pkg)) return CompositorEngine.LAUNCH_REJECTED;
+        orientationCompat.ensureApplied(Build.VERSION.SDK_INT, pkg);
+        return DisplayAppLaunch.launchPinnedShortcutOnDisplay(this, pkg, shortcutId, userId, displayId, existingTaskId);
+    }
+
+    @Override
     public int launchOrMoveFullscreenApp(String pkg, String cls, int displayId, int existingTaskId) {
         return launchOrMoveFullscreenApp(pkg, cls, AppIdentity.PRIMARY_USER_ID, displayId, existingTaskId);
     }

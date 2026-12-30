@@ -27,7 +27,7 @@ internal fun DesktopShortcutAppPicker(isZh: Boolean, onSelect: (String) -> Unit)
     val context = LocalContext.current
     val apps by produceState<List<InstalledAppEntry>?>(null, context) {
         value = AppCatalogRepository.loadLaunchableApps(context)
-            .filter { it.userId == 0 && it.pkg != context.packageName && DesktopShortcutApp.parse(it.pkg) != null }
+            .filter { !it.isPinnedShortcut && it.userId == 0 && it.pkg != context.packageName && DesktopShortcutApp.parse(it.pkg) != null }
             .distinctBy { it.pkg }
     }
     var query by remember { mutableStateOf("") }

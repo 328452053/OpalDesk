@@ -139,7 +139,7 @@ internal fun DesktopModeSurface(
     }
     val widgetNotifications = rememberWidgetNotifications(widgetTypes)
     val widgetAppShortcuts = if (widgetInstances.isEmpty()) emptyList() else remember(ui.allApps) {
-        ui.allApps.distinctBy { it.pkg }.map { entry ->
+        ui.allApps.filterNot { it.isPinnedShortcut }.distinctBy { it.pkg }.map { entry ->
             // Resolve only visible tiles, even if this list was published before icon prewarming.
             WidgetAppShortcut(entry.pkg, entry.label, entry.userId, entry.profileType)
         }
@@ -189,15 +189,15 @@ internal fun DesktopModeSurface(
                 }.getOrNull()
             },
             onLaunchApp = { pkg ->
-                val entry = ui.allApps.firstOrNull { it.pkg == pkg }
+                val entry = ui.allApps.firstOrNull { !it.isPinnedShortcut && it.pkg == pkg }
                 AppPrefs.recordAppLaunch(ctx, entry?.appKey ?: pkg)
                 scope.launch(Dispatchers.IO) {
                     BridgeClient.openWindow(pkg, entry?.activityClass.orEmpty(), userId = entry?.userId ?: 0)
                 }
             },
             onSplitLaunchApps = { pkg1, pkg2 ->
-                val e1 = ui.allApps.firstOrNull { it.pkg == pkg1 }
-                val e2 = ui.allApps.firstOrNull { it.pkg == pkg2 }
+                val e1 = ui.allApps.firstOrNull { !it.isPinnedShortcut && it.pkg == pkg1 }
+                val e2 = ui.allApps.firstOrNull { !it.isPinnedShortcut && it.pkg == pkg2 }
                 scope.launch(Dispatchers.IO) {
                     BridgeClient.openWindow(pkg1, e1?.activityClass.orEmpty(), userId = e1?.userId ?: 0)
                     delay(180L)
@@ -210,7 +210,7 @@ internal fun DesktopModeSurface(
                     entries.forEachIndexed { index, entry ->
                         if (index > 0) delay(180L)
                         if (!stillAllowed() || ui.allApps.none { it.appKey == entry.appKey }) return@launch
-                        BridgeClient.openWindow(entry.pkg, entry.activityClass, userId = entry.userId)
+                        BridgeClient.openCatalogEntry(entry)
                     }
                 }
             },
@@ -265,9 +265,7 @@ internal fun DesktopModeSurface(
             ui.dismissAllPopovers()
             AppPrefs.recordAppLaunch(ctx, entry.appKey)
             scope.launch(Dispatchers.IO) {
-                BridgeClient.openWindow(
-                    entry.pkg, entry.activityClass, userId = entry.userId,
-                )
+                BridgeClient.openCatalogEntry(entry)
             }
         },
         onContextDesktopApp = { appKey, rootPos ->

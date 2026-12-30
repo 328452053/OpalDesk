@@ -707,4 +707,11 @@
     <string name="target_fps_custom">Custom</string>
     <string name="target_fps_invalid">Enter a whole number from %1$d to %2$d</string>
     <string name="target_fps_hint">Target only. Actual performance depends on the display, codecs and network.</string>
+    <string name="pin_shortcut_title">Add to Desktop</string>
+    <string name="pin_shortcut_message">Add shortcut \"%1$s\" from %2$s to OpalDesk?</string>
+    <string name="pin_shortcut_add">Add</string>
+    <string name="pin_shortcut_added">Shortcut added to desktop</string>
+    <string name="pin_shortcut_failed">Unable to add this shortcut</string>
+    <string name="pin_shortcut_launch_failed">Android could not open this shortcut here. Check that it is still pinned and its profile unlocked, or open it from your system home screen.</string>
+    <string name="workspace_shortcut_badge">Shortcut</string>
 </resources>

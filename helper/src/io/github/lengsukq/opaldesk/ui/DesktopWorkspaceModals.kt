@@ -424,7 +424,7 @@ fun DexDpiSettingsPopover(
     val working = storeState.workingConfig
     val activeSlot = storeState.activeSavedSlot
 
-    val appLabelByPkg = remember(allApps) { allApps.associate { it.pkg to it.label } }
+    val appLabelByPkg = remember(allApps) { allApps.filterNot { it.isPinnedShortcut }.associate { it.pkg to it.label } }
     // DPI is per package within the slot. Prefer a focused, live instance for the readout.
     val openByPkg = remember(openWindows) {
         openWindows.groupBy { it.pkg }.mapValues { (_, windows) ->
@@ -591,7 +591,7 @@ private fun OpenWindowDpiControlCard(
     onUpdateTopCropDp: (Int) -> Unit,
 ) {
     val effectiveScale = ProfileConfigStore.appScalePercent(customDpi, baseDpi, globalScalePercent)
-    val icon = rememberCatalogAppIcon(win.pkg, win.userId, win.profileType)
+    val icon = rememberCatalogAppIcon(win.pkg, win.userId, win.profileType, win.shortcutId)
     val isCropTop = cropDp > 0
 
     Column(

@@ -99,24 +99,73 @@ final class WindowSurfaceLifecycle {
         }
     }
 
+    static int openPinnedShortcutWindow(CompositorEngine self,
+            String pkg, String shortcutId, String label, int userId,
+            int reqLeft, int reqTop, int reqRight, int reqBottom) {
+        if (!PackagePolicy.isValidPackageName(pkg) || PackagePolicy.isBlockedWindowPkg(pkg)
+                || userId < 0 || !AppIdentity.isValidShortcutId(shortcutId)) {
+            return -1;
+        }
+        int safeUserId = Math.max(0, userId);
+        long now = System.currentTimeMillis();
+        int existingWinId = -1;
+        synchronized (self.lock) {
+            WindowSession existing = self.findByShortcutLocked(pkg, safeUserId, shortcutId);
+            if (existing != null) {
+                if (existing.isMinimized() || existing.isHibernated()) {
+                    existing.setStageParked(false);
+                    existing.state = WindowContract.STATE_LIVE;
+                    existing.minimizedAtMs = 0L;
+                }
+                self.layoutManager.focusWindowLocked(self.sessionsById.values(), existing, now);
+                self.stateSeq.incrementAndGet();
+                existingWinId = existing.windowId;
+            }
+        }
+        if (existingWinId > 0) {
+            self.notifySceneDirty();
+            return existingWinId;
+        }
+        synchronized (self.lock) {
+            WindowSession concurrent = self.findByShortcutLocked(pkg, safeUserId, shortcutId);
+            if (concurrent != null) return concurrent.windowId;
+            return allocateLocked(self, pkg, "", safeUserId, reqLeft, reqTop, reqRight, reqBottom,
+                    false, false, -1, now, null, null, shortcutId, label != null ? label.trim() : "");
+        }
+    }
+
     /** Caller holds the scene lock and has checked this slot is unoccupied. */
     static int allocateLocked(CompositorEngine self, String pkg, String safeCls, int safeUserId,
             int reqLeft, int reqTop, int reqRight, int reqBottom, boolean independent, boolean widgetAction,
             int requestedSlot, long now, WorkspaceReplayController.Reservation replay, IntRect stageFrame) {
+        return allocateLocked(self, pkg, safeCls, safeUserId, reqLeft, reqTop, reqRight, reqBottom,
+                independent, widgetAction, requestedSlot, now, replay, stageFrame, "", "");
+    }
+
+    private static int allocateLocked(CompositorEngine self, String pkg, String safeCls, int safeUserId,
+            int reqLeft, int reqTop, int reqRight, int reqBottom, boolean independent, boolean widgetAction,
+            int requestedSlot, long now, WorkspaceReplayController.Reservation replay, IntRect stageFrame,
+            String shortcutId, String shortcutLabel) {
+        boolean isShortcut = shortcutId != null && !shortcutId.isEmpty();
         int canvasW = self.config.getCanvasWidth();
         int canvasH = self.config.getCanvasHeight();
         int canvasDpi = self.config.getCanvasDpi();
 
         // Stable lowest free ordinal; closing another instance never changes this window's key.
         Set<Integer> usedGeometrySlots = new java.util.HashSet<>();
+        boolean hasRegularSibling = false;
         for (WindowSession sibling : self.sessionsById.values()) {
-            if (sibling.matchesApp(pkg, safeUserId)) usedGeometrySlots.add(sibling.geometryInstanceSlot);
+            if (sibling.matchesApp(pkg, safeUserId)) {
+                usedGeometrySlots.add(sibling.geometryInstanceSlot);
+                if (!sibling.isPinnedShortcut()) hasRegularSibling = true;
+            }
         }
         int geometrySlot = requestedSlot >= 0 ? requestedSlot : 0;
         while (usedGeometrySlots.contains(geometrySlot)) geometrySlot++;
         if (geometrySlot > 9999) return -1;
-        String geometryKey = AppIdentity.formatAppKey(pkg, safeUserId)
-                + (geometrySlot == 0 ? "" : "#w" + geometrySlot);
+        String geometryKey = isShortcut
+                ? AppIdentity.formatAppKey(pkg, safeUserId, shortcutId)
+                : AppIdentity.formatAppKey(pkg, safeUserId) + (geometrySlot == 0 ? "" : "#w" + geometrySlot);
         IntRect initialFrame;
         boolean userAdjustedGeometry = false;
         String initialPres = WindowContract.PRES_FLOATING;
@@ -150,7 +199,9 @@ final class WindowSurfaceLifecycle {
 
         int[] spec = self.layoutManager.computeWindowSpecLocked(initialFrame, false, pkg);
         int winId = self.nextWindowId.getAndIncrement();
-        String label = self.runtimeBridge.resolveAppLabel(pkg, safeUserId);
+        String label = (isShortcut && !shortcutLabel.isEmpty())
+                ? shortcutLabel
+                : self.runtimeBridge.resolveAppLabel(pkg, safeUserId);
         String profileType = (safeUserId > 0)
                 ? self.runtimeBridge.resolveProfileType(safeUserId)
                 : AppIdentity.PROFILE_PRIMARY;
@@ -160,7 +211,8 @@ final class WindowSurfaceLifecycle {
                 spec[0], spec[1], spec[2], now);
         created.presentation = initialPres;
         created.userAdjustedGeometry = userAdjustedGeometry;
-        created.independentTask = independent || !usedGeometrySlots.isEmpty();
+        created.shortcutId = isShortcut ? shortcutId : "";
+        created.independentTask = !isShortcut && (independent || hasRegularSibling);
         created.geometryInstanceSlot = geometrySlot;
         created.renderResolutionPinned = self.config.hasAppRenderResolution(pkg);
         if (widgetAction) {
@@ -169,7 +221,7 @@ final class WindowSurfaceLifecycle {
         }
         if (created.independentTask && replay == null) {
             for (WindowSession sibling : self.sessionsById.values()) {
-                if (sibling.matchesApp(pkg, safeUserId)) sibling.independentTask = true;
+                if (!sibling.isPinnedShortcut() && sibling.matchesApp(pkg, safeUserId)) sibling.independentTask = true;
             }
         }
         if (!WindowContract.PRES_FLOATING.equals(initialPres)) {
@@ -200,7 +252,7 @@ final class WindowSurfaceLifecycle {
     static int attachWindowSurface(CompositorEngine self,
             int windowId, Object surface, int reqContentW, int reqContentH, int reqDpi, float fps) {
         if (surface == null) return -1;
-        String pkgToLaunch, clsToLaunch;
+        String pkgToLaunch, clsToLaunch, shortcutIdToLaunch;
         int userIdToLaunch, prevTaskId, assignedDisplayId;
         boolean reusedExistingLease, forceExplicitLaunch, independentTask, waitForWidgetAction, reattachingHelper,
                 reattachingMultitask, restoreFocus;
@@ -281,6 +333,7 @@ final class WindowSurfaceLifecycle {
 
             pkgToLaunch = ws.pkg;
             clsToLaunch = ws.activityClass;
+            shortcutIdToLaunch = ws.shortcutId != null ? ws.shortcutId : "";
             userIdToLaunch = ws.userId;
             prevTaskId = ws.taskId;
             assignedDisplayId = lease.displayId;
@@ -314,6 +367,18 @@ final class WindowSurfaceLifecycle {
             launchedTid = prevTaskId;
             System.out.println((reattachingHelper ? "OPALDESK_HELPER_REATTACH" : "OPALDESK_MULTITASK_REATTACH")
                     + " wid=" + windowId + " task=" + prevTaskId);
+        } else if (!shortcutIdToLaunch.isEmpty()) {
+            launchedTid = self.runtimeBridge.launchPinnedShortcutOnDisplay(
+                    pkgToLaunch, shortcutIdToLaunch, userIdToLaunch, assignedDisplayId, prevTaskId);
+            if (launchedTid == 0) launchedTid = LAUNCH_REJECTED;
+            synchronized (self.lock) {
+                for (WindowSession sibling : self.sessionsById.values()) {
+                    if (launchedTid > 0 && sibling.windowId != windowId && sibling.taskId == launchedTid) {
+                        launchedTid = LAUNCH_REJECTED;
+                        break;
+                    }
+                }
+            }
         } else if (independentTask) {
             launchedTid = self.runtimeBridge.launchIndependentFullscreenApp(pkgToLaunch, clsToLaunch, userIdToLaunch, assignedDisplayId, prevTaskId);
             synchronized (self.lock) {
