@@ -8,8 +8,8 @@ import io.github.lengsukq.opaldesk.protocol.WindowRect
 import io.github.lengsukq.opaldesk.protocol.WindowTilingLayout
 import io.github.lengsukq.opaldesk.protocol.CompositorGeometry
 
-internal data class StageGroupSwitchRequest(val groupId: Int, val focusId: Int? = null)
-internal data class StageSnapRequest(val windowId: Int, val presentation: String)
+internal data class StageGroupSwitchRequest(val groupId: Int, val focusId: Int? = null, val sourceCurrent: (() -> Boolean)? = null)
+internal data class StageSnapRequest(val windowId: Int, val presentation: String, val sourceCurrent: (() -> Boolean)? = null)
 internal data class StageSnapPlan(val frames: Map<Int, WindowRect>, val assist: StageSplitAssist? = null)
 
 /** Shared policy for UI entry points. Stage layout remains owned by StageManagerHost. */

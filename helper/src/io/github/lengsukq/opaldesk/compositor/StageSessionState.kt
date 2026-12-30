@@ -25,6 +25,8 @@ internal class StageSessionState {
     }
     var pickerSplitAssist by mutableStateOf<StageSplitAssist?>(null)
     var moveRequest by mutableStateOf<Pair<Int, Int>?>(null)
+    // A recycled numeric window ID must not inherit a deferred Dock command.
+    var dockMoveGuard: Pair<Pair<Int, Int>, () -> Boolean>? = null
     var switchRequest by mutableStateOf<StageGroupSwitchRequest?>(null)
     var catalogDrop by mutableStateOf<StageCatalogDrop?>(null)
     var catalogLaunch by mutableStateOf<StageCatalogDrop?>(null)
@@ -108,6 +110,7 @@ internal class StageSessionState {
         newGroupPicker = false
         pickerSplitAssist = null
         moveRequest = null
+        dockMoveGuard = null
         switchRequest = null
         appDropRequest = null
         failedRestoreGroup = null
