@@ -24,7 +24,7 @@ internal class MultitaskEmphasis private constructor(
     private val members: List<MultitaskCellIdentity>, val focused: Int, private val visual: MultitaskLayout,
 ) {
     fun render(current: MultitaskSlotScope, layout: MultitaskLayout?, scene: CompositorScene): MultitaskLayout? =
-        visual.takeIf { current == scope && layout == original && scene.focusedWindow?.let {
+        visual.takeIf { current == scope && layout == original && scene.soleMultitaskFocus()?.let {
             it.windowId == focused && enlargesContent(it, original.slots.getValue(focused), visual.slots.getValue(focused))
         } == true && scene.visibleWindows.none { it.isFullscreen } && members.all { it.stillIn(scene) } }
 
@@ -45,7 +45,7 @@ internal class MultitaskEmphasis private constructor(
         fun capture(scope: MultitaskSlotScope, layout: MultitaskLayout, scene: CompositorScene,
             focus: Int, density: Float): MultitaskEmphasis? {
             val source = layout.slots[focus] ?: return null
-            val window = scene.focusedWindow?.takeIf { it.windowId == focus } ?: return null
+            val window = scene.soleMultitaskFocus()?.takeIf { it.windowId == focus } ?: return null
             if (!density.isFinite() || density <= 0 || !layout.isMain(focus) ||
                 layout.split != null || layout.temporaryDivider != null || scene.visibleWindows.any { it.isFullscreen } ||
                 layout.order.toSet() != scene.visibleWindows.map { it.windowId }.toSet()) return null

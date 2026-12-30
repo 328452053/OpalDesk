@@ -58,6 +58,9 @@ class MultitaskEmphasisTest {
         val request = requireNotNull(MultitaskEmphasis.capture(scope, held, scene, 11, 1f))
         assertEquals(11, requireNotNull(request.render(scope, held, scene)).primary)
         assertEquals(12, held.primary)
+        val unclear = scene.copy(windows = scene.windows.map { it.copy(focused = it.windowId != 13) })
+        assertNull(MultitaskEmphasis.capture(scope, held, unclear, 11, 1f))
+        assertNull(request.render(scope, held, unclear))
     }
 
     @Test fun changingFocusIdentityViewportPresetOrSourceRevokesWithoutRestoringOverNewState() {

@@ -33,6 +33,21 @@ class MultitaskVacancyTest {
         }
     }
 
+    @Test fun firstAppCanTakeAnyRealOrientedCellButAdaptiveEmptyDesktopStaysUnchanged() {
+        val empty = scene.copy(windows = emptyList(), activeVdCount = 0)
+        for (preset in MultitaskPreset.entries.filter { it.isMixed }) {
+            val zero = layout(preset, 0)
+            assertEquals(zero.mainCells, zero.emptyMains)
+            for (target in zero.mainCells) {
+                val choice = requireNotNull(MultitaskVacancy.capture(scope, zero, target, empty))
+                val first = layout(preset, 1, choice.orderAfter(null))
+                assertEquals(target, first.slots[1])
+                assertTrue(choice.acceptsReceipt(scope, first, listOf(1), 0, scene, window(1)))
+            }
+        }
+        assertTrue(layout(MultitaskPreset.AUTO, 0).emptyMains.isEmpty())
+    }
+
     @Test fun fullQuotaRotationsTabChangesOrReusedTaskIdsRevokeThePicker() {
         val layout = layout(MultitaskPreset.MIXED4_LEFT)
         val request = requireNotNull(MultitaskVacancy.capture(scope, layout, layout.emptyMains.last(), scene))
@@ -44,6 +59,8 @@ class MultitaskVacancyTest {
         assertFalse(request.permits(scope, layout, scene.copy(activeVdCount = scene.maxVdCount)))
         assertFalse(request.permits(scope, layout, scene.copy(windows = listOf(window(1).copy(taskId = 999)))))
         assertNull(MultitaskVacancy.capture(scope, layout, layout.slots.getValue(1), scene))
+        assertNull(MultitaskVacancy.capture(scope, layout, layout.emptyMains.last(),
+            scene.copy(windows = scene.windows.map { it.copy(displayUniqueId = "") })))
         assertFalse(request.canOpen(InstalledAppEntry("app1", "", "alternate", shortcutId = "pinned"), scene))
     }
 
@@ -56,6 +73,13 @@ class MultitaskVacancyTest {
         fun accepts(live: CompositorScene = current, order: List<Int> = listOf(1), page: Int = 0) =
             request.acceptsReceipt(scope, initial, order, page, live, receipt)
         assertTrue(accepts())
+        assertFalse(accepts(current.copy(windows = listOf(first.copy(focused = true), receipt))))
+        val noUnique = receipt.copy(displayUniqueId = "")
+        val oldDaemon = current.copy(windows = listOf(first, noUnique))
+        assertFalse(request.acceptsReceipt(scope, initial, listOf(1), 0, oldDaemon, noUnique))
+        assertEquals(MultitaskOpening.Status.PENDING, MultitaskOpening(noUnique).observe(oldDaemon))
+        assertEquals(MultitaskOpening.Status.REVOKED, MultitaskOpening(receipt).observe(
+            current.copy(windows = listOf(first.copy(focused = true), receipt))))
         assertTrue(accepts(order = listOf(1, 2))) // ordinary rendering has appended it
         assertFalse(accepts(order = listOf(2, 1)))
         assertFalse(accepts(page = 1))

@@ -69,7 +69,7 @@ internal object MixedMultitaskPlanner {
             horizontalRail = true, preset = preset, newAppRail = orderedCells.getOrNull(mains.size).takeIf { mains.isNotEmpty() },
             focusedMainId = focused, mainCapacity = capacity, railCapacity = railCapacity,
             canvasBottom = body.bottom, railEdge = MultitaskRailEdge.BOTTOM,
-            emptyMains = if (mains.isEmpty()) emptyList() else orderedCells.drop(mains.size), mainCells = cells,
+            emptyMains = orderedCells.drop(mains.size), mainCells = cells,
             nativeReference = nativeOrientedMultitaskSlot(cells.first(), area),
             nativeSlotFrames = mains.associateWith { nativeOrientedMultitaskSlot(slots.getValue(it), area) })
     }

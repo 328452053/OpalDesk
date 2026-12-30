@@ -158,7 +158,7 @@ internal fun MultitaskModeSurface(
         } else if (!stacked || ui.multitask.splitToolsOpen) {
             MultitaskToolbarContent(ui, scene, layout, tray, pinned, appLabels, width, height, tools, appearance, ::togglePicker)
         }
-        if (layout.primary == null) {
+        if (layout.primary == null && layout.emptyMains.isEmpty()) {
             Box(Modifier.multitaskSlot(layout.main).background(
                 if (ui.multitask.drag?.target == 0) OpalPalette.AccentBlue.copy(alpha = .14f) else Color.Transparent), contentAlignment = Alignment.Center) {
                 Column(Modifier.padding(horizontal = 16.dp).widthIn(max = 350.dp)
