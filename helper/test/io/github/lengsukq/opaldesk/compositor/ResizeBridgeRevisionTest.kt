@@ -18,4 +18,16 @@ class ResizeBridgeRevisionTest {
         assertFalse(revisions.owns(second))
         assertTrue(revisions.owns(third))
     }
+
+    @Test fun asynchronousReadbackCannotSurviveAReplacementAndClearBackToIdle() {
+        val revisions = ResizeBridgeRevision()
+        val inFlight = revisions.epoch
+        revisions.replace()
+        revisions.clear()
+        assertEquals(0L, revisions.current)
+        assertTrue(revisions.epoch > inFlight)
+        val next = revisions.epoch
+        revisions.clear()
+        assertTrue(revisions.epoch > next)
+    }
 }

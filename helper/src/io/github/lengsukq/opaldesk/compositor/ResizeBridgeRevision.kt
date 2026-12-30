@@ -6,15 +6,16 @@ import kotlinx.coroutines.delay
 
 /** One native overlay generation. Stale timeout/cleanup callbacks cannot retire a new still. */
 internal class ResizeBridgeRevision {
-    private var sequence = 0L
+    var epoch = 0L
+        private set
     var current = 0L
         private set
 
-    fun replace(): Long = (++sequence).also { current = it }
+    fun replace(): Long = (++epoch).also { current = it }
 
     fun owns(revision: Long) = revision > 0L && revision == current
 
-    fun clear() { current = 0L }
+    fun clear() { epoch++; current = 0L }
 }
 
 /** Wait for a settled producer, but stop immediately if another handoff took over. */

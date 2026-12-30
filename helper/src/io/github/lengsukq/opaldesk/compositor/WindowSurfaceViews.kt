@@ -41,6 +41,7 @@ internal class WindowSurfaceContainerView(context: android.content.Context) : Fr
         private set
     private val revisions = ResizeBridgeRevision()
     val resizeBridgeRevision get() = revisions.current
+    val resizeBridgeEpoch get() = revisions.epoch
     fun ownsResizeBridge(revision: Long) = revisions.owns(revision) && isResizeBridgeShowing
 
     init {

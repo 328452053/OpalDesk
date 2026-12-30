@@ -1,5 +1,21 @@
 package io.github.lengsukq.opaldesk.compositor
 
+import android.view.MotionEvent
+
+/** A preview refuses new contacts. An existing contact can reach only the cancellation
+ * path on its next event; this prevents clicks in transient, visually fitted geometry. */
+internal fun previewAllowsTouch(action: Int, preview: Boolean) =
+    !preview || action != MotionEvent.ACTION_DOWN
+
+internal inline fun <T> withPreviewTerminal(event: MotionEvent, preview: Boolean, deliver: (MotionEvent) -> T): T {
+    if (!preview || event.actionMasked == MotionEvent.ACTION_CANCEL) return deliver(event)
+    val cancel = MotionEvent.obtain(event)
+    return try {
+        cancel.action = MotionEvent.ACTION_CANCEL
+        deliver(cancel)
+    } finally { cancel.recycle() }
+}
+
 /** A contact must start and finish on the same live display, never on a restored replacement. */
 internal class WindowContactSequence {
     data class Target(val displayId: Int, val uniqueId: String, val taskId: Int)
