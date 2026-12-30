@@ -487,6 +487,7 @@ private class PrecisionTrackpadView(
     private var swipeAttempted = false
     private var swiping = false
     private val density = resources.displayMetrics.density
+    private val fingerGain = FingerPointerGain(density)
     private val slop = ViewConfiguration.get(ctx).scaledTouchSlop.toFloat()
     private val tapTimeout = ViewConfiguration.getDoubleTapTimeout().toLong()
     private val holdDrag = Runnable {
@@ -579,6 +580,7 @@ private class PrecisionTrackpadView(
                 sceneMouse?.cancel()
                 if (gestureActive) finishGesture(true)
                 val now = ev.eventTime
+                fingerGain.begin(now)
                 downTimeMs = now
                 gestureActive = true
                 swipeMode = touchSwipeEnabled()
@@ -647,11 +649,13 @@ private class PrecisionTrackpadView(
                     return true
                 } else if (secondTap && !dragLockActive) {
                     // Small jitter on the second tap is not a drag or cursor relocation.
+                    fingerGain.begin(ev.eventTime)
                     return true
+                } else if (ev.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER) {
+                    fingerGain.deliverMove(ev, cx - dx, cy - dy, getSensitivity(), onMove)
                 } else {
-                    val speed = hypot(dx, dy)
-                    val accel = (1f + (speed / 28f).coerceAtMost(1.35f)) * getSensitivity()
-                    onMove(dx * accel, dy * accel)
+                    val gain = (1f + (hypot(dx, dy) / 28f).coerceAtMost(1.35f)) * getSensitivity()
+                    onMove(dx * gain, dy * gain)
                 }
             }
             MotionEvent.ACTION_POINTER_UP -> {
