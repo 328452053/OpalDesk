@@ -33,6 +33,21 @@ class MultitaskVacancyTest {
         }
     }
 
+    @Test fun firstAppCanTakeAnyRealOrientedCellButAdaptiveEmptyDesktopStaysUnchanged() {
+        val empty = scene.copy(windows = emptyList(), activeVdCount = 0)
+        for (preset in MultitaskPreset.entries.filter { it.isMixed }) {
+            val zero = layout(preset, 0)
+            assertEquals(zero.mainCells, zero.emptyMains)
+            for (target in zero.mainCells) {
+                val choice = requireNotNull(MultitaskVacancy.capture(scope, zero, target, empty))
+                val first = layout(preset, 1, choice.orderAfter(null))
+                assertEquals(target, first.slots[1])
+                assertTrue(choice.acceptsReceipt(scope, first, listOf(1), 0, scene, window(1)))
+            }
+        }
+        assertTrue(layout(MultitaskPreset.AUTO, 0).emptyMains.isEmpty())
+    }
+
     @Test fun fullQuotaRotationsTabChangesOrReusedTaskIdsRevokeThePicker() {
         val layout = layout(MultitaskPreset.MIXED4_LEFT)
         val request = requireNotNull(MultitaskVacancy.capture(scope, layout, layout.emptyMains.last(), scene))
