@@ -137,6 +137,7 @@ internal class MultitaskState {
     var emphasis by mutableStateOf<MultitaskEmphasis?>(null)
     var vacancyPicker by mutableStateOf<MultitaskVacancy?>(null)
     var cellOrder by mutableStateOf<ScopedCellOrder?>(null)
+    var pendingVacancyPane by mutableStateOf<PendingVacancyPane?>(null)
     var requestedKey by mutableStateOf(MultitaskPreset.AUTO.name)
     val requestedPreset get() = MultitaskPreset.entries.firstOrNull { it.name == requestedKey } ?: MultitaskPreset.AUTO
     var pickerOpen by mutableStateOf(false)
@@ -146,6 +147,7 @@ internal class MultitaskState {
         emphasis = null
         vacancyPicker = null
         cellOrder = null
+        pendingVacancyPane = null
         overrideKey = key
         requestedKey = key
         restoredSplitPermille = null
@@ -172,6 +174,7 @@ internal class MultitaskState {
         emphasis = null
         vacancyPicker = null
         cellOrder = null
+        pendingVacancyPane = null
         splitToolsOpen = false
         cancelGestures()
         launchInProgress = false
@@ -243,10 +246,14 @@ internal fun rememberMultitaskLayout(
     } else emptyList()
     val slotScope = MultitaskSlotScope(state.modeGeneration, profile, scene)
     val cellOrder = state.cellOrder?.takeIf { it.scope == slotScope && it.order.preset == preset }?.order
-    val layout = if (ready) remember(canvasW, canvasH, density, topInsetDp, order, state.page, preset, focus, grid, splitPermille, hidden, autoHide, capacityLimit, appAspects, cellOrder) {
+    fun plan(cells: MixedCellOrder?) =
         MultitaskLayoutPolicy.plan(canvasW, canvasH, density, topInsetDp, order, state.page, preset, focus, grid, splitPermille,
-            toolbarHidden = hidden, appAspects = appAspects, toolbarAutoHide = autoHide, vdCapacity = capacityLimit, mixedOrder = cellOrder)
+            toolbarHidden = hidden, appAspects = appAspects, toolbarAutoHide = autoHide, vdCapacity = capacityLimit, mixedOrder = cells)
+    val baseLayout = if (ready) remember(canvasW, canvasH, density, topInsetDp, order, state.page, preset, focus, grid, splitPermille, hidden, autoHide, capacityLimit, appAspects, cellOrder) {
+        plan(cellOrder)
     } else null
+    val openingCells = state.pendingVacancyPane?.preview(slotScope, baseLayout, state.order, state.page, scene, cellOrder)
+    val layout = if (openingCells == null) baseLayout else remember(baseLayout, openingCells) { plan(openingCells) }
     val enlarged = state.emphasis?.render(slotScope, layout, scene)
     SideEffect {
         if (enlarged == null) state.emphasis = null
