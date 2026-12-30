@@ -160,6 +160,9 @@ class OpalCastWebApp extends CastAppEvents {
 
     this.video = new OpalVideoDecoder($('castCanvas'), {
       onResize: (w, h) => {
+        if (w !== this.remoteWidth || h !== this.remoteHeight) {
+          this.input?.releaseAllInputs();
+        }
         this.remoteWidth = w;
         this.remoteHeight = h;
         this.updateTelemetry();

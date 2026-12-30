@@ -274,7 +274,7 @@ export function domButtonsToAndroidMask(buttons) {
 /**
  * Maps a DOM client point onto remote framebuffer coordinates accounting for `object-fit: contain`.
  */
-export function mapClientPointToRemote(rect, rw, rh, clientX, clientY) {
+export function mapClientPointToRemote(rect, rw, rh, clientX, clientY, clamp = true) {
   if (!rect || rect.width <= 0 || rect.height <= 0 || rw <= 0 || rh <= 0) return null;
   if (![rect.left, rect.top, rect.width, rect.height, rw, rh, clientX, clientY].every(Number.isFinite)) return null;
   const elemRatio = rect.width / rect.height;
@@ -292,6 +292,7 @@ export function mapClientPointToRemote(rect, rw, rh, clientX, clientY) {
   }
   const relX = (clientX - rect.left - offsetX) / drawW;
   const relY = (clientY - rect.top - offsetY) / drawH;
+  if (!clamp && (relX < 0 || relX > 1 || relY < 0 || relY > 1)) return null;
   const x = Math.max(0, Math.min(rw - 1, relX * rw));
   const y = Math.max(0, Math.min(rh - 1, relY * rh));
   return { x, y };
