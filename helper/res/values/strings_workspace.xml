@@ -614,7 +614,8 @@
     <string name="file_shelf_title">File Shelf</string>
     <string name="dock_reveal_accessible">Show Dock</string>
     <string name="file_shelf_send_to_window">Send to window…</string>
-    <string name="file_shelf_choose_window">Choose a window to share the selected files.</string>
+    <string name="file_shelf_choose_window">Choose a window, then confirm sending the selected files.</string>
+    <string name="file_shelf_window_identity">%1$s · Display %2$d · Window %3$d</string>
     <string name="file_shelf_no_windows">No available window. Use Share to choose an app.</string>
     <string name="file_shelf_send_destination">Send to %1$s</string>
     <string name="file_shelf_cancel_destination">Back to files</string>

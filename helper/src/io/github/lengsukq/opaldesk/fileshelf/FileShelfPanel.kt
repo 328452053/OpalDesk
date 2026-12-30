@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.pointerInput
@@ -84,14 +85,16 @@ internal fun FileShelfOverlay(
         guard.cancel(gesture)
         clearDrag(gesture)
     }
-    fun dispatchTo(window: CompositorWindow, payload: List<ShelfFile>) {
+    fun dispatchTo(window: CompositorWindow, payload: List<ShelfFile>, explicit: Boolean = false) {
         if (delivering || !view.hasWindowFocus()) return
         val generation = focusGeneration
         delivering = true
         scope.launch {
             try {
-                val message = when (FileShelfDelivery.shareTo(ctx, window, payload) {
-                    view.hasWindowFocus() && focusGeneration == generation
+                val message = when (FileShelfDelivery.shareTo(ctx, window, payload, requireVerifiedTarget = explicit) {
+                    view.hasWindowFocus() && focusGeneration == generation &&
+                        (!explicit || latestWindows.any { FileShelfDropGuard.sameWindow(it, window) &&
+                            FileShelfDelivery.isVerifiedTarget(it) })
                 }) {
                     FileShelfDelivery.Result.REQUESTED -> R.string.file_shelf_dispatched
                     FileShelfDelivery.Result.UNAVAILABLE -> R.string.file_shelf_failed
@@ -169,11 +172,15 @@ internal fun FileShelfOverlay(
                             destinationRequest = null
                             val payload = latestFiles.filter { it.id in destinations.files }
                             if (destinations.stillAvailable(window, latestWindows) && payload.size == destinations.files.size) {
-                                dispatchTo(window, payload)
+                                dispatchTo(window, payload, explicit = true)
                             } else Toast.makeText(ctx, R.string.file_shelf_target_missing, Toast.LENGTH_SHORT).show()
                         }
                     },
-                    onBack = { if (destinationRequest === destinations) destinationRequest = null })
+                    onBack = {
+                        if (destinationRequest === destinations) {
+                            destinationRequest = null
+                        }
+                    })
             } else {
                 LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 316.dp)
                     .desktopMouseWheel(shelfListState), state = shelfListState,
@@ -254,8 +261,7 @@ internal fun FileShelfOverlay(
                     if (selected.isNotEmpty()) {
                         ShelfAction(stringResource(R.string.file_shelf_send_to_window), enabled = !delivering) {
                             destinationRequest = FileShelfTargetRequest(selected,
-                                latestWindows.filter { FileShelfDelivery.isEligible(it) &&
-                                    it.taskVerified && it.displayUniqueId.isNotBlank() }.sortedByDescending { it.zOrder })
+                                latestWindows.filter(FileShelfDelivery::isVerifiedTarget).sortedByDescending { it.zOrder })
                         }
                         ShelfAction(stringResource(R.string.file_shelf_share)) {
                             if (!delivering) scope.launch {
@@ -288,11 +294,13 @@ internal fun FileShelfOverlay(
 }
 
 /** Explicit keyboard-accessible destination selection. No implicit fallback to another window. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FileShelfDestinationList(request: FileShelfTargetRequest, latest: List<CompositorWindow>,
     modifier: Modifier, onPick: (CompositorWindow) -> Unit, onBack: () -> Unit) {
     val listState = rememberLazyListState()
     val firstFocus = remember(request) { FocusRequester() }
+    var pending by remember(request) { mutableStateOf<CompositorWindow?>(null) }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         OpalText(stringResource(R.string.file_shelf_choose_window), fontSize = 12.sp,
             color = OpalPalette.TextSecondary)
@@ -305,19 +313,32 @@ private fun FileShelfDestinationList(request: FileShelfTargetRequest, latest: Li
             }
             items(request.windows, key = { it.windowId }) { target ->
                 val enabled = request.stillAvailable(target, latest)
+                val picked = FileShelfDropGuard.sameWindow(pending, target)
                 Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(OpalShapes.compact)
-                    .background(OpalPalette.GlassSurface)
-                    .desktopMotionClick(enabled = enabled) { onPick(target) }
+                    .background(if (picked && enabled) OpalPalette.ChipActiveFill else OpalPalette.GlassSurface)
+                    .semantics { selected = picked && enabled; role = Role.RadioButton }
+                    .desktopMotionClick(enabled = enabled) { pending = target }
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    OpalText(stringResource(R.string.file_shelf_send_destination, target.title.ifBlank { target.pkg }),
-                        fontSize = 13.sp, modifier = Modifier.weight(1f), maxLines = 2,
-                        color = if (enabled) OpalPalette.TextPrimary else OpalPalette.TextMuted)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        OpalText(target.title.ifBlank { target.pkg }, fontSize = 13.sp,
+                            color = if (enabled) OpalPalette.TextPrimary else OpalPalette.TextMuted)
+                        OpalText(stringResource(R.string.file_shelf_window_identity, target.pkg, target.displayId, target.windowId),
+                            fontSize = 11.sp, color = OpalPalette.TextSecondary)
+                    }
                 }
             }
         }
-        Box(Modifier.focusRequester(firstFocus)) {
-            ShelfAction(stringResource(R.string.file_shelf_cancel_destination), action = onBack)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Box(Modifier.focusRequester(firstFocus)) {
+                ShelfAction(stringResource(R.string.file_shelf_cancel_destination), action = onBack)
+            }
+            val target = pending
+            ShelfAction(if (target == null) stringResource(R.string.file_shelf_send_to_window)
+                else stringResource(R.string.file_shelf_send_destination, target.title.ifBlank { target.pkg }),
+                enabled = target != null && request.stillAvailable(target, latest)) {
+                if (target != null && request.stillAvailable(target, latest)) onPick(target)
+            }
         }
     }
     LaunchedEffect(request) {
