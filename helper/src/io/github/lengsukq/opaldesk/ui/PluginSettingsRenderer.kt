@@ -5,7 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.draw.clip
@@ -131,6 +132,7 @@ internal fun RegisteredPluginSettings(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GenericPluginOption(option: PluginSettingOption, zh: Boolean, enabled: Boolean, onChange: (String) -> Unit) {
     if (option.kind == "SWITCH") {
@@ -168,7 +170,7 @@ private fun GenericPluginOption(option: PluginSettingOption, zh: Boolean, enable
             var confirm by remember { mutableStateOf(false) }
             if (!confirm) OpalButton(label = option.title(zh), compact = true, filled = false, enabled = enabled,
                 onClick = { confirm = true })
-            else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 OpalButton(label = if (zh) "取消" else "Cancel", compact = true, filled = false, onClick = { confirm = false })
                 OpalButton(label = if (zh) "确认恢复" else "Confirm reset", compact = true, enabled = enabled,
                     onClick = { confirm = false; onChange("") })

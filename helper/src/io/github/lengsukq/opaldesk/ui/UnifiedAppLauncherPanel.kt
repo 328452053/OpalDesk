@@ -41,6 +41,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import io.github.lengsukq.opaldesk.ui.packStringResource as stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -53,7 +56,6 @@ import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.protocol.AppProfileKey
 import java.text.Collator
 import java.util.Locale
-import kotlin.math.abs
 
 private val APP_TILE_SHAPE = OpalShapes.card
 private val APP_ICON_SHAPE = RoundedCornerShape(14.dp)
@@ -90,12 +92,13 @@ object AppLauncherSorter {
         locale: Locale = Locale.getDefault(),
     ): List<UnifiedAppItem> {
         val q = query.trim().lowercase(locale)
+        val pkgQuery = query.trim().lowercase(Locale.ROOT)
         val filtered = if (q.isEmpty()) {
             items
         } else {
             items.filter { item ->
                 item.label.lowercase(locale).contains(q) ||
-                    item.pkg.lowercase(Locale.ROOT).contains(q) ||
+                    item.pkg.lowercase(Locale.ROOT).contains(pkgQuery) ||
                     (item.isPinnedShortcut && (q.contains("shortcut") || q.contains("快捷方式"))) ||
                     (item.isSecondaryProfile && AppProfileKey.searchKeywords(item.profileType, item.userId).any { kw ->
                         kw.lowercase(locale).contains(q)
@@ -109,13 +112,13 @@ object AppLauncherSorter {
                     val cmpCount = b.openCount.compareTo(a.openCount)
                     if (cmpCount != 0) return@Comparator cmpCount
                     val cmpLabel = collator.compare(a.label, b.label)
-                    if (cmpLabel != 0) cmpLabel else a.userId.compareTo(b.userId)
+                    if (cmpLabel != 0) cmpLabel else compareValuesBy(a, b, { it.userId }, { it.appKey })
                 },
             )
         } else {
             filtered.sortedWith { a, b ->
                 val cmpLabel = collator.compare(a.label, b.label)
-                if (cmpLabel != 0) cmpLabel else a.userId.compareTo(b.userId)
+                if (cmpLabel != 0) cmpLabel else compareValuesBy(a, b, { it.userId }, { it.appKey })
             }
         }
     }
@@ -132,7 +135,7 @@ private val AVATAR_SEED_PALETTE = listOf(
 )
 
 private fun seedAvatarColor(pkg: String): Color =
-    AVATAR_SEED_PALETTE[abs(pkg.hashCode()) % AVATAR_SEED_PALETTE.size]
+    AVATAR_SEED_PALETTE[Math.floorMod(pkg.hashCode(), AVATAR_SEED_PALETTE.size)]
 
 /**
  * Single reusable Liquid Glass App Launcher Grid shared by:
@@ -205,6 +208,7 @@ fun UnifiedAppLauncherPanel(
                     shape = pillShape,
                 )
                 .clickable { AppPrefs.setSortAppsByUsage(ctx, !sortByUsage) }
+                .semantics { selected = sortByUsage }
                 .padding(horizontal = 9.dp, vertical = 6.dp),
         ) {
             Box(
@@ -321,7 +325,7 @@ fun UnifiedAppLauncherPanel(
                 val gridState = rememberLazyGridState()
                 LazyVerticalGrid(
                     state = gridState,
-                    columns = GridCells.Adaptive(minSize = 84.dp),
+                    columns = GridCells.Adaptive(minSize = (84f * LocalDensity.current.fontScale.coerceIn(1f, 1.5f)).dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f, fill = false)
@@ -446,7 +450,7 @@ fun UnifiedAppLauncherPanel(
                                 text = if (highlighted) "★ ${app.label}" else app.label,
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Medium,
-                                maxLines = 1,
+                                maxLines = 2,
                                 color = OpalPalette.TextPrimary,
                             )
                         }

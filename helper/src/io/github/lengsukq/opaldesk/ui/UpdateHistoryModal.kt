@@ -3,10 +3,13 @@ package io.github.lengsukq.opaldesk.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,6 +20,7 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,6 +32,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -44,6 +51,7 @@ import io.github.lengsukq.opaldesk.update.UpdateHistoryLogic
  * Read-only browser for Stable and Beta Host APKs. The selected browsing channel is local to this
  * dialog state; [AppUpdateManager]'s persisted update channel and reminder are untouched.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun UpdateHistoryModal(onDismiss: () -> Unit) {
     val ctx = LocalContext.current
@@ -83,136 +91,136 @@ fun UpdateHistoryModal(onDismiss: () -> Unit) {
                         rim = OpalPalette.LiquidGlassRim,
                         elevation = 22.dp,
                     )
-                    .clickable(
-                        indication = null,
-                        interactionSource = remember { MutableInteractionSource() },
-                    ) {}
+                    .pointerInput(Unit) { detectTapGestures {} }
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(9.dp),
             ) {
                 HistoryHeader(currentVersion = currentVersion, onDismiss = onDismiss)
-                HistoryChannelSelector(
-                    selected = channel,
-                    enabled = !busy,
-                    onSelect = { AppUpdateHistoryManager.selectChannel(ctx, it) },
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    OpalText(
-                        text = stringResource(R.string.update_history_browse_note),
-                        modifier = Modifier.weight(1f),
-                        fontSize = 11.sp,
-                        lineHeight = 15.sp,
-                        color = OpalPalette.TextSecondary,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    OpalButton(
-                        label = stringResource(R.string.update_history_refresh),
-                        compact = true,
-                        filled = false,
-                        enabled = !feed.loading && !feed.loadingMore && !busy,
-                        onClick = { AppUpdateHistoryManager.refresh(ctx) },
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            AppUpdateManager.openReleaseInBrowser(ctx, channel.releasesUrl)
+                // A short landscape window or large font must not let the controls squeeze the
+                // entire release list to zero. Scroll the controls and results in one lazy column.
+                val listState = rememberLazyListState()
+                LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth().desktopMouseWheel(listState),
+                    contentPadding = PaddingValues(bottom = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    item(key = "history-controls") {
+                        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                            HistoryChannelSelector(
+                                selected = channel,
+                                enabled = !busy,
+                                onSelect = { AppUpdateHistoryManager.selectChannel(ctx, it) },
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                OpalText(
+                                    text = stringResource(R.string.update_history_browse_note),
+                                    modifier = Modifier.weight(1f),
+                                    fontSize = 11.sp,
+                                    lineHeight = 15.sp,
+                                    color = OpalPalette.TextSecondary,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                OpalButton(
+                                    label = stringResource(R.string.update_history_refresh),
+                                    compact = true,
+                                    filled = false,
+                                    enabled = !feed.loading && !feed.loadingMore && !busy,
+                                    onClick = { AppUpdateHistoryManager.refresh(ctx) },
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        AppUpdateManager.openReleaseInBrowser(ctx, channel.releasesUrl)
+                                    }
+                                    .padding(vertical = 2.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                OpalText(
+                                    text = stringResource(R.string.update_history_browser_history),
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = OpalPalette.AccentBlue,
+                                )
+                            }
                         }
-                        .padding(vertical = 2.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    OpalText(
-                        text = stringResource(R.string.update_history_browser_history),
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = OpalPalette.AccentBlue,
-                    )
-                }
-                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    }
                     when {
-                        feed.error != null && feed.entries.isEmpty() -> HistoryErrorState(
+                        feed.error != null && feed.entries.isEmpty() -> item(key = "history-error") { HistoryErrorState(
                             message = feed.error.orEmpty(),
                             onRetry = { AppUpdateHistoryManager.retry(ctx) },
                             onBrowser = { AppUpdateManager.openReleaseInBrowser(ctx, channel.releasesUrl) },
-                        )
-                        feed.entries.isEmpty() && !feed.loaded -> HistoryLoadingState()
-                        feed.entries.isEmpty() -> HistoryEmptyState(
+                        ) }
+                        feed.entries.isEmpty() && !feed.loaded -> item(key = "history-loading") { HistoryLoadingState() }
+                        feed.entries.isEmpty() -> item(key = "history-empty") { HistoryEmptyState(
                             onRefresh = { AppUpdateHistoryManager.refresh(ctx) },
                             onBrowser = { AppUpdateManager.openReleaseInBrowser(ctx, channel.releasesUrl) },
-                        )
+                        ) }
                         else -> {
-                            LazyColumn(
-                                modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(bottom = 4.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                if (feed.error != null) {
-                                    item(key = "history-error-banner") {
-                                        HistoryErrorBanner(
-                                            message = feed.error.orEmpty(),
-                                            onRetry = { AppUpdateHistoryManager.retry(ctx) },
-                                        )
-                                    }
-                                }
-                                items(feed.entries, key = { it.identity }) { entry ->
-                                    val relation = UpdateHistoryLogic.relationToInstalled(
-                                        currentVersion,
-                                        entry.versionName,
+                            if (feed.error != null) {
+                                item(key = "history-error-banner") {
+                                    HistoryErrorBanner(
+                                        message = feed.error.orEmpty(),
+                                        onRetry = { AppUpdateHistoryManager.retry(ctx) },
                                     )
-                                    HistoryEntryCard(
-                                        entry = entry,
-                                        currentVersion = currentVersion,
-                                        relation = relation,
-                                        expanded = entry.identity in expanded,
-                                        transfer = state.transfer,
-                                        saved = state.saved[entry.identity],
-                                        busy = busy,
-                                        downgradePrompt = downgradeFor == entry.identity,
-                                        onToggleNotes = {
-                                            expanded = if (entry.identity in expanded) {
-                                                expanded - entry.identity
-                                            } else {
-                                                expanded + entry.identity
-                                            }
-                                        },
-                                        onRequestDownload = {
-                                            if (relation == UpdateHistoryLogic.VersionRelation.OLDER) {
-                                                downgradeFor = entry.identity
-                                            } else {
-                                                AppUpdateHistoryManager.startDownload(ctx, entry)
-                                            }
-                                        },
-                                        onConfirmDowngrade = {
-                                            downgradeFor = null
+                                }
+                            }
+                            items(feed.entries, key = { it.identity }) { entry ->
+                                val relation = UpdateHistoryLogic.relationToInstalled(
+                                    currentVersion,
+                                    entry.versionName,
+                                )
+                                HistoryEntryCard(
+                                    entry = entry,
+                                    currentVersion = currentVersion,
+                                    relation = relation,
+                                    expanded = entry.identity in expanded,
+                                    transfer = state.transfer,
+                                    saved = state.saved[entry.identity],
+                                    busy = busy,
+                                    downgradePrompt = downgradeFor == entry.identity,
+                                    onToggleNotes = {
+                                        expanded = if (entry.identity in expanded) {
+                                            expanded - entry.identity
+                                        } else {
+                                            expanded + entry.identity
+                                        }
+                                    },
+                                    onRequestDownload = {
+                                        if (relation == UpdateHistoryLogic.VersionRelation.OLDER) {
+                                            downgradeFor = entry.identity
+                                        } else {
                                             AppUpdateHistoryManager.startDownload(ctx, entry)
-                                        },
-                                        onCancelDowngrade = { downgradeFor = null },
-                                        onRetryDownload = {
-                                            AppUpdateHistoryManager.startDownload(ctx, entry)
-                                        },
-                                        onCancelDownload = { AppUpdateHistoryManager.cancelDownload() },
-                                        onBrowser = {
-                                            AppUpdateManager.openReleaseInBrowser(ctx, entry.release.htmlUrl)
-                                        },
-                                        onRefresh = { AppUpdateHistoryManager.refresh(ctx) },
-                                        onOpenInstaller = {
-                                            state.saved[entry.identity]?.let { saved ->
-                                                AppUpdateHistoryManager.openSystemInstaller(ctx, saved)
-                                            }
-                                        },
-                                    )
-                                }
-                                item(key = "history-footer") {
-                                    HistoryListFooter(
-                                        loadingMore = feed.loadingMore,
-                                        hasMore = feed.hasMore,
-                                        onLoadOlder = { AppUpdateHistoryManager.loadOlder(ctx) },
-                                    )
-                                }
+                                        }
+                                    },
+                                    onConfirmDowngrade = {
+                                        downgradeFor = null
+                                        AppUpdateHistoryManager.startDownload(ctx, entry)
+                                    },
+                                    onCancelDowngrade = { downgradeFor = null },
+                                    onRetryDownload = {
+                                        AppUpdateHistoryManager.startDownload(ctx, entry)
+                                    },
+                                    onCancelDownload = { AppUpdateHistoryManager.cancelDownload() },
+                                    onBrowser = {
+                                        AppUpdateManager.openReleaseInBrowser(ctx, entry.release.htmlUrl)
+                                    },
+                                    onRefresh = { AppUpdateHistoryManager.refresh(ctx) },
+                                    onOpenInstaller = {
+                                        state.saved[entry.identity]?.let { saved ->
+                                            AppUpdateHistoryManager.openSystemInstaller(ctx, saved)
+                                        }
+                                    },
+                                )
+                            }
+                            item(key = "history-footer") {
+                                HistoryListFooter(
+                                    loadingMore = feed.loadingMore,
+                                    hasMore = feed.hasMore,
+                                    onLoadOlder = { AppUpdateHistoryManager.loadOlder(ctx) },
+                                )
                             }
                         }
                     }
@@ -242,7 +250,7 @@ private fun HistoryHeader(currentVersion: String, onDismiss: () -> Unit) {
                 color = OpalPalette.TextSecondary,
             )
         }
-        OpalGlyphButton(glyph = ChromeGlyph.CLOSE, size = 30.dp, onClick = onDismiss)
+        OpalButton(label = stringResource(R.string.common_close), compact = true, filled = false, onClick = onDismiss)
     }
 }
 
@@ -263,7 +271,7 @@ private fun HistoryChannelSelector(
                 filled = selected == channel,
                 enabled = enabled,
                 onClick = { onSelect(channel) },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).semantics { this.selected = selected == channel },
             )
         }
     }
@@ -271,7 +279,7 @@ private fun HistoryChannelSelector(
 
 @Composable
 private fun HistoryLoadingState() {
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    Box(modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
         OpalText(
             text = stringResource(R.string.update_history_loading),
             fontSize = 13.sp,
@@ -280,9 +288,10 @@ private fun HistoryLoadingState() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HistoryEmptyState(onRefresh: () -> Unit, onBrowser: () -> Unit) {
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    Box(modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -298,7 +307,7 @@ private fun HistoryEmptyState(onRefresh: () -> Unit, onBrowser: () -> Unit) {
                 lineHeight = 16.sp,
                 color = OpalPalette.TextMuted,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 OpalButton(
                     label = stringResource(R.string.update_history_refresh),
                     compact = true,
@@ -317,9 +326,10 @@ private fun HistoryEmptyState(onRefresh: () -> Unit, onBrowser: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HistoryErrorState(message: String, onRetry: () -> Unit, onBrowser: () -> Unit) {
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    Box(modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -330,7 +340,7 @@ private fun HistoryErrorState(message: String, onRetry: () -> Unit, onBrowser: (
                 lineHeight = 18.sp,
                 color = OpalPalette.AccentDanger,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 OpalButton(
                     label = stringResource(R.string.update_history_retry),
                     compact = true,

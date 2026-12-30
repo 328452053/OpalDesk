@@ -45,6 +45,27 @@ class AppLauncherSorterTest {
     }
 
     @Test
+    fun equalNamesAndUsageKeepShortcutAndProfileEntriesInStableOrderAcrossCatalogRefreshes() {
+        val main = UnifiedAppItem(pkg = "com.example", activityClass = ".Main", label = "Same")
+        val shortcut = main.copy(shortcutId = "a")
+        val work = main.copy(userId = 10)
+        val catalog = listOf(main, shortcut, work)
+        for (usage in listOf(false, true)) {
+            val first = AppLauncherSorter.filterAndSort(catalog, "", usage)
+            val after = AppLauncherSorter.filterAndSort(catalog.reversed(), "", usage)
+            assertEquals(first.map { it.appKey }, after.map { it.appKey })
+            assertEquals(3, after.map { it.appKey }.toSet().size)
+        }
+    }
+
+    @Test
+    fun packageSearchUsesRootCaseFoldingEvenInTurkishLocale() {
+        val keyboard = UnifiedAppItem(pkg = "com.input", activityClass = ".Main", label = "Keyboard")
+        assertEquals(listOf(keyboard), AppLauncherSorter.filterAndSort(listOf(keyboard), "INPUT", false,
+            Locale.forLanguageTag("tr-TR")))
+    }
+
+    @Test
     fun launchCountsRoundTripSerializationIgnoresMalformedLines() {
         val serialized = AppPrefs.serializeLaunchCounts(
             linkedMapOf("com.tencent.mm" to 7, "tv.danmaku.bili" to 3, "invalid" to 0),
