@@ -21,7 +21,8 @@ internal class WindowWheelFrames<T : Any>(
         if (!live(target) || !x.isFinite() || !y.isFinite() || !h.isFinite() || !v.isFinite()) return
         cancel(id)
         val damp = SmoothScrollAccumulator.APP_SCROLL_DAMP
-        send(target, x, y, h * damp, v * damp) { live(target) }
+        val issued = nanos()
+        send(target, x, y, h * damp, v * damp) { nanos() - issued <= LONG_FRAME_NS && live(target) }
     }
 
     fun enqueue(id: Int, target: T, x: Float, y: Float, h: Float, v: Float) {
@@ -49,6 +50,10 @@ internal class WindowWheelFrames<T : Any>(
 
     fun cancelIf(id: Int, predicate: (T) -> Boolean) {
         if (sessions[id]?.let { predicate(it.target) } == true) cancel(id)
+    }
+
+    fun cancelTargets(predicate: (T) -> Boolean) {
+        for (id in sessions.keys.toList()) cancelIf(id, predicate)
     }
 
     fun cancel(id: Int) {

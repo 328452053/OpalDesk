@@ -585,6 +585,7 @@ private class PrecisionTrackpadView(
 
         val masked = ev.actionMasked
         val count = ev.pointerCount
+        if (isCancelledFingerTerminal(masked, ev.flags)) { finishGesture(true); return true }
         if (masked == MotionEvent.ACTION_DOWN) sceneMouse?.cancel()
         when (masked) {
             MotionEvent.ACTION_DOWN -> {

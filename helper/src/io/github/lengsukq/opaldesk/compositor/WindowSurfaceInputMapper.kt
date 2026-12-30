@@ -7,8 +7,9 @@ import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.AwaitPointerEventScope
-import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
@@ -34,6 +35,7 @@ import io.github.lengsukq.opaldesk.protocol.CompositorWindow
  * cursor and stylus hover state synchronized before press transitions.
  */
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@Composable
 internal fun Modifier.windowSurfaceHoverAndScrollInput(
     windowId: Int,
     getCurrentWindow: () -> CompositorWindow,
@@ -42,8 +44,13 @@ internal fun Modifier.windowSurfaceHoverAndScrollInput(
     hoverInputState: WindowHoverInputState,
     visualGeometry: WindowVisualGeometryRegistry?,
     liveCanvasPixels: () -> Boolean = { true },
-): Modifier = pointerInput(windowId, "mouse_hover_and_scroll") {
-    awaitWindowWheelScope(windowId, hoverInputState) {
+): Modifier {
+    val context = LocalContext.current
+    DisposableEffect(windowId, hoverInputState, context) {
+        WindowWheelEndpoints.attach(context, windowId, hoverInputState)
+        onDispose { WindowSmoothScrollDispatcher.cancelOwner(windowId, hoverInputState) }
+    }
+    return pointerInput(windowId, "mouse_hover_and_scroll") { awaitPointerEventScope {
         while (true) {
             val ev = awaitPointerEvent(PointerEventPass.Initial)
             FingerWheelProbe.interrupt()
@@ -204,18 +211,7 @@ internal fun Modifier.windowSurfaceHoverAndScrollInput(
                 }
             }
         }
-    }
-}
-
-private suspend fun PointerInputScope.awaitWindowWheelScope(
-    windowId: Int, hoverInputState: WindowHoverInputState,
-    block: suspend AwaitPointerEventScope.() -> Unit,
-) {
-    try {
-        awaitPointerEventScope(block)
-    } finally {
-        WindowSmoothScrollDispatcher.cancelOwner(windowId, hoverInputState)
-    }
+    } }
 }
 
 private fun strictSystemInput(): Boolean =

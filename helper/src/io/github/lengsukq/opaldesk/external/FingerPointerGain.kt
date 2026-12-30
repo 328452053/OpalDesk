@@ -3,6 +3,10 @@ package io.github.lengsukq.opaldesk.external
 import android.view.MotionEvent
 import kotlin.math.hypot
 
+internal fun isCancelledFingerTerminal(action: Int, flags: Int): Boolean =
+    (flags and MotionEvent.FLAG_CANCELED != 0) &&
+        (action == MotionEvent.ACTION_POINTER_UP || action == MotionEvent.ACTION_UP)
+
 /** Changes gain, not position. The phone finger path is separate from native mouse routing. */
 internal class FingerPointerGain(private val density: Float) {
     private var lastTime = 0L
@@ -33,7 +37,7 @@ internal class FingerPointerGain(private val density: Float) {
     }
 }
 
-/** Preserve each historical direction but publish only once per Android MOVE. */
+/** One delivery per monotonic segment. A reversal after a clamped position cannot be netted away. */
 internal fun FingerPointerGain.deliverMove(
     ev: MotionEvent, fromX: Float, fromY: Float, sensitivity: Float,
     send: (Float, Float) -> Unit,
@@ -57,11 +61,16 @@ internal inline fun FingerPointerGain.sumBatched(
         val nx = xAt(i)
         val ny = yAt(i)
         val time = timeAt(i)
-        val multiplier = sample(nx - x, ny - y, time)
-        totalX += (nx - x) * multiplier
-        totalY += (ny - y) * multiplier
+        val dx = nx - x; val dy = ny - y
+        if (dx * totalX < 0f || dy * totalY < 0f) {
+            send(totalX * sensitivity, totalY * sensitivity)
+            totalX = 0f; totalY = 0f
+        }
+        val multiplier = sample(dx, dy, time)
+        totalX += dx * multiplier
+        totalY += dy * multiplier
         x = nx
         y = ny
     }
-    send(totalX * sensitivity, totalY * sensitivity)
+    if (totalX != 0f || totalY != 0f) send(totalX * sensitivity, totalY * sensitivity)
 }

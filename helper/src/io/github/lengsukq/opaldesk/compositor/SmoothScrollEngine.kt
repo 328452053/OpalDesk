@@ -93,13 +93,13 @@ internal class SmoothScrollAccumulator(
  */
 internal object WindowSmoothScrollDispatcher {
     private class Target(val window: CompositorWindow, val grant: DesktopRenderGrant, val device: Int,
-                         val owner: WindowHoverInputState?, val focusedId: Int?,
+                         val owner: WindowHoverInputState?, val focusedId: Int?, val receipt: WheelEndpointLifetimes.Ticket,
                          val tailEpoch: Long? = null, val sceneSeq: Long = -1L, val ticket: Any? = null) {
         fun same(other: Target) = grant === other.grant && device == other.device && owner === other.owner &&
             focusedId == other.focusedId && ticket === other.ticket && window.sameWheelFrame(other.window)
 
         fun live(): Boolean {
-            if (!DesktopSessionCoordinator.isCurrent(grant)) return false
+            if (!receipt.live() || !DesktopSessionCoordinator.isCurrent(grant)) return false
             val scene = BridgeClient.sceneFlow.value
             if (tailEpoch != null && (tailEpoch != FingerWheelProbe.epoch || scene.seq != sceneSeq)) return false
             return scene.focusedWindow?.windowId == focusedId &&
@@ -136,13 +136,16 @@ internal object WindowSmoothScrollDispatcher {
         if (Looper.myLooper() !== Looper.getMainLooper()) return
         val grant = DesktopSessionCoordinator.commandGrant() ?: return
         val scene = BridgeClient.sceneFlow.value
-        val target = Target(window, grant, device, owner, scene.focusedWindow?.windowId)
+        val receipt = WindowWheelEndpoints.book.ticket(window.windowId, owner, device) ?: return
+        val target = Target(window, grant, device, owner, scene.focusedWindow?.windowId, receipt)
         if (FingerWheelProbe.observing && device in -1..0 && owner != null && window.taskVerified &&
             window.taskId > 0 && window.displayUniqueId.isNotEmpty() && target.live()) {
             // Only the phone wheel's synchronous hit qualifies. Native, remote/async, and touch
             // swipe gestures never enter this branch. Real finger displacement has no wheel tail.
             frames.precise(window.windowId, target, mappedX, mappedY, rawH, rawV)
             FingerWheelProbe.report(Hit(target, mappedX, mappedY, scene.seq))
+        } else if (!receipt.smooth) {
+            frames.precise(window.windowId, target, mappedX, mappedY, rawH, rawV)
         } else frames.enqueue(window.windowId, target, mappedX, mappedY, rawH, rawV)
     }
 
@@ -153,7 +156,7 @@ internal object WindowSmoothScrollDispatcher {
         override fun tail(h: Float, v: Float, epoch: Long): (() -> Unit)? {
             val ticket = Any()
             val bound = Target(target.window, target.grant, target.device, target.owner, target.focusedId,
-                epoch, seq, ticket)
+                target.receipt, epoch, seq, ticket)
             if (!bound.live()) return null
             val id = target.window.windowId
             frames.enqueue(id, bound, x, y, h, v)
@@ -161,8 +164,15 @@ internal object WindowSmoothScrollDispatcher {
         }
     }
 
-    fun cancelWindow(windowId: Int) = frames.cancel(windowId)
-    fun cancelOwner(windowId: Int, owner: WindowHoverInputState) = frames.cancelIf(windowId) { it.owner === owner }
+    fun cancelWindow(windowId: Int) {
+        WindowWheelEndpoints.book.interruptWindow(windowId)
+        frames.cancel(windowId)
+    }
+    fun cancelOwner(windowId: Int, owner: WindowHoverInputState) {
+        WindowWheelEndpoints.dispose(owner)
+        frames.cancelIf(windowId) { it.owner === owner }
+    }
+    fun cancelDevice(device: Int) = frames.cancelTargets { it.device == device }
 }
 
 internal fun CompositorWindow.sameWheelFrame(other: CompositorWindow): Boolean =

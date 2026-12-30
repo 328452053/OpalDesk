@@ -6,7 +6,14 @@ import org.junit.Test
 import kotlin.math.roundToLong
 
 class FingerPointerGainTest {
-    @Test fun batchedHistoricalOppositeDirectionsMatchIndividualMovesWithOneEmission() {
+    @Test fun cancelledPalmTerminalsNeverReleaseATapOrMomentum() {
+        val flag = android.view.MotionEvent.FLAG_CANCELED
+        assertTrue(isCancelledFingerTerminal(android.view.MotionEvent.ACTION_POINTER_UP, flag))
+        assertTrue(isCancelledFingerTerminal(android.view.MotionEvent.ACTION_UP, flag))
+        assertTrue(!isCancelledFingerTerminal(android.view.MotionEvent.ACTION_MOVE, flag))
+        assertTrue(!isCancelledFingerTerminal(android.view.MotionEvent.ACTION_UP, 0))
+    }
+    @Test fun batchedHistoricalOppositeDirectionsMatchIndividualMovesWithMinimalOrderedEmissions() {
         val xs = listOf(0f, 1f, 5f, 13f, 6f, 2f, -3f)
         val ys = listOf(0f, 3f, 4f, 8f, -2f, -1f, 2f)
         val batch = FingerPointerGain(2f).also { it.begin(0L) }
@@ -17,11 +24,41 @@ class FingerPointerGainTest {
             val multiplier = steps.sample(dx, dy, (i * 7).toLong())
             expectedX += dx * multiplier; expectedY += dy * multiplier
         }
+        var actualX = 0f; var actualY = 0f
         batch.sumBatched(0f, 0f, 1f, xs.size - 1, { xs[it+1] }, { ys[it+1] },
             { (it+1) * 7L }) { x,y ->
-            called++; assertEquals(expectedX, x, 0.00001f); assertEquals(expectedY, y, 0.00001f)
+            called++; actualX += x; actualY += y
         }
-        assertEquals(1, called)
+        assertEquals(expectedX, actualX, 0.00001f); assertEquals(expectedY, actualY, 0.00001f)
+        assertEquals(3, called)
+    }
+    @Test fun clippedEdgesAndCornersKeepTheirReturnMovementUnderAndroidBatching() {
+        for (sx in listOf(-1,0,1)) for (sy in listOf(-1,0,1)) {
+            if (sx == 0 && sy == 0) continue
+            val startX = if (sx < 0) 0f else 99f; val startY = if (sy < 0) 0f else 99f
+            fun replay(batched: Boolean): Pair<Float,Float> {
+                var x = startX; var y = startY
+                val gain = FingerPointerGain(1f).also { it.begin(0) }
+                val send: (Float,Float)->Unit = { dx,dy ->
+                    x = (x+dx).coerceIn(0f,99f); y = (y+dy).coerceIn(0f,99f)
+                }
+                val dx = sx*10f; val dy = sy*10f
+                if (batched) gain.sumBatched(0f,0f,1f,2,{ if(it==0) dx else 0f },
+                    { if(it==0) dy else 0f },{ (it+1)*10L },send)
+                else {
+                    val a = gain.sample(dx,dy,10); send(dx*a,dy*a)
+                    val b = gain.sample(-dx,-dy,20); send(-dx*b,-dy*b)
+                }
+                return x to y
+            }
+            val result = replay(true)
+            assertEquals(replay(false), result)
+            if (sx == 1 && sy == 0) assertEquals(83f, result.first, .0001f)
+        }
+        var sends = 0
+        val gain = FingerPointerGain(1f).also { it.begin(0) }
+        gain.sumBatched(0f,0f,1f,20,{ (it+1)*2f },{ (it+1)*3f },{ (it+1)*5L }) { _,_-> sends++ }
+        assertEquals(1, sends)
     }
     private fun distance(hz: Int, density: Float, sensitivity: Float = 1f): Float {
         val gain = FingerPointerGain(density)
