@@ -4,6 +4,7 @@ import android.content.ComponentName;
 import android.content.Intent;
 import android.os.Bundle;
 import android.os.SystemClock;
+import io.github.lengsukq.opaldesk.daemon.contract.WindowContract;
 import io.github.lengsukq.opaldesk.daemon.compositor.CompositorEngine;
 import io.github.lengsukq.opaldesk.daemon.config.DaemonConfig.PackagePolicy;
 import java.util.Map;
@@ -210,20 +211,16 @@ final class DisplayAppLaunch {
                 driver.reconcileTaskLocalInset(displayId, existingTaskId);
                 return existingTaskId;
             }
-            if (taskApi.matchesTaskIdentity(existingTaskId, pkg, safeUserId)) {
-                int currentDisplay = driver.inspectTaskDisplayId(existingTaskId);
-                if (currentDisplay >= 0 && currentDisplay != displayId) {
-                    taskApi.moveRootTaskToDisplay(existingTaskId, displayId);
-                    for (int i = 0; i < 6; i++) {
-                        if (driver.inspectTaskDisplayId(existingTaskId) == displayId) {
-                            driver.focusConfirmedLaunchTarget(displayId, pkg, safeUserId, existingTaskId);
-                            driver.reconcileTaskLocalInset(displayId, existingTaskId);
-                            return existingTaskId;
-                        }
-                        SystemClock.sleep(50L);
-                    }
-                }
+            if (taskApi.matchesTaskIdentity(existingTaskId, pkg, safeUserId)
+                    && driver.inspectTaskDisplayId(existingTaskId) == displayId) {
+                return existingTaskId;
             }
+            // A task on a different display no longer proves ownership of the requested pinned ID.
+            return WindowContract.PINNED_SHORTCUT_CONFLICT;
+        }
+        if (taskApi.hasConflictingShortcutTask(pkg, safeUserId)) {
+            System.err.println("OPALDESK_SHORTCUT_EXISTING_TASK_CONFLICT");
+            return WindowContract.PINNED_SHORTCUT_CONFLICT;
         }
         if (!services.startPinnedShortcutOnDisplay(pkg, shortcutId, safeUserId, displayId)) {
             return CompositorEngine.LAUNCH_REJECTED;

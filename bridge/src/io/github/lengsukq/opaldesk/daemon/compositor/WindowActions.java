@@ -167,7 +167,8 @@ final class WindowActions {
                     break;
                 case WindowContract.WIN_ACTION_RELOAD_APP:
                     boolean isShortcutReload = ws.isPinnedShortcut();
-                    if (isShortcutReload && !self.runtimeBridge.canLaunchPinnedShortcut()) return false;
+                    if (WindowSurfaceLifecycle.conflictsWithShortcutLocked(self, ws.pkg, ws.userId, isShortcutReload, ws.windowId)
+                            || isShortcutReload && !self.runtimeBridge.canLaunchPinnedShortcut()) return false;
                     independentReload = !isShortcutReload && (ws.independentTask || self.hasOtherWindowForSameAppLocked(ws));
                     if (independentReload && (ws.displayId <= 0 ||
                             !self.runtimeBridge.supportsIndependentLaunch(ws.pkg, ws.activityClass, ws.userId))) return false;
