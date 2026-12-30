@@ -51,8 +51,8 @@ internal class MultitaskVacancy private constructor(
     /** A just-published Binder receipt may already be stale when the coroutine resumes on the UI thread. */
     fun acceptsReceipt(current: MultitaskSlotScope, now: MultitaskLayout?, stateOrder: List<Int>, statePage: Int,
         scene: CompositorScene, opened: CompositorWindow): Boolean {
-        val live = scene.focusedWindow ?: return false
-        return opened.focused && live.focused && opened.isLive && opened.taskVerified &&
+        val live = scene.soleMultitaskFocus() ?: return false
+        return opened.focused && opened.isLive && opened.taskVerified && opened.displayUniqueId.isNotBlank() &&
             MultitaskCellIdentity(live) == MultitaskCellIdentity(opened) && live.isLive &&
             canFinish(current, now, stateOrder, statePage, scene, opened.windowId)
     }
@@ -88,7 +88,9 @@ internal class MultitaskVacancy private constructor(
     companion object {
         fun capture(scope: MultitaskSlotScope, layout: MultitaskLayout, cell: WindowRect, scene: CompositorScene): MultitaskVacancy? {
             if (cell !in layout.emptyMains && cell != layout.emptyLower || cell.isEmpty ||
-                layout.order.toSet() != scene.visibleWindows.map { it.windowId }.toSet()) return null
+                layout.order.toSet() != scene.visibleWindows.map { it.windowId }.toSet() ||
+                scene.visibleWindows.any { !it.isLive || !it.taskVerified || it.displayUniqueId.isBlank() ||
+                    !StageLaunchController.confirmed(scene, it.windowId, it.appKey) }) return null
             return MultitaskVacancy(scope, layout, cell, scene.visibleWindows.map(::MultitaskCellIdentity))
                 .takeIf { it.permits(scope, layout, scene) }
         }

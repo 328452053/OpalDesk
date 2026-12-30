@@ -44,6 +44,8 @@ class MultitaskVacancyTest {
         assertFalse(request.permits(scope, layout, scene.copy(activeVdCount = scene.maxVdCount)))
         assertFalse(request.permits(scope, layout, scene.copy(windows = listOf(window(1).copy(taskId = 999)))))
         assertNull(MultitaskVacancy.capture(scope, layout, layout.slots.getValue(1), scene))
+        assertNull(MultitaskVacancy.capture(scope, layout, layout.emptyMains.last(),
+            scene.copy(windows = scene.windows.map { it.copy(displayUniqueId = "") })))
         assertFalse(request.canOpen(InstalledAppEntry("app1", "", "alternate", shortcutId = "pinned"), scene))
     }
 
@@ -56,6 +58,13 @@ class MultitaskVacancyTest {
         fun accepts(live: CompositorScene = current, order: List<Int> = listOf(1), page: Int = 0) =
             request.acceptsReceipt(scope, initial, order, page, live, receipt)
         assertTrue(accepts())
+        assertFalse(accepts(current.copy(windows = listOf(first.copy(focused = true), receipt))))
+        val noUnique = receipt.copy(displayUniqueId = "")
+        val oldDaemon = current.copy(windows = listOf(first, noUnique))
+        assertFalse(request.acceptsReceipt(scope, initial, listOf(1), 0, oldDaemon, noUnique))
+        assertEquals(MultitaskOpening.Status.PENDING, MultitaskOpening(noUnique).observe(oldDaemon))
+        assertEquals(MultitaskOpening.Status.REVOKED, MultitaskOpening(receipt).observe(
+            current.copy(windows = listOf(first.copy(focused = true), receipt))))
         assertTrue(accepts(order = listOf(1, 2))) // ordinary rendering has appended it
         assertFalse(accepts(order = listOf(2, 1)))
         assertFalse(accepts(page = 1))

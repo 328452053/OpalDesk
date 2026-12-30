@@ -187,7 +187,7 @@ internal class MultitaskLauncher(
                     currentSlot.activeSlotId != slot.activeSlotId || currentSlot.loadRevision != slot.loadRevision ||
                     opened.focusedWindow?.windowId != id || opened.focusedWindow?.appKey != key) return@launch
                 if (vacancy != null) {
-                    val allocation = opened.focusedWindow ?: return@launch
+                    val allocation = opened.soleMultitaskFocus() ?: return@launch
                     state.pendingVacancyPane = PendingVacancyPane(vacancy, allocation)
                     val receipt = awaitVacancyTask(vacancy, allocation, grant) ?: return@launch
                     val live = BridgeClient.sceneFlow.value
