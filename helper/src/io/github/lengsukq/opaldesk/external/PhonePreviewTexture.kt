@@ -149,6 +149,8 @@ internal class PhonePreviewTexture(
                             }
                         },
                         recycle = { it.motion.recycle() },
+                        sameMoveOwner = ::samePreviewMoveOwner,
+                        meter = io.github.lengsukq.opaldesk.input.InputQueuePressure.preview,
                         onFailure = { main.post { if (epoch == generation) failAt("input_rejected") } },
                     ), { focusVersion })
                     main.post(heartbeat)

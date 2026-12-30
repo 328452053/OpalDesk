@@ -9,6 +9,16 @@ import android.view.MotionEvent
 internal data class PhonePreviewInputSample(val motion: MotionEvent,val generation: Long,
     val mouseEpoch: Long? = null)
 
+internal fun samePreviewMoveOwner(a: PhonePreviewInputSample, b: PhonePreviewInputSample): Boolean {
+    val old = a.motion
+    val next = b.motion
+    return a.generation == b.generation && a.mouseEpoch == b.mouseEpoch &&
+        old.downTime == next.downTime && old.deviceId == next.deviceId &&
+        old.buttonState == next.buttonState && old.pointerCount == next.pointerCount &&
+        (0 until old.pointerCount).all { old.getPointerId(it) == next.getPointerId(it) &&
+            old.getToolType(it) == next.getToolType(it) }
+}
+
 internal class PhonePreviewTouch(private val queue: PreviewInputQueue<PhonePreviewInputSample>,
     private val focusGeneration: () -> Long) {
     private var last: MotionEvent? = null

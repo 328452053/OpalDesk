@@ -8,11 +8,12 @@ import java.nio.ByteOrder
 class OpalPeerUplinkCoalescerTest {
 
     private fun makeTouch(action: Int, pointerCount: Int, marker: Byte): OpalPeerUplinkFrame {
-        val payload = ByteArray(4)
+        val payload = ByteArray(3 + 16 * pointerCount)
         payload[0] = (action and 0xFF).toByte()
         payload[1] = 0
         payload[2] = (pointerCount and 0xFF).toByte()
-        payload[3] = marker
+        for (p in 0 until pointerCount) payload[6 + 16 * p] = p.toByte()
+        payload[payload.lastIndex] = marker
         return OpalPeerUplinkFrame(OpalPeerUplinkCoalescer.TYPE_INPUT_TOUCH, 0, 1L, payload)
     }
 
@@ -42,10 +43,22 @@ class OpalPeerUplinkCoalescerTest {
         )
 
         assertEquals(4, out.size)
-        assertEquals(1.toByte(), out[0].payload[3]) // DOWN preserved
-        assertEquals(3.toByte(), out[1].payload[3]) // latest 1-finger MOVE kept
-        assertEquals(5.toByte(), out[2].payload[3]) // latest 2-finger MOVE kept
-        assertEquals(6.toByte(), out[3].payload[3]) // UP preserved
+        assertEquals(1.toByte(), out[0].payload.last()) // DOWN preserved
+        assertEquals(3.toByte(), out[1].payload.last()) // latest 1-finger MOVE kept
+        assertEquals(5.toByte(), out[2].payload.last()) // latest 2-finger MOVE kept
+        assertEquals(6.toByte(), out[3].payload.last()) // UP preserved
+    }
+
+    @Test fun equalCountDifferentPointerIdAndFlushBarriersAreNotReplaceable() {
+        val a = makeTouch(2, 2, 0)
+        val b = makeTouch(2, 2, 0).also { it.payload[22] = 2 }
+        val ack = OpalPeerUplinkFrame(a.type, a.flags, a.tsUs, a.payload) {}
+        val flagged = OpalPeerUplinkFrame(a.type, 1, a.tsUs, a.payload)
+        val truncated = OpalPeerUplinkFrame(a.type, a.flags, a.tsUs, a.payload.copyOf(4))
+        val input = listOf(a, b, ack, a, flagged, truncated)
+        val out = arrayListOf<OpalPeerUplinkFrame>()
+        OpalPeerUplinkCoalescer.coalesceBatch(input, out)
+        assertEquals(input, out)
     }
 
     @Test
