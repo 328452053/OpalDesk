@@ -295,22 +295,26 @@ internal object MouseCrossingController {
             // Check the service itself, not stale status from another renderer/daemon.
             val confirmed = BridgeClient.refreshStatus()
             if (!GlobalMouseCrossingSession.canProbe(current(), confirmed, bundledSha)) return null
-            if (command != MouseCrossing.GLOBAL_STOP) lastGlobalProbeAt = SystemClock.elapsedRealtime()
-            return BridgeClient.transact(grant.daemon, BridgeProtocol.Tx.MOUSE_CROSSING_GLOBAL, false, { p ->
-                p.writeDesktopGrant(grant)
-                p.writeInt(command)
-                p.writeInt(external)
-                p.writeInt(id)
-                p.writeString(descriptor)
-                if (layout != null) {
-                    p.writeInt(layout.side.ordinal)
-                    p.writeInt(layout.hostRect.width)
-                    p.writeInt(layout.hostRect.height)
-                    p.writeInt(layout.externalRect.width)
-                    p.writeInt(layout.externalRect.height)
-                    p.writeInt(layout.effectiveOffsetPx)
-                }
-            }) { if (it.dataAvail() >= 4) it.readInt() - 1 else null }
+            return try {
+                BridgeClient.transact(grant.daemon, BridgeProtocol.Tx.MOUSE_CROSSING_GLOBAL, false, { p ->
+                    p.writeDesktopGrant(grant)
+                    p.writeInt(command)
+                    p.writeInt(external)
+                    p.writeInt(id)
+                    p.writeString(descriptor)
+                    if (layout != null) {
+                        p.writeInt(layout.side.ordinal)
+                        p.writeInt(layout.hostRect.width)
+                        p.writeInt(layout.hostRect.height)
+                        p.writeInt(layout.externalRect.width)
+                        p.writeInt(layout.externalRect.height)
+                        p.writeInt(layout.effectiveOffsetPx)
+                    }
+                }) { if (it.dataAvail() >= 4) it.readInt() - 1 else null }
+            } finally {
+                // START can spend time admitting the device before creating the lease.
+                if (command != MouseCrossing.GLOBAL_STOP) lastGlobalProbeAt = SystemClock.elapsedRealtime()
+            }
         }
 
         fun cancelDwell() {
