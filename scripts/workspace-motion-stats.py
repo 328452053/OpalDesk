@@ -26,9 +26,10 @@ def distribution(values):
 
 def optional_stamp(row, key):
     try:
-        return int(row.get(key) or 0)
+        stamp = int(row.get(key))
+        return stamp if stamp > 0 else None
     except (TypeError, ValueError):
-        return 0
+        return None
 
 
 def valid_frames(gfxinfo):
@@ -41,7 +42,7 @@ def valid_frames(gfxinfo):
             except (KeyError, TypeError, ValueError):
                 continue  # A damaged row must not hide the rest of a valid ring.
             duration = frame['FrameCompleted'] - frame['IntendedVsync']
-            if frame['Flags'] != 0 or not 0 < duration < MAX_FRAME_NS:
+            if frame['Flags'] != 0 or frame['IntendedVsync'] <= 0 or not 0 < duration < MAX_FRAME_NS:
                 continue
             for key in ('InputEventId', 'HandleInputStart', 'DrawStart', 'SyncQueued',
                         'CommandSubmissionCompleted', 'GpuCompleted'):
@@ -53,14 +54,16 @@ def stage_window(frames, start, end):
     # These endpoints belong to the same frame. Never turn zero, sentinel, inverted or
     # unavailable timestamps into a fictitious zero-duration stage.
     return distribution([(f[end] - f[start]) / NS_PER_MS for f in frames
-                         if f['IntendedVsync'] <= f[start] < f[end] <= f['FrameCompleted']])
+                         if f[start] is not None and f[end] is not None
+                         and f['IntendedVsync'] <= f[start] < f[end] <= f['FrameCompleted']])
 
 
 def summarize(gfxinfo, meminfo=''):
     frames = list(valid_frames(gfxinfo))
     render = [(f['FrameCompleted'] - f['IntendedVsync']) / NS_PER_MS for f in frames]
     handled = [(f['FrameCompleted'] - f['HandleInputStart']) / NS_PER_MS for f in frames
-               if f['InputEventId'] and f['IntendedVsync'] <= f['HandleInputStart'] < f['FrameCompleted']]
+               if f['InputEventId'] and f['HandleInputStart'] is not None
+               and f['IntendedVsync'] <= f['HandleInputStart'] < f['FrameCompleted']]
     deadline_samples = [f for f in frames if f['FrameDeadline'] > f['IntendedVsync']]
     misses = sum(f['FrameCompleted'] > f['FrameDeadline'] for f in deadline_samples)
     histogram = {key: int(match.group(1)) if (match := re.search(regex, gfxinfo, re.MULTILINE)) else None

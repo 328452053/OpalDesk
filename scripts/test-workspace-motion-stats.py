@@ -42,6 +42,21 @@ class MotionStatsTest(unittest.TestCase):
         self.assertEqual(motion.summarize('')['ui_draw_to_sync_queue']['p95_ms'], None)
         self.assertIsNone(summary['input_to_present_ms'])
 
+    def test_nonpositive_vsync_and_absent_stages_are_not_timestamps(self):
+        header = "Flags,IntendedVsync,FrameCompleted,FrameDeadline,DrawStart,SyncQueued,InputEventId,HandleInputStart"
+        raw = "\n".join(["---PROFILEDATA---", header,
+                         "0,0,30000000,16000000,,2000000,1,",
+                         "0,-1,30000000,16000000,1,2000000,1,-1",
+                         "0,100000000,130000000,116000000,,102000000,1,",
+                         "0,200000000,230000000,216000000,0,202000000,1,0",
+                         "---PROFILEDATA---"])
+        data = motion.summarize(raw)
+        self.assertEqual(data["render_ring"]["samples"], 2)
+        self.assertEqual(data["ring_frames_with_deadlines"], 2)
+        for stage in ("ui_draw_to_sync_queue", "gpu_submission_to_completion", "handle_input_to_frame_complete"):
+            self.assertEqual(data[stage]["samples"], 0)
+            self.assertIsNone(data[stage]["p95_ms"])
+
     def test_no_samples_not_zero_latency(self):
         self.assertEqual(motion.summarize('')['render_ring']['samples'], 0)
         self.assertIsNone(motion.summarize('')['render_ring']['p95_ms'])
