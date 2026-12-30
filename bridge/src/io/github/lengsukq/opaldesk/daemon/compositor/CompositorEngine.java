@@ -474,11 +474,20 @@ public final class CompositorEngine {
 
     public boolean updateWindowFrame(int windowId, int left, int top, int right, int bottom, String presentation, CanvasFrameTarget target) {
         if (CanvasFrameTarget.isRequired(presentation)) return CanvasFrameUpdates.apply(this, windowId, left, top, right, bottom, presentation, target);
+        boolean owned = CanvasFrameTarget.isOwnedDesktop(presentation);
+        boolean nativeAllowed = owned && OwnedDesktopFrames.nativeAllowed(this, windowId, target);
+        if (owned && target != null && target.undo)
+            return nativeAllowed && OwnedDesktopFrames.undo(this, windowId, target, left, top, right, bottom);
         List<CompositorLayoutManager.PendingDisplayResize> pending = new ArrayList<>(1);
         boolean enteredMultitask = false;
         synchronized (lock) {
             WindowSession ws = sessionsById.get(windowId);
             if (ws == null || !CanvasFrameTarget.admits(target, ws, presentation)) return false;
+            if (owned) {
+                if (!target.matchesBefore(ws)) return false;
+                nativeAllowed &= vdPool.confirmsCurrentGeometry(ws);
+                presentation = WindowContract.PRES_FLOATING; // same normal DeX layout and policy path
+            }
             TransientFrameRequest request = TransientFrameRequest.prepare(ws, presentation,
                     (long) right - left, (long) bottom - top, config.hasAppRenderResolution(ws.pkg));
             if (request == TransientFrameRequest.REJECTED) return false;
@@ -502,7 +511,7 @@ public final class CompositorEngine {
                 System.err.println("OPALDESK_MULTITASK_ORIENTATION_REFRESH_FAILED " + failure.getClass().getSimpleName());
             }
         }
-        return true;
+        return !owned || nativeAllowed && OwnedDesktopFrames.confirmed(this, windowId, target, left, top, right, bottom);
     }
 
     public boolean resizeWindowDisplay(int windowId, int contentW, int contentH, int reqDpi) {

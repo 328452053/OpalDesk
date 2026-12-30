@@ -376,6 +376,13 @@ public final class VirtualDisplayPool {
                 && request.lease.resizeRevision == request.revision;
     }
 
+    synchronized boolean confirmsCurrentGeometry(WindowSession ws) {
+        Lease lease = activeLeases.get(ws.windowId);
+        return lease != null && !lease.released && ws.displayId == lease.displayId && ws.vdUniqueId != null && ws.vdUniqueId.equals(lease.uniqueId)
+                && lease.resizeRevision == lease.appliedResizeRevision && lease.width == ws.contentWidth
+                && lease.height == ws.contentHeight && lease.dpi == ws.contentDpi;
+    }
+
     synchronized boolean confirmedResize(ResizeRequest request) {
         return isCurrentResize(request) && request.lease.appliedResizeRevision == request.revision;
     }
@@ -394,8 +401,8 @@ public final class VirtualDisplayPool {
                     confirmed = driver.resizeAndVerify(lease.handle, request.width, request.height, request.dpi);
                 }
                 if (lease.resizeRevision == request.revision && confirmed) {
-                    lease.appliedResizeRevision = request.revision;
                     lease.width = request.width; lease.height = request.height; lease.dpi = request.dpi;
+                    lease.appliedResizeRevision = request.revision; // publish the dimensions with this acknowledgement
                 }
                 if (!confirmed) System.err.println("OPALDESK_VD_RESIZE_UNCONFIRMED wid=" + lease.windowId);
             } finally {

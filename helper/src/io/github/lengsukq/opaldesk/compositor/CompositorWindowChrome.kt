@@ -124,7 +124,7 @@ internal fun BoxScope.ResizeHandleZone(
     densityVal: Float,
     onDragStarted: () -> Unit,
     onLiveFrameChanged: (WindowRect) -> Unit,
-    onCommitFrame: (WindowRect) -> Unit,
+    onCommitFrame: (WindowRect) -> Boolean,
     onDragCancelled: () -> Unit,
     showGrip: Boolean = false,
     topBarDp: Float = CompositorGeometry.TOP_BAR_DP,
@@ -214,8 +214,7 @@ internal fun BoxScope.ResizeHandleZone(
                                 change.consume()
                                 if (moved && cur != base) {
                                     committed = true
-                                    latestOnCommit(cur)
-                                    BridgeClient.updateWindowFrameAsync(
+                                    if (!latestOnCommit(cur)) BridgeClient.updateWindowFrameAsync(
                                         windowId = latestWin.windowId,
                                         left = cur.left,
                                         top = cur.top,

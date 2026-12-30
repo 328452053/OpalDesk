@@ -285,7 +285,7 @@ final class CompositorLayoutManager {
         rememberWindowBoundsLocked(ws);
     }
 
-    private IntRect clampTransientFrame(IntRect frame) {
+    IntRect clampTransientFrame(IntRect frame) {
         return WindowSnapGeometry.clampWindowFrame(frame, config.getCanvasWidth(), config.getCanvasHeight(),
                 config.getCanvasDpi(), config.getTopBarReservedDp());
     }

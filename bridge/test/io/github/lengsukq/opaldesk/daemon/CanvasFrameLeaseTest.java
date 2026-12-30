@@ -67,6 +67,103 @@ public class CanvasFrameLeaseTest {
         return engine.updateWindowFrame(ws.windowId, 200, 160, 200 + w, 160 + h, mode, target);
     }
 
+    private static final String OWNED = io.github.lengsukq.opaldesk.input.WindowPresetSizing.OWNED_FLOATING;
+
+    private CanvasFrameTarget desktopTarget(boolean undo) {
+        return new CanvasFrameTarget(ws.displayId, ws.taskId, ws.vdUniqueId, new int[]{
+                ws.frame.left, ws.frame.top, ws.frame.right, ws.frame.bottom, ws.contentWidth, ws.contentHeight, ws.contentDpi}, undo,
+                undo ? new int[]{desktop.width(), desktopHeight, ws.contentDpi} : null);
+    }
+
+    @Test public void dexGripAndUndoConfirmActualNativeSizesOnSameLiveTaskAndDisplay() {
+        final int id = ws.windowId, display = ws.displayId, task = ws.taskId, dpi = ws.contentDpi;
+        final String unique = ws.vdUniqueId;
+        int oldWidth = ws.contentWidth, oldHeight = ws.contentHeight;
+        assertTrue(ws.toJson().contains("\"ownedDesktopResize\":true"));
+        assertTrue(guarded(OWNED, desktopTarget(false)));
+        assertEquals(ws.contentWidth, driver.actualWidth);
+        assertEquals(ws.contentHeight, driver.actualHeight);
+        assertNotEquals(oldWidth, driver.actualWidth);
+        assertTrue(engine.updateWindowFrame(id, desktop.left, desktop.top, desktop.right, desktop.bottom, OWNED, desktopTarget(true)));
+        assertEquals(oldWidth, driver.actualWidth); assertEquals(oldHeight, driver.actualHeight);
+        assertEquals(display, ws.displayId); assertEquals(task, ws.taskId); assertEquals(unique, ws.vdUniqueId);
+        assertEquals(dpi, ws.contentDpi); assertFalse(ws.canvasFrame); assertFalse(ws.multitaskFrame);
+    }
+
+    @Test public void newDesktopWireRefusesMissingUnknownReplacedOrChangedSourceWithoutWriting() {
+        assertFalse(guarded(OWNED, null));
+        assertFalse(guarded(OWNED, currentTarget())); // Not a new-format source fingerprint.
+        CanvasFrameTarget stale = desktopTarget(false);
+        assertTrue(engine.updateWindowFrame(ws.windowId, 220, 170, 1020, 770, PRES_FLOATING)); // independent move
+        assertFalse(guarded(OWNED, stale));
+        CanvasFrameTarget recycled = desktopTarget(true);
+        ws.taskId += 1;
+        assertFalse(guarded(OWNED, recycled));
+        ws.renderResolutionPinned = true;
+        assertFalse(guarded(OWNED, desktopTarget(false)));
+        ws.renderResolutionPinned = false;
+        ws.stageParked = true;
+        assertFalse(guarded(OWNED, desktopTarget(false)));
+        assertEquals(220, ws.frame.left);
+    }
+
+    @Test public void deniedUndoAfterSuccessfulResizePreservesVisibleAndRememberedFrameAndActualVD() {
+        assertTrue(guarded(OWNED, desktopTarget(false)));
+        IntRect confirmed = ws.frame;
+        java.util.Map<String, DaemonConfig.SavedWindowBounds> saved = config.getAllSavedWindowBoundsSnapshot();
+        assertFalse(saved.isEmpty());
+        int nativeW = driver.actualWidth, nativeH = driver.actualHeight;
+        int focus = ws.windowId, task = ws.taskId, display = ws.displayId;
+        driver.resizeAnswers.add(false); driver.resizeAnswers.add(false);
+        assertFalse(engine.updateWindowFrame(focus, desktop.left, desktop.top, desktop.right, desktop.bottom, OWNED, desktopTarget(true)));
+        assertEquals(confirmed, ws.frame);
+        assertEquals(saved, config.getAllSavedWindowBoundsSnapshot());
+        assertEquals(nativeW, ws.contentWidth); assertEquals(nativeH, ws.contentHeight);
+        assertEquals(nativeW, driver.actualWidth); assertEquals(nativeH, driver.actualHeight);
+        assertEquals(task, ws.taskId); assertEquals(display, ws.displayId);
+        assertFalse(ws.canvasGeometryUnconfirmed);
+        assertTrue(engine.updateWindowFrame(focus, desktop.left, desktop.top, desktop.right, desktop.bottom, OWNED, desktopTarget(true)));
+    }
+
+    @Test public void replacingDisplayDuringUndoDoesNotLeaveInputFencedOnConfirmedReplacement() {
+        assertTrue(guarded(OWNED, desktopTarget(false)));
+        int oldDisplay = ws.displayId;
+        driver.beforeResize = () -> {
+            driver.beforeResize = null;
+            assertEquals(1, engine.migrateLiveWindowsToCurrentDisplayDriver());
+        };
+        assertFalse(engine.updateWindowFrame(ws.windowId, desktop.left, desktop.top, desktop.right, desktop.bottom, OWNED, desktopTarget(true)));
+        assertNotEquals(oldDisplay, ws.displayId);
+        assertFalse(ws.canvasGeometryUnconfirmed);
+    }
+
+    @Test public void movingWindowDuringNativeUndoPreservesNewLocationAndOriginalActualSize() {
+        assertTrue(guarded(OWNED, desktopTarget(false)));
+        final IntRect original = ws.frame;
+        int nativeW = ws.contentWidth, nativeH = ws.contentHeight;
+        driver.beforeResize = () -> {
+            driver.beforeResize = null;
+            assertTrue(engine.updateWindowFrame(ws.windowId, original.left + 20, original.top, original.right + 20, original.bottom, PRES_FLOATING));
+        };
+        assertFalse(engine.updateWindowFrame(ws.windowId, desktop.left, desktop.top, desktop.right, desktop.bottom, OWNED, desktopTarget(true)));
+        assertEquals(original.left + 20, ws.frame.left); assertEquals(original.right + 20, ws.frame.right);
+        assertEquals(nativeW, driver.actualWidth); assertEquals(nativeH, driver.actualHeight);
+        assertFalse(ws.canvasGeometryUnconfirmed);
+    }
+
+    @Test public void rejectedNativeOrFixedAppCannotMintAReceiptOrForceUndo() {
+        runtime.canvasTaskResizable = false;
+        assertFalse(guarded(OWNED, desktopTarget(true))); // No mutation for an undo on a fixed app.
+        assertEquals(desktop, ws.frame);
+        assertFalse(guarded(OWNED, desktopTarget(false))); // A normal user resize still follows R4's layout path.
+        assertEquals(1100, ws.frame.right);
+        runtime.canvasTaskResizable = true;
+        driver.resizeAnswers.add(false); driver.resizeAnswers.add(false);
+        assertFalse(engine.updateWindowFrame(ws.windowId, 200, 160, 1140, 860, OWNED, desktopTarget(false)));
+        assertNotEquals(ws.contentWidth, driver.actualWidth);
+        assertFalse(engine.updateWindowFrame(ws.windowId, desktop.left, desktop.top, desktop.right, desktop.bottom, OWNED, desktopTarget(true)));
+    }
+
     @Test public void cannotResizeFixedTaskButCanRestoreExistingLease() {
         runtime.canvasTaskResizable = false;
         assertFalse(area(PRES_CANVAS_AREA, 600, 400));
