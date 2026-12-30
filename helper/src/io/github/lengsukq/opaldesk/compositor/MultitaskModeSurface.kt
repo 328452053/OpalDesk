@@ -72,6 +72,7 @@ internal fun MultitaskModeSurface(
     val availablePresets = MultitaskLayoutPolicy.availablePresets(width.value, bodyHeight.value, canStack,
         density.density, minOf(scene.maxVdCount, scene.softVdBudget))
     fun togglePicker() {
+        ui.multitask.emphasis = null
         val open = !ui.multitask.pickerOpen
         ui.dismissAllPopovers()
         ui.multitask.pickerOpen = open
@@ -120,6 +121,7 @@ internal fun MultitaskModeSurface(
                 }
             }
         } }
+        MultitaskEmphasisReturn(layout) { ui.multitask.emphasis = null }
         if (stacked) MultitaskSplitBar(ui, layout, byId, icons, ::togglePicker)
         // Overlay, never reserve another row or cover the video. Retain the original app
         // strip and gesture owner while its active shortcut is being dragged out.

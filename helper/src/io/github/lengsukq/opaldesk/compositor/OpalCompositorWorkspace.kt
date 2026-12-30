@@ -293,14 +293,16 @@ internal fun OpalCompositorWorkspace(
         // before Compose. Claim only divider shortcuts while its own tools are open.
         val splitKeys = ui.multitask.splitKeyHandler.takeIf { ui.multitask.splitToolsOpen }
         val movingApp = ui.multitask.interacting
-        DisposableEffect(ui.showSpotlight, spotlightController, splitKeys, movingApp) {
-            if (ui.showSpotlight || splitKeys != null || movingApp) {
+        val enlarged = ui.multitask.emphasis != null
+        DisposableEffect(ui.showSpotlight, spotlightController, splitKeys, movingApp, enlarged) {
+            if (ui.showSpotlight || splitKeys != null || movingApp || enlarged) {
                 val keyHandler: (android.view.KeyEvent) -> Boolean = { ev ->
                     when {
                         ui.showSpotlight -> spotlightController.handleKeyEvent(ev)
                         ev.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE -> {
-                            if (ev.action == android.view.KeyEvent.ACTION_DOWN && ev.repeatCount == 0)
-                                ui.dismissAnyOpenOverlay()
+                            if (ev.action == android.view.KeyEvent.ACTION_DOWN && ev.repeatCount == 0) {
+                                if (!ui.dismissAnyOpenOverlay() && enlarged) ui.multitask.emphasis = null
+                            }
                             true
                         }
                         else -> splitKeys?.invoke(ev) == true
