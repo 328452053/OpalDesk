@@ -1,5 +1,8 @@
 package io.github.lengsukq.opaldesk.external
 
+import io.github.lengsukq.opaldesk.protocol.DaemonStatus
+import io.github.lengsukq.opaldesk.protocol.DaemonVersionPolicy
+import io.github.lengsukq.opaldesk.protocol.DaemonVersionState
 import kotlin.math.roundToInt
 
 /** Index 2 is a UI choice. Sending 2 to SET_MOUSE_TARGET would pin the local desktop. */
@@ -69,6 +72,14 @@ internal data class SavedDisplayPair(val layout: DisplayPairLayout, val span: In
 
 /** One opt-in per selected mouse. The two hover observers must never both own a dwell. */
 internal class GlobalMouseCrossingSession(private val external: Int) {
+    companion object {
+        // An appended optional transaction must not be guessed from the protocol alone.
+        fun canProbe(sameBinder: Boolean, status: DaemonStatus, bundledSha: String): Boolean =
+            sameBinder && status.versionState == DaemonVersionState.MATCH &&
+                DaemonVersionPolicy.evaluate(status.connected, status.protocolVersion,
+                    bundledSha, status.daemonJarSha256) == DaemonVersionState.MATCH
+    }
+
     enum class Mode(val requested: Boolean, val windowHover: Boolean) {
         WINDOW(false, true), STARTING(true, false), ACTIVE(true, false),
         FALLBACK(false, true),

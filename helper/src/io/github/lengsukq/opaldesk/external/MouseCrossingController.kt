@@ -283,6 +283,13 @@ internal object MouseCrossingController {
             command: Int, layout: DisplayPairGeometry? = null,
         ): Int {
             if (!DesktopSessionCoordinator.isCurrent(grant)) return -1
+            val bundledSha = BridgeClient.expectedDaemonSha256()
+            fun current() = DesktopSessionCoordinator.isCurrent(grant) &&
+                BridgeClient.isCurrentBinderFast(grant.daemon)
+            if (!GlobalMouseCrossingSession.canProbe(current(), BridgeClient.statusFlow.value, bundledSha)) return -1
+            // Check the service itself, not stale status from another renderer/daemon.
+            val confirmed = BridgeClient.refreshStatus()
+            if (!GlobalMouseCrossingSession.canProbe(current(), confirmed, bundledSha)) return -1
             return BridgeClient.transact(grant.daemon, BridgeProtocol.Tx.MOUSE_CROSSING_GLOBAL, false, { p ->
                 p.writeDesktopGrant(grant)
                 p.writeInt(command)

@@ -1,5 +1,8 @@
 package io.github.lengsukq.opaldesk.external
 
+import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
+import io.github.lengsukq.opaldesk.protocol.DaemonStatus
+import io.github.lengsukq.opaldesk.protocol.DaemonVersionState
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -116,6 +119,27 @@ class MouseTargetSelectionPolicyTest {
         assertFalse(session.acknowledge(current, 7))
         assertTrue(session.mode.windowHover)
         assertFalse(session.mode.requested)
+    }
+
+    @Test fun optionalGlobalTransactionRequiresExactKnownDaemonAndCurrentBinder() {
+        val sha = "1".repeat(64)
+        val status = DaemonStatus(connected = true, protocolVersion = BridgeProtocol.PROTOCOL_VERSION,
+            daemonJarSha256 = sha, versionState = DaemonVersionState.MATCH)
+        assertTrue(GlobalMouseCrossingSession.canProbe(true, status, sha))
+        assertFalse(GlobalMouseCrossingSession.canProbe(false, status, sha))
+        assertFalse(GlobalMouseCrossingSession.canProbe(true, status.copy(connected = false), sha))
+        assertFalse(GlobalMouseCrossingSession.canProbe(true, status.copy(protocolVersion = status.protocolVersion - 1), sha))
+        assertFalse(GlobalMouseCrossingSession.canProbe(true, status.copy(versionState = DaemonVersionState.UNKNOWN), sha))
+        assertFalse(GlobalMouseCrossingSession.canProbe(true, status.copy(daemonJarSha256 = null), sha))
+        assertFalse(GlobalMouseCrossingSession.canProbe(true, status.copy(daemonJarSha256 = "short"), sha))
+        assertFalse(GlobalMouseCrossingSession.canProbe(true, status.copy(daemonJarSha256 = "2".repeat(64)), sha))
+        assertFalse(GlobalMouseCrossingSession.canProbe(true, status, ""))
+        // Existing window observer remains usable if this optional probe is rejected.
+        val session = GlobalMouseCrossingSession(4)
+        assertTrue(session.mode.windowHover)
+        val token = session.begin()
+        assertTrue(session.resumeWindow(token))
+        assertTrue(session.mode.windowHover)
     }
 
     @Test fun layoutChangeRequiresANewAcknowledgement() {
