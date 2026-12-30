@@ -28,6 +28,54 @@ class DesktopBoundsMotionTest {
         assertEquals(DesktopMotionStyle.FULLSCREEN, DesktopExtent.FULLSCREEN.transitionTo(DesktopExtent.WINDOW))
     }
 
+    @Test fun reversingFullscreenContinuesTheDisplayedEdgeVelocityThenReturnsToTheExactWindow() {
+        val clock = BroadcastFrameClock()
+        val motion = DesktopBoundsMotion(normal, DesktopExtent.WINDOW)
+        runBlocking(clock) {
+            val outward = launch(start = CoroutineStart.UNDISPATCHED) {
+                motion.moveTo(large, DesktopExtent.FULLSCREEN, chrome)
+            }
+            clock.sendFrame(1_000_000L); yield()
+            clock.sendFrame(89_000_000L); yield()
+            val before = motion.visual
+            clock.sendFrame(90_000_000L); yield()
+            val turned = motion.visual
+            outward.cancelAndJoin()
+            val inward = launch(start = CoroutineStart.UNDISPATCHED) {
+                motion.moveTo(normal, DesktopExtent.WINDOW, chrome)
+            }
+            clock.sendFrame(91_000_000L); yield()
+            assertEquals(turned, motion.visual)
+            clock.sendFrame(92_000_000L); yield()
+            val priorStep = turned.width - before.width
+            val firstStep = motion.visual.width - turned.width
+            assertTrue("velocity must not reverse instantly: before=$priorStep after=$firstStep", priorStep > 0f && firstStep > 0f)
+            assertEquals(priorStep, firstStep, priorStep * .25f)
+            clock.sendFrame(210_000_000L); yield()
+            assertTrue(motion.visual.width < turned.width)
+            clock.sendFrame(430_000_000L); yield()
+            assertTrue(inward.isCompleted)
+            assertEquals(normal, motion.visual)
+        }
+    }
+
+    @Test fun directPointerTakeoverCannotBeOverwrittenByAnOlderFrame() {
+        val clock = BroadcastFrameClock()
+        val motion = DesktopBoundsMotion(normal, DesktopExtent.WINDOW)
+        val grabbed = Rect(90f, 60f, 580f, 420f)
+        runBlocking(clock) {
+            val pending = launch(start = CoroutineStart.UNDISPATCHED) {
+                motion.moveTo(large, DesktopExtent.FULLSCREEN, chrome)
+            }
+            clock.sendFrame(1_000_000L); yield()
+            clock.sendFrame(85_000_000L); yield()
+            motion.follow(grabbed, DesktopExtent.WINDOW)
+            clock.sendFrame(500_000_000L); yield()
+            assertTrue(pending.isCompleted)
+            assertEquals(grabbed, motion.visual)
+        }
+    }
+
     @Test fun maximizeMovesEveryEdgeInPhaseAndRestoresFromTheExactInterruptedFrame() {
         val clock = BroadcastFrameClock()
         val bounds = DesktopBoundsMotion(normal, DesktopExtent.WINDOW)

@@ -1,7 +1,8 @@
 package io.github.lengsukq.opaldesk.ui
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -27,25 +28,43 @@ internal enum class DesktopExtent {
  * the last committed layout. Pointer movement does not enqueue a coroutine per MOVE.
  */
 internal class DesktopBoundsMotion(initial: Rect, private var extent: DesktopExtent) {
-    private val animated = Animatable(initial, Rect.VectorConverter)
-    private var lastDirect by mutableStateOf<Rect?>(null)
-    val visual: Rect get() = lastDirect ?: animated.value
+    var visual by mutableStateOf(initial)
+        private set
+    private var velocity = Rect.Zero
+    private var revision = 0L
 
     fun follow(bounds: Rect, next: DesktopExtent) {
-        lastDirect = bounds
+        ++revision
+        visual = bounds
+        velocity = Rect.Zero
         extent = next
     }
 
     suspend fun moveTo(bounds: Rect, next: DesktopExtent, appearance: DesktopChromeAppearance) {
         val style = extent.transitionTo(next)
+        val durationMs = style.duration(appearance)
+        val start = visual
+        val entryVelocity = velocity
+        val current = ++revision
         extent = next
-        lastDirect?.let {
-            animated.snapTo(it)
-            lastDirect = null
+        if (start == bounds || durationMs <= 0) {
+            visual = bounds
+            velocity = Rect.Zero
+            return
         }
-        if (animated.value == bounds) return
-        if (appearance.speed == 0) animated.snapTo(bounds)
-        else animated.animateTo(bounds, style.spec(appearance))
+        val interrupted = entryVelocity != Rect.Zero
+        val spec = if (interrupted) tween<Float>(durationMs, easing = LinearEasing) else style.spec<Float>(appearance)
+        val segment = DesktopBoundsSegment(start, bounds, entryVelocity, durationMs / 1000f)
+        animate(0f, 1f, animationSpec = spec) { progress, rate ->
+            if (revision == current) {
+                visual = segment.position(progress, interrupted)
+                velocity = segment.velocity(progress, rate, interrupted)
+            }
+        }
+        if (revision == current) {
+            visual = bounds
+            velocity = Rect.Zero
+        }
     }
 }
 
