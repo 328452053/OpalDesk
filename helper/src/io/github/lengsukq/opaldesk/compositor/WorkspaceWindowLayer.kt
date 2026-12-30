@@ -404,7 +404,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
 
     // Optional Global 28dp Translucent Workstation Top Menu Bar (default OFF; hidden during true app fullscreen)
     if (fullscreenWin == null && topBarVisible) {
-        val focusedWin = scene.focusedWindow
+        val focusedWin = scene.focusedTopBarCommandWindow()
         val focusedTitle = focusedWin?.let { rememberWindowAppTitle(it, appLabels[it.appKey]) }.orEmpty()
         val topBarScope = rememberWorkspaceWindowMenuScope(ui)
         MacDesktopMenuBar(
