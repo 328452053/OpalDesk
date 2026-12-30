@@ -184,6 +184,7 @@ public final class BridgeProtocol {
     public static final int TX_SET_COMPOSITE_POINTER_SHUNT = 132;
     public static final int TX_INJECT_COMPOSITE_POINTER_EVENT = 133;
     public static final int TX_RECONCILE_HOST_SCREEN_BROADCAST = 134;
+    public static final int TX_MOUSE_CROSSING_GLOBAL = 136;
     public static final int TX_PINNED_SHORTCUTS = 137;
     public static final int TX_OPEN_PINNED_SHORTCUT = 138;
     public static final int PINNED_SHORTCUTS_OP_LIST = 1;

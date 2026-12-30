@@ -21,18 +21,57 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.R
+import io.github.lengsukq.opaldesk.external.AutomaticMouseCrossing
 import io.github.lengsukq.opaldesk.external.DisplayPairGeometry
 import io.github.lengsukq.opaldesk.external.DisplayPairLayout
 import io.github.lengsukq.opaldesk.external.DisplayPairLayoutPolicy
 import io.github.lengsukq.opaldesk.external.ExternalInputRescue
 import io.github.lengsukq.opaldesk.external.ExternalTrackpadBridge
 import io.github.lengsukq.opaldesk.external.MonitorSide
+import io.github.lengsukq.opaldesk.external.GlobalMouseCrossingSession
 import io.github.lengsukq.opaldesk.external.MouseCrossingController
+import io.github.lengsukq.opaldesk.external.MouseTargetSelectionPolicy
 import io.github.lengsukq.opaldesk.external.PairAlignment
+import io.github.lengsukq.opaldesk.external.SavedDisplayPair
+import io.github.lengsukq.opaldesk.prefs.MouseCrossingPrefs
 import io.github.lengsukq.opaldesk.input.BetaPeripheralLockClient
 import io.github.lengsukq.opaldesk.ui.packStringResource as stringResource
 import kotlin.math.min
 import kotlin.math.roundToInt
+
+/** Both target selectors intercept Auto before a manual index can reach SET_MOUSE_TARGET. */
+@Composable
+internal fun MouseTargetSelector(
+    local: String, external: String, automatic: Boolean, manual: Int, onManual: (Int) -> Unit,
+) {
+    val context = LocalContext.current
+    OpalSegmentedRow(
+        options = listOf(local, external, stringResource(R.string.display_mouse_opt_auto)),
+        selectedIndex = MouseTargetSelectionPolicy.index(automatic, manual),
+        onSelect = { index ->
+            if (index == MouseTargetSelectionPolicy.AUTO) AutomaticMouseCrossing.enable(context)
+            else onManual(index)
+        },
+    )
+}
+
+@Composable
+internal fun automaticMouseSummary(): String {
+    val status by AutomaticMouseCrossing.availability.collectAsState()
+    val state by MouseCrossingController.state.collectAsState()
+    return stringResource(when {
+        status == AutomaticMouseCrossing.Availability.CONFLICT -> R.string.mouse_cross_manual
+        status == AutomaticMouseCrossing.Availability.MULTIPLE_DISPLAYS -> R.string.mouse_cross_displays
+        status == AutomaticMouseCrossing.Availability.WAITING -> R.string.mouse_cross_wired
+        status == AutomaticMouseCrossing.Availability.NO_MOUSE -> R.string.mouse_cross_empty
+        state.failure == MouseTargetSelectionPolicy.Failure.NEEDS_EXTERNAL -> R.string.mouse_cross_need_external
+        state.failure != null -> R.string.mouse_cross_failed
+        state.global == GlobalMouseCrossingSession.Mode.ACTIVE -> R.string.mouse_cross_global_active
+        state.global == GlobalMouseCrossingSession.Mode.FALLBACK -> R.string.mouse_cross_global_fallback
+        status == AutomaticMouseCrossing.Availability.CHOOSE && state.selectedId == null -> R.string.mouse_cross_choose
+        else -> R.string.mouse_cross_checking
+    })
+}
 
 /** Shared by the phone and DeX Labs pages. */
 @Composable
@@ -41,23 +80,28 @@ internal fun MouseCrossingSettings(precision: Boolean, modifier: Modifier = Modi
     val rescue by ExternalInputRescue.session.collectAsState()
     val binding by BetaPeripheralLockClient.state.collectAsState()
     val state by MouseCrossingController.state.collectAsState()
+    val automatic by MouseCrossingPrefs.automatic.collectAsState()
+    val wired = MouseCrossingController.isWiredPhysical(ext)
     val unavailable = when {
-        !ext.isPhysicalActive || ext.isWirelessDisplay || ext.isRemoteCastDisplay -> R.string.mouse_cross_wired
+        !wired -> R.string.mouse_cross_wired
         precision || binding.global || binding.pending || rescue != null -> R.string.mouse_cross_manual
         else -> null
     }
-    val devices = if (unavailable == null) rememberMice() else emptyList()
+    val availability by AutomaticMouseCrossing.availability.collectAsState()
+    val canSelect = !automatic || availability == AutomaticMouseCrossing.Availability.READY ||
+        availability == AutomaticMouseCrossing.Availability.CHOOSE
+    val devices = if (unavailable == null && canSelect) rememberMice() else emptyList()
     val message = unavailable ?: when {
         devices.isEmpty() -> R.string.mouse_cross_empty
-        state.failed -> R.string.mouse_cross_failed
+        state.failure != null -> R.string.mouse_cross_failed
         else -> R.string.mouse_cross_hint
     }
     val context = LocalContext.current
     OpalGlassCard(modifier = modifier.fillMaxWidth(), cornerRadius = 18.dp, contentPadding = PaddingValues(12.dp)) {
         OpalText(stringResource(R.string.mouse_cross_title), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(4.dp))
-        OpalText(stringResource(message), fontSize = 11.sp,
-            color = if (message == R.string.mouse_cross_failed) OpalPalette.AccentAmber else OpalPalette.TextSecondary)
+        OpalText(if (automatic) automaticMouseSummary() else stringResource(message), fontSize = 11.sp,
+            color = if (state.failure != null) OpalPalette.AccentAmber else OpalPalette.TextSecondary)
         devices.forEach { device ->
             val selected = state.selectedId == device.id
             val detail = when {
@@ -70,30 +114,41 @@ internal fun MouseCrossingSettings(precision: Boolean, modifier: Modifier = Modi
                 title = stringResource(R.string.mouse_cross_device, device.name, device.id),
                 subtitle = detail, checked = selected,
                 onCheckedChange = {
-                    if (it) MouseCrossingController.select(context, device) else MouseCrossingController.stop()
+                    if (it) MouseCrossingController.select(context, device)
+                    else {
+                        MouseCrossingPrefs.setAutomatic(context, false)
+                        MouseCrossingController.stop()
+                    }
                 },
             )
         }
-        if (devices.isNotEmpty()) {
+        if (wired) {
             Spacer(Modifier.height(4.dp))
             OpalText(stringResource(R.string.mouse_cross_side), fontSize = 12.sp, color = OpalPalette.TextSecondary)
             OpalText(stringResource(R.string.mouse_cross_drag_hint), fontSize = 11.sp, color = OpalPalette.TextSecondary)
+            val saved by MouseCrossingPrefs.pair.collectAsState()
             val sizes = rememberDisplayPairSizes(ext.displayId)
+            val layout = saved.restore(sizes.host.width, sizes.host.height, sizes.external.width, sizes.external.height)
+            fun update(next: DisplayPairLayout) {
+                if (ExternalTrackpadBridge.sessionFlow.value.displayId != ext.displayId) return
+                MouseCrossingPrefs.setPair(context, SavedDisplayPair.capture(next,
+                    sizes.host.width, sizes.host.height, sizes.external.width, sizes.external.height))
+            }
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 DisplayPairPreview(
                     hostW = sizes.host.width,
                     hostH = sizes.host.height,
                     extW = sizes.external.width,
                     extH = sizes.external.height,
-                    layout = state.layout,
+                    layout = layout,
                     active = state.displayId,
-                    onLayoutChange = { MouseCrossingController.setLayout(it) },
+                    onLayoutChange = ::update,
                 )
                 OpalSegmentedRow(
                     options = listOf(stringResource(R.string.mouse_cross_left), stringResource(R.string.mouse_cross_right),
                         stringResource(R.string.mouse_cross_above), stringResource(R.string.mouse_cross_below)),
-                    selectedIndex = state.side.ordinal,
-                    onSelect = { MouseCrossingController.setSide(MonitorSide.entries[it]) },
+                    selectedIndex = layout.side.ordinal,
+                    onSelect = { update(layout.withSide(MonitorSide.entries[it])) },
                 )
                 Spacer(Modifier.height(4.dp))
                 OpalText(stringResource(R.string.mouse_cross_align), fontSize = 12.sp, color = OpalPalette.TextSecondary)
@@ -103,8 +158,8 @@ internal fun MouseCrossingSettings(precision: Boolean, modifier: Modifier = Modi
                         stringResource(R.string.mouse_cross_align_center),
                         stringResource(R.string.mouse_cross_align_end),
                     ),
-                    selectedIndex = if (state.layout.offsetPx == null) state.layout.alignment.ordinal else -1,
-                    onSelect = { MouseCrossingController.setLayout(state.layout.withAlignment(PairAlignment.entries[it])) },
+                    selectedIndex = if (layout.offsetPx == null) layout.alignment.ordinal else -1,
+                    onSelect = { update(layout.withAlignment(PairAlignment.entries[it])) },
                 )
             }
         }
@@ -117,12 +172,7 @@ private fun rememberMice(): List<InputDevice> {
     var devices by remember { mutableStateOf(emptyList<InputDevice>()) }
     DisposableEffect(context) {
         val manager = context.getSystemService(InputManager::class.java)
-        fun refresh() {
-            val connected = manager?.let { m -> m.inputDeviceIds.toList().mapNotNull { m.getInputDevice(it) } }.orEmpty()
-            devices = connected.filter { mouse ->
-                MouseCrossingController.eligible(mouse) && connected.count { it.descriptor == mouse.descriptor } == 1
-            }
-        }
+        fun refresh() { devices = AutomaticMouseCrossing.devices(manager) }
         val listener = object : InputManager.InputDeviceListener {
             override fun onInputDeviceAdded(deviceId: Int) = refresh()
             override fun onInputDeviceChanged(deviceId: Int) = refresh()

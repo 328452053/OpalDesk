@@ -56,6 +56,10 @@ internal object DesktopSessionCoordinator {
     val leaseMode = _leaseMode.asStateFlow()
     private val _phase = MutableStateFlow(DesktopSessionPhase.IDLE)
     val phase = _phase.asStateFlow()
+    // ACTIVE means ownership was acquired. The first composited frame is acknowledged later.
+    internal data class RendererReady(val grant: DesktopRenderGrant, val displayId: Int)
+    private val _rendererReady = MutableStateFlow<RendererReady?>(null)
+    val rendererReady = _rendererReady.asStateFlow()
     private val starts = DesktopPendingStarts()
     val pendingStarts = starts.pending
     private val _liveWorkspaceMode = MutableStateFlow<WorkspaceLaunchMode?>(null)
@@ -156,7 +160,11 @@ internal object DesktopSessionCoordinator {
             }) { it.readInt() != 0 }
             OpalLogStore.i("DesktopSession", "RendererReady generation=${value.generation} accepted=$accepted")
             if (accepted == true) BridgeClient.mainHandler.post {
-                val owner = synchronized(this) { renderer.takeIf { isCurrent(value) } }
+                val owner = synchronized(this) {
+                    if (!isCurrent(value)) return@post
+                    _rendererReady.value = RendererReady(value, actualDisplayId)
+                    renderer
+                }
                 (owner as? ExternalDesktopActivity)?.onRendererReady()
                 if (owner != null && isCurrent(value)) onAccepted()
             }
@@ -343,6 +351,7 @@ internal object DesktopSessionCoordinator {
         localEpoch++
         renderer = null
         grant = null
+        _rendererReady.value = null
         _liveWorkspaceMode.value = null
         _leaseMode.value = DesktopSessionMode.IDLE
         _phase.value = DesktopSessionPhase.IDLE

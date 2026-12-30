@@ -103,6 +103,7 @@ object AppPrefs {
         SessionPeripheralPrefs.hydrate(p)
         DisplayAndInputPrefs.hydrate(p)
         MousePointerPrefs.hydrate(p)
+        MouseCrossingPrefs.hydrate(p)
         CastAndCompanionPrefs.hydrate(p)
     }
 
@@ -274,6 +275,7 @@ object AppPrefs {
         DisplayAndInputPrefs.getMouseTarget(ctx)
 
     fun setMouseTarget(ctx: Context?, mode: Int) {
+        MouseCrossingPrefs.setAutomatic(ctx, false)
         io.github.lengsukq.opaldesk.external.MouseCrossingController.stop()
         DisplayAndInputPrefs.setMouseTarget(ctx, mode)
     }

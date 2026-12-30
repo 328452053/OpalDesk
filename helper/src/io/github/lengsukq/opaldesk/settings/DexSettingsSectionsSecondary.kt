@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.ui.NotificationAccessControls
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
+import io.github.lengsukq.opaldesk.prefs.MouseCrossingPrefs
 import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
 import io.github.lengsukq.opaldesk.prefs.SessionPeripheralPrefs
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
@@ -33,6 +34,8 @@ import io.github.lengsukq.opaldesk.ui.OpalButton
 import io.github.lengsukq.opaldesk.ui.packStringResource as stringResource
 import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.ui.ChromeGlyph
+import io.github.lengsukq.opaldesk.ui.MouseTargetSelector
+import io.github.lengsukq.opaldesk.ui.automaticMouseSummary
 import io.github.lengsukq.opaldesk.ui.SettingsLink
 import io.github.lengsukq.opaldesk.ui.observePeripheralRouting
 import io.github.lengsukq.opaldesk.ui.mouseRouteReasonRes
@@ -81,6 +84,7 @@ internal fun DexInputImeSettingsSection(
     val autoBridgeOnCast by AppPrefs.autoBridgeImeOnCastFlow.collectAsState()
     val trackpadSensitivity by AppPrefs.trackpadSensitivityFlow.collectAsState()
     val mouseTarget by AppPrefs.mouseTargetFlow.collectAsState()
+    val automatic by MouseCrossingPrefs.automatic.collectAsState()
     val globalShortcuts by AppPrefs.globalShortcutsEnabledFlow.collectAsState()
 
     var localImes by remember { mutableStateOf<List<DexImeOption>>(emptyList()) }
@@ -219,10 +223,11 @@ internal fun DexInputImeSettingsSection(
         io.github.lengsukq.opaldesk.ui.MousePointerSettings()
         DexSettingsDivider()
         OpalText(text = SettingId.MOUSE_TARGET.title(isZh), modifier = Modifier.settingSearchHighlight(SettingId.MOUSE_TARGET), fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
-        OpalSegmentedRow(
-            options = listOf(packText("ui.dex_settings_sections_secondary.host_screen.c82c9a4a", "Host Screen", "手机本机屏", isZh), packText("ui.dex_settings_sections_secondary.external_dex.cb1862bb", "External DeX", "外接 DeX 屏", isZh)),
-            selectedIndex = mouseTarget.coerceIn(AppPrefs.MOUSE_TARGET_LOCAL, AppPrefs.MOUSE_TARGET_EXTERNAL),
-            onSelect = { mode ->
+        MouseTargetSelector(
+            local = packText("ui.dex_settings_sections_secondary.host_screen.c82c9a4a", "Host Screen", "手机本机屏", isZh),
+            external = packText("ui.dex_settings_sections_secondary.external_dex.cb1862bb", "External DeX", "外接 DeX 屏", isZh),
+            automatic = automatic, manual = mouseTarget,
+            onManual = { mode ->
                 AppPrefs.setMouseTarget(ctx, mode)
                 val session = io.github.lengsukq.opaldesk.external.ExternalTrackpadBridge.sessionFlow.value
                 if (session.isPhysicalActive && !session.isRemoteCastDisplay && !session.isWirelessDisplay) {
@@ -232,7 +237,9 @@ internal fun DexInputImeSettingsSection(
             },
         )
         val pointerReason = mouseRouteReasonRes(daemonStatus.mouseRouteReason)
-        if (mouseTarget == AppPrefs.MOUSE_TARGET_EXTERNAL && pointerReason != null) {
+        if (automatic) {
+            OpalText(text = automaticMouseSummary(), fontSize = 11.sp, color = OpalPalette.TextMuted)
+        } else if (mouseTarget == AppPrefs.MOUSE_TARGET_EXTERNAL && pointerReason != null) {
             OpalText(text = stringResource(pointerReason), fontSize = 11.sp, color = OpalPalette.TextMuted)
         }
         DexSettingsDivider()

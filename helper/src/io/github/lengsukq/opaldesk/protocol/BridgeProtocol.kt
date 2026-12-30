@@ -165,6 +165,7 @@ object BridgeProtocol {
         const val SET_COMPOSITE_POINTER_SHUNT = 132
         const val INJECT_COMPOSITE_POINTER_EVENT = 133
         const val RECONCILE_HOST_SCREEN_BROADCAST = 134
+        const val MOUSE_CROSSING_GLOBAL = 136
         const val PINNED_SHORTCUTS = 137
         const val OPEN_PINNED_SHORTCUT = 138
         // Transaction 60 retired: old independent-window parcel layout.
