@@ -85,7 +85,7 @@ export class NativeFileWorkspaceHub {
         token = hexBytes(crypto.getRandomValues(new Uint8Array(16)));
         channel = this.makeChannel(fileWorkspaceChannel(token));
       } catch { return false; }
-      entry = {token,channel,busy:false,lastSeen:Date.now(),closed:false};
+      entry = {token,channel,busy:false,lastSeen:Date.now(),closed:false, routeClient:route.client, routeEpoch:1};
       this.windows.set(fingerprint,entry);
       channel.onmessage = event => void this.receive(fingerprint,entry,event.data);
       entry.reaper = setInterval(() => {
@@ -116,16 +116,30 @@ export class NativeFileWorkspaceHub {
       if (!entry.closed) entry.channel.postMessage({id:message.id,...value});
     };
     const readOnly = ['ping','tasks','list'].includes(message.op);
+    const route = this.currentRoute(fingerprint);
+    const routeClient = route?.client || null;
+    if (entry.routeClient !== routeClient) {
+      entry.routeClient = routeClient;
+      entry.routeEpoch = (entry.routeEpoch || 0) + 1;
+    }
+    const routeEpoch = entry.routeEpoch;
     if (!readOnly && entry.busy) { reply({error:'A file operation is already running'}); return; }
+    if (!readOnly && message.routeEpoch !== routeEpoch) {
+      reply({error:'Original file session changed; reopen the folder before retrying'}); return;
+    }
     if (!readOnly) entry.busy = true;
     try {
       const result = await dispatchFileWorkspaceRequest({
-        route:this.currentRoute(fingerprint), op:message.op,args:message.args,
+        route, op:message.op,args:message.args,
         transfer:(method,route,value,directory,retryTask) => this.transfer(method,route,value,directory,
           status => { if (!entry.closed) entry.channel.postMessage({status}); }, retryTask),
         tasks:() => this.tasks(fingerprint),
       });
-      reply({result:result ?? null});
+      if (message.op === 'list' && this.currentRoute(fingerprint)?.client !== routeClient) {
+        throw new Error('Original file session changed; reopen the folder before retrying');
+      }
+      const output = ['ping','list'].includes(message.op) ? {...result,routeEpoch} : result;
+      reply({result:output ?? null});
     } catch (error) { reply({error:String(error?.message || error).slice(0,500)}); }
     finally {
       if (!readOnly) entry.busy = false;

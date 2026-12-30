@@ -44,9 +44,11 @@ test('closed native window retains a running task and refuses a second operation
     tasks:()=>[],transfer:()=>done});
   const entry={busy:false,closed:false,channel:{postMessage:m=>messages.push(m),close(){this.closed=true;}}};
   hub.windows.set(fp,entry);
-  const operation=hub.receive(fp,entry,{id:1,op:'download',args:{path:file.path}});
+  await hub.receive(fp,entry,{id:4,op:'ping'});
+  const routeEpoch=messages.pop().result.routeEpoch;
+  const operation=hub.receive(fp,entry,{id:1,op:'download',routeEpoch,args:{path:file.path}});
   await Promise.resolve();
-  await hub.receive(fp,entry,{id:2,op:'delete',args:{path:file.path}});
+  await hub.receive(fp,entry,{id:2,op:'delete',routeEpoch,args:{path:file.path}});
   assert.match(messages[0].error,/already running/);
   await hub.receive(fp,entry,{id:3,op:'list',args:{path:'/sdcard'}});
   assert.deepEqual(messages.find(message=>message.id===3).result.entries,[file]);
@@ -56,4 +58,28 @@ test('closed native window retains a running task and refuses a second operation
   await operation;
   assert.equal(hub.windows.has(fp),false);
   assert.equal(entry.channel.closed,true);
+});
+
+test('a reconnect between pings cannot authorize a file mutation using the previous listing', async () => {
+  const writes=[], messages=[];
+  const makeRoute = index => ({fingerprint:fp,isOnline:()=>true,client:{
+    list:async()=>({entries:[file]}),
+    deletePath:async path=>writes.push([index,path]),
+    rename:async (...args)=>writes.push([index,...args]),
+  }});
+  let route=makeRoute(0);
+  const hub=new NativeFileWorkspaceHub({app:{companion:{fileRoutes:()=>[route]}},tasks:()=>[],transfer:()=>true});
+  const entry={busy:false,closed:false,channel:{postMessage:m=>messages.push(m)}};
+  hub.windows.set(fp,entry);
+  await hub.receive(fp,entry,{id:1,op:'list',args:{path:'/sdcard'}});
+  const oldEpoch=messages.at(-1).result.routeEpoch;
+  route=makeRoute(1); // No ping or offline observation in the native child.
+  await hub.receive(fp,entry,{id:2,op:'delete',routeEpoch:oldEpoch,args:{path:file.path}});
+  assert.match(messages.at(-1).error,/session changed/);
+  assert.deepEqual(writes,[]);
+  await hub.receive(fp,entry,{id:3,op:'list',args:{path:'/sdcard'}});
+  const newEpoch=messages.at(-1).result.routeEpoch;
+  assert.notEqual(oldEpoch,newEpoch);
+  await hub.receive(fp,entry,{id:4,op:'delete',routeEpoch:newEpoch,args:{path:file.path}});
+  assert.deepEqual(writes,[[1,file.path]]);
 });

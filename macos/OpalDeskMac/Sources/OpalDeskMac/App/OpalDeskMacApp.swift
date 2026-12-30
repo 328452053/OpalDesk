@@ -324,6 +324,7 @@ private struct FileBrowserWindowHostView: View {
             actions: model.makeFileBrowserActions(),
             devicePicker: AnyView(DeviceFileTargetPicker(model: model))
         )
+        .id(model.deviceFileChannel?.identity)
         .id(model.fileDeviceFingerprint ?? "")
         .modifier(OpalTitleFreeToolbar())
         .background(WindowChromeConfigurator(isImmersiveCanvas: false))

@@ -114,17 +114,20 @@ public struct ApkInstallerContext: Identifiable, Sendable, Equatable {
     public let packageURL: URL
     public let preloadedInfo: AndroidPackageInfo?
     public let remoteFilePath: String?
+    public let remoteChannelIdentity: UUID?
     public let targetWindow: PresentationTarget
 
     public init(
         packageURL: URL,
         preloadedInfo: AndroidPackageInfo? = nil,
         remoteFilePath: String? = nil,
+        remoteChannelIdentity: UUID? = nil,
         targetWindow: PresentationTarget = .main
     ) {
         self.packageURL = packageURL
         self.preloadedInfo = preloadedInfo
         self.remoteFilePath = remoteFilePath
+        self.remoteChannelIdentity = remoteChannelIdentity
         self.targetWindow = targetWindow
     }
 }
