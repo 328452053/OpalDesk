@@ -46,11 +46,12 @@ private fun RetiringMenuAnchor(
     content: @Composable (Offset, Boolean, () -> Float) -> Unit,
 ) {
     androidx.compose.runtime.key(ui.workMode, LocalDesktopRenderGrant.current, ui.memory.binding?.slot) {
-        if (ui.memory.exiting || anchor == null && ui.hasAnyOpenOverlay()) return@key
-        KeepPanelForExit(anchor != null) { opacity ->
-            var lastAnchor by remember { mutableStateOf(anchor) }
-            SideEffect { if (anchor != null) lastAnchor = anchor }
-            (anchor ?: lastAnchor)?.let { content(it, anchor != null, opacity) }
+        if (!ui.memory.exiting && (anchor != null || !ui.hasAnyOpenOverlay())) {
+            KeepPanelForExit(anchor != null) { opacity ->
+                var lastAnchor by remember { mutableStateOf(anchor) }
+                SideEffect { if (anchor != null) lastAnchor = anchor }
+                (anchor ?: lastAnchor)?.let { content(it, anchor != null, opacity) }
+            }
         }
     }
 }
