@@ -8,6 +8,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class WindowMotionPolicyTest {
+    @Test fun minimizingThenClosingRemovesTheSnapshotWithoutNeedingAnotherVisibleChange() {
+        val stillVisible = setOf(11)
+        assertEquals(true, WindowMotionPolicy.showMinimizeGhost(3, stillVisible, setOf(3, 5)))
+        assertEquals(false, WindowMotionPolicy.showMinimizeGhost(3, stillVisible, setOf(5)))
+        assertEquals(false, WindowMotionPolicy.showMinimizeGhost(3, setOf(3, 11), setOf(3, 5)))
+        assertEquals(true, WindowMotionPolicy.showMinimizeGhost(5, stillVisible, setOf(5)))
+    }
+
     @Test fun fallbackFollowsEachDockEdge() {
         val expected = mapOf(
             DockPosition.BOTTOM to (600f to 768f),

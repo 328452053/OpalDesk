@@ -106,6 +106,7 @@ internal fun StageTransitionGhostLayer(ui: WorkspaceUiState, rail: StageRailPlan
         var batchHeaderPx = -1
         var lastWindows: List<io.github.lengsukq.opaldesk.protocol.CompositorWindow>? = null
         var windows = lastWindows.orEmpty().associateBy { it.windowId }
+        val finished = ArrayList<StageGhostKey>()
         while (true) {
             if (stage.ghostTransition == null) {
                 tracks.clear()
@@ -135,10 +136,10 @@ internal fun StageTransitionGhostLayer(ui: WorkspaceUiState, rail: StageRailPlan
                 windows = snapshot.associateBy { it.windowId }
             }
             val now = SystemClock.uptimeMillis()
-            val finished = tracks.entries.mapNotNull { (key, track) ->
-                val handoff = if (track.hasTarget && track.window.incoming) target.handoff(track.window, windows, now)
-                    else StageGhostHandoff.WAIT
-                key.takeIf { track.advance(seconds, currentTravelMs, handoff) }
+            finished.clear()
+            for ((key, track) in tracks) {
+                val handoff = target.handoff(track.window, windows[key.id], track.hasTarget, now)
+                if (track.advance(seconds, currentTravelMs, handoff)) finished.add(key)
             }
             finished.forEach(tracks::remove)
             if (tracks.isEmpty()) stage.clearGhosts(target)
@@ -239,7 +240,7 @@ private fun GhostImage(track: StageGhostTrack, density: Density, headerPx: Int) 
             Box(Modifier.matchParentSize().background(OpalPalette.WindowCanvasBg),
                 contentAlignment = Alignment.Center) {
                 Box(Modifier.graphicsLayer { alpha = 1f - track.snapshotOpacity() }) {
-                    MultitaskIcon(track.window.pkg, track.window.userId, track.window.profile, 38.dp)
+                    MultitaskIcon(track.window.key.pkg, track.window.key.userId, track.window.profile, 38.dp)
                 }
             }
         }

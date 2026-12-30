@@ -51,4 +51,26 @@ class StageFrameWatchTest {
         assertNull(StageFrameIdentity.active(window.copy(displayId = -1)))
         assertNull(StageFrameIdentity.active(window.copy(taskId = -1)))
     }
+
+    @Test fun closedAndReplacedWindowsLoseOutgoingIncomingAndRetiringGhosts() {
+        val key = StageGhostKey(window)
+        val stale = listOf(null, window.copy(windowId = 4), window.copy(pkg = "other"),
+            window.copy(userId = 10), window.copy(shortcutId = "other-target"))
+        for (candidate in stale) for (awaitsLive in listOf(false, true)) {
+            assertEquals(StageGhostHandoff.LOST_WINDOW, key.resolve(candidate, awaitsLive) {
+                error("a replaced window must never be consulted for a frame")
+            })
+        }
+    }
+
+    @Test fun parkingDoesNotDestroyItsGhostAndOnlyIncomingTracksInspectRealFrames() {
+        val key = StageGhostKey(window)
+        val parked = window.copy(stageParked = true, displayId = -1, taskId = -1)
+        assertEquals(StageGhostHandoff.WAIT, key.resolve(parked, false) { error("not an arriving track") })
+        val restored = window.copy(displayId = 63, taskId = 79)
+        assertEquals(StageGhostHandoff.CONFIRMED, key.resolve(restored, true) {
+            assertSame(restored, it)
+            StageGhostHandoff.CONFIRMED
+        })
+    }
 }
