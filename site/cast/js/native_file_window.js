@@ -10,7 +10,8 @@ const fingerprint = params.get('device') || '';
 const token = params.get('channel') || '';
 let path = DEFAULT_REMOTE_ROOT, entries = [], online = false, busy = false;
 let nextId = 1, retryId = null, generation = 0;
-let browsing = false, deviceName = '';
+let browsing = false, deviceName = '', routeEpoch = null;
+let uploadSelection = null, apkSelection = null;
 const operations = new Set(['mkdir','upload','apk','open','download','install','rename','delete','retry']);
 const pending = new Map();
 const channel = /^[a-f0-9]{64}$/.test(fingerprint) && /^[a-f0-9]{32}$/.test(token) &&
@@ -36,7 +37,7 @@ function request(op, args = {}, timeout = 30000) {
   return new Promise((resolve,reject) => {
     const timer = setTimeout(() => { pending.delete(id); reject(new Error('File window connection timed out')); },timeout);
     pending.set(id,{resolve,reject,timer});
-    try { channel.postMessage({id,op,args}); }
+    try { channel.postMessage({id,op,args,routeEpoch}); }
     catch (error) { clearTimeout(timer); pending.delete(id); reject(error); }
   });
 }
@@ -155,6 +156,8 @@ async function navigate(destination, {quiet=false}={}) {
   try{
     const response=await request('list',{path:destination},60000);
     if(!online || ticket!==generation)return;
+    if (!Number.isSafeInteger(response.routeEpoch)) throw new Error('File session unavailable');
+    routeEpoch=response.routeEpoch;
     const changed=destination!==path;
     path=response.path || destination;
     entries=Array.isArray(response.entries)?response.entries:[];
@@ -165,7 +168,7 @@ async function navigate(destination, {quiet=false}={}) {
   finally{if(ticket===generation){browsing=false;controls();}}
 }
 async function operate(op,args={},refresh=false) {
-  if(!online || busy || browsing || !operations.has(op))return;
+  if(!online || busy || browsing || routeEpoch===null || !operations.has(op))return;
   const sourcePath=path, ticket=generation;
   busy=true;controls();status(t('fm.nativeWorking'));
   if(['upload','download','retry'].includes(op))$('tasksPanel').open=true;
@@ -206,11 +209,13 @@ async function ping() {
     const state=await request('ping',{},5000);
     const before=online; online=state.online;
     if(state.name){deviceName=state.name; $('deviceName').textContent=deviceName;}
-    if(online&&!before) void navigate(path);
-    if(!online && before){generation++;browsing=false;entries=[];renderEntries();}
+    if (online && (!before || (routeEpoch===null && !browsing) || (routeEpoch!==null && routeEpoch!==state.routeEpoch))) {
+      generation++; routeEpoch=null; browsing=false; entries=[]; renderEntries(); void navigate(path);
+    }
+    if(!online && before){generation++;routeEpoch=null;browsing=false;entries=[];renderEntries();}
     controls();void refreshTasks();
   } catch {
-    if(online){generation++;browsing=false;entries=[];online=false;renderEntries();}
+    if(online){generation++;routeEpoch=null;browsing=false;entries=[];online=false;renderEntries();}
     controls();status(t('fm.notConnectedBanner'),'error');
     // The original main window may have exited or reloaded. Do not
     // leave a child UI busy for a whole day waiting for a dead broker.
@@ -228,10 +233,12 @@ $('mkdir').onclick=async()=>{
   const name=await askFileAction({title:t('fm.mkdirPrompt'),initialName:'',actionLabel:t('fm.mkdirBtn')});
   if(name&&online&&generation===ticket)void operate('mkdir',{path:directory,name},true);
 };
-$('upload').onclick=()=>$('uploadFile').click();
-$('apk').onclick=()=>$('apkFile').click();
-$('uploadFile').onchange=event=>{const file=event.target.files?.[0];event.target.value='';if(file)void operate('upload',{path,file},true);};
-$('apkFile').onchange=async event=>{const file=event.target.files?.[0];event.target.value='';if(file&&await installPrompt(file.name))void operate('apk',{file});};
+function capturePicker() { return {generation,routeEpoch,path}; }
+function validPicker(target) { return target && online && generation===target.generation && routeEpoch===target.routeEpoch; }
+$('upload').onclick=()=>{uploadSelection=capturePicker();$('uploadFile').click();};
+$('apk').onclick=()=>{apkSelection=capturePicker();$('apkFile').click();};
+$('uploadFile').onchange=event=>{const file=event.target.files?.[0], target=uploadSelection;uploadSelection=null;event.target.value='';if(file&&validPicker(target))void operate('upload',{path:target.path,file},true);};
+$('apkFile').onchange=async event=>{const file=event.target.files?.[0],target=apkSelection;apkSelection=null;event.target.value='';if(file&&validPicker(target)&&await installPrompt(file.name))void operate('apk',{file});};
 $('retryFile').onchange=event=>{const file=event.target.files?.[0],id=retryId;retryId=null;event.target.value='';if(file&&id)void operate('retry',{id,file},true);};
 $('search').oninput=renderEntries;
 $('tasksPanel').ontoggle=()=>void refreshTasks();

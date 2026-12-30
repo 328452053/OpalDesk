@@ -406,7 +406,7 @@ extension AppModel {
     }
 
     public func presentApkInstaller(forRemoteItem item: RemoteFileItem) {
-        guard isFileDeviceConnected else { return }
+        guard let channel = deviceFileChannel, channel.isConnected else { return }
         guard let detectedFormat = AndroidPackageFormat.detect(fileExtension: item.fileExtension) else {
             showToast(OpalL10n.format("app.tools.apk_unsupported_fmt", item.name))
             return
@@ -427,6 +427,7 @@ extension AppModel {
             packageURL: URL(fileURLWithPath: item.path),
             preloadedInfo: preloaded,
             remoteFilePath: item.path,
+            remoteChannelIdentity: channel.identity,
             targetWindow: .fileBrowser
         )
     }
@@ -452,6 +453,10 @@ extension AppModel {
     ) {
         guard let context = apkInstallerContext else { return }
         guard let channel = deviceFileChannel, channel.isConnected else {
+            apkInstallState = .failed(message: OpalL10n.text("app.tools.apk_disconnected"))
+            return
+        }
+        if context.remoteFilePath != nil && context.remoteChannelIdentity != channel.identity {
             apkInstallState = .failed(message: OpalL10n.text("app.tools.apk_disconnected"))
             return
         }

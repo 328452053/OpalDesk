@@ -5,6 +5,7 @@ import os
 /// physical transport. Reconnection creates a new channel; old requests cannot
 /// transparently migrate to another peer.
 public final class DeviceFileChannel: @unchecked Sendable {
+    public let identity = UUID()
     public let fingerprint: String
     public let deviceName: String
     public let generation: UInt64
