@@ -1,5 +1,9 @@
 package io.github.lengsukq.opaldesk.cast
 
+/** In-process provenance only: never serialize device identifiers or gesture timing on the wire. */
+internal data class PeerPointerOrigin(val device: Int, val source: Int, val gestureMs: Long,
+    val tool: Int, val viewWidth: Int, val viewHeight: Int)
+
 /**
  * Pure-JVM frame record queued on the Android peer uplink sender channel.
  */
@@ -8,6 +12,7 @@ internal class OpalPeerUplinkFrame(
     val flags: Int,
     val tsUs: Long,
     val payload: ByteArray,
+    val origin: PeerPointerOrigin? = null,
     val onFlushed: (() -> Unit)? = null,
 )
 
@@ -35,7 +40,9 @@ internal object OpalPeerUplinkCoalescer {
     }
 
     fun canReplacePreviousMove(prev: OpalPeerUplinkFrame, next: OpalPeerUplinkFrame): Boolean {
-        if (prev.type != next.type) return false
+        if (prev.origin == null || prev.origin != next.origin ||
+            prev.type != next.type || prev.flags != next.flags ||
+            prev.onFlushed != null || next.onFlushed != null) return false
         return when (prev.type) {
             TYPE_INPUT_TOUCH -> isSameTouchMoveShape(prev.payload, next.payload)
             TYPE_INPUT_MOUSE -> isSameMouseMoveButtons(prev.payload, next.payload)
@@ -47,7 +54,17 @@ internal object OpalPeerUplinkCoalescer {
         if (prev.size < 3 || next.size < 3) return false
         val prevAction = prev[0].toInt() and 0xFF
         val nextAction = next[0].toInt() and 0xFF
-        return prevAction == TOUCH_MOVE && nextAction == TOUCH_MOVE && prev[2] == next[2]
+        val count = prev[2].toInt() and 0xff
+        if (prevAction != TOUCH_MOVE || nextAction != TOUCH_MOVE || prev[1] != next[1] ||
+            prev[2] != next[2] || count !in 1..10 || prev.size != 3 + count * 16 ||
+            next.size != prev.size) return false
+        // On the wire each point starts with its 32-bit Android pointer ID. Same count
+        // does not mean the same contact stream after a pointer change or recovery.
+        for (point in 0 until count) {
+            val start = 3 + point * 16
+            for (offset in start until start + 4) if (prev[offset] != next[offset]) return false
+        }
+        return true
     }
 
     private fun isSameMouseMoveButtons(prev: ByteArray, next: ByteArray): Boolean {

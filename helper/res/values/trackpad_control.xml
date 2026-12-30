@@ -23,4 +23,6 @@
     <string name="trackpad_reset_gestures">Reset gesture settings</string>
     <string name="air_mouse_calibration_hint">Hold the phone comfortably still, then start. Recenter resets motion reference, not cursor position.</string>
     <string name="air_mouse_active_hint">Move the phone to aim. Pause before changing your grip.</string>
+    <string name="trackpad_finger_wheel_momentum">Two-finger wheel momentum (experimental)</string>
+    <string name="trackpad_finger_wheel_momentum_description">Briefly continue scrolling the same verified local app after lifting two fingers. Touch again to stop. Does not apply to touch swipes or physical mice.</string>
 </resources>

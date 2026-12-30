@@ -302,6 +302,7 @@ internal fun DexTrackpadScreen(
                     edgeScrollEnabled = prefs.edgeWheel,
                     longPressDragEnabled = prefs.holdDrag,
                     touchSwipeEnabled = prefs.touchSwipe && canSwipe,
+                    fingerWheelMomentum = prefs.fingerWheelMomentum && ready && !swipeActive && !held,
                     onBeginSwipe = {
                         val started = ready && !held && !swipeActive && onTouchSwipeStart?.invoke() == true
                         if (started) { swipeActive = true; haptic() }

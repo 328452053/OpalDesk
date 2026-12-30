@@ -30,6 +30,7 @@ internal data class TrackpadControlPreferences(
     val airRightClick: Boolean = true,
     val haptic: Boolean = false,
     val airHaptic: Boolean = true,
+    val fingerWheelMomentum: Boolean = false,
 )
 
 /** Reuse the previous preference keys; no migration or reset of existing choices. */
@@ -43,6 +44,7 @@ internal class TrackpadControlPreferenceStore(context: Context) {
         airRightClick = prefs.getBoolean("air_right_click", true),
         haptic = prefs.getBoolean("haptic", false),
         airHaptic = prefs.getBoolean("air_haptic", true),
+        fingerWheelMomentum = prefs.getBoolean("finger_wheel_momentum", false),
     )
     fun write(value: TrackpadControlPreferences) {
         prefs.edit().putBoolean("edge_scroll", value.edgeWheel)
@@ -51,6 +53,7 @@ internal class TrackpadControlPreferenceStore(context: Context) {
             .putBoolean("trackpad_right_click", value.trackpadRightClick)
             .putBoolean("air_right_click", value.airRightClick)
             .putBoolean("haptic", value.haptic)
-            .putBoolean("air_haptic", value.airHaptic).apply()
+            .putBoolean("air_haptic", value.airHaptic)
+            .putBoolean("finger_wheel_momentum", value.fingerWheelMomentum).apply()
     }
 }

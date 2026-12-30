@@ -56,6 +56,18 @@ internal fun OpalCastPeerClient.openTlsSocket(): Pair<SSLSocket, String> {
 }
 
 
+/** Share the producer's elapsedRealtime clock. Queue depth includes traffic competing with input. */
+internal fun recordUplinkPressure(
+    raw: List<OpalPeerUplinkFrame>, sent: List<OpalPeerUplinkFrame>, pending: Int,
+    pressure: io.github.lengsukq.opaldesk.input.InputQueuePressure = io.github.lengsukq.opaldesk.input.InputQueuePressure.cast,
+    elapsedUs: () -> Long = { OpalCastPeerClient.safeElapsedRealtimeNanos() / 1000L },
+) {
+    val first = raw.firstOrNull { it.type in 0x23..0x26 } ?: return
+    val age = (elapsedUs() - first.tsUs).coerceAtLeast(0L) / 1000L
+    pressure.drained(raw.count { it.type in 0x23..0x26 },
+        sent.count { it.type in 0x23..0x26 }, 0, raw.size + pending, age)
+}
+
 internal fun OpalCastPeerClient.sendLoop(out: OutputStream) {
     var lastPingMs = safeUptimeMillis()
     var pingSeq = 1L
@@ -72,6 +84,7 @@ internal fun OpalCastPeerClient.sendLoop(out: OutputStream) {
                 rawBatch.add(first)
                 outQueue.drainTo(rawBatch, MAX_TX_BATCH - 1)
                 OpalPeerUplinkCoalescer.coalesceBatch(rawBatch, coalescedBatch)
+                recordUplinkPressure(rawBatch, coalescedBatch, outQueue.size)
                 for (i in 0 until coalescedBatch.size) {
                     val pkt = coalescedBatch[i]
                     frameCodec.writeFrame(out, pkt.type, pkt.flags, pkt.tsUs, pkt.payload)

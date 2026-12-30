@@ -4,6 +4,26 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PreviewInputQueueTest {
+    @Test fun stressedMovesNeverReplaceAcrossFocusOrSkipAnEdge() {
+        for (hz in listOf(125,500,1000)) {
+            repeat(1000) { turn ->
+                val workers = mutableListOf<Runnable>(); val out = mutableListOf<String>()
+                val q = PreviewInputQueue<String>({ workers.add(it) }, { out.add(it); true }, {}, { fail("overflow") },
+                    sameMoveOwner = { a,b -> a[0] == b[0] })
+                val moves = hz / 60
+                q.offer("D", false)
+                repeat(moves) { q.offer("a$it", true) }
+                q.offer("P", false)
+                repeat(moves) { q.offer("a$it", true) }
+                repeat(moves) { q.offer("b$it", true) }
+                q.offer("p", false)
+                q.offer(if (turn % 2 == 0) "U" else "C", false)
+                workers.single().run()
+                assertEquals(listOf("D","a${moves-1}","P","a${moves-1}","b${moves-1}","p",
+                    if (turn % 2 == 0) "U" else "C"), out)
+            }
+        }
+    }
     private class Fixture(capacity: Int = 24, accepted: (String) -> Boolean = { true }) {
         val workers = mutableListOf<Runnable>()
         val sent = mutableListOf<String>()

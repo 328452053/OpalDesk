@@ -1,13 +1,17 @@
 package io.github.lengsukq.opaldesk.compositor
 
-import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Choreographer
 import android.view.InputDevice
 import android.view.MotionEvent
 import io.github.lengsukq.opaldesk.BridgeClient
-import java.util.concurrent.ConcurrentHashMap
+import io.github.lengsukq.opaldesk.DesktopRenderGrant
+import io.github.lengsukq.opaldesk.DesktopSessionCoordinator
+import io.github.lengsukq.opaldesk.injectWindowMotionOnewayImpl
+import io.github.lengsukq.opaldesk.input.FingerWheelHit
+import io.github.lengsukq.opaldesk.input.FingerWheelProbe
+import io.github.lengsukq.opaldesk.protocol.CompositorWindow
 import kotlin.math.abs
 import kotlin.math.exp
 
@@ -88,138 +92,93 @@ internal class SmoothScrollAccumulator(
  * and Android `onGenericMotionListener` `ACTION_SCROLL` paths.
  */
 internal object WindowSmoothScrollDispatcher {
-    private class WindowScrollSession(val windowId: Int) {
-        val acc = SmoothScrollAccumulator()
-        @Volatile var mappedX: Float = 0f
-        @Volatile var mappedY: Float = 0f
-        var frameScheduled: Boolean = false
-        var lastFrameNanos: Long = 0L
+    private class Target(val window: CompositorWindow, val grant: DesktopRenderGrant, val device: Int,
+                         val owner: WindowHoverInputState?, val focusedId: Int?, val receipt: WheelEndpointLifetimes.Ticket,
+                         val tailEpoch: Long? = null, val sceneSeq: Long = -1L, val ticket: Any? = null) {
+        fun same(other: Target) = grant === other.grant && device == other.device && owner === other.owner &&
+            focusedId == other.focusedId && ticket === other.ticket && window.sameWheelFrame(other.window)
+
+        fun live(): Boolean {
+            if (!receipt.live() || !DesktopSessionCoordinator.isCurrent(grant)) return false
+            val scene = BridgeClient.sceneFlow.value
+            if (tailEpoch != null && (tailEpoch != FingerWheelProbe.epoch || scene.seq != sceneSeq)) return false
+            return scene.focusedWindow?.windowId == focusedId &&
+                scene.visibleWindows.any { window.sameWheelFrame(it) }
+        }
     }
 
-    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
-    private val sessions = ConcurrentHashMap<Int, WindowScrollSession>()
+    private val frames = WindowWheelFrames<Target>(
+        nanos = System::nanoTime,
+        schedule = { frame ->
+            val choreographer = Choreographer.getInstance()
+            val callback = Choreographer.FrameCallback(frame)
+            choreographer.postFrameCallback(callback)
+            val cancel: () -> Unit = { choreographer.removeFrameCallback(callback) }
+            cancel
+        },
+        same = Target::same, live = Target::live,
+        send = { target, x, y, h, v, stillCurrent ->
+            val now = SystemClock.uptimeMillis()
+            BridgeClient.injectWindowMotionOnewayImpl(
+                windowId = target.window.windowId, action = MotionEvent.ACTION_SCROLL,
+                downTime = now, eventTime = now, source = InputDevice.SOURCE_MOUSE,
+                buttonState = 0, actionButton = 0, hScroll = h, vScroll = v,
+                pointerIds = intArrayOf(0), toolTypes = intArrayOf(MotionEvent.TOOL_TYPE_MOUSE),
+                xs = floatArrayOf(x), ys = floatArrayOf(y), pressures = floatArrayOf(0f),
+                stillCurrent = stillCurrent,
+            )
+        },
+    )
 
-    fun enqueue(
-        windowId: Int,
-        mappedX: Float,
-        mappedY: Float,
-        rawH: Float,
-        rawV: Float,
-    ) {
-        if (rawH == 0f && rawV == 0f) return
-        if (Looper.myLooper() != Looper.getMainLooper()) {
-            mainHandler.post { enqueueOnMain(windowId, mappedX, mappedY, rawH, rawV) }
-        } else {
-            enqueueOnMain(windowId, mappedX, mappedY, rawH, rawV)
+    // Both callers are UI listeners: never defer an event into a new main-thread session.
+    fun enqueue(window: CompositorWindow, device: Int, owner: WindowHoverInputState?,
+                mappedX: Float, mappedY: Float, rawH: Float, rawV: Float) {
+        if (Looper.myLooper() !== Looper.getMainLooper()) return
+        val grant = DesktopSessionCoordinator.commandGrant() ?: return
+        val scene = BridgeClient.sceneFlow.value
+        val receipt = WindowWheelEndpoints.book.ticket(window.windowId, owner, device) ?: return
+        val target = Target(window, grant, device, owner, scene.focusedWindow?.windowId, receipt)
+        if (FingerWheelProbe.observing && device in -1..0 && owner != null && window.taskVerified &&
+            window.taskId > 0 && window.displayUniqueId.isNotEmpty() && target.live()) {
+            // Only the phone wheel's synchronous hit qualifies. Native, remote/async, and touch
+            // swipe gestures never enter this branch. Real finger displacement has no wheel tail.
+            frames.precise(window.windowId, target, mappedX, mappedY, rawH, rawV)
+            FingerWheelProbe.report(Hit(target, mappedX, mappedY, scene.seq))
+        } else if (!receipt.smooth) {
+            frames.precise(window.windowId, target, mappedX, mappedY, rawH, rawV)
+        } else frames.enqueue(window.windowId, target, mappedX, mappedY, rawH, rawV)
+    }
+
+    private class Hit(val target: Target, val x: Float, val y: Float, val seq: Long) : FingerWheelHit {
+        override fun same(other: FingerWheelHit) = other is Hit && target.same(other.target) &&
+            x == other.x && y == other.y && seq == other.seq
+
+        override fun tail(h: Float, v: Float, epoch: Long): (() -> Unit)? {
+            val ticket = Any()
+            val bound = Target(target.window, target.grant, target.device, target.owner, target.focusedId,
+                target.receipt, epoch, seq, ticket)
+            if (!bound.live()) return null
+            val id = target.window.windowId
+            frames.enqueue(id, bound, x, y, h, v)
+            return { frames.cancelIf(id) { it.ticket === ticket } }
         }
     }
 
     fun cancelWindow(windowId: Int) {
-        val session = sessions[windowId] ?: return
-        if (Looper.myLooper() != Looper.getMainLooper()) {
-            mainHandler.post {
-                session.acc.clear()
-                session.frameScheduled = false
-                session.lastFrameNanos = 0L
-            }
-        } else {
-            session.acc.clear()
-            session.frameScheduled = false
-            session.lastFrameNanos = 0L
-        }
+        WindowWheelEndpoints.book.interruptWindow(windowId)
+        frames.cancel(windowId)
     }
-
-    private fun enqueueOnMain(
-        windowId: Int,
-        mappedX: Float,
-        mappedY: Float,
-        rawH: Float,
-        rawV: Float,
-    ) {
-        val session = sessions.computeIfAbsent(windowId) { WindowScrollSession(it) }
-        session.mappedX = mappedX
-        session.mappedY = mappedY
-
-        if (session.acc.isMicroStep(rawH, rawV)) {
-            injectScrollStep(
-                windowId = windowId,
-                mappedX = mappedX,
-                mappedY = mappedY,
-                hScroll = session.acc.scaleAxis(rawH),
-                vScroll = session.acc.scaleAxis(rawV),
-            )
-            return
-        }
-
-        session.acc.enqueueRaw(rawH, rawV)
-        if (!session.frameScheduled) {
-            session.frameScheduled = true
-            session.lastFrameNanos = 0L
-            // Emit first immediate sub-step on the arrival tick for crisp zero-lag feel,
-            // then continue smoothly on subsequent VSync frames.
-            val (firstH, firstV) = session.acc.stepFrame(16.67f)
-            if (firstH != 0f || firstV != 0f) {
-                injectScrollStep(windowId, mappedX, mappedY, firstH, firstV)
-            }
-            if (session.acc.hasPending) {
-                Choreographer.getInstance().postFrameCallback { frameNanos ->
-                    onFrame(session, frameNanos)
-                }
-            } else {
-                session.frameScheduled = false
-            }
-        }
+    fun cancelOwner(windowId: Int, owner: WindowHoverInputState) {
+        WindowWheelEndpoints.dispose(owner)
+        frames.cancelIf(windowId) { it.owner === owner }
     }
-
-    private fun onFrame(session: WindowScrollSession, frameNanos: Long) {
-        if (!session.acc.hasPending) {
-            session.frameScheduled = false
-            session.lastFrameNanos = 0L
-            return
-        }
-        val dtMs = if (session.lastFrameNanos > 0L && frameNanos > session.lastFrameNanos) {
-            ((frameNanos - session.lastFrameNanos) / 1_000_000f)
-        } else {
-            16.67f
-        }
-        session.lastFrameNanos = frameNanos
-        val (stepH, stepV) = session.acc.stepFrame(dtMs)
-        if (stepH != 0f || stepV != 0f) {
-            injectScrollStep(session.windowId, session.mappedX, session.mappedY, stepH, stepV)
-        }
-        if (session.acc.hasPending) {
-            Choreographer.getInstance().postFrameCallback { nextNanos ->
-                onFrame(session, nextNanos)
-            }
-        } else {
-            session.frameScheduled = false
-            session.lastFrameNanos = 0L
-        }
-    }
-
-    private fun injectScrollStep(
-        windowId: Int,
-        mappedX: Float,
-        mappedY: Float,
-        hScroll: Float,
-        vScroll: Float,
-    ) {
-        val now = SystemClock.uptimeMillis()
-        BridgeClient.injectWindowMotionOneway(
-            windowId = windowId,
-            action = MotionEvent.ACTION_SCROLL,
-            downTime = now,
-            eventTime = now,
-            source = InputDevice.SOURCE_MOUSE,
-            buttonState = 0,
-            actionButton = 0,
-            hScroll = hScroll,
-            vScroll = vScroll,
-            pointerIds = intArrayOf(0),
-            toolTypes = intArrayOf(MotionEvent.TOOL_TYPE_MOUSE),
-            xs = floatArrayOf(mappedX),
-            ys = floatArrayOf(mappedY),
-            pressures = floatArrayOf(0f),
-        )
-    }
+    fun cancelDevice(device: Int) = frames.cancelTargets { it.device == device }
 }
+
+internal fun CompositorWindow.sameWheelFrame(other: CompositorWindow): Boolean =
+    other.isLive && !other.isMinimized && windowId == other.windowId && pkg == other.pkg &&
+        userId == other.userId && taskId == other.taskId && displayId == other.displayId &&
+        displayUniqueId == other.displayUniqueId && surfaceGeneration == other.surfaceGeneration &&
+        contentWidth == other.contentWidth && contentHeight == other.contentHeight &&
+        frame == other.frame && presentation == other.presentation &&
+        focused == other.focused && zOrder == other.zOrder

@@ -23,12 +23,21 @@ public final class CastUplinkQueue {
 
     @FunctionalInterface
     public interface Replaceable<T> { boolean test(T value); }
+    @FunctionalInterface
+    public interface Removed<T> { void accept(T value); }
 
     public static <T> boolean offer(BlockingQueue<T> queue, T frame, boolean terminal, Replaceable<T> replaceable) {
+        return offer(queue, frame, terminal, replaceable, null);
+    }
+
+    public static <T> boolean offer(BlockingQueue<T> queue, T frame, boolean terminal, Replaceable<T> replaceable, Removed<T> removed) {
         if (queue.offer(frame)) return true;
         if (!terminal) return false;
         for (T pending : queue) {
-            if (replaceable.test(pending) && queue.remove(pending)) return queue.offer(frame);
+            if (replaceable.test(pending) && queue.remove(pending)) {
+                if (removed != null) removed.accept(pending);
+                return queue.offer(frame);
+            }
         }
         return queue.offer(frame);
     }

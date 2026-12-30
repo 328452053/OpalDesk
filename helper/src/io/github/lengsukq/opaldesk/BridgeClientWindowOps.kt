@@ -16,7 +16,9 @@ import io.github.lengsukq.opaldesk.protocol.VerifiedWindowCloseTarget
 import io.github.lengsukq.opaldesk.protocol.WindowRect
 
 @Volatile private var airMouseQueueUsed = false
-private val airMouseWindowQueue by lazy { AirMouseWindowQueue { BridgeClient.inputExec.execute(it) } }
+private val airMouseWindowQueue by lazy {
+    AirMouseWindowQueue(io.github.lengsukq.opaldesk.input.InputQueuePressure.air) { BridgeClient.inputExec.execute(it) }
+}
 internal data class IdleMaintenance(val daemon: android.os.IBinder, val epoch: Long) {
     fun service(): android.os.IBinder? = daemon.takeIf {
         BridgeClient.currentBinderFast() === it && DesktopSessionCoordinator.isIdleEpochCurrent(epoch)
@@ -385,12 +387,14 @@ internal fun BridgeClient.injectWindowMotionOnewayImpl(
     penAxes: FloatArray? = null,
     penHistoryTimes: LongArray? = null,
     penHistorySamples: FloatArray? = null,
+    stillCurrent: (() -> Boolean)? = null,
 ) {
     val airMouse = AirMouseDispatchScope.active
     val grant = DesktopSessionCoordinator.commandGrant() ?: return
     val expectedBinder = grant.daemon
     val send: () -> Unit = send@ {
         val svc = expectedBinder.takeIf { DesktopSessionCoordinator.isCurrent(grant) } ?: return@send
+        if (stillCurrent?.invoke() == false) return@send
         val count = pointerIds.size
         if (count <= 0) return@send
         transact(

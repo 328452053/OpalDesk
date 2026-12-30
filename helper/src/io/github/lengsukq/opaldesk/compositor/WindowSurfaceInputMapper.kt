@@ -1,11 +1,15 @@
 package io.github.lengsukq.opaldesk.compositor
 
 import io.github.lengsukq.opaldesk.input.GamepadBindingSuspension
+import io.github.lengsukq.opaldesk.input.FingerWheelProbe
 import android.graphics.Matrix
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
@@ -31,6 +35,7 @@ import io.github.lengsukq.opaldesk.protocol.CompositorWindow
  * cursor and stylus hover state synchronized before press transitions.
  */
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@Composable
 internal fun Modifier.windowSurfaceHoverAndScrollInput(
     windowId: Int,
     getCurrentWindow: () -> CompositorWindow,
@@ -39,10 +44,16 @@ internal fun Modifier.windowSurfaceHoverAndScrollInput(
     hoverInputState: WindowHoverInputState,
     visualGeometry: WindowVisualGeometryRegistry?,
     liveCanvasPixels: () -> Boolean = { true },
-): Modifier = pointerInput(windowId, "mouse_hover_and_scroll") {
-    awaitPointerEventScope {
+): Modifier {
+    val context = LocalContext.current
+    DisposableEffect(windowId, hoverInputState, context) {
+        WindowWheelEndpoints.attach(context, windowId, hoverInputState)
+        onDispose { WindowSmoothScrollDispatcher.cancelOwner(windowId, hoverInputState) }
+    }
+    return pointerInput(windowId, "mouse_hover_and_scroll") { awaitPointerEventScope {
         while (true) {
             val ev = awaitPointerEvent(PointerEventPass.Initial)
+            FingerWheelProbe.interrupt()
             val original = ev.motionEvent
             if (!liveCanvasPixels() && ev.type != PointerEventType.Exit &&
                 original?.actionMasked != MotionEvent.ACTION_HOVER_EXIT) continue
@@ -115,7 +126,7 @@ internal fun Modifier.windowSurfaceHoverAndScrollInput(
                             getCurrentCropTopPx(),
                         )
                         WindowSmoothScrollDispatcher.enqueue(
-                            windowId = win.windowId,
+                            window = win, device = original?.deviceId ?: -1, owner = hoverInputState,
                             mappedX = mappedX,
                             mappedY = mappedY,
                             rawH = hScroll,
@@ -200,7 +211,7 @@ internal fun Modifier.windowSurfaceHoverAndScrollInput(
                 }
             }
         }
-    }
+    } }
 }
 
 private fun strictSystemInput(): Boolean =
@@ -304,6 +315,7 @@ internal fun handleGenericMotionForWindow(
     visualGeometry: WindowVisualGeometryRegistry? = null,
 ): Boolean {
     if (ev == null || viewW <= 0 || viewH <= 0) return false
+    FingerWheelProbe.interrupt()
     val masked = ev.actionMasked
     if (masked == MotionEvent.ACTION_BUTTON_PRESS || masked == MotionEvent.ACTION_BUTTON_RELEASE) {
         val localX = ev.x
@@ -456,10 +468,10 @@ internal fun forwardMotionEventToWindow(
             return false
         }
     }
-    if (hoverInputState?.consumeMappedMouseContact(ev, win.pkg) == true) return true
     if (masked == MotionEvent.ACTION_DOWN) {
         WindowSmoothScrollDispatcher.cancelWindow(win.windowId)
     }
+    if (hoverInputState?.consumeMappedMouseContact(ev, win.pkg) == true) return true
     if (!win.isLive || win.displayId <= 0) {
         if (!win.focused && masked == MotionEvent.ACTION_DOWN) {
             onFocusRequested()
@@ -560,7 +572,7 @@ internal fun forwardMotionEventToWindow(
     if (masked == MotionEvent.ACTION_SCROLL) {
         if (hoverInputState != null && !hoverInputState.tryClaimScroll(ev.eventTime)) return true
         WindowSmoothScrollDispatcher.enqueue(
-            windowId = win.windowId,
+            window = win, device = ev.deviceId, owner = hoverInputState,
             mappedX = xs[0],
             mappedY = ys[0],
             rawH = ev.getAxisValue(MotionEvent.AXIS_HSCROLL),
