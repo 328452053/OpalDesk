@@ -369,6 +369,13 @@ public final class AndroidDisplayDriver
 
     @Override public boolean canLaunchPinnedShortcut() { return PinnedShortcutLaunchContext.available(); }
 
+    @Override public boolean canReloadPinnedShortcut(String pkg, int userId, int displayId, int taskId) {
+        return canLaunchPinnedShortcut() && displayId > 0 && taskId > 0
+                && taskApi.matchesTaskIdentity(taskId, pkg, userId)
+                && taskApi.canRemoveTaskOnDisplay(taskId, displayId)
+                && !taskApi.hasConflictingShortcutTask(pkg, userId, taskId, displayId);
+    }
+
     @Override
     public int launchPinnedShortcutOnDisplay(String pkg, String shortcutId, int userId, int displayId, int existingTaskId) {
         if (displayId <= 0 || PackagePolicy.isBlockedWindowPkg(pkg)) return CompositorEngine.LAUNCH_REJECTED;

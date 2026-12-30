@@ -57,6 +57,8 @@ public class PinnedShortcutTest {
         int shortcutLaunchOverride = Integer.MIN_VALUE;
         boolean supportsIndependent;
         boolean pinnedLaunchAllowed = true;
+        boolean removeOwnedAllowed = true;
+        boolean pinnedReloadAllowed = true;
 
         @Override public String resolveAppLabel(String pkg) { return "App(" + pkg + ")"; }
 
@@ -76,6 +78,13 @@ public class PinnedShortcutTest {
         }
 
         @Override public boolean canLaunchPinnedShortcut() { return pinnedLaunchAllowed; }
+        @Override public boolean canReloadPinnedShortcut(String pkg, int userId, int displayId, int taskId) {
+            return pinnedReloadAllowed && CompositorEngine.AppRuntimeBridge.super.canReloadPinnedShortcut(pkg, userId, displayId, taskId);
+        }
+        @Override public boolean removeTaskOnOwnedDisplay(int taskId, int displayId) {
+            if (!removeOwnedAllowed) return false;
+            return CompositorEngine.AppRuntimeBridge.super.removeTaskOnOwnedDisplay(taskId, displayId);
+        }
         @Override public boolean supportsIndependentLaunch(String pkg, String cls, int userId) {
             return supportsIndependent;
         }
@@ -231,6 +240,39 @@ public class PinnedShortcutTest {
         assertEquals(task, engine.getWindowSnapshot(shortcut).taskId);
         assertEquals(1, bridge.launchedShortcuts.size());
         assertTrue(bridge.removedTasks.isEmpty());
+        assertTrue(bridge.forceStopped.isEmpty());
+    }
+
+    @Test public void rejectedShortcutReloadPreflightAndRemovalKeepTheOriginalTask() {
+        FakeRuntimeBridge bridge = new FakeRuntimeBridge();
+        CompositorEngine engine = newEngine(bridge);
+        int sid = engine.openPinnedShortcutWindow("com.example.browser", "docs", "Docs", 0, 0, 0, 0, 0);
+        assertTrue(engine.attachWindowSurface(sid, new Object(), 800, 600, 240, 60f) > 0);
+        int task = engine.getWindowSnapshot(sid).taskId;
+        bridge.pinnedReloadAllowed = false;
+        assertFalse(engine.performWindowAction(sid, WindowContract.WIN_ACTION_RELOAD_APP, null));
+        bridge.pinnedReloadAllowed = true;
+        bridge.removeOwnedAllowed = false;
+        assertFalse(engine.performWindowAction(sid, WindowContract.WIN_ACTION_RELOAD_APP, null));
+        assertEquals(task, engine.getWindowSnapshot(sid).taskId);
+        assertTrue(bridge.removedTasks.isEmpty());
+        assertEquals(1, bridge.launchedShortcuts.size());
+    }
+
+    @Test public void failedAndroidShortcutReloadReportsFailureAndDoesNotForceStopAnything() {
+        FakeRuntimeBridge bridge = new FakeRuntimeBridge();
+        CompositorEngine engine = newEngine(bridge);
+        int sid = engine.openPinnedShortcutWindow("com.example.browser", "docs", "Docs", 0, 0, 0, 0, 0);
+        int other = engine.openOrFocusWindow("com.example.unrelated", "Main", 0, 0, 0, 0, 0);
+        assertTrue(engine.attachWindowSurface(sid, new Object(), 800, 600, 240, 60f) > 0);
+        assertTrue(engine.attachWindowSurface(other, new Object(), 800, 600, 240, 60f) > 0);
+        int oldTask = engine.getWindowSnapshot(sid).taskId;
+        int otherTask = engine.getWindowSnapshot(other).taskId;
+        bridge.shortcutLaunchOverride = 0;
+        assertFalse(engine.performWindowAction(sid, WindowContract.WIN_ACTION_RELOAD_APP, null));
+        assertEquals(1, engine.getWindowCount());
+        assertEquals(otherTask, engine.getWindowSnapshot(other).taskId);
+        assertEquals(List.of(oldTask), bridge.removedTasks);
         assertTrue(bridge.forceStopped.isEmpty());
     }
 
