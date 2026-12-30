@@ -29,4 +29,21 @@ class StageLinkedContentFitTest {
         assertTrue(previewAllowsTouch(MotionEvent.ACTION_CANCEL, true))
         assertTrue(previewAllowsTouch(MotionEvent.ACTION_DOWN, false))
     }
+
+    @Test fun aCancelledDividerDragCannotTurnAnEarlierAppDownIntoALateClick() {
+        val sequence = WindowContactSequence()
+        val target = WindowContactSequence.Target(2, "display", 4)
+        val first = WindowContactSequence.Contact(1L, 2, 3)
+        sequence.begin(first, target)
+        sequence.setPreview(true)
+        sequence.setPreview(false)
+        assertTrue(sequence.accepts(first, target))
+        assertTrue(sequence.mustCancel(false))
+        sequence.finishIf(sequence.mustCancel(false))
+        assertFalse(sequence.accepts(first, target))
+        val next = first.copy(downTime = 5L)
+        sequence.begin(next, target)
+        assertTrue(sequence.accepts(next, target))
+        assertFalse(sequence.mustCancel(false))
+    }
 }

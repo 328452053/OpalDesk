@@ -227,10 +227,13 @@ object LiveWindowPreviewRegistry {
     /** Asynchronous GPU readback avoids blocking the main thread before a cold app preparation. */
     internal suspend fun armMultitaskResizeBridge(windowId: Int): ResizeBridgeTicket? {
         val container = liveContainers[windowId]?.get() ?: return null
-        val epochBeforeCopy = container.resizeBridgeEpoch
-        val frame = capturePassivePreview(windowId, RESIZE_BRIDGE_MAX_LONG_EDGE) ?: return null
-        if (liveContainers[windowId]?.get() !== container || container.resizeBridgeEpoch != epochBeforeCopy ||
-            frame.isRecycled) return null
+        val mount = renderedTextures[windowId] ?: return null
+        if (mount.get() !== container.textureView || mount.get() !== liveViews[windowId]?.get()) return null
+        val owner = ResizeReadbackOwner(mount, container.resizeBridgeEpoch)
+        val frame = readPassivePreview(windowId, RESIZE_BRIDGE_MAX_LONG_EDGE, reuseStageFrame = false,
+            allowCachedFallback = false) ?: return null
+        if (liveContainers[windowId]?.get() !== container || !owner.matches(renderedTextures[windowId], container.resizeBridgeEpoch) ||
+            mount.get() !== liveViews[windowId]?.get() || frame.isRecycled) return null
         container.showResizeBridgeSync(frame, preserveAspect = true)
         return ResizeBridgeTicket(container, container.resizeBridgeRevision)
     }
@@ -260,10 +263,11 @@ object LiveWindowPreviewRegistry {
 
     private suspend fun readPassivePreview(
         windowId: Int, maxLongEdge: Int, reuseStageFrame: Boolean, motionCopy: Boolean = false,
+        allowCachedFallback: Boolean = true,
     ): Bitmap? {
         check(Looper.myLooper() == Looper.getMainLooper())
-        fun fallback() = if (motionCopy) null else getCachedPreview(windowId)
-        if (!motionCopy) frozenFrame(windowId)?.let { return it }
+        fun fallback() = if (motionCopy || !allowCachedFallback) null else getCachedPreview(windowId)
+        if (!motionCopy && allowCachedFallback) frozenFrame(windowId)?.let { return it }
         val view = liveViews[windowId]?.get() ?: return fallback()
         if (previewCopyInFlight || !hasRenderedSurface(windowId) ||
             view.width <= 0 || view.height <= 0) return fallback()

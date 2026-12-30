@@ -18,6 +18,11 @@ internal class ResizeBridgeRevision {
     fun clear() { epoch++; current = 0L }
 }
 
+/** A pending compositor readback belongs to one mounted texture and one overlay epoch. */
+internal class ResizeReadbackOwner(private val mount: Any, private val epoch: Long) {
+    fun matches(currentMount: Any?, currentEpoch: Long) = mount === currentMount && epoch == currentEpoch
+}
+
 /** Wait for a settled producer, but stop immediately if another handoff took over. */
 internal suspend fun awaitResizeBridgeFrames(
     framesAtSettle: Long, frames: AtomicLong, stillOwned: () -> Boolean,

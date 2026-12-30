@@ -23,10 +23,12 @@ internal class WindowContactSequence {
 
     private var target: Target? = null
     private var contact: Contact? = null
+    private var interruptedByPreview = false
 
     fun begin(origin: Contact, liveTarget: Target?) {
         contact = origin
         target = liveTarget
+        interruptedByPreview = false
     }
 
     fun accepts(origin: Contact, liveTarget: Target?): Boolean {
@@ -40,8 +42,16 @@ internal class WindowContactSequence {
         return true
     }
 
+    /** Even if a divider opens and closes without another app event, its old contact must cancel. */
+    fun setPreview(active: Boolean) { if (active && contact != null) interruptedByPreview = true }
+
+    fun mustCancel(preview: Boolean) = preview || interruptedByPreview
+
+    fun finishIf(ended: Boolean) { if (ended) finish() }
+
     fun finish() {
         target = null
         contact = null
+        interruptedByPreview = false
     }
 }
