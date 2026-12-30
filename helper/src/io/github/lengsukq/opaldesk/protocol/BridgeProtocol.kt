@@ -12,6 +12,7 @@ import android.util.Log
  */
 object BridgeProtocol {
     const val PROTOCOL_VERSION = 4
+    const val PINNED_SHORTCUT_CONFLICT = -7
     // Only used in token-scoped host trackpad gesture packets; never sent as a mouse button.
     const val TRACKPAD_TOUCH_SWIPE = 0x40000000
     const val BINDER_DESC = "io.github.lengsukq.opaldesk.daemon.IBridgeControl"

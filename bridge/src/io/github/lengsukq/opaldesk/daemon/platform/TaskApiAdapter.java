@@ -261,6 +261,27 @@ public final class TaskApiAdapter {
         return TaskOnDisplaySelector.canRemoveTask(getTasks(), taskId, displayId);
     }
 
+    public boolean hasConflictingShortcutTask(String pkg, int userId) {
+        final int limit = 256;
+        return hasConflictingShortcutTasks(pkg, userId, invokeTaskQuery("getTasks", limit, userId), limit);
+    }
+
+    static boolean hasConflictingShortcutTasks(String pkg, int userId, List<?> running, int limit) {
+        if (running == null || running.isEmpty() || running.size() >= limit) return true;
+        // Only running activities can be displaced; a finished entry in Recents is not a window.
+        for (Object task : running) {
+            if (task == null) return true;
+            if (!readBooleanField(task, "isRunning", true) || readIntField(task, "numActivities", 1) == 0) continue;
+            String root = extractTaskRootPkg(task);
+            String top = readComponentPkg(task, "topActivity");
+            if (root == null || root.isEmpty() || top == null || top.isEmpty()) return true;
+            if (!pkg.equals(root) && !pkg.equals(top) && !pkg.equals(readComponentPkg(task, "baseActivity"))) continue;
+            int taskUser = readIntField(task, "userId", -1);
+            if (taskUser == userId || taskUser < 0) return true;
+        }
+        return false;
+    }
+
     /** Strict lookup: no fallback to another package or user on this display. */
     public boolean matchesTaskIdentity(int taskId, String pkg, int userId) {
         if (taskId <= 0 || pkg == null) return false;

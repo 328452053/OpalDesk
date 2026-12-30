@@ -134,6 +134,16 @@ final class WindowSurfaceLifecycle {
         }
     }
 
+    /** AOSP may reuse a publisher's task regardless of the shortcut ID; never steal a sibling. */
+    static boolean conflictsWithShortcutLocked(CompositorEngine self, String pkg, int userId,
+            boolean shortcut, int ignoredWindow) {
+        for (WindowSession sibling : self.sessionsById.values()) {
+            if (sibling.windowId != ignoredWindow && sibling.matchesApp(pkg, userId)
+                    && (shortcut || sibling.isPinnedShortcut())) return true;
+        }
+        return false;
+    }
+
     /** Caller holds the scene lock and has checked this slot is unoccupied. */
     static int allocateLocked(CompositorEngine self, String pkg, String safeCls, int safeUserId,
             int reqLeft, int reqTop, int reqRight, int reqBottom, boolean independent, boolean widgetAction,
@@ -147,6 +157,9 @@ final class WindowSurfaceLifecycle {
             int requestedSlot, long now, WorkspaceReplayController.Reservation replay, IntRect stageFrame,
             String shortcutId, String shortcutLabel) {
         boolean isShortcut = shortcutId != null && !shortcutId.isEmpty();
+        if (conflictsWithShortcutLocked(self, pkg, safeUserId, isShortcut, -1)) {
+            return WindowContract.PINNED_SHORTCUT_CONFLICT;
+        }
         int canvasW = self.config.getCanvasWidth();
         int canvasH = self.config.getCanvasHeight();
         int canvasDpi = self.config.getCanvasDpi();
@@ -264,6 +277,11 @@ final class WindowSurfaceLifecycle {
             if (ws == null) {
                 self.runtimeBridge.releaseSurfaceHandle(surface);
                 return -1;
+            }
+            if (conflictsWithShortcutLocked(self, ws.pkg, ws.userId, ws.isPinnedShortcut(), windowId)
+                    && (ws.taskId <= 0 || ws.displayId <= 0 || ws.taskConfirmedDisplayId != ws.displayId)) {
+                self.runtimeBridge.releaseSurfaceHandle(surface);
+                return WindowContract.PINNED_SHORTCUT_CONFLICT;
             }
             replay = ws.replay;
             if (replay != null && !self.workspaceReplay.canAttachLocked(ws)) {
@@ -419,13 +437,16 @@ final class WindowSurfaceLifecycle {
                     if (changed) self.markDirtyAndNotifyLocked();
                 }
             }
-        } else if (launchedTid == LAUNCH_REJECTED && prevTaskId <= 0 && !reusedExistingLease) {
+        } else if ((launchedTid == LAUNCH_REJECTED || launchedTid == WindowContract.PINNED_SHORTCUT_CONFLICT)
+                && prevTaskId <= 0 && !reusedExistingLease) {
             // Never close a replaced surface or a window that acquired a task in the meantime.
             if (self.performWindowActionInternal(windowId, WindowContract.WIN_ACTION_CLOSE, null, false, surface)) {
                 System.err.println("OPALDESK_ATTACH_LAUNCH_REJECTED wid=" + windowId + " pkg=" + pkgToLaunch
                         + " displayId=" + assignedDisplayId);
-                return -1;
+                return launchedTid == WindowContract.PINNED_SHORTCUT_CONFLICT ? launchedTid : -1;
             }
+        } else if (launchedTid == WindowContract.PINNED_SHORTCUT_CONFLICT) {
+            return launchedTid;
         } else {
             System.out.println("OPALDESK_ATTACH_TASK_PENDING wid=" + windowId + " displayId=" + assignedDisplayId);
         }

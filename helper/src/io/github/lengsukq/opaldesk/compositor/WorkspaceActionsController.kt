@@ -89,7 +89,7 @@ internal fun openNotificationAppAction(
     pkg: String,
 ) {
     ui.dismissAllPopovers()
-    val existing = scene.windows.firstOrNull { it.pkg == pkg }
+    val existing = scene.windows.firstOrNull { it.pkg == pkg && !it.isPinnedShortcut }
     if (existing != null) {
         WorkspaceWindowActions.focus(ui, existing)
         return

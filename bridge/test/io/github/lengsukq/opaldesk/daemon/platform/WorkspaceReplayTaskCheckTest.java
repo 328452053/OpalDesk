@@ -19,6 +19,19 @@ public class WorkspaceReplayTaskCheckTest {
                 "com.fixture.maps", 0, Map.of(), List.of(new Object()), List.of(), 256));
     }
 
+    @Test public void pinnedShortcutCannotUseAbsentTruncatedOrUnidentifiedTaskData() {
+        assertTrue(TaskApiAdapter.hasConflictingShortcutTasks("com.fixture", 0, null, 256));
+        assertTrue(TaskApiAdapter.hasConflictingShortcutTasks("com.fixture", 0, List.of(), 256));
+        assertTrue(TaskApiAdapter.hasConflictingShortcutTasks("com.fixture", 0, List.of(new Object()), 1));
+        assertTrue(TaskApiAdapter.hasConflictingShortcutTasks("com.fixture", 0, List.of(new Object()), 256));
+        assertFalse(TaskApiAdapter.hasConflictingShortcutTasks("com.fixture", 0, List.of(new FinishedTask()), 256));
+    }
+
+    public static final class FinishedTask {
+        public final boolean isRunning = false;
+        public final int numActivities = 0;
+    }
+
     @Test public void recentTaskCannotBeTreatedAsOwnedFromWindowIdOrMatchingPackageAlone() {
         assertEquals(UNOWNED_RECENT_TASK,
                 TaskApiAdapter.checkReplayTaskOwnership(true, 315, 38, false, Map.of()));

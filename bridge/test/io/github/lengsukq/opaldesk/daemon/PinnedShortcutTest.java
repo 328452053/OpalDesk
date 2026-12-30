@@ -146,47 +146,40 @@ public class PinnedShortcutTest {
     }
 
     @Test
-    public void shortcutWindowsRemainIsolatedFromNormalAppAndEachOther() {
+    public void samePublisherConflictsAreRejectedBeforeAnyTaskOrDisplayCanBeStolen() {
         FakeRuntimeBridge bridge = new FakeRuntimeBridge();
         CompositorEngine engine = newEngine(bridge);
-
-        int shortcutA = engine.openPinnedShortcutWindow(
-                "com.example.browser", "sc-alpha", "Docs", 0, 100, 100, 900, 700);
-        int shortcutB = engine.openPinnedShortcutWindow(
-                "com.example.browser", "sc-beta", "Mail", 0, 120, 120, 920, 720);
-        int browserWin = engine.openOrFocusWindow(
-                "com.example.browser", "com.example.browser.Main", 0, 0, 0, 0, 0);
-
-        assertTrue(shortcutA > 0 && shortcutB > 0 && browserWin > 0);
-        assertNotEquals(shortcutA, shortcutB);
-        assertNotEquals(shortcutA, browserWin);
-        assertNotEquals(shortcutB, browserWin);
-
-        // Re-clicking same shortcut returns existing window rather than duplicating.
-        assertEquals(shortcutA, engine.openPinnedShortcutWindow(
-                "com.example.browser", "sc-alpha", "Docs", 0, 0, 0, 0, 0));
-
-        WindowSession wsA = engine.getWindowSnapshot(shortcutA);
-        WindowSession wsB = engine.getWindowSnapshot(shortcutB);
-        WindowSession wsBrowser = engine.getWindowSnapshot(browserWin);
-        assertEquals("Docs", wsA.title);
-        assertEquals("Mail", wsB.title);
-        assertEquals("sc-alpha", wsA.shortcutId);
-        assertEquals("", wsBrowser.shortcutId);
-        assertNotEquals(wsA.appKey(), wsB.appKey());
-        assertNotEquals(wsA.appKey(), wsBrowser.appKey());
-        assertNotEquals(wsA.geometryMemoryKey(), wsB.geometryMemoryKey());
-        assertEquals(new HashSet<>(Arrays.asList(wsA.geometryInstanceSlot, wsB.geometryInstanceSlot,
-                wsBrowser.geometryInstanceSlot)).size(), 3);
-
-        assertTrue(wsA.toJson().contains("\"shortcutId\":\"sc-alpha\""));
-        assertFalse(wsBrowser.toJson().contains("\"shortcutId\""));
-
-        assertTrue(engine.attachWindowSurface(shortcutA, new Object(), 800, 600, 240, 60f) > 0);
-        assertTrue(engine.attachWindowSurface(browserWin, new Object(), 800, 600, 240, 60f) > 0);
+        int alpha = engine.openPinnedShortcutWindow("com.example.browser", "sc-alpha", "Docs", 0, 100, 100, 900, 700);
+        assertTrue(alpha > 0);
+        // Reservation already owns the package/profile, even before surface attach.
+        assertEquals(WindowContract.PINNED_SHORTCUT_CONFLICT,
+                engine.openPinnedShortcutWindow("com.example.browser", "sc-beta", "Mail", 0, 0, 0, 0, 0));
+        assertEquals(WindowContract.PINNED_SHORTCUT_CONFLICT,
+                engine.openOrFocusWindow("com.example.browser", "Main", 0, 0, 0, 0, 0));
+        assertEquals(alpha, engine.openPinnedShortcutWindow("com.example.browser", "sc-alpha", "Docs", 0, 0, 0, 0, 0));
+        assertTrue(engine.attachWindowSurface(alpha, new Object(), 800, 600, 240, 60f) > 0);
+        WindowSession original = engine.getWindowSnapshot(alpha);
+        assertEquals("Docs", original.title);
+        assertEquals("sc-alpha", original.shortcutId);
+        assertEquals(alpha, engine.openPinnedShortcutWindow("com.example.browser", "sc-alpha", "Docs", 0, 0, 0, 0, 0));
+        assertEquals(WindowContract.PINNED_SHORTCUT_CONFLICT,
+                engine.openPinnedShortcutWindow("com.example.browser", "sc-beta", "Mail", 0, 0, 0, 0, 0));
+        assertEquals(original.taskId, engine.getWindowSnapshot(alpha).taskId);
+        assertEquals(original.displayId, engine.getWindowSnapshot(alpha).displayId);
         assertEquals(1, bridge.launchedShortcuts.size());
-        assertEquals(1, bridge.launchedApps.size());
-        assertTrue(bridge.launchedShortcuts.get(0).startsWith("com.example.browser:sc-alpha@"));
+        assertTrue(bridge.removedTasks.isEmpty());
+
+        int otherPublisher = engine.openPinnedShortcutWindow("com.example.notes", "sc-beta", "Mail", 0, 0, 0, 0, 0);
+        int otherProfile = engine.openPinnedShortcutWindow("com.example.browser", "sc-beta", "Work Mail", 10, 0, 0, 0, 0);
+        assertTrue(otherPublisher > 0 && otherProfile > 0);
+        assertNotEquals(original.appKey(), engine.getWindowSnapshot(otherProfile).appKey());
+        assertTrue(engine.attachWindowSurface(otherPublisher, new Object(), 800, 600, 240, 60f) > 0);
+        assertTrue(engine.attachWindowSurface(otherProfile, new Object(), 800, 600, 240, 60f) > 0);
+        assertTrue(engine.performWindowAction(alpha, WindowContract.WIN_ACTION_CLOSE, null));
+        int beta = engine.openPinnedShortcutWindow("com.example.browser", "sc-beta", "Mail", 0, 0, 0, 0, 0);
+        assertTrue(beta > 0 && beta != alpha);
+        assertTrue(engine.attachWindowSurface(beta, new Object(), 800, 600, 240, 60f) > 0);
+        assertEquals("Mail", engine.getWindowSnapshot(beta).title);
     }
 
     @Test
@@ -210,12 +203,12 @@ public class PinnedShortcutTest {
     }
 
     @Test
-    public void unconfirmedShortcutLaunchClosesPlaceholderRatherThanClaimingSiblingSuccess() {
+    public void unconfirmedShortcutLaunchClosesPlaceholderRatherThanClaimingSuccess() {
         FakeRuntimeBridge bridge = new FakeRuntimeBridge();
         CompositorEngine engine = newEngine(bridge);
 
         int browserWin = engine.openOrFocusWindow(
-                "com.example.browser", "com.example.browser.Main", 0, 0, 0, 0, 0);
+                "com.example.unrelated", "com.example.unrelated.Main", 0, 0, 0, 0, 0);
         assertTrue(engine.attachWindowSurface(browserWin, new Object(), 800, 600, 240, 60f) > 0);
 
         bridge.shortcutLaunchOverride = 0;
@@ -241,22 +234,24 @@ public class PinnedShortcutTest {
         assertTrue(bridge.forceStopped.isEmpty());
     }
 
-    @Test public void reloadingNormalWindowProtectsShortcutSiblingEvenWhenIndependentLaunchIsDenied() {
+    @Test public void ordinaryWindowThenShortcutCannotStealTheOrdinaryTask() {
         FakeRuntimeBridge bridge = new FakeRuntimeBridge();
         CompositorEngine engine = newEngine(bridge);
         int browser = engine.openOrFocusWindow("com.example.browser", "com.example.browser.Main", 0, 0, 0, 0, 0);
-        int shortcut = engine.openPinnedShortcutWindow("com.example.browser", "docs", "Docs", 0, 0, 0, 0, 0);
         assertTrue(engine.attachWindowSurface(browser, new Object(), 800, 600, 240, 60f) > 0);
-        assertTrue(engine.attachWindowSurface(shortcut, new Object(), 800, 600, 240, 60f) > 0);
-        int shortcutTask = engine.getWindowSnapshot(shortcut).taskId;
-        assertFalse(engine.performWindowAction(browser, WindowContract.WIN_ACTION_RELOAD_APP, null));
+        int originalTask = engine.getWindowSnapshot(browser).taskId;
+        assertEquals(WindowContract.PINNED_SHORTCUT_CONFLICT,
+                engine.openPinnedShortcutWindow("com.example.browser", "docs", "Docs", 0, 0, 0, 0, 0));
+        assertEquals(originalTask, engine.getWindowSnapshot(browser).taskId);
+        assertTrue(bridge.launchedShortcuts.isEmpty());
+        assertTrue(bridge.removedTasks.isEmpty());
         assertTrue(bridge.forceStopped.isEmpty());
-        assertEquals(shortcutTask, engine.getWindowSnapshot(shortcut).taskId);
+        // The ordinary multi-instance path stays independent of the pinned guard.
         bridge.supportsIndependent = true;
-        assertTrue(engine.performWindowAction(browser, WindowContract.WIN_ACTION_RELOAD_APP, null));
-        assertEquals(shortcutTask, engine.getWindowSnapshot(shortcut).taskId);
-        assertFalse(bridge.removedTasks.contains(shortcutTask));
-        assertTrue(bridge.forceStopped.isEmpty());
+        int secondNormal = engine.openOrFocusWindow("com.example.browser", "com.example.browser.Main", 0, 0, 0, 0, 0, true);
+        assertTrue(secondNormal > 0 && secondNormal != browser);
+        assertEquals(WindowContract.PINNED_SHORTCUT_CONFLICT,
+                engine.openPinnedShortcutWindow("com.example.browser", "docs", "Docs", 0, 0, 0, 0, 0));
     }
 
     @Test public void exactIdsRemainDistinctAndInvalidUserDoesNotAllocateWindow() {
