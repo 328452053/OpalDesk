@@ -148,6 +148,37 @@ val sdkDir = resolveSdkDir()
 val androidJar = resolveAndroidJar(sdkDir)
 val d8Executable = resolveD8Executable(sdkDir)
 
+// Optional read-only mouse-state query. SDK-only builds retain the original
+// window-local crossing fallback; the distribution workflow supplies the NDK.
+val mouseButtonCompilers = mapOf(
+    "arm64-v8a" to "aarch64-linux-android30-clang",
+    "x86_64" to "x86_64-linux-android30-clang",
+).mapNotNull { (abi, executable) ->
+    val compiler = sdkDir.resolve("ndk").listFiles()?.filter { it.isDirectory }.orEmpty()
+        .sortedByDescending { it.name }.flatMap {
+            it.resolve("toolchains/llvm/prebuilt").listFiles()?.filter { h -> h.isDirectory }.orEmpty()
+        }.map { it.resolve("bin/$executable") }.firstOrNull { it.isFile }
+    compiler?.let { abi to it }
+}.toMap()
+val mouseButtonLibraries = mouseButtonCompilers.map { (abi, compiler) ->
+    val source = file("native/mouse_buttons.c")
+    val library = layout.buildDirectory.file("mouse-buttons/$abi/libopal_mouse_buttons.so")
+    val suffix = if (abi == "arm64-v8a") "Arm64" else "X64"
+    val compile = tasks.register<Exec>("compileMouseButtons$suffix") {
+        inputs.file(source)
+        inputs.file(compiler)
+        outputs.file(library)
+        doFirst {
+            library.get().asFile.parentFile.mkdirs()
+            commandLine(compiler.absolutePath, "-Os", "-shared", "-fPIC", "-Wl,-z,relro,-z,now",
+                "-Wl,--strip-all", "-Wall", "-Wextra", "-Werror", source.absolutePath,
+                "-o", library.get().asFile.absolutePath)
+        }
+    }
+    compile to library
+}
+
+
 // Moonlight's MIT-licensed ENet fork is vendored and revision-pinned. Native
 // compilation is isolated from the ordinary Java build until the host is wired.
 val gameStreamNativeDir = file("native")
@@ -315,6 +346,9 @@ abstract class DexBridgeJarTask : DefaultTask() {
     @get:Classpath
     abstract val gameStreamNativeLibraries: ConfigurableFileCollection
 
+    @get:Classpath
+    abstract val mouseStateNativeLibraries: ConfigurableFileCollection
+
     @get:Input
     abstract val d8ExecutablePath: Property<String>
 
@@ -389,6 +423,12 @@ abstract class DexBridgeJarTask : DefaultTask() {
             val library = nativeLibraries.single()
             require(library.isFile && library.length() in 1..4_194_304) { "Invalid GameStream library" }
             entries.add("native/arm64-v8a/libopal_enet.so" to library.readBytes())
+        }
+        for (library in mouseStateNativeLibraries.files) {
+            val abi = library.parentFile.name
+            require(abi in setOf("arm64-v8a", "x86_64") && library.name == "libopal_mouse_buttons.so"
+                    && library.length() in 64..65_536) { "Invalid mouse state library" }
+            entries.add("native/$abi/${library.name}" to library.readBytes())
         }
         entries.sortBy { it.first }
         // Deterministic DOS date/time: 2026-01-01 00:00:00
@@ -684,6 +724,10 @@ val dexBridgeJar = tasks.register<DexBridgeJarTask>("dexBridgeJar") {
     dependsOn(compileJavaTask)
     classesDir.set(compileJavaTask.flatMap { it.destinationDirectory })
     runtimeJars.from(configurations.runtimeClasspath)
+    mouseButtonLibraries.forEach { (compile, file) ->
+        dependsOn(compile)
+        mouseStateNativeLibraries.from(file)
+    }
     // Opt-in only until device interoperability has been verified; legacy builds
     // must not acquire an NDK dependency merely to use the original cast protocol.
     if (providers.gradleProperty("gameStreamNative").orNull == "true") {

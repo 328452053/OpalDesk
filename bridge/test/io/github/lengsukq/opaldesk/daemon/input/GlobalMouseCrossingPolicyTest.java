@@ -12,6 +12,7 @@ public class GlobalMouseCrossingPolicyTest {
 
     private void configure(int side, int display) {
         policy.configure(new SeamConfig(2, side, 3200, 2136, 2560, 1440, 348), display);
+        samples.synchronizeButtons(0, policy);
     }
 
     private Decision move(int display, int x, int y, int dx, int dy, int time) {
@@ -119,6 +120,7 @@ public class GlobalMouseCrossingPolicyTest {
         GlobalMouseCrossingPolicy policy = new GlobalMouseCrossingPolicy();
         policy.configure(new GlobalMouseCrossingPolicy.SeamConfig(3, 1, 1000, 800, 1000, 800, 0), 0);
         GlobalMouseCrossingPolicy.Samples samples = new GlobalMouseCrossingPolicy.Samples();
+        samples.synchronizeButtons(0, policy);
         assertEquals(-1, samples.timeout(0L, policy));
         assertNull(samples.evaluate(policy, 0, 700f, 400f, 0L));
         // Rapid reports within the 4 ms cap coalesce before the next sample.
@@ -142,6 +144,7 @@ public class GlobalMouseCrossingPolicyTest {
         GlobalMouseCrossingPolicy policy = new GlobalMouseCrossingPolicy();
         policy.configure(new GlobalMouseCrossingPolicy.SeamConfig(3, 1, 1000, 800, 1000, 800, 0), 0);
         GlobalMouseCrossingPolicy.Samples samples = new GlobalMouseCrossingPolicy.Samples();
+        samples.synchronizeButtons(0, policy);
         assertNull(samples.evaluate(policy, 0, 700f, 400f, 0L));
         assertNull(samples.evaluate(policy, 0, 999f, 400f, 17L));
         samples.observe(1, 0x110, 1, 20L, policy);
@@ -349,16 +352,58 @@ public class GlobalMouseCrossingPolicyTest {
         assertNotNull(move(0, 0, 700, -8, 0, 60));
     }
 
-    @Test public void synDroppedClearsHeldButtonsAndPendingEdgeWithoutDisarming() {
+    @Test public void synDroppedNeverAssumesButtonsReleasedAndRequiresFreshApproach() {
         configure(SIDE_LEFT, 0);
         assertNull(move(0, 500, 700, -20, 0, 0));
         samples.observe(1, 0x110, 1, 10, policy);
         assertTrue(samples.buttonsHeld());
         assertNull(move(0, 0, 700, -20, 0, 20));
+        long previous = samples.buttonStateGeneration();
         samples.onSynDropped(policy);
-        assertFalse(samples.buttonsHeld());
+        assertTrue(samples.buttonsHeld());
+        assertFalse(samples.buttonsKnown());
+        assertTrue(previous != samples.buttonStateGeneration());
         assertFalse(policy.hasPendingDwell());
-        assertNotNull(move(0, 0, 700, -8, 0, 40));
+        // Delayed release, move, and stale edge events do not prove current state.
+        samples.observe(1, 0x110, 0, 25, policy);
+        assertNull(move(0, 0, 700, -20, 0, 40));
+        assertEquals(-1, samples.timeout(50, policy));
+        samples.synchronizeButtons(1, policy);
+        assertTrue(samples.buttonsKnown());
+        assertTrue(samples.buttonsHeld());
+        assertNull(move(0, 0, 700, -20, 0, 60));
+        samples.observe(1, 0x110, 0, 70, policy);
+        assertFalse(samples.buttonsHeld());
+        assertNull(move(0, 0, 700, -20, 0, 80));
+        assertNull(move(0, 500, 700, 20, 0, 100));
+        assertNotNull(move(0, 0, 700, -20, 0, 130));
+    }
+
+    @Test public void newReaderAndFailedSnapshotRemainBlocked() {
+        policy.configure(new SeamConfig(2, SIDE_LEFT, 3200, 2136, 2560, 1440, 348), 0);
+        assertFalse(samples.buttonsKnown());
+        assertTrue(samples.buttonsHeld());
+        assertNull(move(0, 500, 700, -20, 0, 0));
+        assertNull(move(0, 0, 700, -20, 0, 10));
+        samples.synchronizeButtons(-1, policy);
+        assertFalse(samples.buttonsKnown());
+        samples.synchronizeButtons(3, policy);
+        assertTrue(samples.buttonsHeld());
+        samples.observe(1, 0x110, 0, 30, policy);
+        assertTrue(samples.buttonsHeld()); // Another physical button was down before opening.
+        samples.observe(1, 0x111, 0, 40, policy);
+        assertFalse(samples.buttonsHeld());
+        assertNull(move(0, 500, 700, -20, 0, 60));
+        assertNotNull(move(0, 0, 700, -20, 0, 90));
+    }
+
+    @Test public void interveningClickInvalidatesPendingTransferEvenAfterRelease() {
+        configure(SIDE_LEFT, 0);
+        long initial = samples.buttonStateGeneration();
+        samples.observe(1, 0x110, 1, 10, policy);
+        samples.observe(1, 0x110, 0, 20, policy);
+        assertFalse(samples.buttonsHeld());
+        assertTrue(initial != samples.buttonStateGeneration());
     }
 
     @Test public void idleInteriorApproachKeepsArmedAcrossPauseEvenWhenDiagonal() {

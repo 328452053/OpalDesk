@@ -121,12 +121,15 @@ final class GlobalMouseCrossingMonitor {
             if (path == null) return false;
             fd = Os.open(path, OsConstants.O_RDONLY | OsConstants.O_CLOEXEC | OsConstants.O_NONBLOCK | OsConstants.O_NOFOLLOW, 0);
             if (!ready(external, id, descriptor)) return false;
+            int initialButtons = NativeMouseButtons.read(fd);
+            if (initialButtons < 0) return false;
             synchronized (this) { if (generation != token) return false; }
             int display = router.crossMouse(external, id, descriptor, MouseCrossing.VERIFY, false, grant);
             if ((display != 0 && display != external) || services.getDirectCursorPosition(display) == null) return false;
             pipe = Os.pipe();
             Session session = new Session(fd, pipe, external, id, descriptor, display, grant);
             session.policy.configure(layout, display);
+            session.samples.synchronizeButtons(initialButtons, session.policy);
             Thread reader = new Thread(session, "OpalGlobalMouseCross");
             reader.setDaemon(true);
             synchronized (this) {
@@ -167,6 +170,7 @@ final class GlobalMouseCrossingMonitor {
         long verifyDeadline;
         long nextVerifyPollAt;
         int consecutivePosNulls;
+        boolean discardUntilReport;
 
         Session(FileDescriptor mouse, FileDescriptor[] shutdown, int external, int device, String descriptor,
                 int display, ExternalMouseRouter.CrossingRestoreGrant grant) {
@@ -227,9 +231,20 @@ final class GlobalMouseCrossingMonitor {
                 int code = events.getShort(off + 18) & 0xFFFF;
                 if (type == 0 && code == 3) {
                     samples.onSynDropped(policy);
+                    discardUntilReport = true;
+                    continue;
+                }
+                if (discardUntilReport) {
+                    // Linux requires ignoring events through the next SYN_REPORT.
+                    if (type == 0 && code == 0) discardUntilReport = false;
                     continue;
                 }
                 samples.observe(type, code, events.getInt(off + 20), now, policy);
+            }
+            if (!discardUntilReport && !samples.buttonsKnown()) {
+                int snapshot = NativeMouseButtons.read(mouse);
+                if (snapshot < 0) throw new IOException("Mouse button state unavailable");
+                samples.synchronizeButtons(snapshot, policy);
             }
             return size < data.length;
         }
@@ -244,6 +259,16 @@ final class GlobalMouseCrossingMonitor {
                     throw new IOException("Failed draining mouse events", failure);
                 }
             }
+        }
+
+        /** Never transfer a pressed or uncertain device, even when events race the cursor sample. */
+        private boolean transferStillSafe(long buttonGeneration) throws IOException {
+            if (samples.buttonsHeld() || buttonGeneration != samples.buttonStateGeneration()) return false;
+            int snapshot = NativeMouseButtons.read(mouse);
+            if (snapshot < 0) throw new IOException("Mouse button state unavailable");
+            if (snapshot == 0) return true;
+            samples.synchronizeButtons(snapshot, policy);
+            return false;
         }
 
         private int pollSwitch(long now) {
@@ -305,6 +330,12 @@ final class GlobalMouseCrossingMonitor {
                     consecutivePosNulls = 0;
                     GlobalMouseCrossingPolicy.Decision decision = samples.evaluate(policy, display, pos[0], pos[1], now);
                     if (decision == null) continue;
+                    long buttonGeneration = samples.buttonStateGeneration();
+                    drainEventsNonBlocking(data, events, SystemClock.uptimeMillis());
+                    if (samples.applyLayout(policy) || !transferStillSafe(buttonGeneration)) continue;
+                    float[] latest = services.getDirectCursorPosition(decision.sourceDisplayId);
+                    if (latest == null || policy.isWithdrawnAfterPlacement(
+                            decision.sourceDisplayId, latest[0], latest[1])) continue;
                     if (positioner.enabled()) {
                         if (!grant.runIfCurrent(() -> {
                             if (current() && ready(external, device, descriptor)
@@ -314,7 +345,7 @@ final class GlobalMouseCrossingMonitor {
                             }
                         })) return;
                         drainEventsNonBlocking(data, events, SystemClock.uptimeMillis());
-                        if (samples.applyLayout(policy) || samples.buttonsHeld()) continue;
+                        if (samples.applyLayout(policy) || !transferStillSafe(buttonGeneration)) continue;
                         float[] afterPlace = services.getDirectCursorPosition(decision.sourceDisplayId);
                         if (afterPlace != null && policy.isWithdrawnAfterPlacement(
                                 decision.sourceDisplayId, afterPlace[0], afterPlace[1])) continue;

@@ -127,7 +127,8 @@ public final class GlobalMouseCrossingPolicy {
         private static final int BTN_TASK = 0x117;
         private static final int EV_KEY = 1;
         private static final int EV_REL = 2;
-        private int buttons;
+        private int buttons = -1; // Unknown until the device has supplied an authoritative snapshot.
+        private long buttonStateGeneration;
         private long dx, dy, travelX, travelY;
         private long due = Long.MAX_VALUE;
         private long lastEvalMs = Long.MIN_VALUE;
@@ -137,6 +138,16 @@ public final class GlobalMouseCrossingPolicy {
         void requestLayout(SeamConfig layout) { nextLayout.set(layout); }
         boolean layoutPending() { return nextLayout.get() != null; }
         boolean buttonsHeld() { return buttons != 0; }
+        boolean buttonsKnown() { return buttons >= 0; }
+        long buttonStateGeneration() { return buttonStateGeneration; }
+
+        /** A kernel snapshot restores state without treating loss as release or movement. */
+        void synchronizeButtons(int mask, GlobalMouseCrossingPolicy policy) {
+            buttons = mask >= 0 && mask <= 0xff ? mask : -1;
+            buttonStateGeneration++;
+            sampled();
+            policy.resetForButtonSync();
+        }
 
         boolean applyLayout(GlobalMouseCrossingPolicy policy) {
             SeamConfig next = nextLayout.getAndSet(null);
@@ -148,16 +159,16 @@ public final class GlobalMouseCrossingPolicy {
         }
 
         void onSynDropped(GlobalMouseCrossingPolicy policy) {
-            buttons = 0;
-            sampled();
-            policy.cancel();
+            synchronizeButtons(-1, policy);
         }
 
         void observe(int type, int code, int value, long now, GlobalMouseCrossingPolicy policy) {
+            if (!buttonsKnown()) return;
             if (type == EV_KEY) {
                 if (code >= BTN_MOUSE && code <= BTN_TASK) {
                     int bit = 1 << (code - BTN_MOUSE);
                     buttons = value == 0 ? buttons & ~bit : buttons | bit;
+                    buttonStateGeneration++;
                 }
                 sampled(); // Keep the button mask until the physical release is observed.
                 policy.cancel();
@@ -247,6 +258,8 @@ public final class GlobalMouseCrossingPolicy {
     }
 
     public synchronized void cancel() { resetEdgeProgress(); }
+
+    private synchronized void resetForButtonSync() { resetAll(); }
 
     private static boolean validPoint(SeamConfig cfg, int displayId, float x, float y) {
         if (cfg == null || !Float.isFinite(x) || !Float.isFinite(y)) return false;
