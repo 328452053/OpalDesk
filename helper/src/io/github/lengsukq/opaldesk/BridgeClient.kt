@@ -596,7 +596,8 @@ object BridgeClient {
         bottom: Int = 0,
         userId: Int = 0,
     ): Int = openPinnedShortcutImpl(pkg, shortcutId, label, left, top, right, bottom, userId).also {
-        if (it <= 0) notifyPinnedShortcutLaunchFailed()
+        if (it == BridgeProtocol.PINNED_SHORTCUT_CONFLICT) notifyPinnedShortcutConflict()
+        else if (it <= 0) notifyPinnedShortcutLaunchFailed()
     }
     internal fun openCatalogEntry(
         entry: io.github.lengsukq.opaldesk.compositor.InstalledAppEntry,

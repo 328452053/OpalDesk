@@ -9,6 +9,7 @@ public final class WindowContract {
     public static final int REPLAY_BUDGET = -4;
     public static final int REPLAY_INVALID = -5;
     public static final int REPLAY_CONFLICT = -6;
+    public static final int PINNED_SHORTCUT_CONFLICT = -7;
 
     public static final String STATE_LIVE = "LIVE";
     public static final String STATE_HIBERNATED = "HIBERNATED";

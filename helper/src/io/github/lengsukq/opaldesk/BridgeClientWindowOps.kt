@@ -98,6 +98,7 @@ internal fun BridgeClient.openWindowImpl(
             if (stageLaunch || geometryInstanceSlot != null) d.writeInt(if (independent) 1 else 0)
         },
     ) { it.readInt() } ?: -1
+    if (winId == BridgeProtocol.PINNED_SHORTCUT_CONFLICT) notifyPinnedShortcutConflict()
     if (winId > 0) {
         OpalLogStore.i("Window", "openWindow($pkg, u=$safeUserId) -> wid=$winId")
         scheduleWindowLifecycleLogSync(delaysMs = longArrayOf(400L), minIntervalMs = 2000L)

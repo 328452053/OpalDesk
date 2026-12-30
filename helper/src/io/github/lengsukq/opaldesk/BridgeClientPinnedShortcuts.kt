@@ -30,6 +30,13 @@ internal fun BridgeClient.notifyPinnedShortcutLaunchFailed() {
             ctx.packString(R.string.pin_shortcut_launch_failed), android.widget.Toast.LENGTH_LONG).show()
     }
 }
+internal fun BridgeClient.notifyPinnedShortcutConflict() {
+    val ctx = appContext ?: return
+    android.os.Handler(android.os.Looper.getMainLooper()).post {
+        android.widget.Toast.makeText(ctx,
+            ctx.packString(R.string.pin_shortcut_window_conflict), android.widget.Toast.LENGTH_LONG).show()
+    }
+}
 internal fun BridgeClient.openPinnedShortcutImpl(
     pkg: String,
     shortcutId: String,
