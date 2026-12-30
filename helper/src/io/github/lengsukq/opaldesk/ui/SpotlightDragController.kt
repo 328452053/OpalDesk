@@ -76,13 +76,13 @@ internal object ShortcutPressPolicy {
 
 /** Tap launches, a held primary pointer lifts a shortcut; secondary click is optional. */
 @Composable
-internal fun Modifier.spotlightDragGesture(key: String, title: String, icon: ImageBitmap?, controller: SpotlightDragController, onSecondaryTap: ((Offset) -> Unit)? = null, immediateDrag: Boolean = false, builtin: BuiltinDesktopShortcut? = null, onTap: () -> Unit): Modifier {
+internal fun Modifier.spotlightDragGesture(key: String, title: String, icon: ImageBitmap?, controller: SpotlightDragController, onSecondaryTap: ((Offset) -> Unit)? = null, immediateDrag: Boolean = false, builtin: BuiltinDesktopShortcut? = null, holdForContext: Boolean = controller.holdForContext, onTap: () -> Unit): Modifier {
     val origin = remember { mutableStateOf(Offset.Zero) }
     val latestIcon by rememberUpdatedState(icon)
     val latestTap by rememberUpdatedState(onTap)
     val latestSecondaryTap by rememberUpdatedState(onSecondaryTap)
     val latestTitle by rememberUpdatedState(title)
-    val keys = if (!controller.holdForContext) Modifier else Modifier
+    val keys = if (!holdForContext) Modifier else Modifier
         .semantics {
             onClick { latestTap(); true }
             onLongClick { latestSecondaryTap?.invoke(origin.value); true }
@@ -99,7 +99,7 @@ internal fun Modifier.spotlightDragGesture(key: String, title: String, icon: Ima
             }
             menuKey || tapKey
         }.focusable()
-    return this.then(keys).onGloballyPositioned { origin.value = it.positionInRoot() }.pointerInput(key, controller, immediateDrag, builtin) {
+    return this.then(keys).onGloballyPositioned { origin.value = it.positionInRoot() }.pointerInput(key, controller, immediateDrag, builtin, holdForContext) {
         awaitEachGesture {
             // Claim the press in Main before ancestor panel/background tap detectors can
             // also claim it and consume the eventual release. This is essential for
@@ -147,7 +147,7 @@ internal fun Modifier.spotlightDragGesture(key: String, title: String, icon: Ima
                 held.consume()
                 // A stationary hold opens a placement menu on release. Crossing slop first
                 // lifts the item instead: the drawer doesn't blink out and back for a long press.
-                if (decision == null && controller.holdForContext && latestSecondaryTap != null) {
+                if (decision == null && holdForContext && latestSecondaryTap != null) {
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture

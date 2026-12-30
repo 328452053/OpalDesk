@@ -31,6 +31,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -168,6 +170,8 @@ fun TaskbarContextMenuPopover(
     isOnDesktop: Boolean,
     isPinnedToDock: Boolean,
     dockPinnedCount: Int,
+    instances: @Composable () -> Unit = {},
+    onNewGroup: (() -> Unit)? = null,
     stageMode: Boolean = false,
     onFocusOrLaunch: () -> Unit,
     onSnapLeft: () -> Unit,
@@ -191,6 +195,7 @@ fun TaskbarContextMenuPopover(
             .desktopPanelEntrance()
             .desktopMenuGlass(shape, elevation = 24.dp, overWindow = true)
             .pointerInput(Unit) { detectTapGestures {} }
+            .desktopVerticalScroll(rememberScrollState())
             .padding(7.dp),
     ) {
         OpalText(
@@ -201,6 +206,10 @@ fun TaskbarContextMenuPopover(
             maxLines = 1,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
         )
+        instances()
+        if (onNewGroup != null) ContextMenuRow(stringResource(R.string.dock_move_new_group)) {
+            onNewGroup(); onDismiss()
+        }
         ContextMenuRow(stringResource(if (window != null) R.string.taskbar_ctx_focus else R.string.taskbar_ctx_launch)) {
             onFocusOrLaunch()
             onDismiss()
@@ -490,19 +499,20 @@ fun DesktopWallpaperContextMenu(
 }
 
 @Composable
-private fun ContextMenuRow(
+internal fun ContextMenuRow(
     title: String,
     textColor: Color = OpalPalette.TextPrimary,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .desktopMotionClick(onClick = onClick)
+            .then(if (enabled) Modifier.desktopMotionClick(onClick = onClick) else Modifier.semantics { disabled() })
             .padding(horizontal = 10.dp, vertical = 8.dp),
     ) {
-        OpalText(text = title, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = textColor)
+        OpalText(text = title, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = if (enabled) textColor else OpalPalette.TextMuted)
     }
 }
 
