@@ -30,7 +30,10 @@ import io.github.lengsukq.opaldesk.ui.SpotlightDragController
 import io.github.lengsukq.opaldesk.ui.spotlightDragGesture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 
 /** Keep the command lifetime with its workspace, not with a popup dismissed on selection. */
@@ -113,6 +116,20 @@ internal class MultitaskLauncher(
     private fun slotScope(scene: io.github.lengsukq.opaldesk.protocol.CompositorScene) =
         MultitaskSlotScope(state.modeGeneration, ProfileConfigStore.stateFlow.value, scene)
 
+    private suspend fun awaitVacancyTask(vacancy: MultitaskVacancy, receipt: CompositorWindow, grant: DesktopRenderGrant): CompositorWindow? {
+        val opening = MultitaskOpening(receipt)
+        val status = withTimeoutOrNull(9_000L) {
+            BridgeClient.sceneFlow.map { live ->
+                if (!ui.multitaskRequested || ui.memory.busy || ui.memory.switching || ui.memory.exiting ||
+                    !DesktopSessionCoordinator.isCurrent(grant) ||
+                    !vacancy.canFinish(slotScope(live), state.currentLayout, state.order, state.page, live, receipt.windowId))
+                    MultitaskOpening.Status.REVOKED
+                else opening.observe(live)
+            }.first { it != MultitaskOpening.Status.PENDING }
+        }
+        return opening.confirmed.takeIf { status == MultitaskOpening.Status.READY }
+    }
+
     fun place(app: InstalledAppEntry?, window: CompositorWindow?, target: Int? = null, vacancy: MultitaskVacancy? = null): Boolean {
         val layout = state.currentLayout ?: return false
         if (!canDrop(layout) || state.interacting || grant == null) return false
@@ -170,7 +187,12 @@ internal class MultitaskLauncher(
                     currentSlot.activeSlotId != slot.activeSlotId || currentSlot.loadRevision != slot.loadRevision ||
                     opened.focusedWindow?.windowId != id || opened.focusedWindow?.appKey != key) return@launch
                 if (vacancy != null) {
-                    if (!vacancy.acceptsLaunch(slotScope(opened), state.currentLayout, opened, id)) return@launch
+                    val allocation = opened.focusedWindow ?: return@launch
+                    state.pendingVacancyPane = PendingVacancyPane(vacancy, allocation)
+                    val receipt = awaitVacancyTask(vacancy, allocation, grant) ?: return@launch
+                    val live = BridgeClient.sceneFlow.value
+                    if (!ui.multitaskRequested || !DesktopSessionCoordinator.isCurrent(grant) || preset != state.requestedKey ||
+                        ui.memory.busy || ui.memory.switching || ui.memory.exiting || !vacancy.acceptsReceipt(slotScope(live), state.currentLayout, state.order, state.page, live, receipt)) return@launch
                     if (layout.preset.isMixed) {
                         val current = state.cellOrder?.takeIf { it.scope == vacancy.scope }?.order
                         val placed = vacancy.orderAfter(current) ?: return@launch
@@ -199,6 +221,7 @@ internal class MultitaskLauncher(
             } finally {
                 if (state.modeGeneration == modeGeneration) {
                     state.launchHoldPrimary = null
+                    state.pendingVacancyPane = null
                     state.launchInProgress = false
                 }
             }

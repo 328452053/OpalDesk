@@ -32,6 +32,34 @@ class MultitaskEmphasisTest {
         assertEquals(baseline, multitaskFitTargets(scene, base, scope.generation))
     }
 
+    private fun withContent(w: Int, h: Int) = scene.copy(windows = scene.windows.map {
+        if (it.windowId == 11) it.copy(contentWidth = w, contentHeight = h) else it
+    })
+
+    @Test fun fullHeightPortraitCannotBeEnlargedByAddingOnlyLetterboxBars() {
+        val cell = base.slots.getValue(11)
+        assertNull(MultitaskEmphasis.capture(scope, base, withContent(cell.width, cell.height), 11, 1f))
+        assertNull(MultitaskEmphasis.capture(scope, base, withContent(0, cell.height), 11, 1f))
+    }
+
+    @Test fun widthConstrainedLandscapeReallyGainsContentAndLaterAspectChangeRevokesPreview() {
+        val landscape = withContent(1920, 1080)
+        val request = requireNotNull(MultitaskEmphasis.capture(scope, base, landscape, 11, 1f))
+        val before = base.slots.getValue(11)
+        val after = requireNotNull(request.render(scope, base, landscape)).slots.getValue(11)
+        val (oldW, oldH) = MultitaskLayoutPolicy.contentFit(1920, 1080, before.width, before.height)
+        val (newW, newH) = MultitaskLayoutPolicy.contentFit(1920, 1080, after.width, after.height)
+        assertTrue(newW > oldW && newH > oldH)
+        assertNull(request.render(scope, base, withContent(before.width, before.height)))
+    }
+
+    @Test fun onlyTheActuallyEnlargedAppGetsInputEvenIfTheLayoutWasHoldingAnOlderPrimary() {
+        val held = base.copy(focusedMainId = 12)
+        val request = requireNotNull(MultitaskEmphasis.capture(scope, held, scene, 11, 1f))
+        assertEquals(11, requireNotNull(request.render(scope, held, scene)).primary)
+        assertEquals(12, held.primary)
+    }
+
     @Test fun changingFocusIdentityViewportPresetOrSourceRevokesWithoutRestoringOverNewState() {
         val request = requireNotNull(MultitaskEmphasis.capture(scope, base, scene, 11, 1f))
         assertNull(request.render(scope.copy(width = 1080), base, scene))

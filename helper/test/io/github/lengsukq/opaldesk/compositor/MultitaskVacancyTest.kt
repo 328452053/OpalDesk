@@ -47,6 +47,62 @@ class MultitaskVacancyTest {
         assertFalse(request.canOpen(InstalledAppEntry("app1", "", "alternate", shortcutId = "pinned"), scene))
     }
 
+    @Test fun aSuccessfulLaunchReceiptCannotOverwriteNewFocusIdentityPageOrOrderWhileUiWasQueued() {
+        val initial = layout(MultitaskPreset.MIXED4_LEFT)
+        val request = requireNotNull(MultitaskVacancy.capture(scope, initial, initial.emptyMains.last(), scene))
+        val first = window(1).copy(focused = false)
+        val receipt = window(2).copy(focused = true)
+        val current = scene.copy(windows = listOf(first, receipt), activeVdCount = 2)
+        fun accepts(live: CompositorScene = current, order: List<Int> = listOf(1), page: Int = 0) =
+            request.acceptsReceipt(scope, initial, order, page, live, receipt)
+        assertTrue(accepts())
+        assertTrue(accepts(order = listOf(1, 2))) // ordinary rendering has appended it
+        assertFalse(accepts(order = listOf(2, 1)))
+        assertFalse(accepts(page = 1))
+        assertFalse(accepts(current.copy(windows = listOf(first.copy(focused = true), receipt.copy(focused = false)))))
+        assertFalse(accepts(current.copy(windows = listOf(first, receipt.copy(focused = false)))))
+        assertFalse(accepts(current.copy(windows = listOf(first, receipt.copy(taskId = 777)))))
+        assertFalse(accepts(current.copy(windows = listOf(first, receipt.copy(displayUniqueId = "reused")))))
+        assertFalse(accepts(current.copy(windows = listOf(first.copy(taskId = 999), receipt))))
+        assertFalse(accepts(current.copy(resourceProtected = true)))
+    }
+
+    @Test fun newSessionMayGainItsFirstNativeIdentityButCannotLoseOrReplaceOneItAlreadyGained() {
+        val allocated = window(2).copy(focused = true, taskId = -1, displayId = -1, taskVerified = false,
+            displayUniqueId = "")
+        val first = window(1).copy(focused = false)
+        val display = allocated.copy(displayId = 12, displayUniqueId = "display12")
+        val task = display.copy(taskId = 21, taskVerified = true)
+        fun observe(opening: MultitaskOpening, w: CompositorWindow) = opening.observe(scene.copy(windows = listOf(first, w)))
+        val ok = MultitaskOpening(allocated)
+        assertEquals(MultitaskOpening.Status.PENDING, observe(ok, allocated))
+        assertEquals(MultitaskOpening.Status.PENDING, observe(ok, display))
+        assertEquals(MultitaskOpening.Status.READY, observe(ok, task))
+        assertEquals(task, ok.confirmed)
+        val replaced = MultitaskOpening(allocated)
+        assertEquals(MultitaskOpening.Status.PENDING, observe(replaced, display))
+        assertEquals(MultitaskOpening.Status.REVOKED, observe(replaced, task.copy(displayUniqueId = "other")))
+        assertEquals(MultitaskOpening.Status.REVOKED, observe(replaced, task))
+        assertNull(replaced.confirmed)
+    }
+
+    @Test fun aColdAppIsShownInTheSelectedCellDuringAttachButNoPeerOrPermanentOrderIsChanged() {
+        val initial = layout(MultitaskPreset.MIXED4_LEFT)
+        val cell = initial.emptyMains.last()
+        val request = requireNotNull(MultitaskVacancy.capture(scope, initial, cell, scene))
+        val fresh = window(2).copy(focused = true, taskId = -1, displayId = -1, taskVerified = false)
+        val allocated = scene.copy(windows = listOf(window(1).copy(focused = false), fresh))
+        val pending = PendingVacancyPane(request, fresh)
+        val native = layout(initial.preset, 2)
+        val cells = requireNotNull(pending.preview(scope, native, listOf(1), 0, allocated, null))
+        val preview = layout(initial.preset, 2, cells)
+        assertEquals(cell, preview.slots[2])
+        assertEquals(native.slots[1], preview.slots[1])
+        assertNotEquals(cell, native.slots[2])
+        assertNull(pending.preview(scope, native, listOf(2, 1), 0, allocated, null))
+        assertNull(pending.preview(scope, native, listOf(1), 0, allocated.copy(windows = listOf(window(1), window(3))), null))
+    }
+
     @Test fun staleCompletionAndOccupiedCellCannotReassignSurvivingTasks() {
         val initial = layout(MultitaskPreset.MIXED4_LEFT)
         val selected = requireNotNull(MultitaskVacancy.capture(scope, initial, initial.emptyMains.last(), scene))

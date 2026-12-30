@@ -2,6 +2,7 @@ package io.github.lengsukq.opaldesk.compositor
 
 import io.github.lengsukq.opaldesk.prefs.ProfileStoreState
 import io.github.lengsukq.opaldesk.protocol.CompositorScene
+import io.github.lengsukq.opaldesk.protocol.CompositorWindow
 import io.github.lengsukq.opaldesk.protocol.WindowRect
 
 /** Only indexes are permuted. Empty slots never become fake task IDs, native displays or saved windows. */
@@ -37,11 +38,27 @@ internal class MultitaskVacancy private constructor(
     fun acceptsLaunch(current: MultitaskSlotScope, now: MultitaskLayout?, scene: CompositorScene, id: Int): Boolean =
         current == scope && now != null && now.preset == layout.preset && now.page == layout.page &&
             now.toolbar == layout.toolbar && now.canvasBottom == layout.canvasBottom && now.splitPermille == layout.splitPermille &&
-            now.mainCells == layout.mainCells && now.order.filterNot { it == id } == layout.order &&
+            now.mainCells == layout.mainCells && isUnchangedOrder(now.order, id) &&
             layout.slots.all { (key, frame) -> now.slots[key] == frame } &&
             scene.visibleWindows.any { it.windowId == id } && !scene.resourceProtected &&
             sameOccupants(scene, except = id) && occupants.none { it.id == id } &&
             scene.activeVdCount <= minOf(scene.maxVdCount, scene.softVdBudget)
+
+    fun canFinish(current: MultitaskSlotScope, now: MultitaskLayout?, stateOrder: List<Int>, statePage: Int,
+        scene: CompositorScene, id: Int) = statePage == layout.page && isUnchangedOrder(stateOrder, id) &&
+        acceptsLaunch(current, now, scene, id)
+
+    /** A just-published Binder receipt may already be stale when the coroutine resumes on the UI thread. */
+    fun acceptsReceipt(current: MultitaskSlotScope, now: MultitaskLayout?, stateOrder: List<Int>, statePage: Int,
+        scene: CompositorScene, opened: CompositorWindow): Boolean {
+        val live = scene.focusedWindow ?: return false
+        return opened.focused && live.focused && opened.isLive && opened.taskVerified &&
+            MultitaskCellIdentity(live) == MultitaskCellIdentity(opened) && live.isLive &&
+            canFinish(current, now, stateOrder, statePage, scene, opened.windowId)
+    }
+
+    // A render is allowed to have appended the newly opened app already, but no other reorder is ours.
+    private fun isUnchangedOrder(order: List<Int>, opened: Int) = order == layout.order || order == layout.order + opened
 
     private fun sameOccupants(scene: CompositorScene, except: Int? = null): Boolean =
         scene.visibleWindows.count { it.windowId != except } == occupants.size &&
