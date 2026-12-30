@@ -1,0 +1,27 @@
+package io.github.lengsukq.opaldesk.compositor
+
+import android.os.SystemClock
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.delay
+
+/** One native overlay generation. Stale timeout/cleanup callbacks cannot retire a new still. */
+internal class ResizeBridgeRevision {
+    private var sequence = 0L
+    var current = 0L
+        private set
+
+    fun replace(): Long = (++sequence).also { current = it }
+
+    fun owns(revision: Long) = revision > 0L && revision == current
+
+    fun clear() { current = 0L }
+}
+
+/** Wait for a settled producer, but stop immediately if another handoff took over. */
+internal suspend fun awaitResizeBridgeFrames(
+    framesAtSettle: Long, frames: AtomicLong, stillOwned: () -> Boolean,
+): Boolean {
+    val deadline = SystemClock.uptimeMillis() + ResizeBridgePolicy.POST_SETTLE_FRAME_WAIT_MS
+    while (stillOwned() && frames.get() - framesAtSettle < 2L && SystemClock.uptimeMillis() < deadline) delay(16L)
+    return stillOwned()
+}

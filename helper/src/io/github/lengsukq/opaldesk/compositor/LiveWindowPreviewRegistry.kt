@@ -22,6 +22,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
+internal data class ResizeBridgeTicket(val container: WindowSurfaceContainerView, val revision: Long)
+
 /**
  * Lightweight registry of mounted live [TextureView]s so Mission Control / Exposé can capture
  * real-time window previews on the UI thread without daemon snapshot IPC.
@@ -195,8 +197,11 @@ object LiveWindowPreviewRegistry {
      * Reuse the existing freeze frame during a resize, or a preview from this
      * renderer generation. With no preview, keep the live surface visible.
      */
-    fun armCachedResizeBridge(windowId: Int, preserveAspect: Boolean = false): Boolean {
-        val container = liveContainers[windowId]?.get() ?: return false
+    fun armCachedResizeBridge(windowId: Int, preserveAspect: Boolean = false): Boolean =
+        armOwnedCachedResizeBridge(windowId, preserveAspect) != null
+
+    internal fun armOwnedCachedResizeBridge(windowId: Int, preserveAspect: Boolean = false): ResizeBridgeTicket? {
+        val container = liveContainers[windowId]?.get() ?: return null
         val bmp = frozenFrame(windowId) ?: cachedResizeFrame(windowId)
         if (bmp != null && !bmp.isRecycled) {
             container.showResizeBridgeSync(bmp, preserveAspect = preserveAspect ||
@@ -205,9 +210,9 @@ object LiveWindowPreviewRegistry {
                 "ResizeBridge",
                 "showSync wid=$windowId view=${container.width}x${container.height} bmp=${bmp.width}x${bmp.height}",
             )
-            return true
+            return ResizeBridgeTicket(container, container.resizeBridgeRevision)
         }
-        return false
+        return null
     }
 
     private fun cachedResizeFrame(windowId: Int): Bitmap? {
@@ -220,16 +225,19 @@ object LiveWindowPreviewRegistry {
     }
 
     /** Asynchronous GPU readback avoids blocking the main thread before a cold app preparation. */
-    internal suspend fun armMultitaskResizeBridge(windowId: Int): Boolean {
-        val container = liveContainers[windowId]?.get() ?: return false
-        val frame = capturePassivePreview(windowId, RESIZE_BRIDGE_MAX_LONG_EDGE) ?: return false
-        if (liveContainers[windowId]?.get() !== container || frame.isRecycled) return false
+    internal suspend fun armMultitaskResizeBridge(windowId: Int): ResizeBridgeTicket? {
+        val container = liveContainers[windowId]?.get() ?: return null
+        val revisionBeforeCopy = container.resizeBridgeRevision
+        val frame = capturePassivePreview(windowId, RESIZE_BRIDGE_MAX_LONG_EDGE) ?: return null
+        if (liveContainers[windowId]?.get() !== container || container.resizeBridgeRevision != revisionBeforeCopy ||
+            frame.isRecycled) return null
         container.showResizeBridgeSync(frame, preserveAspect = true)
-        return true
+        return ResizeBridgeTicket(container, container.resizeBridgeRevision)
     }
 
-    internal fun clearUnusedMultitaskResizeBridge(windowId: Int) {
-        liveContainers[windowId]?.get()?.fadeOutResizeBridge(ResizeBridgePolicy.FADE_OUT_MS)
+    internal fun clearUnusedMultitaskResizeBridge(windowId: Int, ticket: ResizeBridgeTicket?) {
+        if (ticket == null || liveContainers[windowId]?.get() !== ticket.container) return
+        ticket.container.fadeOutResizeBridge(ResizeBridgePolicy.FADE_OUT_MS, ticket.revision)
     }
 
     /** Must be called on the Android main thread (uses [TextureView.getBitmap]). */

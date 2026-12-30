@@ -368,16 +368,15 @@ private fun MultitaskFrameEffect(
         val previous = state.originals[window.windowId]?.takeIf { it.fit.ownedBy(window, grant.generation) }
         state.busy = true
         scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            var frozen: ResizeBridgeTicket? = null
             try {
                 // Prepare a bounded visual bridge before an actual resize. No captures on focus-only swaps.
-                val frozen = LiveWindowPreviewRegistry.armMultitaskResizeBridge(window.windowId)
+                frozen = LiveWindowPreviewRegistry.armMultitaskResizeBridge(window.windowId)
                 if (target != null && (!latestActive || state.interacting || state.launchInProgress || !DesktopSessionCoordinator.isCurrent(grant) ||
                     target !in multitaskFitTargets(BridgeClient.sceneFlow.value, latestLayout, grant.generation))) {
-                    if (frozen) LiveWindowPreviewRegistry.clearUnusedMultitaskResizeBridge(window.windowId)
                     return@launch
                 }
                 if (release != null && latestActive && state.originals[window.windowId]?.fit?.ownedBy(window, grant.generation) == true) {
-                    if (frozen) LiveWindowPreviewRegistry.clearUnusedMultitaskResizeBridge(window.windowId)
                     return@launch
                 }
                 if (target != null) state.originals = state.originals + (target.id to (
@@ -396,10 +395,6 @@ private fun MultitaskFrameEffect(
                     latestActive && DesktopSessionCoordinator.isCurrent(grant)) {
                     LiveWindowPreviewRegistry.refreshCommittedSurface(after, grant.generation, SurfaceFitOwner.MULTITASK)
                 }
-                if (frozen && (after == null || (after.contentWidth == window.contentWidth &&
-                    after.contentHeight == window.contentHeight))) {
-                    LiveWindowPreviewRegistry.clearUnusedMultitaskResizeBridge(window.windowId)
-                }
                 if (release != null) {
                     if (ok || after?.multitaskFrame != true) state.originals = state.originals - window.windowId
                     else delay(500L) // bound recovery retries; preserve the original until confirmed
@@ -411,6 +406,14 @@ private fun MultitaskFrameEffect(
                 // Do not issue a burst of simultaneous native resizes to six live displays.
                 if (target != null) delay(100L)
             } finally {
+                val latest = BridgeClient.sceneFlow.value.windows.firstOrNull {
+                    it.windowId == window.windowId && it.appKey == window.appKey &&
+                        it.taskId == window.taskId && it.displayUniqueId == window.displayUniqueId
+                }
+                if (latest == null || (latest.contentWidth == window.contentWidth &&
+                    latest.contentHeight == window.contentHeight)) {
+                    LiveWindowPreviewRegistry.clearUnusedMultitaskResizeBridge(window.windowId, frozen)
+                }
                 state.busy = false
             }
         }

@@ -39,6 +39,9 @@ internal class WindowSurfaceContainerView(context: android.content.Context) : Fr
         private set
     var resizeBridgeBitmap: Bitmap? = null
         private set
+    private val revisions = ResizeBridgeRevision()
+    val resizeBridgeRevision get() = revisions.current
+    fun ownsResizeBridge(revision: Long) = revisions.owns(revision) && isResizeBridgeShowing
 
     init {
         addView(
@@ -63,6 +66,7 @@ internal class WindowSurfaceContainerView(context: android.content.Context) : Fr
 
     fun showResizeBridgeSync(bitmap: Bitmap, preserveAspect: Boolean = false) {
         if (bitmap.isRecycled) return
+        revisions.replace()
         onCanvasInputObscured?.invoke()
         bridgeOverlayView.animate().cancel()
         val w = width
@@ -84,10 +88,11 @@ internal class WindowSurfaceContainerView(context: android.content.Context) : Fr
         invalidate()
     }
 
-    fun fadeOutResizeBridge(durationMs: Long) {
-        if (!isResizeBridgeShowing) return
+    fun fadeOutResizeBridge(durationMs: Long, revision: Long = resizeBridgeRevision) {
+        if (!ownsResizeBridge(revision)) return
         isResizeBridgeShowing = false
         if (bridgeOverlayView.visibility != View.VISIBLE) {
+            revisions.clear()
             resizeBridgeBitmap = null
             bridgeOverlayView.setImageDrawable(null)
             return
@@ -97,7 +102,8 @@ internal class WindowSurfaceContainerView(context: android.content.Context) : Fr
             .alpha(0f)
             .setDuration(durationMs)
             .withEndAction {
-                if (!isResizeBridgeShowing) {
+                if (!isResizeBridgeShowing && revisions.owns(revision)) {
+                    revisions.clear()
                     bridgeOverlayView.visibility = View.INVISIBLE
                     bridgeOverlayView.alpha = 1f
                     resizeBridgeBitmap = null
@@ -108,6 +114,7 @@ internal class WindowSurfaceContainerView(context: android.content.Context) : Fr
     }
 
     fun clearResizeBridgeImmediately() {
+        revisions.clear()
         isResizeBridgeShowing = false
         bridgeOverlayView.animate().cancel()
         bridgeOverlayView.visibility = View.INVISIBLE

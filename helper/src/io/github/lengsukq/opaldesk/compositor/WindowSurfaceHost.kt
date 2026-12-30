@@ -276,21 +276,21 @@ internal fun WindowSurfaceHost(
                 if (resizeBridgeGen <= 0L) return@LaunchedEffect
                 val container = surfaceContainer ?: return@LaunchedEffect
                 if (!container.isResizeBridgeShowing) return@LaunchedEffect
+                val revision = container.resizeBridgeRevision
+                fun stillOwnsBridge() = surfaceContainer === container && container.ownsResizeBridge(revision)
                 val startMs = SystemClock.uptimeMillis()
                 val framesAtStart = liveFrameCounter.get()
                 resizeFrameProbe[0] = startMs
                 resizeFrameProbe[1] = 0L
                 try {
                 delay(resizeBridgeSettleMs)
+                if (!stillOwnsBridge()) return@LaunchedEffect
                 val cw = currentWin.contentWidth.coerceAtLeast(240)
                 val ch = currentWin.contentHeight.coerceAtLeast(200)
                 container.textureView.forceSyncBufferSize(cw, ch)
                 applyTopCropTransform(container.textureView, currentCropTopPx, ch)
                 val framesAtSettle = liveFrameCounter.get()
-                val deadlineMs = SystemClock.uptimeMillis() + ResizeBridgePolicy.POST_SETTLE_FRAME_WAIT_MS
-                while (liveFrameCounter.get() - framesAtSettle < 2L && SystemClock.uptimeMillis() < deadlineMs) {
-                    delay(16L)
-                }
+                if (!awaitResizeBridgeFrames(framesAtSettle, liveFrameCounter, ::stillOwnsBridge)) return@LaunchedEffect
                 OpalLogStore.i(
                     "ResizeBridge",
                     "release wid=${window.windowId} postFrames=${liveFrameCounter.get() - framesAtSettle} elapsedMs=${SystemClock.uptimeMillis() - startMs} confirmed=${liveFrameCounter.get() - framesAtSettle >= 2L}",
@@ -307,7 +307,7 @@ internal fun WindowSurfaceHost(
                     "transformScale=${values[0]},${values[4]} transformTranslate=${values[2]},${values[5]} cropPx=$currentCropTopPx " +
                     "framesDuringSettle=${framesAtSettle - framesAtStart} framesAfterSettle=${liveFrameCounter.get() - framesAtSettle} " +
                     "firstCallbackMs=${if (first > 0L) first - startMs else -1L} totalMs=${SystemClock.uptimeMillis() - startMs}")
-                container.fadeOutResizeBridge(ResizeBridgePolicy.FADE_OUT_MS)
+                container.fadeOutResizeBridge(ResizeBridgePolicy.FADE_OUT_MS, revision)
                 } finally {
                     resizeFrameProbe[0] = 0L
                     resizeFrameProbe[1] = 0L

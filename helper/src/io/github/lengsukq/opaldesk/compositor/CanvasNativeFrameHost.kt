@@ -124,10 +124,10 @@ internal fun CanvasNativeFrameHost(
                     command in plan(BridgeClient.sceneFlow.value)
                 if (!current()) continue
                 val before = BridgeClient.sceneFlow.value.windows.firstOrNull { it.windowId == command.id }
-                var frozen = false
+                var frozen: ResizeBridgeTicket? = null
                 ui.canvasFrameBusy = true
                 try {
-                    frozen = LiveWindowPreviewRegistry.armCachedResizeBridge(command.id, preserveAspect = true)
+                    frozen = LiveWindowPreviewRegistry.armOwnedCachedResizeBridge(command.id, preserveAspect = true)
                     if (!current()) continue
                     var ok = sendCanvasFrame(command, grant)
                     // Permit one bounded retry for a transient restore refusal, without spinning on an immutable scene.
@@ -150,10 +150,10 @@ internal fun CanvasNativeFrameHost(
                     val after = BridgeClient.sceneFlow.value.windows.firstOrNull { it.windowId == command.id }
                     // An actual buffer resize releases its own overlay on the first settled frame; a
                     // no-op, failure or cancellation must release ours even when no scene tick follows.
-                    if (frozen && before != null && after != null && after.displayUniqueId == before.displayUniqueId &&
-                        after.taskId == before.taskId && before.contentWidth == after.contentWidth &&
-                        before.contentHeight == after.contentHeight) {
-                        LiveWindowPreviewRegistry.clearUnusedMultitaskResizeBridge(command.id)
+                    if (before == null || after == null || after.displayUniqueId != before.displayUniqueId ||
+                        after.taskId != before.taskId || (before.contentWidth == after.contentWidth &&
+                        before.contentHeight == after.contentHeight)) {
+                        LiveWindowPreviewRegistry.clearUnusedMultitaskResizeBridge(command.id, frozen)
                     }
                     ui.canvasFrameBusy = false
                 }
