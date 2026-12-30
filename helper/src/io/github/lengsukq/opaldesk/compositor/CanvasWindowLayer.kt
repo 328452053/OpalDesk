@@ -1,5 +1,9 @@
 package io.github.lengsukq.opaldesk.compositor
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -25,22 +29,46 @@ internal class CanvasWindowView(
  * world tile represents the source aspect (not those margins). Compose maps pointers back
  * through this same layer and the existing live view remains mounted.
  */
-internal fun Modifier.canvasWindowContent(view: CanvasWindowView, sourceBounds: Rect): Modifier =
+@Composable
+internal fun Modifier.canvasWindowContent(view: CanvasWindowView, sourceBounds: Rect): Modifier {
+    // Review the topology only when a window enters or leaves crop/letterbox. Camera frames and
+    // editor pan/zoom stay in layer callbacks; the keyed Android surface is never remounted.
+    val needsSourceLayer by remember(view.session, view.key, sourceBounds) {
+        derivedStateOf {
+            CanvasContentProjection.requiresSourceLayer(sourceBounds,
+                view.session.renderingCrop(view.key)?.valid == true, view.session.cropEdit?.key == view.key)
+        }
+    }
+    val fittedContent = canvasDestinationLayer(view)
+    return if (needsSourceLayer) fittedContent.canvasSourceLayer(view, sourceBounds) else fittedContent
+}
+
+internal object CanvasContentProjection {
+    private val fullSource = Rect(0f, 0f, 1f, 1f)
+
+    // Exact rather than epsilon: even a thin letterbox is content that must remain excluded.
+    fun requiresSourceLayer(source: Rect, cropped: Boolean, editing: Boolean) =
+        cropped || editing || source != fullSource
+}
+
+private fun Modifier.canvasDestinationLayer(view: CanvasWindowView): Modifier = graphicsLayer {
+    // Clip the selected source before fitting. An aspect mismatch must produce inert margins,
+    // never stretched app pixels or previously cropped content visible in the margins.
+    val tile = view.session.renderingTile(view.key)
+    val crop = view.session.renderingCrop(view.key)
+    val aspect = crop?.aspectRatio(view.sourceAspect) ?: view.sourceAspect
+    val fitted = CanvasCropSourceBounds.destination(tile?.width ?: 1f, tile?.height ?: 1f, aspect,
+        tile?.freeSize == true)
+    transformOrigin = TransformOrigin(0f, 0f)
+    scaleX = fitted.width
+    scaleY = fitted.height
+    translationX = fitted.left * size.width
+    translationY = fitted.top * size.height
+    clip = true
+}
+
+private fun Modifier.canvasSourceLayer(view: CanvasWindowView, sourceBounds: Rect): Modifier =
     graphicsLayer {
-        // Clip the selected source before fitting. An aspect mismatch must produce inert margins,
-        // never stretched app pixels or previously cropped content visible in the margins.
-        val tile = view.session.renderingTile(view.key)
-        val crop = view.session.renderingCrop(view.key)
-        val aspect = crop?.aspectRatio(view.sourceAspect) ?: view.sourceAspect
-        val fitted = CanvasCropSourceBounds.destination(tile?.width ?: 1f, tile?.height ?: 1f, aspect,
-            tile?.freeSize == true)
-        transformOrigin = TransformOrigin(0f, 0f)
-        scaleX = fitted.width
-        scaleY = fitted.height
-        translationX = fitted.left * size.width
-        translationY = fitted.top * size.height
-        clip = true
-    }.graphicsLayer {
         val sx = sourceBounds.width.coerceAtLeast(.0001f)
         val sy = sourceBounds.height.coerceAtLeast(.0001f)
         val edit = view.session.cropEdit?.takeIf { it.key == view.key }

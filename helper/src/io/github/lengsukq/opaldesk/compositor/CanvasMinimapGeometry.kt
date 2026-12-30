@@ -5,6 +5,29 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import kotlin.math.min
 
+/** Immutable scene geometry. Only the camera and map projection change on a pan frame. */
+internal class CanvasMinimapTiles private constructor(val entries: List<Entry>, val bounds: Rect?) {
+    class Entry(val key: String, val bounds: Rect)
+
+    companion object {
+        fun from(tiles: List<CanvasTile>): CanvasMinimapTiles {
+            val entries = ArrayList<Entry>(tiles.size)
+            var board: Rect? = null
+            for (tile in tiles) {
+                if (!tile.valid) continue
+                val rect = tile.worldRect()
+                entries.add(Entry(tile.key, rect))
+                board = board?.let { union(it, rect) } ?: rect
+            }
+            return CanvasMinimapTiles(entries, board)
+        }
+    }
+}
+
+private fun union(a: Rect, b: Rect) = Rect(
+    minOf(a.left, b.left), minOf(a.top, b.top), maxOf(a.right, b.right), maxOf(a.bottom, b.bottom),
+)
+
 /** Map pixels and board units have separate origins. Never apply an origin twice. */
 internal class CanvasMinimapProjection private constructor(
     private val worldOrigin: Offset,
@@ -34,19 +57,6 @@ internal class CanvasMinimapProjection private constructor(
                 camera.centerX + halfWidth, camera.centerY + halfHeight)
         }
 
-        fun tileBounds(tiles: List<CanvasTile>): Rect? {
-            var bounds: Rect? = null
-            for (tile in tiles) {
-                if (!tile.valid) continue
-                val next = tile.worldRect()
-                bounds = bounds?.let { union(it, next) } ?: next
-            }
-            return bounds
-        }
-
-        private fun union(a: Rect, b: Rect) = Rect(
-            minOf(a.left, b.left), minOf(a.top, b.top), maxOf(a.right, b.right), maxOf(a.bottom, b.bottom),
-        )
     }
 }
 

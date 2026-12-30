@@ -93,24 +93,28 @@ internal fun CanvasWindowOutline(
     focusKey: String?,
 ) {
     val pinned by OpalWindowPinStore.pinnedIdsFlow.collectAsState()
-    val stack = remember(scene.windows, pinned) { canvasWindowsBackToFront(scene.visibleWindows, pinned) }
-    val focus = remember(stack, focusKey) { stack.indexOfFirst { WorkspaceSnapshotPolicy.key(it) == focusKey } }
+    val keys = remember(scene.windows, pinned) {
+        canvasWindowsBackToFront(scene.visibleWindows, pinned).map { WorkspaceSnapshotPolicy.key(it) }
+    }
+    val outline = remember(state, keys, focusKey) {
+        derivedStateOf { CanvasOutlineModel.create(keys, state.tiles, focusKey) }
+    }
     val color = OpalPalette.AccentCyan.copy(alpha = .78f)
     Canvas(Modifier.fillMaxSize()) {
-        if (focus < 0 || focusKey == null) return@Canvas
-        val tile = state.tiles[focusKey] ?: return@Canvas
-        val rect = CanvasGeometry.screenRect(tile, state.camera, viewport)
-        drawContext.canvas.save()
+        val model = outline.value ?: return@Canvas
+        val camera = state.camera
+        val rect = CanvasGeometry.screenRect(model.tile, camera, viewport)
+        // Camera projection cannot introduce overlap between two disjoint world rectangles.
+        val clipped = model.occluders.isNotEmpty()
+        if (clipped) drawContext.canvas.save()
         try {
-            // An always-on-top app can occlude even the focused app's outline.
-            for (i in focus + 1 until stack.size) {
-                val above = state.tiles[WorkspaceSnapshotPolicy.key(stack[i])] ?: continue
-                val cover = CanvasGeometry.screenRect(above, state.camera, viewport)
-                if (cover.overlaps(rect)) drawContext.canvas.clipRect(cover.left, cover.top, cover.right, cover.bottom, ClipOp.Difference)
+            for (above in model.occluders) {
+                val cover = CanvasGeometry.screenRect(above, camera, viewport)
+                drawContext.canvas.clipRect(cover.left, cover.top, cover.right, cover.bottom, ClipOp.Difference)
             }
             drawRoundRect(color, rect.topLeft, rect.size, CornerRadius(12.dp.toPx()), style = Stroke(1.4.dp.toPx()))
         } finally {
-            drawContext.canvas.restore()
+            if (clipped) drawContext.canvas.restore()
         }
     }
 }
@@ -305,7 +309,8 @@ internal fun CanvasMinimap(
     onBoundsChanged: (Rect) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val tileBounds = remember(tiles) { CanvasMinimapProjection.tileBounds(tiles) }
+    val mapTiles = remember(tiles) { CanvasMinimapTiles.from(tiles) }
+    val tileBounds = mapTiles.bounds
     val latestBounds by rememberUpdatedState(tileBounds)
     val latestTap by rememberUpdatedState(onTapWorld)
     val reportBounds by rememberUpdatedState(onBoundsChanged)
@@ -343,13 +348,13 @@ internal fun CanvasMinimap(
                 ) {
                     val view = CanvasMinimapProjection.visibleWorld(state.camera, viewport)
                     val map = grab?.projection ?: CanvasMinimapProjection.fit(view, tileBounds, size, 5.dp.toPx()) ?: return@Canvas
-                    for (tile in tiles) {
-                        if (!tile.valid) continue
-                        val r = tile.worldRect()
-                        val a = map.toMap(r.topLeft)
-                        val b = map.toMap(r.bottomRight)
-                        val rectSize = Size((b.x - a.x).coerceAtLeast(1.dp.toPx()), (b.y - a.y).coerceAtLeast(1.dp.toPx()))
-                        drawRoundRect(if (tile.key == focusKey) accent else card, a, rectSize, CornerRadius(1.5.dp.toPx()))
+                    val minimumEdge = 1.dp.toPx()
+                    val radius = CornerRadius(1.5.dp.toPx())
+                    for (tile in mapTiles.entries) {
+                        val a = map.toMap(tile.bounds.topLeft)
+                        val b = map.toMap(tile.bounds.bottomRight)
+                        val rectSize = Size((b.x - a.x).coerceAtLeast(minimumEdge), (b.y - a.y).coerceAtLeast(minimumEdge))
+                        drawRoundRect(if (tile.key == focusKey) accent else card, a, rectSize, radius)
                     }
                     val a = map.toMap(view.topLeft)
                     val b = map.toMap(view.bottomRight)
