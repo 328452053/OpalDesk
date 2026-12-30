@@ -2,6 +2,8 @@ package io.github.lengsukq.opaldesk.input;
 
 /** Shared geometry for the three window-size shortcuts. Never changes display or app density. */
 public final class WindowPresetSizing {
+    /** A generation-bound DeX frame commit with a verified live source and native-size receipt. */
+    public static final String OWNED_FLOATING = "OWNED_FLOATING";
     public static final int PORTRAIT = 0, TABLET = 1, DESKTOP = 2;
     public static final int MIN_EDGE_PX = 260;
 

@@ -180,14 +180,17 @@ internal fun BridgeClient.updateWindowFrameAsyncImpl(
     }
 }
 
-internal data class CanvasFrameTarget(val displayId: Int, val taskId: Int, val displayUniqueId: String)
+internal data class CanvasFrameTarget(val displayId: Int, val taskId: Int, val displayUniqueId: String,
+    val desktopSource: List<Int> = emptyList(), val desktopRestore: List<Int> = emptyList())
 
 /** Only the canvas extension writes its observed target tuple; original frame transactions keep their wire layout. */
 internal fun BridgeClient.updateWindowFrameSync(windowId: Int, left: Int, top: Int, right: Int, bottom: Int, presentation: String,
     grant: DesktopRenderGrant? = DesktopSessionCoordinator.commandGrant(), idle: IdleMaintenance? = null,
     canvasTarget: CanvasFrameTarget? = null): Boolean {
         val canvas = presentation == BridgeProtocol.Presentation.CANVAS_AREA || presentation == BridgeProtocol.Presentation.CANVAS_RESTORE
-        if (canvas != (canvasTarget != null) || canvas && grant == null) return false
+        val desktop = presentation == io.github.lengsukq.opaldesk.input.WindowPresetSizing.OWNED_FLOATING
+        if ((canvas || desktop) != (canvasTarget != null) || (canvas || desktop) && grant == null) return false
+        if (desktop && (canvasTarget?.desktopSource?.size != 7 || canvasTarget.desktopRestore.size !in listOf(0, 3))) return false
         val svc = grant?.takeIf { DesktopSessionCoordinator.isCurrent(it) }?.daemon ?: idle?.service() ?: return false
         return transact(
             svc,
@@ -205,6 +208,11 @@ internal fun BridgeClient.updateWindowFrameSync(windowId: Int, left: Int, top: I
                     d.writeInt(it.displayId)
                     d.writeInt(it.taskId)
                     d.writeString(it.displayUniqueId)
+                    if (desktop) {
+                        d.writeInt(if (it.desktopRestore.isEmpty()) 0 else 1)
+                        it.desktopSource.forEach(d::writeInt)
+                        it.desktopRestore.forEach(d::writeInt)
+                    }
                 }
             },
         ) { it.readInt() != 0 } ?: false

@@ -441,6 +441,7 @@ data class CompositorWindow(
     val canvasFrame: Boolean? = null,
     val canvasResizeAllowed: Boolean = false,
     val shortcutId: String = "",
+    val ownedDesktopResize: Boolean = false,
 ) {
     val isLive: Boolean get() = state == BridgeProtocol.WinState.LIVE && displayId > 0
     val isHibernated: Boolean get() = state == BridgeProtocol.WinState.HIBERNATED
@@ -615,6 +616,7 @@ object CompositorSceneParser {
                                 o.optInt("userId", 0).coerceAtLeast(0),
                             ),
                             shortcutId = o.optString("shortcutId", ""),
+                            ownedDesktopResize = o.opt("ownedDesktopResize") == true,
                         ),
                     )
                 }

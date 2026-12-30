@@ -16,9 +16,22 @@ final class WindowFrameTransactions {
         int window = data.readInt(), left = data.readInt(), top = data.readInt(), right = data.readInt(), bottom = data.readInt();
         String presentation = data.readString();
         CanvasFrameTarget target = null;
-        if (CanvasFrameTarget.isRequired(presentation)) {
+        boolean desktop = CanvasFrameTarget.isOwnedDesktop(presentation);
+        if (desktop || CanvasFrameTarget.isRequired(presentation)) {
             if (generation != 0L && data.dataAvail() >= MIN_TARGET_BYTES && data.dataAvail() <= MAX_TARGET_BYTES) {
-                target = new CanvasFrameTarget(data.readInt(), data.readInt(), data.readString());
+                int display = data.readInt(), task = data.readInt();
+                String unique = data.readString();
+                if (!desktop) target = new CanvasFrameTarget(display, task, unique);
+                else if (data.dataAvail() >= 8 * Integer.BYTES) {
+                    int operation = data.readInt();
+                    int[] source = new int[7];
+                    for (int i = 0; i < source.length; i++) source[i] = data.readInt();
+                    if (operation == 0) target = new CanvasFrameTarget(display, task, unique, source, false);
+                    else if (operation == 1 && data.dataAvail() == 3 * Integer.BYTES) {
+                        int[] spec = {data.readInt(), data.readInt(), data.readInt()};
+                        target = new CanvasFrameTarget(display, task, unique, source, true, spec);
+                    }
+                }
                 if (data.dataAvail() != 0) target = null;
             }
         }

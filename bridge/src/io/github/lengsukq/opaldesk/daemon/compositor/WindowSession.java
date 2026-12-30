@@ -231,6 +231,7 @@ public final class WindowSession {
                 .put("multitaskFrame", multitaskFrame)
                 .put("canvasFrame", canvasFrame)
                 .put("canvasResizeAllowed", allowsCanvasReflow())
+                .put("ownedDesktopResize", true)
                 .put("presentation", presentation)
                 .put("left", frame.left)
                 .put("top", frame.top)

@@ -126,6 +126,7 @@ internal fun CompositorWindowFrameNode(
     val densityVal = density.density
     val railPreview = LocalStageRailWindowPose.current
     val currentWin by rememberUpdatedState(window)
+    val desktopResize = rememberDexResize(window, workspaceMode, captionScope)
     val closeToken = WindowCloseMotion.token(window.windowId)
     val currentCloseToken by rememberUpdatedState(closeToken)
     val currentWindowInteraction by rememberUpdatedState(onWindowInteraction)
@@ -397,9 +398,10 @@ internal fun CompositorWindowFrameNode(
                                 commitStageFrame(frame)
                             } else {
                                 armResizeBridge(shrinking = frame.width < currentWin.frame.width || frame.height < currentWin.frame.height)
-                                BridgeClient.updateWindowFrameAsync(currentWin.windowId, frame.left, frame.top, frame.right, frame.bottom, presentation)
+                                if (desktopResize?.submit(currentWin, frame) != true)
+                                    BridgeClient.updateWindowFrameAsync(currentWin.windowId, frame.left, frame.top, frame.right, frame.bottom, presentation)
                             }
-                        }
+                        } + desktopResize?.actions(ctx.packString(R.string.canvas_size_undo)) { presetLayout() }.orEmpty()
                     },
                     reload = { BridgeClient.sendWindowActionAsync(currentWin.windowId, BridgeProtocol.WinAction.RELOAD_APP) },
                 )
@@ -759,16 +761,14 @@ internal fun CompositorWindowFrameNode(
                 isInteracting = true
                 pendingCommitFrame = null
             }
-            val onCommit: (WindowRect) -> Unit = { committed ->
+            val onCommit: (WindowRect) -> Boolean = { committed ->
                 if (committed.width != currentWin.frame.width || committed.height != currentWin.frame.height) {
-                    armResizeBridge(
-                        shrinking = committed.width < currentWin.frame.width ||
-                            committed.height < currentWin.frame.height,
-                    )
+                    armResizeBridge(shrinking = committed.width < currentWin.frame.width || committed.height < currentWin.frame.height)
                 }
                 liveFrame = committed
                 pendingCommitFrame = committed
                 isInteracting = false
+                desktopResize?.submit(currentWin, committed) == true
             }
             val onCancel = {
                 pendingCommitFrame = null
