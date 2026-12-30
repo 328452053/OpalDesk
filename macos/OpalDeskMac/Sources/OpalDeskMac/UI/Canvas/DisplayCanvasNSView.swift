@@ -18,6 +18,10 @@ public final class DisplayCanvasNSView: NSView {
         static let fallbackBackingScale: CGFloat = 2.0
     }
 
+    var canStartCanvasContact: Bool {
+        config.isCanvasInteractive && !hasAttachedSheet
+    }
+
     private let videoLayer: AVSampleBufferDisplayLayer
     private var trackingAreaRef: NSTrackingArea?
     private static let transparentCursor: NSCursor = {
@@ -31,7 +35,8 @@ public final class DisplayCanvasNSView: NSView {
 
     public var config: DisplayCanvasConfig {
         didSet {
-            if oldValue.isCanvasInteractive && !config.isCanvasInteractive {
+            if oldValue.isCanvasInteractive && (!config.isCanvasInteractive ||
+                oldValue.videoWidth != config.videoWidth || oldValue.videoHeight != config.videoHeight) {
                 releaseAllActiveInputs()
             }
             if oldValue.enableEdgeNavigationGestures != config.enableEdgeNavigationGestures {
@@ -355,7 +360,7 @@ public final class DisplayCanvasNSView: NSView {
 
     // MARK: - Pointer Mapping, Mouse & Scroll Events
 
-    func mapEventPoint(_ event: NSEvent) -> CGPoint {
+    func mapEventPoint(_ event: NSEvent, clamp: Bool) -> CGPoint? {
         let localPoint = convert(event.locationInWindow, from: nil)
         if let mapped = CoordinateMapper.mapViewPointToDisplay(
             viewPoint: localPoint,
@@ -363,11 +368,12 @@ public final class DisplayCanvasNSView: NSView {
             videoWidth: config.videoWidth,
             videoHeight: config.videoHeight,
             isViewFlipped: true,
-            clampToBounds: true
+            clampToBounds: clamp
         ) {
             lastDisplayPoint = mapped
+            return mapped
         }
-        return lastDisplayPoint
+        return nil
     }
 
     private func updateTopHoverZone(with event: NSEvent) {
@@ -396,8 +402,9 @@ public final class DisplayCanvasNSView: NSView {
     public override func otherMouseDragged(with event: NSEvent) { forwardPointerMove(with: event) }
 
     private func forwardPointerMove(with event: NSEvent) {
-        guard !hasAttachedSheet else { return }
-        let pt = mapEventPoint(event)
+        guard canHandleCanvasKeyboardInput else { return }
+        guard NSEvent.pressedMouseButtons == 0 || !pressedButtons.isEmpty else { return }
+        guard let pt = mapEventPoint(event, clamp: !pressedButtons.isEmpty) else { return }
         let nowNs = DispatchTime.now().uptimeNanoseconds
         if nowNs >= lastMouseMoveSentNs && (nowNs - lastMouseMoveSentNs) < Metrics.mouseMoveMinIntervalNs {
             return
@@ -414,6 +421,7 @@ public final class DisplayCanvasNSView: NSView {
     public override func mouseExited(with event: NSEvent) {
         lastReportedTopHover = false
         callbacks.onTopEdgeHover(false)
+        guard canHandleCanvasKeyboardInput && pressedButtons.isEmpty else { return }
         callbacks.onMouse(InputMousePayload(
             action: .hoverExit,
             x: Float(lastDisplayPoint.x),
@@ -430,6 +438,7 @@ public final class DisplayCanvasNSView: NSView {
     }
 
     public override func mouseDown(with event: NSEvent) {
+        guard canStartCanvasContact, mapEventPoint(event, clamp: false) != nil else { return }
         lastClickLocalPoint = convert(event.locationInWindow, from: nil)
         claimFirstResponderIfNeeded()
         if hasMarkedText() {
@@ -448,6 +457,7 @@ public final class DisplayCanvasNSView: NSView {
     }
 
     public override func rightMouseDown(with event: NSEvent) {
+        guard canStartCanvasContact, mapEventPoint(event, clamp: false) != nil else { return }
         lastClickLocalPoint = convert(event.locationInWindow, from: nil)
         claimFirstResponderIfNeeded()
         discardMarkedTextIfNeeded()
@@ -460,6 +470,7 @@ public final class DisplayCanvasNSView: NSView {
     }
 
     public override func otherMouseDown(with event: NSEvent) {
+        guard canStartCanvasContact, mapEventPoint(event, clamp: false) != nil else { return }
         lastClickLocalPoint = convert(event.locationInWindow, from: nil)
         claimFirstResponderIfNeeded()
         discardMarkedTextIfNeeded()
@@ -471,11 +482,11 @@ public final class DisplayCanvasNSView: NSView {
     }
 
     public override func scrollWheel(with event: NSEvent) {
+        guard canHandleCanvasKeyboardInput, let pt = mapEventPoint(event, clamp: false) else { return }
         if shouldSuppressScrollWheel(event) {
             return
         }
         callbacks.onCanvasInteract?()
-        let pt = mapEventPoint(event)
         let divisor: CGFloat = event.hasPreciseScrollingDeltas ? Metrics.preciseScrollDivisor : 1.0
         let hScroll = Float(event.scrollingDeltaX / divisor)
         let vScroll = Float(event.scrollingDeltaY / divisor)
@@ -495,10 +506,11 @@ public final class DisplayCanvasNSView: NSView {
     }
 
     private func handleButton(event: NSEvent, button: OpalCastMouseButtons, isDown: Bool) {
+        if isDown && (!canStartCanvasContact || pressedButtons.contains(button)) { return }
         if !isDown && !pressedButtons.contains(button) {
             return
         }
-        let pt = mapEventPoint(event)
+        let pt = mapEventPoint(event, clamp: !isDown) ?? lastDisplayPoint
         if isDown {
             pressedButtons.insert(button)
         } else {
@@ -516,7 +528,7 @@ public final class DisplayCanvasNSView: NSView {
     // MARK: - Finder File Drag & Drop
 
     public override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        guard !extractFileURLs(from: sender).isEmpty else { return [] }
+        guard canStartCanvasContact, !extractFileURLs(from: sender).isEmpty else { return [] }
         callbacks.onDragHoverChange(true)
         return .copy
     }
@@ -532,7 +544,7 @@ public final class DisplayCanvasNSView: NSView {
     public override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
         callbacks.onDragHoverChange(false)
         let urls = extractFileURLs(from: sender)
-        guard !urls.isEmpty else { return false }
+        guard canStartCanvasContact, !urls.isEmpty else { return false }
         callbacks.onFilesDropped(urls)
         return true
     }
