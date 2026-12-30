@@ -7,12 +7,14 @@ import androidx.compose.runtime.remember
 import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.DesktopRenderGrant
 import io.github.lengsukq.opaldesk.DesktopSessionCoordinator
+import io.github.lengsukq.opaldesk.sendWindowActionAsyncImpl
+import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
 import io.github.lengsukq.opaldesk.prefs.ProfileStoreState
 import io.github.lengsukq.opaldesk.protocol.CompositorScene
 import io.github.lengsukq.opaldesk.protocol.CompositorWindow
 
-internal enum class WorkspaceWindowMenuSurface { FULLSCREEN, CANVAS }
+internal enum class WorkspaceWindowMenuSurface { FULLSCREEN, CANVAS, TOP_BAR }
 
 /** A slot reload or renderer/mode replacement must invalidate an outstanding popup even
  * when the daemon still reports the same Int window ID. Capture when rendering, not on UP. */
@@ -35,6 +37,8 @@ internal class WorkspaceWindowMenuOwner(
         // The fullscreen pill belongs to the same first fullscreen window as the renderer.
         val fullscreen = scene.visibleWindows.firstOrNull { it.isFullscreen }
         return when (surface) {
+            WorkspaceWindowMenuSurface.TOP_BAR -> fullscreen == null && !window.isFullscreen &&
+                scene.focusedWindow?.let { sameWindowHeaderOwner(window, it) } == true
             WorkspaceWindowMenuSurface.FULLSCREEN ->
                 window.isFullscreen && fullscreen != null && sameWindowMenuIdentity(window, fullscreen)
             WorkspaceWindowMenuSurface.CANVAS ->
@@ -56,13 +60,32 @@ internal class WorkspaceWindowMenuScope(
     private val grant: DesktopRenderGrant?,
     private val context: WorkspaceWindowMenuContext,
 ) {
+    private fun valid(owner: WorkspaceWindowMenuOwner, scene: CompositorScene): Boolean =
+        grant != null && DesktopSessionCoordinator.isCurrent(grant) && BridgeClient.statusFlow.value.connected &&
+            !ui.memory.switching && !ui.memory.exiting &&
+            owner.matches(menuContext(ui, ProfileConfigStore.stateFlow.value, grant), scene)
+
     fun guard(window: CompositorWindow, surface: WorkspaceWindowMenuSurface): () -> Boolean {
         val owner = WorkspaceWindowMenuOwner(context, window, surface)
-        return {
-            grant != null && DesktopSessionCoordinator.isCurrent(grant) &&
-                BridgeClient.statusFlow.value.connected && !ui.memory.switching && !ui.memory.exiting &&
-                owner.matches(menuContext(ui, ProfileConfigStore.stateFlow.value, grant), BridgeClient.sceneFlow.value)
-        }
+        return { valid(owner, BridgeClient.sceneFlow.value) }
+    }
+
+    private fun focusedTarget(window: CompositorWindow): (CompositorScene) -> Boolean {
+        val owner = WorkspaceWindowMenuOwner(context, window, WorkspaceWindowMenuSurface.TOP_BAR)
+        return { scene -> !(ui.dexSettingsFocused && ui.canPresentSettings()) && valid(owner, scene) }
+    }
+
+    fun onFocusedCommand(window: CompositorWindow?, action: () -> Unit) {
+        if (window != null && focusedTarget(window)(BridgeClient.sceneFlow.value)) action()
+    }
+
+    fun toggleFocusedFullscreen(window: CompositorWindow?, onAccepted: () -> Unit) {
+        if (window == null || grant == null) return
+        val current = focusedTarget(window)
+        if (!current(BridgeClient.sceneFlow.value)) return
+        onAccepted()
+        BridgeClient.sendWindowActionAsyncImpl(window.windowId, BridgeProtocol.WinAction.TOGGLE_FULLSCREEN,
+            grant = grant, stillTargets = current)
     }
 }
 

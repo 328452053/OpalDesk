@@ -46,7 +46,7 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
 
     internal var consumedLaunchRequest by mutableStateOf<Long?>(null)
 
-    internal var workspaceModeRevision = 0L
+    internal var workspaceModeRevision by mutableLongStateOf(0L)
         private set
     internal var workspaceModeResolved by mutableStateOf(false)
         private set
@@ -291,7 +291,8 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
             windowHeaderMenu != null ||
             hasPendingPairing
 
-    fun hasAnyOpenOverlay(ignoreAppDrawer: Boolean = false, ignoreStageEditor: Boolean = false): Boolean =
+    fun hasAnyOpenOverlay(ignoreAppDrawer: Boolean = false, ignoreStageEditor: Boolean = false,
+        ignoreSettingsWindow: Boolean = false): Boolean =
         canvasOverlayOpen() || (!ignoreStageEditor && stage.menuGroupId != null) || multitask.pickerOpen || multitask.splitToolsOpen ||
             multitask.interacting || showSpotlight ||
             (showAppDrawer && !ignoreAppDrawer) ||
@@ -300,7 +301,7 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
             showTilingPopover ||
             showControlCenter ||
             showFileShelf ||
-            canPresentSettings() ||
+            (!ignoreSettingsWindow && canPresentSettings()) ||
             showDpiPopover ||
             showResolutionModal ||
             showImePopover ||
