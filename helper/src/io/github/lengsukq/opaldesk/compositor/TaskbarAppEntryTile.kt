@@ -95,7 +95,9 @@ internal fun TaskbarAppEntryTile(
             pulse.animateTo(0f, DesktopMotionStyle.DOCK_SETTLE.spec(appearance))
         }
     }
-    val launch = {
+    val host = LocalView.current
+    val launch: () -> Unit = launch@{
+        if (!desktopProfileAvailable(host.context, slot.userId)) return@launch
         if (runningWin == null && appearance.speed > 0) launchPulse++
         onLaunchOrToggleApp(slot.pkg, slot.cls, slot.userId, slot.shortcutId, slot.label)
     }
@@ -104,7 +106,9 @@ internal fun TaskbarAppEntryTile(
     val isFocused = runningWin != null && runningWin.focused && !runningWin.isMinimized
     val lifted by remember(drag, slot.appKey) { androidx.compose.runtime.derivedStateOf { drag?.item?.appKey == slot.appKey } }
     val sourceAlpha by animateFloatAsState(if (lifted) .25f else 1f, DesktopMotionStyle.PANEL_EXIT.spec(appearance), label = "dockLiftAlpha")
-    val host = LocalView.current
+    val openContext: (Offset) -> Unit = { pos ->
+        if (desktopProfileAvailable(host.context, slot.userId)) onContextApp(slot.appKey, runningWin, pos)
+    }
     val anchorOwner = remember(slot.appKey) { Any() }
     DisposableEffect(host, slot.appKey, anchorOwner) {
         onDispose { DockMotionAnchors.remove(host, slot.appKey, anchorOwner) }
@@ -152,12 +156,12 @@ internal fun TaskbarAppEntryTile(
             )
             .then(if (drag != null) Modifier.spotlightDragGesture(slot.appKey, slot.label, icon, drag,
                 holdForContext = runningWindows.size > 1 || drag.holdForContext,
-                onSecondaryTap = { rootPos -> onContextApp(slot.appKey, runningWin, rootPos) },
+                onSecondaryTap = openContext,
                 onTap = launch,
             ) else Modifier.onTapOrContextAction(
                 slot.appKey, runningWin?.windowId, runningWin?.state, runningWin?.focused,
                 onPrimaryTap = launch,
-                onContextAction = { rootPos -> onContextApp(slot.appKey, runningWin, rootPos) },
+                onContextAction = openContext,
             )),
     ) {
         Box(

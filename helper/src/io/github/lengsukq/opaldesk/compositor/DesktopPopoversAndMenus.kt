@@ -171,6 +171,8 @@ fun TaskbarContextMenuPopover(
     isPinnedToDock: Boolean,
     dockPinnedCount: Int,
     instances: @Composable () -> Unit = {},
+    actionAllowed: () -> Boolean = { true },
+    windowActionsEnabled: Boolean = true,
     onNewGroup: (() -> Unit)? = null,
     stageMode: Boolean = false,
     onFocusOrLaunch: () -> Unit,
@@ -207,16 +209,14 @@ fun TaskbarContextMenuPopover(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
         )
         instances()
-        if (onNewGroup != null) ContextMenuRow(stringResource(R.string.dock_move_new_group)) {
-            onNewGroup(); onDismiss()
+        if (onNewGroup != null) ContextMenuRow(stringResource(R.string.dock_move_new_group), enabled = windowActionsEnabled) {
+            invokeDockMenuAction(actionAllowed, onDismiss, onNewGroup)
         }
-        ContextMenuRow(stringResource(if (window != null) R.string.taskbar_ctx_focus else R.string.taskbar_ctx_launch)) {
-            onFocusOrLaunch()
-            onDismiss()
+        ContextMenuRow(stringResource(if (window != null) R.string.taskbar_ctx_focus else R.string.taskbar_ctx_launch), enabled = windowActionsEnabled) {
+            invokeDockMenuAction(actionAllowed, onDismiss, onFocusOrLaunch)
         }
         ContextMenuRow(stringResource(R.string.taskbar_ctx_custom_dpi), textColor = OpalPalette.AccentBlue) {
-            onDismiss()
-            onEditAppDpi()
+            invokeDockMenuAction(actionAllowed, onDismiss, onEditAppDpi)
         }
         if (!stageMode) ContextMenuRow(
             title = if (isCropTop) {
@@ -226,6 +226,7 @@ fun TaskbarContextMenuPopover(
             },
             textColor = if (isCropTop) OpalPalette.AccentBlue else OpalPalette.TextPrimary,
         ) {
+            if (!actionAllowed()) { onDismiss(); return@ContextMenuRow }
             val enabled = ProfileConfigStore.toggleWorkingAppTopCrop(pkg)
             val displayLabel = label.ifBlank { pkg }
             Toast.makeText(
@@ -239,17 +240,14 @@ fun TaskbarContextMenuPopover(
             onDismiss()
         }
         if (window != null) {
-            ContextMenuRow(stringResource(R.string.taskbar_ctx_snap_left)) {
-                onSnapLeft()
-                onDismiss()
+            ContextMenuRow(stringResource(R.string.taskbar_ctx_snap_left), enabled = windowActionsEnabled) {
+                invokeDockMenuAction(actionAllowed, onDismiss, onSnapLeft)
             }
-            ContextMenuRow(stringResource(R.string.taskbar_ctx_snap_right)) {
-                onSnapRight()
-                onDismiss()
+            ContextMenuRow(stringResource(R.string.taskbar_ctx_snap_right), enabled = windowActionsEnabled) {
+                invokeDockMenuAction(actionAllowed, onDismiss, onSnapRight)
             }
-            ContextMenuRow(stringResource(if (window.isMaximized) R.string.taskbar_ctx_restore_size else R.string.taskbar_ctx_maximize)) {
-                onMaximize()
-                onDismiss()
+            ContextMenuRow(stringResource(if (window.isMaximized) R.string.taskbar_ctx_restore_size else R.string.taskbar_ctx_maximize), enabled = windowActionsEnabled) {
+                invokeDockMenuAction(actionAllowed, onDismiss, onMaximize)
             }
         }
         Box(
@@ -260,14 +258,12 @@ fun TaskbarContextMenuPopover(
                 .background(OpalPalette.DividerColor),
         )
         if (!stageMode) ContextMenuRow(stringResource(if (isOnDesktop) R.string.taskbar_ctx_unpin_desktop else R.string.taskbar_ctx_pin_desktop)) {
-            onToggleDesktopShortcut()
-            onDismiss()
+            invokeDockMenuAction(actionAllowed, onDismiss, onToggleDesktopShortcut)
         }
         ContextMenuRow(
             title = stringResource(if (isPinnedToDock) R.string.taskbar_ctx_unpin_dock else R.string.taskbar_ctx_pin_dock, dockPinnedCount),
         ) {
-            onToggleDockPin()
-            onDismiss()
+            invokeDockMenuAction(actionAllowed, onDismiss, onToggleDockPin)
         }
         if (window != null) {
             Box(
@@ -277,12 +273,16 @@ fun TaskbarContextMenuPopover(
                     .height(0.8.dp)
                     .background(OpalPalette.DividerColor),
             )
-            ContextMenuRow(stringResource(R.string.taskbar_ctx_close_win), textColor = OpalPalette.AccentDanger) {
-                onCloseWindow()
-                onDismiss()
+            ContextMenuRow(stringResource(R.string.taskbar_ctx_close_win), enabled = windowActionsEnabled, textColor = OpalPalette.AccentDanger) {
+                invokeDockMenuAction(actionAllowed, onDismiss, onCloseWindow)
             }
         }
     }
+}
+
+internal fun invokeDockMenuAction(allowed: () -> Boolean, dismiss: () -> Unit, act: () -> Unit) {
+    if (allowed()) act()
+    dismiss()
 }
 
 /**

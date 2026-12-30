@@ -162,30 +162,10 @@ fun DexMacTaskbar(
     val customLayout = layouts[BarKind.DOCK] ?: BarComponentRegistry.default(BarKind.DOCK)
 
     val installedByKey = remember(allApps) { allApps.associateBy { it.appKey } }
-    val taskbarEntries = remember(dockPinnedPkgs, windows, installedByKey, dockCustom.showRunningApps) {
-        val combined = LinkedHashSet<String>()
-        dockPinnedPkgs
-            .filter { installedByKey.containsKey(it) }
-            .forEach { combined.add(it) }
-        if (dockCustom.showRunningApps) {
-            windows.forEach { combined.add(it.appKey) }
-        }
-        combined.map { key ->
-            val info = installedByKey[key]
-            val win = windows.firstOrNull { it.appKey == key && it.focused && !it.isMinimized } ?: windows.firstOrNull { it.appKey == key }
-            val (parsedPkg, parsedUid) = AppProfileKey.parse(key)
-            val uid = info?.userId ?: win?.userId ?: parsedUid
-            val profileType = info?.profileType?.ifEmpty { win?.profileType.orEmpty() }
-                ?: win?.profileType.orEmpty()
-            TaskbarAppSlot(
-                pkg = info?.pkg ?: win?.pkg ?: parsedPkg,
-                cls = info?.activityClass ?: win?.activityClass.orEmpty(),
-                label = info?.label ?: win?.title ?: parsedPkg,
-                userId = uid,
-                profileType = profileType,
-                shortcutId = info?.shortcutId ?: win?.shortcutId ?: AppProfileKey.parseShortcutId(key),
-            )
-        }
+    val profileIds = remember(installedByKey) { installedByKey.values.mapNotNullTo(mutableSetOf()) { it.userId.takeIf { id -> id > 0 } } }
+    val visibleProfiles = visibleDesktopProfiles(ctx, profileIds)
+    val taskbarEntries = remember(dockPinnedPkgs, windows, installedByKey, dockCustom.showRunningApps, visibleProfiles) {
+        DockSlotPolicy.entries(dockPinnedPkgs, windows, installedByKey, dockCustom.showRunningApps, visibleProfiles)
     }
 
     val requestedScale = DockAppearancePolicy.effectiveScale(dockScale, dockCustom.sizePreset)

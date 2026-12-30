@@ -171,9 +171,11 @@ internal fun BridgeClient.updateWindowFrameAsyncImpl(
     right: Int,
     bottom: Int,
     presentation: String,
+    sourceCurrent: (() -> Boolean)? = null,
 ) {
     val grant = DesktopSessionCoordinator.commandGrant() ?: return
     ioExec.execute {
+        if (sourceCurrent?.invoke() == false) return@execute
         updateWindowFrameSync(windowId, left, top, right, bottom, presentation, grant)
     }
 }
