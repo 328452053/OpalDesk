@@ -1,5 +1,9 @@
 package io.github.lengsukq.opaldesk.cast
 
+/** In-process provenance only: never serialize device identifiers or gesture timing on the wire. */
+internal data class PeerPointerOrigin(val device: Int, val source: Int, val gestureMs: Long,
+    val tool: Int, val viewWidth: Int, val viewHeight: Int)
+
 /**
  * Pure-JVM frame record queued on the Android peer uplink sender channel.
  */
@@ -8,6 +12,7 @@ internal class OpalPeerUplinkFrame(
     val flags: Int,
     val tsUs: Long,
     val payload: ByteArray,
+    val origin: PeerPointerOrigin? = null,
     val onFlushed: (() -> Unit)? = null,
 )
 
@@ -35,7 +40,8 @@ internal object OpalPeerUplinkCoalescer {
     }
 
     fun canReplacePreviousMove(prev: OpalPeerUplinkFrame, next: OpalPeerUplinkFrame): Boolean {
-        if (prev.type != next.type || prev.flags != next.flags ||
+        if (prev.origin == null || prev.origin != next.origin ||
+            prev.type != next.type || prev.flags != next.flags ||
             prev.onFlushed != null || next.onFlushed != null) return false
         return when (prev.type) {
             TYPE_INPUT_TOUCH -> isSameTouchMoveShape(prev.payload, next.payload)

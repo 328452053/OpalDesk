@@ -255,6 +255,8 @@ class OpalCastPeerClient(
     )
     private val authCompleted = AtomicBoolean(false)
     internal val outQueue = LinkedBlockingQueue<OpalPeerUplinkFrame>(256)
+    private val onAdmissionLoss: (OpalPeerUplinkFrame) -> Unit = ::recordPeerInputLoss
+    private val onAdmissionDisconnect: () -> Unit = ::stop
     private val textSeq = AtomicLong(1L)
     private val lastIdrRequestMs = AtomicLong(0L)
     private val sideNavTouchFilter = CompositorGeometry.SideNavigationTouchFilter()
@@ -472,7 +474,7 @@ class OpalCastPeerClient(
             bb.putFloat(ry)
             bb.putFloat(ev.getPressure(i).coerceIn(0f, 1f))
         }
-        enqueue(TYPE_INPUT_TOUCH, 0, bb.array())
+        enqueue(TYPE_INPUT_TOUCH, 0, bb.array(), pointerOrigin(ev, viewW, viewH))
     }
 
     fun handleGenericMouseMotion(ev: MotionEvent?, viewW: Int, viewH: Int): Boolean {
@@ -563,7 +565,7 @@ class OpalCastPeerClient(
             val bb = ByteBuffer.allocate(25).order(ByteOrder.BIG_ENDIAN)
             bb.put((action and 0xFF).toByte()).putFloat(rx).putFloat(ry)
                 .putInt(mask).putInt(changed).putFloat(hScroll).putFloat(vScroll)
-            enqueue(TYPE_INPUT_MOUSE, 0, bb.array())
+            enqueue(TYPE_INPUT_MOUSE, 0, bb.array(), pointerOrigin(ev, viewW, viewH))
         }
         if (!terminalDelivered) stop() // Disconnect releases ownership if a reliable UP cannot enter the queue.
     }
@@ -572,13 +574,19 @@ class OpalCastPeerClient(
         (ev.source and InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE ||
             (ev.pointerCount > 0 && ev.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE)
 
-    private fun enqueue(type: Int, flags: Int, payload: ByteArray): Boolean =
-        !stopping.get() && !closed.get() &&
-            io.github.lengsukq.opaldesk.input.CastUplinkQueue.offer(outQueue,
-                OpalPeerUplinkFrame(type, flags, safeElapsedRealtimeNanos() / 1000L, payload),
-                io.github.lengsukq.opaldesk.input.CastUplinkQueue.isMouseRelease(type, payload)) {
-                io.github.lengsukq.opaldesk.input.CastUplinkQueue.isDiscardableMove(it.type, it.payload)
-            }
+    private fun pointerOrigin(ev: MotionEvent, w: Int, h: Int): PeerPointerOrigin? =
+        if (ev.deviceId <= 0 || ev.pointerCount < 1) null else PeerPointerOrigin(
+            ev.deviceId, ev.source, ev.downTime, ev.getToolType(0), w, h)
+
+    private fun enqueue(type: Int, flags: Int, payload: ByteArray, origin: PeerPointerOrigin? = null): Boolean =
+        !stopping.get() && !closed.get() && PeerInputAdmission.offer(outQueue,
+            OpalPeerUplinkFrame(type, flags, safeElapsedRealtimeNanos() / 1000L, payload, origin),
+            onAdmissionLoss, onAdmissionDisconnect)
+
+    private fun recordPeerInputLoss(lost: OpalPeerUplinkFrame) {
+        val waitMs = (safeElapsedRealtimeNanos() / 1000L - lost.tsUs).coerceAtLeast(0L) / 1000L
+        io.github.lengsukq.opaldesk.input.InputQueuePressure.cast.drained(1, 0, 1, outQueue.size, waitMs)
+    }
 
     internal var effectiveAuthToken = savedAuthToken
 

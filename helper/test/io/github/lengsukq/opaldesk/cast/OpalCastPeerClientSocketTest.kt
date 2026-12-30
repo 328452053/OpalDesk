@@ -17,6 +17,29 @@ import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
 class OpalCastPeerClientSocketTest {
+    @Test fun realClientKeyReleaseUnderBackpressureReclaimsAMoveOrClosesOnlyThisSession() {
+        fun client() = OpalCastPeerClient(host="127.0.0.1", port=19878, savedAuthToken="",
+            clientId="input-qa", reqWidth=1280, reqHeight=720, reqDpi=240, reqFps=60,
+            listener=object : OpalCastPeerClient.Listener {
+                override fun onAuthenticated(peerName:String,authToken:String,permanent:Boolean,certFingerprint:String) {}
+                override fun onVideoSizeChanged(width:Int,height:Int,fps:Int) {}
+                override fun onError(message:String) {}
+                override fun onDisconnected(reason:String) {}
+            })
+        val withMove = client()
+        while (withMove.outQueue.remainingCapacity() > 0)
+            withMove.outQueue.add(OpalPeerUplinkFrame(0x24,0,1L,byteArrayOf(2)))
+        withMove.sendKeyEvent(1, 29, 0)
+        assertEquals(1, withMove.outQueue.count { it.type == 0x25 && it.payload[0].toInt() == 1 })
+        assertTrue(!withMove.stopping.get())
+        val saturated = client()
+        while (saturated.outQueue.remainingCapacity() > 0)
+            saturated.outQueue.add(OpalPeerUplinkFrame(0x25,0,1L,byteArrayOf(0)))
+        saturated.sendKeyEvent(1,29,0)
+        assertTrue(saturated.stopping.get())
+        assertTrue(saturated.outQueue.none { it.type == 0x25 && it.payload[0].toInt() == 1 })
+        assertTrue(!withMove.stopping.get())
+    }
 
     private class RecordingSocket(private val failOnConnect: Boolean = false) : Socket() {
         var connectedEndpoint: InetSocketAddress? = null
