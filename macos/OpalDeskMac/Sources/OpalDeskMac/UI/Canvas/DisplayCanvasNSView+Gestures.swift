@@ -58,7 +58,6 @@ extension DisplayCanvasNSView {
         if active.count == GestureMetrics.threeFingerCount {
             cancelEdgeGestureIfNeeded()
             cancelTransformIfNeeded()
-            cancelTransformIfNeeded()
             threeFingerStartCentroid = centroid(of: active)
             threeFingerDidTrigger = false
             return
@@ -81,6 +80,7 @@ extension DisplayCanvasNSView {
         let active = event.touches(matching: .touching, in: self)
         if active.count == GestureMetrics.threeFingerCount {
             cancelEdgeGestureIfNeeded()
+            cancelTransformIfNeeded()
             handleThreeFingerMove(active: active)
             return
         }

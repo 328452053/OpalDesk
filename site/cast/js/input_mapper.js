@@ -70,6 +70,7 @@ export function hasBlockingModalOpen() {
   if (typeof document === 'undefined' || typeof document.getElementById !== 'function') {
     return false;
   }
+
   for (const id of BLOCKING_OVERLAY_IDS) {
     const el = document.getElementById(id);
     if (el && !el.hidden) {
@@ -147,8 +148,10 @@ export class OpalInputController {
     this.lastCapsLockState = false;
     this.primaryLeftAsTouch = false; // Physical mice preserve button events; touch emulation is opt-in.
     this.primaryTouchPointerId = null;
+    this.primaryTouchPointerType = null;
     this.lastTouchPt = null;
     this.pressedMouseButtons = 0;
+    this.mousePointerOwner = null;
     this.lastMousePt = null;
     this.pressedKeys = new Map();
     this.activeTouches = new Map();
@@ -209,11 +212,23 @@ export class OpalInputController {
     if (this.primaryTouchPointerId !== null && this.lastTouchPt) {
       this.onTouch(TOUCH_CANCEL, 0, [{ pointerId: 0, x: this.lastTouchPt.x, y: this.lastTouchPt.y, pressure: 0 }]);
       this.primaryTouchPointerId = null;
+      this.primaryTouchPointerType = null;
     }
     this.primaryLeftAsTouch = Boolean(useTouch);
   }
 
+  ownsMousePointer(event) {
+    return this.mousePointerOwner !== null && this.mousePointerOwner.id === event.pointerId &&
+      this.mousePointerOwner.type === event.pointerType;
+  }
+
+  ownsPrimaryTouch(event) {
+    return this.primaryTouchPointerId !== null && this.primaryTouchPointerId === event.pointerId &&
+      this.primaryTouchPointerType === event.pointerType;
+  }
+
   releaseMouseButtons(ptOverride = null) {
+    this.mousePointerOwner = null;
     if (this.pressedMouseButtons === 0) return;
     const pt = ptOverride || this.lastMousePt || { x: 0, y: 0 };
     let remaining = this.pressedMouseButtons;
@@ -245,6 +260,7 @@ export class OpalInputController {
 
     if (this.primaryTouchPointerId !== null) {
       this.primaryTouchPointerId = null;
+      this.primaryTouchPointerType = null;
       if (this.enabled && this.lastTouchPt) {
         this.onTouch(TOUCH_CANCEL, 0, [{ pointerId: 0, x: this.lastTouchPt.x, y: this.lastTouchPt.y, pressure: 0 }]);
       }

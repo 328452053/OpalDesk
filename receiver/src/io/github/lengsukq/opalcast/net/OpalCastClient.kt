@@ -268,7 +268,6 @@ class OpalCastClient(
     private val mouseButtons = io.github.lengsukq.opaldesk.input.CastMouseButtonState()
     private var lastTouchDownButtons = MotionEvent.BUTTON_PRIMARY
     internal val wireCodec = OpalCastWireCodec()
-
     @Volatile
     internal var socket: SSLSocket? = null
     private val usbForward = io.github.lengsukq.opaldesk.net.UsbAdbForwardRoutes.isRoute(host)
@@ -545,14 +544,16 @@ class OpalCastClient(
         if (masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL) {
             lastTouchDownButtons = MotionEvent.BUTTON_PRIMARY
             suppressNonPrimaryTouchUp = false
+            if (masked == MotionEvent.ACTION_CANCEL) lastGenericMouseButtons = 0
         }
         val hScroll = if (masked == MotionEvent.ACTION_SCROLL) ev.getAxisValue(MotionEvent.AXIS_HSCROLL) else 0f
         val vScroll = if (masked == MotionEvent.ACTION_SCROLL) ev.getAxisValue(MotionEvent.AXIS_VSCROLL) else 0f
 
-        mouseButtons.deliver(mouseAction, actBtn) { action, mask, changed ->
+        val terminalDelivered = mouseButtons.deliver(mouseAction, actBtn) { action, mask, changed ->
             enqueue(OpalCastWireCodec.TYPE_INPUT_MOUSE, 0,
                 OpalCastWireCodec.encodeMouseEvent(action, rx, ry, mask, changed, hScroll, vScroll))
         }
+        if (!terminalDelivered) stop() // A saturated reliable queue must not leave a remote drag alive.
     }
 
     internal val touchGamepadPort = CastTouchGamepadPort(send = ::enqueue)
@@ -562,7 +563,11 @@ class OpalCastClient(
 
     private fun enqueue(type: Int, flags: Int, payload: ByteArray): Boolean =
         !stopping.get() && !closed.get() &&
-            outQueue.offer(UplinkFrame(type, flags, safeElapsedRealtimeNanos() / 1000L, payload))
+            io.github.lengsukq.opaldesk.input.CastUplinkQueue.offer(outQueue,
+                UplinkFrame(type, flags, safeElapsedRealtimeNanos() / 1000L, payload),
+                io.github.lengsukq.opaldesk.input.CastUplinkQueue.isMouseRelease(type, payload)) {
+                io.github.lengsukq.opaldesk.input.CastUplinkQueue.isDiscardableMove(it.type, it.payload)
+            }
     internal var effectiveAuthToken = savedAuthToken
 
     private fun ioLoop() {
