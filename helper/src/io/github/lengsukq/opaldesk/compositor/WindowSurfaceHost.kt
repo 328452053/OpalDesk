@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.refreshFittedSurfaceSync
+import io.github.lengsukq.opaldesk.notifyPinnedShortcutLaunchFailed
 import io.github.lengsukq.opaldesk.DesktopRenderGrant
 import io.github.lengsukq.opaldesk.DesktopSessionCoordinator
 import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
@@ -647,7 +648,11 @@ private object WindowSurfaceCoordinator {
             }
             // Use daemon committed geometry, not a stale client-side snapshot.
             val start = SystemClock.uptimeMillis()
+            val launchingShortcut = BridgeClient.sceneFlow.value.windows.any {
+                it.windowId == windowId && it.isPinnedShortcut && it.taskId <= 0 }
             val displayId = BridgeClient.attachWindowSurface(grant, windowId, surf, 0, 0, 0, fps)
+            if (displayId <= 0 && launchingShortcut && DesktopSessionCoordinator.isCurrent(grant) &&
+                gate.isAttachStillValid(windowId, holderToken, opGen)) BridgeClient.notifyPinnedShortcutLaunchFailed()
             trace(Phase.ATTACH_END, windowId, holderToken, display = displayId,
                 elapsed = SystemClock.uptimeMillis() - start, result = if (displayId > 0) Result.OK else Result.REJECTED)
         }

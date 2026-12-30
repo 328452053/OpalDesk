@@ -740,9 +740,9 @@ public final class CompositorEngine {
         return null;
     }
     boolean hasOtherWindowForSameAppLocked(WindowSession target) {
-        if (target == null || target.pkg == null || target.pkg.isEmpty() || target.isPinnedShortcut()) return false;
+        if (target == null || target.pkg == null || target.pkg.isEmpty()) return false;
         for (WindowSession other : sessionsById.values()) {
-            if (other != target && !other.isPinnedShortcut() && target.pkg.equals(other.pkg) && target.userId == other.userId) return true;
+            if (other != target && target.pkg.equals(other.pkg) && target.userId == other.userId) return true;
         }
         return false;
     }

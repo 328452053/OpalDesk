@@ -41,10 +41,9 @@ object AppProfileKey {
         val clean = pkg.trim()
         if (clean.isEmpty()) return ""
         val base = if (userId > 0) "$clean#u$userId" else clean
-        val cleanShortcut = shortcutId.trim()
-        if (cleanShortcut.isEmpty()) return base
+        if (shortcutId.isEmpty()) return base
         val token = Base64.getUrlEncoder().withoutPadding()
-            .encodeToString(cleanShortcut.toByteArray(StandardCharsets.UTF_8))
+            .encodeToString(shortcutId.toByteArray(StandardCharsets.UTF_8))
         return "$base#s$token"
     }
 
@@ -147,9 +146,10 @@ object AppProfileKey {
                 m.groupValues[2].toIntOrNull()?.let { nums[m.groupValues[1]] = it }
             }
             val pkg = strs["pkg"].orEmpty().trim()
-            val shortcutId = strs["id"].orEmpty().trim()
-            val userId = (nums["userId"] ?: 0).coerceAtLeast(0)
-            if (pkg.isEmpty() || shortcutId.isEmpty() || shortcutId.length > 512) continue
+            val shortcutId = strs["id"].orEmpty()
+            val userId = nums["userId"] ?: continue
+            if (pkg.isEmpty() || shortcutId.isEmpty() || shortcutId.length > 512 || userId < 0 ||
+                shortcutId.any { it < ' ' || it == '\u007f' }) continue
             val key = format(pkg, userId, shortcutId)
             if (!seen.add(key)) continue
             val label = strs["label"].orEmpty().trim().ifEmpty { pkg }

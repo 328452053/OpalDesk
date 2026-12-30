@@ -92,13 +92,24 @@ public final class AppIdentity {
         return (userId > PRIMARY_USER_ID) ? (safePkg + "#u" + userId) : safePkg;
     }
 
+    public static final int MAX_SHORTCUT_ID_LEN = 512;
+
+    public static boolean isValidShortcutId(String shortcutId) {
+        if (shortcutId == null || shortcutId.isEmpty() || shortcutId.length() > MAX_SHORTCUT_ID_LEN) return false;
+        for (int i = 0; i < shortcutId.length(); i++) {
+            char ch = shortcutId.charAt(i);
+            if (ch < 0x20 || ch == 0x7F) return false;
+        }
+        return true;
+    }
+
     /** Formats canonical app key including an optional Base64URL-encoded pinned shortcut ID. */
     public static String formatAppKey(String pkg, int userId, String shortcutId) {
         String base = formatAppKey(pkg, userId);
-        if (base.isEmpty() || shortcutId == null || shortcutId.trim().isEmpty()) {
+        if (base.isEmpty() || shortcutId == null || shortcutId.isEmpty()) {
             return base;
         }
-        return base + "#s" + encodeShortcutToken(shortcutId.trim());
+        return base + "#s" + encodeShortcutToken(shortcutId);
     }
 
     public static String encodeShortcutToken(String shortcutId) {

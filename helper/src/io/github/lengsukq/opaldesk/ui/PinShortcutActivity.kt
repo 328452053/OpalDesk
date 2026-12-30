@@ -5,8 +5,7 @@ import android.app.AlertDialog
 import android.content.Context
 import android.content.pm.LauncherApps
 import android.os.Bundle
-import android.os.Process
-import android.os.UserManager
+import io.github.lengsukq.opaldesk.compositor.pinnedShortcutUserId
 import android.widget.Toast
 import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.compositor.AppCatalogRepository
@@ -55,7 +54,11 @@ class PinShortcutActivity : Activity() {
             val ai = packageManager.getApplicationInfo(pkg, 0)
             packageManager.getApplicationLabel(ai).toString().trim()
         }.getOrNull().orEmpty().ifEmpty { pkg }
-        val userId = resolveUserId(info.userHandle)
+        val userId = pinnedShortcutUserId(info.userHandle)
+        if (userId == null) {
+            fail()
+            return
+        }
         val icon = runCatching { launcherApps.getShortcutIconDrawable(info, 0) }.getOrNull()
 
         val builder = AlertDialog.Builder(this)
@@ -79,15 +82,6 @@ class PinShortcutActivity : Activity() {
             builder.setIcon(icon)
         }
         dialog = builder.show()
-    }
-
-    private fun resolveUserId(handle: android.os.UserHandle?): Int {
-        if (handle == null || handle == Process.myUserHandle()) return 0
-        val fromHash = handle.hashCode()
-        if (fromHash in 1..9999) return fromHash
-        val userManager = getSystemService(UserManager::class.java)
-        val serial = userManager?.let { runCatching { it.getSerialNumberForUser(handle).toInt() }.getOrDefault(-1) } ?: -1
-        return serial.coerceAtLeast(0)
     }
 
     private fun fail() {

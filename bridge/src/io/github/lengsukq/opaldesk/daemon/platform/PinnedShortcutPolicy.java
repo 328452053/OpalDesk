@@ -14,7 +14,8 @@ import java.util.Set;
  * shortcuts queried via standard {@code LauncherApps}.
  */
 public final class PinnedShortcutPolicy {
-    public static final int MAX_SHORTCUT_ID_LEN = 512;
+    public static final int MAX_SHORTCUT_ID_LEN = AppIdentity.MAX_SHORTCUT_ID_LEN;
+    public static final int MAX_USER_ID = Integer.MAX_VALUE / UserProfileAppPolicy.PER_USER_UID_RANGE;
     public static final int MAX_LABEL_LEN = 120;
     public static final int MAX_SHORTCUTS_TOTAL = 256;
     public static final int MAX_ICON_EDGE_PX = 192;
@@ -51,14 +52,7 @@ public final class PinnedShortcutPolicy {
     }
 
     public static boolean isValidShortcutId(String shortcutId) {
-        if (shortcutId == null || shortcutId.isEmpty() || shortcutId.length() > MAX_SHORTCUT_ID_LEN) {
-            return false;
-        }
-        for (int i = 0; i < shortcutId.length(); i++) {
-            char ch = shortcutId.charAt(i);
-            if (ch < 0x20 || ch == 0x7F) return false;
-        }
-        return true;
+        return AppIdentity.isValidShortcutId(shortcutId);
     }
 
     public static String sanitizeLabel(String raw, String fallbackPkg) {

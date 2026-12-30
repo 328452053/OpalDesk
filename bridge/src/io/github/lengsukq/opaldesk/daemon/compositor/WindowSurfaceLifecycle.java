@@ -102,8 +102,8 @@ final class WindowSurfaceLifecycle {
     static int openPinnedShortcutWindow(CompositorEngine self,
             String pkg, String shortcutId, String label, int userId,
             int reqLeft, int reqTop, int reqRight, int reqBottom) {
-        if (PackagePolicy.isBlockedWindowPkg(pkg) || shortcutId == null || shortcutId.isEmpty()
-                || shortcutId.length() > 512) {
+        if (!PackagePolicy.isValidPackageName(pkg) || PackagePolicy.isBlockedWindowPkg(pkg)
+                || userId < 0 || !AppIdentity.isValidShortcutId(shortcutId)) {
             return -1;
         }
         int safeUserId = Math.max(0, userId);
@@ -370,26 +370,13 @@ final class WindowSurfaceLifecycle {
         } else if (!shortcutIdToLaunch.isEmpty()) {
             launchedTid = self.runtimeBridge.launchPinnedShortcutOnDisplay(
                     pkgToLaunch, shortcutIdToLaunch, userIdToLaunch, assignedDisplayId, prevTaskId);
-            if (launchedTid == 0 && prevTaskId <= 0 && !reusedExistingLease) {
-                WindowSession absorbed = null;
-                synchronized (self.lock) {
-                    for (WindowSession sibling : self.sessionsById.values()) {
-                        if (sibling.windowId != windowId && sibling.isLive()
-                                && sibling.matchesApp(pkgToLaunch, userIdToLaunch)) {
-                            absorbed = sibling;
-                            break;
-                        }
+            if (launchedTid == 0) launchedTid = LAUNCH_REJECTED;
+            synchronized (self.lock) {
+                for (WindowSession sibling : self.sessionsById.values()) {
+                    if (launchedTid > 0 && sibling.windowId != windowId && sibling.taskId == launchedTid) {
+                        launchedTid = LAUNCH_REJECTED;
+                        break;
                     }
-                    if (absorbed != null) {
-                        self.layoutManager.focusWindowLocked(self.sessionsById.values(), absorbed, System.currentTimeMillis());
-                        self.markDirtyAndNotifyLocked();
-                    }
-                }
-                if (absorbed != null
-                        && self.performWindowActionInternal(windowId, WindowContract.WIN_ACTION_CLOSE, null, false, surface)) {
-                    System.out.println("OPALDESK_SHORTCUT_ABSORBED wid=" + windowId
-                            + " targetWid=" + absorbed.windowId + " pkg=" + pkgToLaunch);
-                    return -1;
                 }
             }
         } else if (independentTask) {

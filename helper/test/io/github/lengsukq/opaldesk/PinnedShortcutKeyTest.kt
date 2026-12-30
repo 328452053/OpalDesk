@@ -33,6 +33,19 @@ class PinnedShortcutKeyTest {
     }
 
     @Test
+    fun exactShortcutIdAndProfileAreNeverNormalizedIntoAnotherIdentity() {
+        val key = AppProfileKey.format("com.example.browser", 10, " id ")
+        assertNotEquals(key, AppProfileKey.format("com.example.browser", 10, "id"))
+        assertEquals(" id ", AppProfileKey.parseShortcutId(key))
+        val parsed = AppProfileKey.parsePinnedShortcutsJson("""
+            [{"pkg":"com.example.browser","id":" id ","userId":10},
+             {"pkg":"com.example.browser","id":"id","userId":-1},
+             {"pkg":"com.example.browser","id":"id"}]
+        """.trimIndent())
+        assertEquals(listOf(key), parsed.map { it.appKey })
+    }
+
+    @Test
     fun parsePinnedShortcutsJsonDeduplicatesAndSkipsInvalidEntries() {
         val json = """
             [

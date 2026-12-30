@@ -31,10 +31,11 @@ final class PinnedShortcutTransactions {
                 String shortcutId = data.readString();
                 if (data.dataAvail() != 4) return false;
                 int userId = data.readInt();
+                if (userId < 0) return false;
                 long identity = Binder.clearCallingIdentity();
                 try {
                     byte[] png = (host.services != null)
-                            ? host.services.loadPinnedShortcutIconPng(pkg, shortcutId, Math.max(0, userId))
+                            ? host.services.loadPinnedShortcutIconPng(pkg, shortcutId, userId)
                             : null;
                     reply.writeByteArray(png != null ? png : new byte[0]);
                 } finally {
@@ -54,8 +55,9 @@ final class PinnedShortcutTransactions {
             int right = data.readInt();
             int bottom = data.readInt();
             int userId = data.readInt();
+            if (userId < 0) return false;
             int winId = host.compositor.openPinnedShortcutWindow(
-                    pkg, shortcutId, label, Math.max(0, userId), left, top, right, bottom);
+                    pkg, shortcutId, label, userId, left, top, right, bottom);
             if (reply != null) reply.writeInt(winId);
             return true;
         }

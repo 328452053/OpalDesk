@@ -317,13 +317,16 @@ object AppCatalogRepository {
         if (!runCatching { launcherApps.hasShortcutHostPermission() }.getOrDefault(false)) return emptyList()
         val query = LauncherApps.ShortcutQuery()
             .setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED)
-        val shortcuts = runCatching { launcherApps.getShortcuts(query, Process.myUserHandle()) }
+        val handle = Process.myUserHandle()
+        val currentUserId = pinnedShortcutUserId(handle) ?: return emptyList()
+        val shortcuts = runCatching { launcherApps.getShortcuts(query, handle) }
             .getOrNull().orEmpty()
         val out = ArrayList<InstalledAppEntry>(shortcuts.size)
         for (si in shortcuts) {
-            val pkg = si.`package` ?: continue
-            val id = si.id ?: continue
-            if (!si.isPinned || !si.isEnabled || id.isEmpty() || pkg == selfPkg || pkg == "com.android.systemui") continue
+            val pkg = si.`package`
+            val id = si.id
+            if (si.userHandle != handle || !si.isPinned || !si.isEnabled ||
+                id.isEmpty() || pkg == selfPkg || pkg == "com.android.systemui") continue
             val label = si.shortLabel?.toString()?.trim()?.ifEmpty { null }
                 ?: si.longLabel?.toString()?.trim()?.ifEmpty { null }
                 ?: pkg
@@ -332,8 +335,8 @@ object AppCatalogRepository {
                     pkg = pkg,
                     activityClass = si.activity?.className.orEmpty(),
                     label = label,
-                    userId = 0,
-                    profileType = AppProfileKey.PROFILE_PRIMARY,
+                    userId = currentUserId,
+                    profileType = AppProfileKey.normalizeProfileType(null, currentUserId),
                     shortcutId = id,
                 ),
             )

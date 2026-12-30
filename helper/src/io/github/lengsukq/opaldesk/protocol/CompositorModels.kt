@@ -52,6 +52,8 @@ data class DaemonStatus(
     val restartRequired: Boolean get() = connected && versionState == DaemonVersionState.RESTART_REQUIRED
     /** A connected legacy daemon can report its status, but cannot service workspace commands. */
     val engineReady: Boolean get() = connected && !restartRequired
+    val supportsPinnedShortcuts: Boolean get() = connected &&
+        protocolVersion == BridgeProtocol.PROTOCOL_VERSION && versionState == DaemonVersionState.MATCH
     val injectBackendLabel: String
         get() = when {
             !connected -> "未连接"

@@ -1,10 +1,8 @@
 package io.github.lengsukq.opaldesk.daemon.platform;
 
 import android.app.ActivityOptions;
-import android.app.PendingIntent;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
-import android.content.Intent;
 import android.content.pm.LauncherApps;
 import android.content.pm.ShortcutInfo;
 import android.graphics.Bitmap;
@@ -12,7 +10,6 @@ import android.graphics.Canvas;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.os.Binder;
-import android.os.Bundle;
 import android.os.Process;
 import android.os.UserHandle;
 import android.os.UserManager;
@@ -23,7 +20,6 @@ import io.github.lengsukq.opaldesk.daemon.contract.BridgeBuildConfig;
 import io.github.lengsukq.opaldesk.daemon.util.AppIdentity;
 
 import java.io.ByteArrayOutputStream;
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -77,12 +73,12 @@ final class AndroidPinnedShortcutHelper {
             String profileType,
             List<PinnedShortcutPolicy.PinnedShortcutEntry> out) {
         UserHandle handle = userHandleFor(userId);
-        if (userManager != null && userId > 0) {
-            try {
-                if (!userManager.isUserUnlocked(handle)) return;
-            } catch (RuntimeException ignored) {
-                return;
-            }
+        if (userManager == null) return;
+        try {
+            if (!userManager.isUserUnlocked(handle) || userManager.isQuietModeEnabled(handle)) return;
+        } catch (RuntimeException denied) {
+            logQueryWarningOnce("profile_unavailable");
+            return;
         }
         try {
             LauncherApps.ShortcutQuery query = new LauncherApps.ShortcutQuery()
@@ -90,7 +86,7 @@ final class AndroidPinnedShortcutHelper {
             List<ShortcutInfo> shortcuts = launcherApps.getShortcuts(query, handle);
             if (shortcuts == null || shortcuts.isEmpty()) return;
             for (ShortcutInfo si : shortcuts) {
-                if (si == null) continue;
+                if (si == null || !handle.equals(si.getUserHandle())) continue;
                 String pkg = si.getPackage();
                 String id = si.getId();
                 // AOSP FLAG_MATCH_PINNED_BY_ANY_LAUNCHER already filters to shortcuts pinned by
@@ -121,6 +117,7 @@ final class AndroidPinnedShortcutHelper {
         if (context == null || userId < 0
                 || !PackagePolicy.isValidPackageName(pkg)
                 || PackagePolicy.isBlockedWindowPkg(pkg)
+                || userId > PinnedShortcutPolicy.MAX_USER_ID
                 || !PinnedShortcutPolicy.isValidShortcutId(shortcutId)) {
             return null;
         }
@@ -130,14 +127,7 @@ final class AndroidPinnedShortcutHelper {
             if (launcherApps == null || !launcherApps.hasShortcutHostPermission()) {
                 return null;
             }
-            UserHandle handle = userHandleFor(userId);
-            LauncherApps.ShortcutQuery query = new LauncherApps.ShortcutQuery()
-                    .setPackage(pkg)
-                    .setShortcutIds(Collections.singletonList(shortcutId))
-                    .setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED_BY_ANY_LAUNCHER);
-            List<ShortcutInfo> shortcuts = launcherApps.getShortcuts(query, handle);
-            if (shortcuts == null || shortcuts.isEmpty()) return null;
-            ShortcutInfo si = shortcuts.get(0);
+            ShortcutInfo si = findPinnedShortcut(context, launcherApps, pkg, shortcutId, userId);
             if (si == null) return null;
             Drawable drawable = launcherApps.getShortcutIconDrawable(si, DisplayMetrics.DENSITY_XXHIGH);
             if (drawable == null) {
@@ -157,6 +147,7 @@ final class AndroidPinnedShortcutHelper {
         if (services == null || services.context == null || displayId <= 0 || userId < 0
                 || !PackagePolicy.isValidPackageName(pkg)
                 || PackagePolicy.isBlockedWindowPkg(pkg)
+                || userId > PinnedShortcutPolicy.MAX_USER_ID
                 || !PinnedShortcutPolicy.isValidShortcutId(shortcutId)) {
             return false;
         }
@@ -168,18 +159,14 @@ final class AndroidPinnedShortcutHelper {
                         + " user=" + userId + " displayId=" + displayId);
                 return false;
             }
-            ActivityOptions opts = TaskApiAdapter.makeFullscreenLaunchOptions(displayId);
-            applyBackgroundStartAllow(opts);
-            Bundle optsBundle = opts.toBundle();
             UserHandle handle = userHandleFor(userId);
-            // Resolve the shortcut's underlying Intent via LauncherApps.getShortcutIntent so
-            // com.android.shell (which holds START_ACTIVITIES_FROM_BACKGROUND) launches it directly
-            // without hitting Android 15-17 BAL_BLOCK in startShortcutIntentsAsPublisher.
-            Intent resolved = resolveShortcutLaunchIntent(launcherApps, pkg, shortcutId, handle);
-            if (resolved != null && services.startActivityAsShellForUser(resolved, optsBundle, userId)) {
-                return true;
+            if (findPinnedShortcut(services.context, launcherApps, pkg, shortcutId, userId) == null) {
+                logQueryWarningOnce("pinned_shortcut_unavailable");
+                return false;
             }
-            launcherApps.startShortcut(pkg, shortcutId, null, optsBundle, handle);
+            // Keep the publisher's launch identity and Android's background-start decision.
+            ActivityOptions options = TaskApiAdapter.makeFullscreenLaunchOptions(displayId);
+            launcherApps.startShortcut(pkg, shortcutId, null, options.toBundle(), handle);
             return true;
         } catch (ActivityNotFoundException | SecurityException | IllegalStateException e) {
             System.err.println("OPALDESK_SHORTCUT_START_ERR pkg=" + pkg
@@ -196,41 +183,34 @@ final class AndroidPinnedShortcutHelper {
         }
     }
 
-    private static void applyBackgroundStartAllow(ActivityOptions opts) {
-        for (String name : new String[]{
-                "setPendingIntentBackgroundActivityStartMode",
-                "setPendingIntentCreatorBackgroundActivityStartMode"}) {
-            try {
-                Method m = ActivityOptions.class.getMethod(name, int.class);
-                m.invoke(opts, 1 /* MODE_BACKGROUND_ACTIVITY_START_ALLOWED */);
-            } catch (ReflectiveOperationException | RuntimeException ignored) {
+    private static ShortcutInfo findPinnedShortcut(Context context, LauncherApps launcherApps,
+            String pkg, String shortcutId, int userId) {
+        UserHandle handle = userHandleFor(userId);
+        if (!isAccessibleProfile(context, userId, handle)) return null;
+        LauncherApps.ShortcutQuery query = new LauncherApps.ShortcutQuery()
+                .setPackage(pkg)
+                .setShortcutIds(Collections.singletonList(shortcutId))
+                .setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED_BY_ANY_LAUNCHER);
+        List<ShortcutInfo> shortcuts = launcherApps.getShortcuts(query, handle);
+        if (shortcuts == null) return null;
+        for (ShortcutInfo info : shortcuts) {
+            if (info != null && pkg.equals(info.getPackage()) && shortcutId.equals(info.getId())
+                    && handle.equals(info.getUserHandle()) && PinnedShortcutPolicy.shouldIncludeShortcut(
+                            pkg, shortcutId, true, info.isEnabled(), BridgeBuildConfig.HELPER_PACKAGE)) {
+                return info;
             }
         }
+        return null;
     }
 
-    private static Intent resolveShortcutLaunchIntent(
-            LauncherApps launcherApps, String pkg, String shortcutId, UserHandle handle) {
-        try {
-            Method getShortcutIntent = LauncherApps.class.getMethod(
-                    "getShortcutIntent", String.class, String.class, Bundle.class, UserHandle.class);
-            Object sender = getShortcutIntent.invoke(launcherApps, pkg, shortcutId, null, handle);
-            if (!(sender instanceof PendingIntent)) return null;
-            Method getIntent = PendingIntent.class.getMethod("getIntent");
-            Object rawObj = getIntent.invoke(sender);
-            if (!(rawObj instanceof Intent)) return null;
-            Intent launch = new Intent((Intent) rawObj);
-            if (launch.getComponent() != null && !pkg.equals(launch.getComponent().getPackageName())) {
-                return null;
-            }
-            if (launch.getComponent() == null
-                    && (launch.getPackage() == null || launch.getPackage().isEmpty())) {
-                launch.setPackage(pkg);
-            }
-            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
-            return launch;
-        } catch (ReflectiveOperationException | RuntimeException ignored) {
-            return null;
+    private static boolean isAccessibleProfile(Context context, int userId, UserHandle handle) {
+        UserManager users = context.getSystemService(UserManager.class);
+        if (users == null || !users.isUserUnlocked(handle) || users.isQuietModeEnabled(handle)) return false;
+        if (userId == AppIdentity.PRIMARY_USER_ID) return true;
+        for (UserProfileAppPolicy.UserProfileInfo profile : AndroidMultiUserHelper.querySecondaryUserProfiles()) {
+            if (profile.userId == userId) return true;
         }
+        return false;
     }
 
     private static UserHandle userHandleFor(int userId) {

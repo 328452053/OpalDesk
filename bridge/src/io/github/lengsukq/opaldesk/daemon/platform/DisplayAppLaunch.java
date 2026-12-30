@@ -241,9 +241,10 @@ final class DisplayAppLaunch {
                     + " displayId=" + displayId + " tid=" + topTid);
             return topTid;
         }
-        // startShortcut succeeded, e.g. a single-task app absorbed the intent on another display.
-        // Return 0 (distinct from LAUNCH_REJECTED) so WindowSurfaceLifecycle can handle it cleanly.
-        return 0;
+        // A void API return does not prove Android accepted the launch on this display.
+        // A BAL denial or a single-task publisher may leave a different display unchanged.
+        System.err.println("OPALDESK_SHORTCUT_LAUNCH_UNCONFIRMED");
+        return CompositorEngine.LAUNCH_REJECTED;
     }
 
     static final class ResolvedLaunchIntent {

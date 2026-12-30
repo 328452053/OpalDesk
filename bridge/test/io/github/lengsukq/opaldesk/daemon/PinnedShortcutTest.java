@@ -55,6 +55,7 @@ public class PinnedShortcutTest {
         final List<String> forceStopped = new ArrayList<>();
         final List<Integer> removedTasks = new ArrayList<>();
         int shortcutLaunchOverride = Integer.MIN_VALUE;
+        boolean supportsIndependent;
 
         @Override public String resolveAppLabel(String pkg) { return "App(" + pkg + ")"; }
 
@@ -73,6 +74,12 @@ public class PinnedShortcutTest {
             return nextTaskId.getAndIncrement();
         }
 
+        @Override public boolean supportsIndependentLaunch(String pkg, String cls, int userId) {
+            return supportsIndependent;
+        }
+        @Override public int launchIndependentFullscreenApp(String pkg, String cls, int userId, int displayId, int oldTaskId) {
+            return launchOrMoveFullscreenApp(pkg, cls, displayId, oldTaskId);
+        }
         @Override public int findTopTaskIdOnDisplay(int displayId, String expectedPkg) { return -1; }
         @Override public Set<Integer> collectAliveTaskIds() { return Collections.emptySet(); }
         @Override public void removeTask(int taskId) { removedTasks.add(taskId); }
@@ -201,7 +208,7 @@ public class PinnedShortcutTest {
     }
 
     @Test
-    public void absorbedSingleTaskShortcutFocusesSiblingAndClosesPlaceholder() {
+    public void unconfirmedShortcutLaunchClosesPlaceholderRatherThanClaimingSiblingSuccess() {
         FakeRuntimeBridge bridge = new FakeRuntimeBridge();
         CompositorEngine engine = newEngine(bridge);
 
@@ -215,5 +222,33 @@ public class PinnedShortcutTest {
         assertEquals(-1, engine.attachWindowSurface(shortcut, new Object(), 800, 600, 240, 60f));
         assertEquals(1, engine.getWindowCount());
         assertEquals(browserWin, engine.getFocusedLiveWindow().windowId);
+        assertTrue(bridge.forceStopped.isEmpty());
+    }
+
+    @Test public void reloadingNormalWindowProtectsShortcutSiblingEvenWhenIndependentLaunchIsDenied() {
+        FakeRuntimeBridge bridge = new FakeRuntimeBridge();
+        CompositorEngine engine = newEngine(bridge);
+        int browser = engine.openOrFocusWindow("com.example.browser", "com.example.browser.Main", 0, 0, 0, 0, 0);
+        int shortcut = engine.openPinnedShortcutWindow("com.example.browser", "docs", "Docs", 0, 0, 0, 0, 0);
+        assertTrue(engine.attachWindowSurface(browser, new Object(), 800, 600, 240, 60f) > 0);
+        assertTrue(engine.attachWindowSurface(shortcut, new Object(), 800, 600, 240, 60f) > 0);
+        int shortcutTask = engine.getWindowSnapshot(shortcut).taskId;
+        assertFalse(engine.performWindowAction(browser, WindowContract.WIN_ACTION_RELOAD_APP, null));
+        assertTrue(bridge.forceStopped.isEmpty());
+        assertEquals(shortcutTask, engine.getWindowSnapshot(shortcut).taskId);
+        bridge.supportsIndependent = true;
+        assertTrue(engine.performWindowAction(browser, WindowContract.WIN_ACTION_RELOAD_APP, null));
+        assertEquals(shortcutTask, engine.getWindowSnapshot(shortcut).taskId);
+        assertFalse(bridge.removedTasks.contains(shortcutTask));
+        assertTrue(bridge.forceStopped.isEmpty());
+    }
+
+    @Test public void exactIdsRemainDistinctAndInvalidUserDoesNotAllocateWindow() {
+        assertNotEquals(AppIdentity.formatAppKey("com.example.browser", 0, "id"),
+                AppIdentity.formatAppKey("com.example.browser", 0, "id "));
+        FakeRuntimeBridge bridge = new FakeRuntimeBridge();
+        CompositorEngine engine = newEngine(bridge);
+        assertEquals(-1, engine.openPinnedShortcutWindow("com.example.browser", "id", "Docs", -1, 0, 0, 0, 0));
+        assertEquals(0, engine.getWindowCount());
     }
 }
