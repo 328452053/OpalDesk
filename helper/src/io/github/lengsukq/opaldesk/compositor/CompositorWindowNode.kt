@@ -113,6 +113,7 @@ internal fun CompositorWindowFrameNode(
     minimalKeys: MinimalWindowKeys? = null,
     minimalCloseHost: MinimalWindowCloseHost? = null,
     captionScope: MinimalChromeRenderScope? = null,
+    dexSizeHost: DexResizeHost? = null,
     canvasView: CanvasWindowView? = null,
     onCanvasWindowDrag: ((Float, Float) -> Unit)? = null,
     stagePreviewRect: WindowRect? = null,
@@ -126,7 +127,7 @@ internal fun CompositorWindowFrameNode(
     val densityVal = density.density
     val railPreview = LocalStageRailWindowPose.current
     val currentWin by rememberUpdatedState(window)
-    val desktopResize = rememberDexResize(window, workspaceMode, captionScope)
+    val desktopResize = rememberDexResize(window, dexSizeHost, captionScope)
     val closeToken = WindowCloseMotion.token(window.windowId)
     val currentCloseToken by rememberUpdatedState(closeToken)
     val currentWindowInteraction by rememberUpdatedState(onWindowInteraction)

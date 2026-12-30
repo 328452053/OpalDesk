@@ -30,6 +30,7 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
     internal val stage = StageSessionState()
     internal val multitask = MultitaskState()
     internal val canvas = CanvasSessionState()
+    internal val dexSizes = DexResizeJournal()
     internal var canvasFrameBusy by mutableStateOf(false)
     internal var windowDockInsets by mutableStateOf(DockEdgeInsetsDp())
     internal var windowTopInsetDp by mutableStateOf(io.github.lengsukq.opaldesk.protocol.CompositorGeometry.TOP_BAR_DP)
@@ -54,6 +55,7 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
     internal fun switchWorkspace(next: WorkspaceMode) {
         workspaceModeResolved = true
         if (next == workMode) return
+        dexSizes.sync(null, emptySet())
         memory.changingMode()
         workspaceModeRevision++
         canvas.grabCamera()
