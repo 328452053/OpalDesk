@@ -21,6 +21,7 @@ import androidx.compose.ui.viewinterop.AndroidView
  */
 internal class WindowSurfaceContainerView(context: android.content.Context) : FrameLayout(context) {
     val textureView = FixedBufferTextureView(context)
+    val previewContacts = WindowContactSequence()
     private val bridgeOverlayView = ImageView(context).apply {
         scaleType = ImageView.ScaleType.FIT_XY
         setBackgroundColor(0xFF0E1118.toInt())

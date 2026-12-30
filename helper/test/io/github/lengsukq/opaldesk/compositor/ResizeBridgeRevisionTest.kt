@@ -30,4 +30,16 @@ class ResizeBridgeRevisionTest {
         revisions.clear()
         assertTrue(revisions.epoch > next)
     }
+
+    @Test fun pendingReadbackDoesNotSurviveRemountEvenWhenTheWindowIdAndEpochAreUnchanged() {
+        val originalMount = Any()
+        val revisions = ResizeBridgeRevision()
+        val readback = ResizeReadbackOwner(originalMount, revisions.epoch)
+        assertTrue(readback.matches(originalMount, revisions.epoch))
+        assertFalse(readback.matches(Any(), revisions.epoch))
+        assertFalse(readback.matches(null, revisions.epoch))
+        revisions.replace()
+        revisions.clear()
+        assertFalse(readback.matches(originalMount, revisions.epoch))
+    }
 }

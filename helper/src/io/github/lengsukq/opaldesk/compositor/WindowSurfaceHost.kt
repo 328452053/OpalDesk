@@ -405,7 +405,7 @@ internal fun WindowSurfaceHost(
                             }
 
                             val sideNavTouchFilter = CompositorGeometry.SideNavigationTouchFilter()
-                            val contactSequence = WindowContactSequence()
+                            val contactSequence = previewContacts
                             tv.setOnTouchListener { v, ev ->
                                 WindowMouseLifecycleDiagnostics.window(ev, currentWin.windowId, currentWin.displayId, "touch-listener")
                                 if (ev == null || v.width <= 0 || v.height <= 0 || !previewAllowsTouch(ev.actionMasked, currentPreviewOnly)) return@setOnTouchListener false
@@ -450,13 +450,12 @@ internal fun WindowSurfaceHost(
                                     WindowMouseLifecycleDiagnostics.route(ev, win.windowId, win.displayId, "stale-contact")
                                     return@setOnTouchListener true
                                 }
-                                val handled = withPreviewTerminal(ev, currentPreviewOnly) { terminal ->
+                                val interrupted = contactSequence.mustCancel(currentPreviewOnly)
+                                val handled = withPreviewTerminal(ev, interrupted) { terminal ->
                                     forwardMotionEventToWindow(v.width, v.height, terminal, currentWin, currentHeaderPx,
                                         currentCropTopPx, currentFocusCb, hoverInputState, visualGeometry)
                                 }
-                                if (!handled || currentPreviewOnly || masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL) {
-                                    contactSequence.finish()
-                                }
+                                contactSequence.finishIf(!handled || interrupted || masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL)
                                 handled
                             }
                             tv.setOnGenericMotionListener { v, ev ->
@@ -470,6 +469,7 @@ internal fun WindowSurfaceHost(
                         }
                     },
                     update = { container ->
+                        container.previewContacts.setPreview(previewOnly)
                         container.onCanvasInputObscured = canvasInput?.let { relay -> { relay.cancel(); Unit } }
                         surfaceContainer = container
                         val remoteCursor = io.github.lengsukq.opaldesk.external.ExternalTrackpadBridge.sessionFlow.value.isRemoteCastDisplay
