@@ -50,6 +50,29 @@ internal fun Modifier.stageRailWindowPreview(frame: WindowRect, pose: StageRailW
     }
 }
 
+/** The chrome tracks both target edges, but the mounted content must remain isotropic.
+ * Compensate only the inner content layer, letting the surrounding background fill any bars. */
+internal fun stageLinkedContentFit(sourceW: Float, sourceH: Float, targetW: Float, targetH: Float): Pair<Float, Float> {
+    if (sourceW <= 0f || sourceH <= 0f || targetW <= 0f || targetH <= 0f ||
+        !sourceW.isFinite() || !sourceH.isFinite() || !targetW.isFinite() || !targetH.isFinite()) return 1f to 1f
+    val sx = targetW / sourceW
+    val sy = targetH / sourceH
+    val uniform = minOf(sx, sy)
+    return uniform / sx to uniform / sy
+}
+
+internal fun Modifier.stagePreviewContentFit(frame: WindowRect, linked: WindowRect?, rail: StageRailWindowPose?, stage: Boolean): Modifier {
+    if (!stage || linked == null && rail == null) return this
+    val targetW = linked?.width?.toFloat() ?: rail?.bounds?.width ?: return this
+    val targetH = linked?.height?.toFloat() ?: rail?.bounds?.height ?: return this
+    val (sx, sy) = stageLinkedContentFit(frame.width.toFloat(), frame.height.toFloat(), targetW, targetH)
+    return graphicsLayer {
+        transformOrigin = TransformOrigin(.5f, .5f)
+        scaleX = sx
+        scaleY = sy
+    }
+}
+
 /**
  * During a divider drag the real window's draw matrix follows the preview frame. No layout,
  * daemon size, input owner, or TextureView is replaced until the single release commit.

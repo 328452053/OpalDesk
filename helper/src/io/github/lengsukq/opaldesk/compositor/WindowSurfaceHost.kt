@@ -408,7 +408,7 @@ internal fun WindowSurfaceHost(
                             val contactSequence = WindowContactSequence()
                             tv.setOnTouchListener { v, ev ->
                                 WindowMouseLifecycleDiagnostics.window(ev, currentWin.windowId, currentWin.displayId, "touch-listener")
-                                if (currentPreviewOnly || ev == null || v.width <= 0 || v.height <= 0) return@setOnTouchListener false
+                                if (ev == null || v.width <= 0 || v.height <= 0 || !previewAllowsTouch(ev.actionMasked, currentPreviewOnly)) return@setOnTouchListener false
                                 if (currentCanvasInput?.accepts(ev, liveCanvasPixels()) == false) return@setOnTouchListener false
                                 if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
                                     v.parent?.requestDisallowInterceptTouchEvent(true)
@@ -450,18 +450,18 @@ internal fun WindowSurfaceHost(
                                     WindowMouseLifecycleDiagnostics.route(ev, win.windowId, win.displayId, "stale-contact")
                                     return@setOnTouchListener true
                                 }
-                                val handled = forwardMotionEventToWindow(
-                                    v.width, v.height, ev, currentWin, currentHeaderPx, currentCropTopPx,
-                                    currentFocusCb, hoverInputState, visualGeometry,
-                                )
-                                if (!handled || masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL) {
+                                val handled = withPreviewTerminal(ev, currentPreviewOnly) { terminal ->
+                                    forwardMotionEventToWindow(v.width, v.height, terminal, currentWin, currentHeaderPx,
+                                        currentCropTopPx, currentFocusCb, hoverInputState, visualGeometry)
+                                }
+                                if (!handled || currentPreviewOnly || masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL) {
                                     contactSequence.finish()
                                 }
                                 handled
                             }
                             tv.setOnGenericMotionListener { v, ev ->
                                 WindowMouseLifecycleDiagnostics.window(ev, currentWin.windowId, currentWin.displayId, "generic-listener")
-                                if (currentPreviewOnly || (!liveCanvasPixels() && ev?.actionMasked != MotionEvent.ACTION_HOVER_EXIT)) return@setOnGenericMotionListener false
+                                if ((currentPreviewOnly || !liveCanvasPixels()) && ev?.actionMasked != MotionEvent.ACTION_HOVER_EXIT) return@setOnGenericMotionListener false
                                 handleGenericMotionForWindow(
                                     v.width, v.height, ev, currentWin, currentHeaderPx, currentCropTopPx,
                                     hoverInputState, currentFocusCb, visualGeometry,

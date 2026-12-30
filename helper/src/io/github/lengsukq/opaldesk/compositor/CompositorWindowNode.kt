@@ -241,6 +241,7 @@ internal fun CompositorWindowFrameNode(
     val currentHeaderHeightPx by rememberUpdatedState(headerHeightPx)
     val managedChrome by rememberUpdatedState(managed)
     val previewChrome by rememberUpdatedState(multitaskPreview)
+    val linkedPreviewActive by rememberUpdatedState(workspaceMode == WorkspaceMode.STAGE && stagePreviewRect != null)
     val swapHeaderButtons by AppPrefs.swapWindowHeaderButtonsFlow.collectAsState()
     val barLayouts by BarLayoutStore.observe(ctx).collectAsState()
     val customHeader = barLayouts[BarKind.WINDOW] ?: BarComponentRegistry.default(BarKind.WINDOW, swapHeaderButtons)
@@ -251,7 +252,7 @@ internal fun CompositorWindowFrameNode(
         modifier = modifier
             .offset { IntOffset(activeFrame.left, activeFrame.top) }
             .size(width = frameWidthDp, height = frameHeightDp)
-            .windowGeometryMotion(activeFrame, isFullscreen, isInteracting || suppressWindowMotion,
+            .windowGeometryMotion(activeFrame, isFullscreen, isInteracting || suppressWindowMotion || stagePreviewRect != null,
                 animateEntrance && !suppressWindowMotion, window.appKey, restoringWindow, window.windowId, closeToken,
                 maximized = window.isMaximized, minimumEdge = minEdge,
                 contentScales = contentScales.takeIf { managed },
@@ -270,7 +271,7 @@ internal fun CompositorWindowFrameNode(
             .pointerInput(window.windowId, "focus_and_shield") {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    if (currentCloseToken != null || currentWin.stageParked) {
+                    if (currentCloseToken != null || currentWin.stageParked || linkedPreviewActive) {
                         down.consume()
                         do {
                             val ev = awaitPointerEvent(PointerEventPass.Initial)
@@ -732,8 +733,8 @@ internal fun CompositorWindowFrameNode(
                     resizeCommitShrink = resizeCommitShrink,
                     topCropPreviewDp = topCropPreviewDp,
                     multitaskCard = managed,
-                    previewOnly = multitaskPreview,
-                    modifier = when {
+                    previewOnly = multitaskPreview || (workspaceMode == WorkspaceMode.STAGE && stagePreviewRect != null),
+                    modifier = (when {
                         managed -> {
                             val (w, h) = MultitaskLayoutPolicy.contentFit(window.contentWidth, window.contentHeight,
                                 activeFrame.width, activeFrame.height)
@@ -745,7 +746,7 @@ internal fun CompositorWindowFrameNode(
                         }
                         surfaceWindow.renderResolutionPinned -> Modifier.aspectRatio(aspect)
                         else -> Modifier.fillMaxSize()
-                    },
+                    }).stagePreviewContentFit(activeFrame, stagePreviewRect, railPreview, workspaceMode == WorkspaceMode.STAGE),
                 )
             }
         }

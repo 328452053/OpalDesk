@@ -227,9 +227,9 @@ object LiveWindowPreviewRegistry {
     /** Asynchronous GPU readback avoids blocking the main thread before a cold app preparation. */
     internal suspend fun armMultitaskResizeBridge(windowId: Int): ResizeBridgeTicket? {
         val container = liveContainers[windowId]?.get() ?: return null
-        val revisionBeforeCopy = container.resizeBridgeRevision
+        val epochBeforeCopy = container.resizeBridgeEpoch
         val frame = capturePassivePreview(windowId, RESIZE_BRIDGE_MAX_LONG_EDGE) ?: return null
-        if (liveContainers[windowId]?.get() !== container || container.resizeBridgeRevision != revisionBeforeCopy ||
+        if (liveContainers[windowId]?.get() !== container || container.resizeBridgeEpoch != epochBeforeCopy ||
             frame.isRecycled) return null
         container.showResizeBridgeSync(frame, preserveAspect = true)
         return ResizeBridgeTicket(container, container.resizeBridgeRevision)
