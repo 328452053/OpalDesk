@@ -141,6 +141,7 @@ internal fun CanvasModeSurface(
     val cropEdit = state.cropEdit
     val focusActionLabel = stringResource(R.string.canvas_action_focus)
     val previousViewLabel = stringResource(R.string.canvas_previous_view)
+    val originalViewLabel = stringResource(R.string.canvas_action_original)
     val freeSizeLabel = stringResource(R.string.canvas_size_free)
     val undoSizeLabel = stringResource(R.string.canvas_size_undo)
     val closeActionLabel = stringResource(R.string.canvas_action_close)
@@ -191,8 +192,8 @@ internal fun CanvasModeSurface(
         else state.snapTo(target, CanvasAnchor.FREE, CanvasGeometry.attentionAfterZoom(state.attention, target.zoom))
     }
 
-    fun goBack() {
-        val entry = state.popHistory(validKeys) ?: return
+    fun goBack(original: Boolean = false) {
+        val entry = state.popHistory(validKeys, original) ?: return
         val restored = when (entry.anchor) {
             CanvasAnchor.FOCUS -> entry.focusKey?.let(state.tiles::get)
                 ?.let { CanvasGeometry.alignedTo(it, viewport, fitPaddingPx) }
@@ -227,10 +228,9 @@ internal fun CanvasModeSurface(
     }
 
     fun cancelCrop() {
-        val previous = state.cancelCropEdit(animationsEnabled) ?: return
-        previous.focusKey?.let { key ->
-            scene.visibleWindows.firstOrNull { WorkspaceSnapshotPolicy.key(it) == key }?.let(::selectWindow)
-        }
+        val previousInput = state.cropEdit?.previousInput
+        state.cancelCropEdit(animationsEnabled) ?: return
+        if (previousInput != null) scene.visibleWindows.singleOrNull { CanvasResizeOwner.of(it) == previousInput }?.let(::selectWindow)
     }
 
     fun beginCrop(window: CompositorWindow) {
@@ -255,7 +255,8 @@ internal fun CanvasModeSurface(
         val actions = buildList {
             add(WindowHeaderAction(focusActionLabel, run = { focusOn(window) }))
             if (state.hasHistory()) {
-                add(WindowHeaderAction(previousViewLabel, run = ::goBack))
+                add(WindowHeaderAction(previousViewLabel, run = { goBack() }))
+                if (state.history.size > 1) add(WindowHeaderAction(originalViewLabel, run = { goBack(original = true) }))
             }
             val key = WorkspaceSnapshotPolicy.key(window)
             val selected = state.committedTiles[key]?.currentSizeShortcut()
@@ -460,7 +461,7 @@ internal fun CanvasModeSurface(
             },
             onOpenSettings = { state.settingsOpen = true },
             onFitAll = ::fitAll,
-            onPreviousView = ::goBack,
+            onPreviousView = { goBack() },
             onBoundsChanged = { mapAnchor = it },
             modifier = Modifier.align(Alignment.TopEnd).padding(end = (rightInsetDp + 10f).dp, top = top).zIndex(2f),
         )

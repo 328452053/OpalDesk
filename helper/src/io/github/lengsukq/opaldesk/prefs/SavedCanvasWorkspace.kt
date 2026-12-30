@@ -42,6 +42,8 @@ data class SavedCanvasWorkspace(
     val anchor: SavedCanvasAnchor = SavedCanvasAnchor.FREE,
     /** Optional; old snapshots did not record the viewport shape. */
     val viewportAspect: Float? = null,
+    /** The camera target is independent of the window receiving Android input. */
+    val visualFocusKey: String? = null,
 )
 
 internal object CanvasWorkspaceCodec {
@@ -79,10 +81,11 @@ internal object CanvasWorkspaceCodec {
         } else {
             SavedCanvasCamera()
         }
-        val anchor = if (raw.anchor == SavedCanvasAnchor.FOCUS && focusKey == null) {
-            SavedCanvasAnchor.FREE
-        } else raw.anchor
+        // A legacy FOCUS referred to Android focus. Never use that fallback for a stale explicit target.
+        val target = (raw.visualFocusKey ?: focusKey)?.takeIf { it in tileKeys && raw.anchor == SavedCanvasAnchor.FOCUS }
+        val anchor = if (raw.anchor == SavedCanvasAnchor.FOCUS && target == null) SavedCanvasAnchor.FREE else raw.anchor
         return raw.copy(tiles = tiles, zOrder = zOrder, camera = camera, anchor = anchor,
+            visualFocusKey = raw.visualFocusKey?.takeIf { it == target },
             viewportAspect = raw.viewportAspect?.takeIf { it.isFinite() && it in .0625f..16f })
     }
 }

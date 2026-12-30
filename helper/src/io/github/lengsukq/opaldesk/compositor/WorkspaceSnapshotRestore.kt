@@ -205,9 +205,16 @@ private fun WorkspaceMemorySession.adoptCanvasLayout(snapshot: WorkspaceSnapshot
         else state.syncWindows(scene.windows, viewport)
         return
     }
+    state.restoreSavedView(saved, snapshot.focusKey, scene, viewport, density)
+}
+
+/** Visual replay only: this path cannot focus a task, start an application, or inject input. */
+internal fun CanvasSessionState.restoreSavedView(saved: io.github.lengsukq.opaldesk.prefs.SavedCanvasWorkspace,
+    legacyInputFocus: String?, scene: CompositorScene, viewport: CanvasViewport, density: Float) {
+    val state = this
     state.restoreTiles(saved.tiles, scene.windows, viewport)
     val visibleKeys = scene.visibleWindows.mapTo(hashSetOf()) { WorkspaceSnapshotPolicy.key(it) }
-    val focusKey = snapshot.focusKey?.takeIf { it in visibleKeys }
+    val focusKey = (saved.visualFocusKey ?: legacyInputFocus)?.takeIf { it in visibleKeys }
     val anchor = when (saved.anchor) {
         SavedCanvasAnchor.FOCUS -> if (focusKey != null) CanvasAnchor.FOCUS else CanvasAnchor.FREE
         SavedCanvasAnchor.FIT -> CanvasAnchor.FIT
@@ -223,8 +230,10 @@ private fun WorkspaceMemorySession.adoptCanvasLayout(snapshot: WorkspaceSnapshot
         CanvasAnchor.FOCUS -> {
             val tile = focusKey?.let(state.tiles::get)
             val target = tile?.let { CanvasGeometry.alignedTo(it, viewport, CanvasGeometry.FIT_PADDING_PX * density) }
-            if (target != null) state.snapTo(target, CanvasAnchor.FOCUS, CanvasAttention.READING)
-            else state.snapTo(camera, CanvasAnchor.FREE, attention)
+            if (target != null) {
+                state.markFocusAnchor(focusKey)
+                state.snapTo(target, CanvasAnchor.FOCUS, CanvasAttention.READING)
+            } else state.snapTo(camera, CanvasAnchor.FREE, attention)
         }
         CanvasAnchor.FIT -> {
             val target = CanvasGeometry.fit(visible, viewport, CanvasGeometry.FIT_PADDING_PX * density)
