@@ -44,7 +44,7 @@ private class StageGhostTrack(window: StageWindowGhost, route: StageGhostRoute) 
         private set
 
     fun snapshotOpacity(): Float = StageSwitchMotionPolicy.snapshotOpacity(
-        window.bitmap.width, window.bitmap.height, pose.width, pose.height,
+        window.bitmap?.width ?: 0, window.bitmap?.height ?: 0, pose.width, pose.height,
     )
 
     fun retarget(window: StageWindowGhost, route: StageGhostRoute) {
@@ -152,7 +152,7 @@ internal fun StageTransitionGhostLayer(ui: WorkspaceUiState, rail: StageRailPlan
     }
     Box(modifier.fillMaxSize()) {
         tracks.forEach { (id, track) ->
-            if (!track.window.bitmap.isRecycled) key(id) { GhostImage(track, density, headerPx) }
+            if (track.window.bitmap?.isRecycled != true) key(id) { GhostImage(track, density, headerPx) }
         }
     }
 }
@@ -191,13 +191,14 @@ private fun ghostRoute(window: StageWindowGhost, rail: StageRailPlan, density: D
     val w = content.width * ratio
     val h = content.height * ratio
     val tilt = when {
+        window.released -> 0f
         rail.bottom -> StagePerspective.HORIZONTAL_PITCH_DEGREES
         rail.horizontal -> -StagePerspective.HORIZONTAL_PITCH_DEGREES
         rail.right -> -StagePerspective.SIDE_YAW_DEGREES
         else -> StagePerspective.SIDE_YAW_DEGREES
     }
     StageGhostRoute(content, StageGhostPose(
-        centerX - w / 2f, centerY - h / 2f, w, h, 0f,
+        centerX - w / 2f, centerY - h / 2f, w, h, if (window.released) 1f else 0f,
         rotationX = if (rail.horizontal) tilt else 0f,
         rotationY = if (rail.horizontal) 0f else tilt,
     ))
@@ -209,7 +210,7 @@ private fun GhostImage(track: StageGhostTrack, density: Density, headerPx: Int) 
     val width = frame.width.coerceAtLeast(1)
     val height = frame.height.coerceAtLeast(1)
     val bitmap = track.window.bitmap
-    val usesPlaceholder = track.window.incoming &&
+    val usesPlaceholder = bitmap == null || track.window.incoming &&
         StageSwitchMotionPolicy.snapshotOpacity(bitmap.width, bitmap.height, width.toFloat(), height.toFloat()) < 1f
     Box(
         modifier = Modifier.size(width.toDp(), height.toDp()).graphicsLayer {
@@ -244,7 +245,7 @@ private fun GhostImage(track: StageGhostTrack, density: Density, headerPx: Int) 
                 }
             }
         }
-        Image(remember(bitmap) { bitmap.asImageBitmap() }, null,
+        if (bitmap != null) Image(remember(bitmap) { bitmap.asImageBitmap() }, null,
             modifier = Modifier.matchParentSize().graphicsLayer {
                 val (fitX, fitY) = StageSwitchMotionPolicy.imageFit(bitmap.width, bitmap.height,
                     track.pose.width, track.pose.height)

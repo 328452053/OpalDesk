@@ -294,7 +294,8 @@ internal fun StageTaskRail(ui: WorkspaceUiState, scene: CompositorScene, connect
                             highlighted.frames(latest, BridgeClient.sceneFlow.value) == null)
                         val target = if (staleSplit) null else latest?.let { destination(grab, point, it) }
                         carry.finish(grab, point, target, motionAllowed) { confirmed ->
-                            ui.stage.railDropRequest = StageRailDropRequest(grab.owner, confirmed, carry.lifetime)
+                            ui.stage.railDropRequest = StageRailDropRequest(grab.owner, confirmed, carry.lifetime,
+                                grab.art.visibleBounds.translate(point - grab.art.flatPoint - canvas.topLeft))
                         }
                     }
                     val tile = Modifier
@@ -341,7 +342,7 @@ internal fun StageTaskRail(ui: WorkspaceUiState, scene: CompositorScene, connect
                                 else if (browsingId == group.id) browsingId = null
                             })
                     StagePreviewTile(rail, group, name, members, livePreviews,
-                        highlighted = hovered || ui.stage.menuGroupId == group.id || ui.stage.switchRequest?.groupId == group.id,
+                        highlighted = hovered || ui.stage.menuGroupId == group.id || (ui.stage.switchRequest?.groupId ?: ui.stage.transitioningTo) == group.id,
                         dragging = carriedSourceId == group.id, lowMemory = scene.memoryPressure >= 2, modifier = tile,
                         onSourceLift = { pickupLift.value = it },
                         previewModifier = Modifier.onGloballyPositioned { preview = it },
@@ -474,6 +475,22 @@ internal fun StageTaskRail(ui: WorkspaceUiState, scene: CompositorScene, connect
             val railPrefs by remember(ctx) { StageModePrefs.observe(ctx) }.collectAsState(initial = StageModePrefs.current(ctx))
             key(revision, state.activeId, id) {
                 StageGroupEditor(
+                    activityOptions = {
+                        for (member in members.distinctBy { it.appKey }) {
+                            val live = ui.stage.conserveApps[member.appKey] != true
+                            OpalSwitchRow(member.title.ifBlank { member.pkg },
+                                if (!live) label("下次退到侧栏时最小化", "Minimize next time it leaves the stage")
+                                else if (!member.isLive || scene.memoryPressure >= 2)
+                                    label("当前无法保证实时运行", "Live activity may be unavailable")
+                                else label("下次退到侧栏时保持实时，可能增加耗电", "Keep live when parked, uses more power"),
+                                live, { enabled ->
+                                    if (current() && !ui.stage.busy) {
+                                        if (enabled) ui.stage.conserveApps.remove(member.appKey)
+                                        else ui.stage.conserveApps[member.appKey] = true
+                                    }
+                                }, enabled = !busy)
+                        }
+                    },
                     group = editingGroup, zh = zh, appCount = members.size + editingGroup.deferred.size,
                     railConfig = railPrefs, railEdge = rail.edge, onRailApply = { position, density ->
                         if (current() && isCurrent) {

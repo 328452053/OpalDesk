@@ -25,7 +25,7 @@ import kotlin.coroutines.coroutineContext
 
 internal data class ShelfFile(
     val id: String, val name: String, val mime: String, val uri: Uri,
-    val cachedBytes: Long = 0, val cached: Boolean = false, val ownsGrant: Boolean = false,
+    val cachedBytes: Long = 0, val cached: Boolean = false, val ownsGrant: Boolean = false, val text: String? = null,
 )
 
 /** App-private bounded shelf. Persistable document grants are reused; transient shares are copied. */

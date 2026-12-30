@@ -137,7 +137,7 @@ internal fun StageManagerHost(
     }
 
     fun transition(next: StageTaskGroups, target: Int, disable: Boolean = false, explicit: Boolean = false, focusId: Int? = null, afterSuccess: () -> Unit = {}, afterFailure: () -> Unit = {},
-        authorizeDrop: ((CompositorScene) -> Boolean)? = null, railSplit: StageRailSplitTarget? = null, source: (() -> Boolean)? = null) {
+        authorizeDrop: ((CompositorScene) -> Boolean)? = null, railSplit: StageRailSplitTarget? = null, release: androidx.compose.ui.geometry.Rect? = null, source: (() -> Boolean)? = null) {
         fun currentSource() = source?.invoke() != false
         if (ui.stage.busy || !connected || !currentSource()) return
         val current = ui.stage.groups ?: return
@@ -166,8 +166,10 @@ internal fun StageManagerHost(
             targetFrames[win.windowId]?.let { StageLaunchPolicy.fitted(win, it) } == true
         }.map { it.windowId }.toSet()
         ui.stage.busy = true
+        ui.stage.transitioningTo = target
         val anchors = ui.stage.dropTargets.toMap()
         val managed = ui.stage.managedWindows.toSet()
+        val savePower = latest.windows.filter { ui.stage.conserveApps[it.appKey] == true }.mapTo(mutableSetOf()) { it.windowId }
         val priorFocus = latest.focusedWindow?.windowId
         val savedFocus = focusId ?: ui.stage.savedLayouts[target]?.focusId
         val revision = ui.stage.slotRevision
@@ -177,7 +179,7 @@ internal fun StageManagerHost(
             val animate = !disable && StageSwitchMotionPolicy.enabled(appearance.speed,
                 coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f)
             if (animate && renderGrant != null) motion = StageGhostTransition.prepare(
-                renderGrant, latest, change, next, target, targetFrames, anchors, windowHeaderPx,
+                renderGrant, latest, change, next, target, targetFrames, anchors, windowHeaderPx, release,
             )
             if (!ownsStage(current, revision) || !currentSource() || authorizeDrop?.invoke(BridgeClient.sceneFlow.value) == false) return@launch
             ui.stage.presentGhosts(motion)
@@ -190,7 +192,8 @@ internal fun StageManagerHost(
                 var ok = true
                 for (id in change.minimize) {
                     if (!currentSource()) return@withContext null
-                    if (BridgeClient.performWindowActionSync(id, BridgeProtocol.WinAction.STAGE_PARK)) minimized.add(id)
+                    val action = if (id in savePower) BridgeProtocol.WinAction.MINIMIZE else BridgeProtocol.WinAction.STAGE_PARK
+                    if (BridgeClient.performWindowActionSync(id, action)) minimized.add(id)
                     else { ok = false; break }
                 }
                 if (ok && !disable) {
@@ -277,6 +280,7 @@ internal fun StageManagerHost(
             if (outcome.ok) afterSuccess() else afterFailure()
             } finally {
                 if (motion != null && !motion.committed) ui.stage.clearGhosts(motion)
+                ui.stage.transitioningTo = null
                 ui.stage.busy = false
             }
         }
@@ -774,8 +778,8 @@ internal fun StageManagerHost(
         }
         transition(current.mergeIntoActive(mergeRequest), current.activeId)
     }
-    ConsumeStageRailDrop(ui, connected, showPanel, renderGrant) { next, target, split, valid ->
-        transition(next, target, focusId = split?.sourceId, authorizeDrop = valid, railSplit = split)
+    ConsumeStageRailDrop(ui, connected, showPanel, renderGrant) { next, target, split, release, valid ->
+        transition(next, target, focusId = split?.sourceId, authorizeDrop = valid, railSplit = split, release = release)
     }
     StageTaskRail(ui, scene, connected, showPanel, rail, canvasW, canvasH, modifier) { next, removed ->
         ui.memory.unfreeze()

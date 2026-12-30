@@ -144,6 +144,8 @@ internal class FixedBufferTextureView(context: android.content.Context) : Textur
     internal var lastAppliedCropContentH: Int = 0
     internal var lastAppliedCropViewH: Int = 0
 
+    fun syncedSize(w: Int, h: Int) = refreshSize == null && targetBufferWidth == w && targetBufferHeight == h
+
     fun requestedBufferSize(): String = "${targetBufferWidth}x${targetBufferHeight}"
 
     // Renderer-thread only. Prevent a posted old scene/layout callback from restoring old

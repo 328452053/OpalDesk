@@ -207,7 +207,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
         if (previousVisibleIds != visibleIds) previousVisibleIds = visibleIds
         if (previousKnownIds != knownIds) previousKnownIds = knownIds
     }
-    val visualGeometry = remember { WindowVisualGeometryRegistry() }
+    val visualGeometry = ui.visualGeometry
     SideEffect { visualGeometry.canvasProjectionActive = ui.canvasRequested && fullscreenWin == null }
     val minimalChrome = LocalWorkspaceWindowChrome.current.minimal
     val headerGrant = LocalDesktopRenderGrant.current
@@ -284,6 +284,8 @@ internal fun BoxScope.WorkspaceWindowLayer(
                 )
             } else null
                 CompositionLocalProvider(LocalWindowVisualGeometry provides visualGeometry,
+                    LocalPaneLink provides ui.multitask.link?.takeIf { !secondary && multitask?.split != null &&
+                        !ui.hasAnyOpenOverlay() && fullscreenWin == null && it.matches(scene, multitask.mainIds) },
                     LocalStageRailWindowPose provides railPreviewPose) {
                 CompositorWindowFrameNode(
                     window = if (win.title == displayTitle) win else win.copy(title = displayTitle),
@@ -611,6 +613,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
             unreadNotificationCount = notificationCount,
             hasOpenOverlay = ui.hasAnyOpenOverlay(),
             collapsePulse = ui.orbDockCollapsePulse,
+            capsuleDockOpen = ui.capsuleDockOpen,
             isCompactWidth = isCompactWidth,
             dockOpacity = dockOpacity,
             dockScale = dockScale,

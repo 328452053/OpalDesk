@@ -1,7 +1,8 @@
 package io.github.lengsukq.opaldesk.compositor
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateRectAsState
+import io.github.lengsukq.opaldesk.ui.DesktopBoundsMotion
+import io.github.lengsukq.opaldesk.ui.DesktopExtent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -41,10 +42,13 @@ internal fun AnimatedSnapPreview(rect: WindowRect?, modifier: Modifier = Modifie
         }
     }
     val destination = Rect(target.left.toFloat(), target.top.toFloat(), target.right.toFloat(), target.bottom.toFloat())
-    val animated by animateRectAsState(destination, DesktopMotionStyle.SNAP_HINT.spec(appearance), label = "snapBounds")
+    val path = remember(enabled) { DesktopBoundsMotion(destination, DesktopExtent.WINDOW) }
+    LaunchedEffect(destination, enabled, appearance.speed) {
+        if (enabled) path.moveTo(destination, DesktopExtent.WINDOW, appearance, DesktopMotionStyle.SNAP_HINT)
+    }
     val tint = OpalPalette.AccentBlue
     Canvas(modifier.fillMaxSize()) {
-        val area = if (enabled) animated else destination
+        val area = if (enabled) path.visual else destination
         if (area.isEmpty) return@Canvas
         val opacity = if (enabled) alpha.value else 1f
         val radius = CornerRadius(OpalShapes.windowRadius.toPx())

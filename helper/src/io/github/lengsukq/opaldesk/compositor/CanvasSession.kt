@@ -70,6 +70,7 @@ internal class CanvasSessionState {
     var committedTiles by mutableStateOf<Map<String, CanvasTile>>(emptyMap())
         private set
     val sizeJournal = CanvasResizeJournal()
+    var toggleTitleFocus: ((CompositorWindow) -> Unit)? = null
     var revealDockSelection: ((CompositorWindow) -> Unit)? = null
     private var cornerOwner: CanvasResizeOwner? = null
     private var cornerPreview by mutableStateOf<CanvasTile?>(null)

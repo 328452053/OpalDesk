@@ -25,8 +25,8 @@ internal data class StageGhostKey(val id: Int, val pkg: String, val userId: Int,
 }
 
 internal data class StageWindowGhost(
-    val key: StageGhostKey, val frame: WindowRect, val bitmap: Bitmap, val thumbnail: Rect?, val incoming: Boolean,
-    val profile: String,
+    val key: StageGhostKey, val frame: WindowRect, val bitmap: Bitmap?, val thumbnail: Rect?, val incoming: Boolean,
+    val profile: String, val released: Boolean = false,
 )
 
 internal enum class StageGhostHandoff { WAIT, CONFIRMED, STATIC_FALLBACK, LOST_WINDOW }
@@ -68,7 +68,7 @@ internal class StageGhostTransition(val owner: DesktopRenderGrant, val windows: 
 
         suspend fun prepare(
             owner: DesktopRenderGrant, scene: CompositorScene, change: StageTransition, groups: StageTaskGroups,
-            target: Int, frames: Map<Int, WindowRect>, anchors: Map<Int, Rect>, headerPx: Int,
+            target: Int, frames: Map<Int, WindowRect>, anchors: Map<Int, Rect>, headerPx: Int, release: Rect? = null,
         ): StageGhostTransition? {
             val leaving = scene.visibleWindows.filter { it.windowId in change.minimize }
                 .sortedByDescending { it.zOrder }.take(MAX_GHOSTS_PER_GROUP)
@@ -77,7 +77,7 @@ internal class StageGhostTransition(val owner: DesktopRenderGrant, val windows: 
             fun cached(window: CompositorWindow) =
                 LiveWindowPreviewRegistry.stageMotionPreview(window.windowId, owner.generation)
             val budget = StageSwitchMotionPolicy.captureBudgetMs(true, scene.memoryPressure)
-            if (budget > 0L) withTimeoutOrNull(budget) {
+            if (budget > 0L && release == null) withTimeoutOrNull(budget) {
                 // Leave the transaction unblocked if no promptly available frame exists.
                 leaving.firstOrNull()?.let { LiveWindowPreviewRegistry.captureStageMotionPreview(it.windowId) }
             }
@@ -92,9 +92,9 @@ internal class StageGhostTransition(val owner: DesktopRenderGrant, val windows: 
                         anchors[group?.id], false, window.profileType)
                 }
             }
-            val incoming = arriving.asReversed().mapNotNull { window ->
-                cached(window)?.let { StageWindowGhost(StageGhostKey(window),
-                    frames[window.windowId] ?: window.frame, it, anchors[target], true, window.profileType) }
+            val incoming = arriving.asReversed().map { window ->
+                StageWindowGhost(StageGhostKey(window), frames[window.windowId] ?: window.frame,
+                    cached(window), release ?: anchors[target], true, window.profileType, release != null)
             }
             val ghosts = outgoing + incoming
             return if (ghosts.isEmpty()) null else StageGhostTransition(owner, ghosts)

@@ -23,6 +23,12 @@ internal object FileShelfDelivery {
         isEligible(window) && window.taskVerified && window.displayUniqueId.isNotBlank()
 
     private fun intent(items: List<ShelfFile>): Intent? {
+        if (items.isNotEmpty() && items.all { it.text != null }) {
+            val text = items.joinToString("\n") { requireNotNull(it.text) }
+            if (text.length > 65536) return null
+            return Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
         if (items.isEmpty() || items.any { it.uri.scheme != "content" }) return null
         val uris = items.map { it.uri }
         return Intent(if (uris.size == 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE).apply {
@@ -47,7 +53,7 @@ internal object FileShelfDelivery {
     /** Verify the live identity again; never silently redirect a targeted drop to another display. */
     suspend fun readable(ctx: Context, items: List<ShelfFile>): Boolean = withContext(Dispatchers.IO) {
         items.isNotEmpty() && items.all { item ->
-            runCatching { ctx.contentResolver.openFileDescriptor(item.uri, "r")?.use { true } ?: false }
+            item.text != null || runCatching { ctx.contentResolver.openFileDescriptor(item.uri, "r")?.use { true } ?: false }
                 .getOrDefault(false)
         }
     }

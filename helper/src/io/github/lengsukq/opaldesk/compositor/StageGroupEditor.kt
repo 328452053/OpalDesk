@@ -32,6 +32,7 @@ internal fun StageGroupEditor(group: StageTaskGroup, zh: Boolean, appCount: Int,
     active: Boolean, canMerge: Boolean, afterRemoval: String?, width: Dp, maxHeight: Dp,
     onRename: (String) -> Unit, onMerge: () -> Unit, onSave: () -> Unit, onRemove: () -> Unit,
     railConfig: StageModeConfig, railEdge: StageRailPosition, onRailApply: (StageRailPosition, StageRailDensity) -> Unit,
+    activityOptions: @Composable () -> Unit,
     onResume: (() -> Unit)?, onPreviewMode: (StagePreviewMode) -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     fun label(chinese: String, english: String) = if (zh) chinese else english
     var page by remember(group, afterRemoval, active) { mutableStateOf(GroupEditorPage.ACTIONS) }
@@ -86,6 +87,7 @@ internal fun StageGroupEditor(group: StageTaskGroup, zh: Boolean, appCount: Int,
                 if (group.previewMode == StagePreviewMode.SNAPSHOT) OpalText(
                     label("仅显示最近快照，不代表应用已暂停。", "Last snapshot only. The app may still be running."),
                     Modifier.padding(horizontal = 8.dp), fontSize = 11.sp, color = OpalPalette.TextSecondary)
+                activityOptions()
                 if (active) StageEditorAction(ChromeGlyph.STAGE_MANAGER, label("预览栏布局", "Preview rail layout"),
                     label("位置和大小", "Position and size"), !busy) { page = GroupEditorPage.RAIL }
                 Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(.5.dp).background(OpalPalette.DividerColor))

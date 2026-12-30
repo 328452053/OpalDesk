@@ -135,6 +135,7 @@ internal fun MultitaskPresetPicker(
                     val entry = draft
                     val pending = deleting
                     if (pending == null && entry == null) {
+                        if (page == PresetPage.QUICK) BrowseChoices(ui, zh, onDismiss)
                         OpalSegmentedRow(listOf(label("推荐", "For you"), label("全部", "All"), label("管理", "Manage")),
                             page.ordinal, { page = PresetPage.entries[it]; candidateKey = null }, Modifier.fillMaxWidth())
                     }

@@ -48,14 +48,17 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun FileShelfOverlay(
-    windows: List<CompositorWindow>,
+    windows: List<CompositorWindow>, transfer: SessionShelf, visualBounds: (CompositorWindow) -> Rect?,
     onDismiss: () -> Unit,
     panelModifier: Modifier,
 ) {
     val ctx = LocalContext.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    val files by FileShelfStore.files.collectAsState()
+    val stored by FileShelfStore.files.collectAsState()
+    val files = transfer.items + stored
+    val zh = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "zh"
+    var dropped by remember { mutableStateOf<Pair<CompositorWindow, List<ShelfFile>>?>(null) }
     val latestWindows by rememberUpdatedState(windows)
     var selected by remember { mutableStateOf(emptySet<String>()) }
     var rootOrigin by remember { mutableStateOf(Offset.Zero) }
@@ -111,6 +114,7 @@ internal fun FileShelfOverlay(
         val listener = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
             if (!focused) {
                 focusGeneration++
+                dropped = null
                 drag?.let(::cancelDrag)
                 destinationRequest = null
             }
@@ -124,21 +128,19 @@ internal fun FileShelfOverlay(
 
     fun targetAt(point: Offset): CompositorWindow? {
         if (panelBounds?.contains(point) != false) return null
-        val x = point.x - rootOrigin.x
-        val y = point.y - rootOrigin.y
         return latestWindows.sortedByDescending { it.zOrder }.firstOrNull {
-            !it.isMinimized && x >= it.frame.left && x < it.frame.right &&
-                y >= it.frame.top && y < it.frame.bottom
-        }?.takeIf(FileShelfDelivery::isEligible)
+            !it.isMinimized && visualBounds(it)?.contains(point) == true
+        }?.takeIf(FileShelfDelivery::isVerifiedTarget)
     }
 
     // A scene update may revoke the hint but may not select a new recipient under a stationary pointer.
     val currentDrag = drag
     val target = highlighted?.takeIf { FileShelfDropGuard.sameWindow(it, dragPoint?.let(::targetAt)) }
     Box(Modifier.fillMaxSize().zIndex(10_028f).onGloballyPositioned { rootOrigin = it.positionInRoot() }) {
-        if (target != null && currentDrag != null) {
-            Box(Modifier.offset { IntOffset(target.frame.left, target.frame.top) }
-                .size(with(density) { target.frame.width.toDp() }, with(density) { target.frame.height.toDp() })
+        val bounds = target?.let(visualBounds)
+        if (target != null && currentDrag != null && bounds != null) {
+            Box(Modifier.offset { IntOffset((bounds.left - rootOrigin.x).toInt(), (bounds.top - rootOrigin.y).toInt()) }
+                .size(with(density) { bounds.width.toDp() }, with(density) { bounds.height.toDp() })
                 .drawWithContent { drawContent(); guard.painted(currentDrag, target) }
                 .border(2.dp, OpalPalette.AccentBlue, OpalShapes.card)
                 .background(OpalPalette.AccentBlue.copy(alpha = .12f), OpalShapes.card),
@@ -165,7 +167,28 @@ internal fun FileShelfOverlay(
             }
             val shelfListState = rememberLazyListState()
             val destinations = destinationRequest
-            if (destinations != null) {
+            val pending = dropped
+            if (pending != null) {
+                val (recipient, payload) = pending
+                val valid = latestWindows.singleOrNull { FileShelfDropGuard.sameWindow(it, recipient) &&
+                    FileShelfDelivery.isVerifiedTarget(it) }
+                OpalText(recipient.title.ifBlank { recipient.pkg }, maxLines = 1, fontSize = 14.sp)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ShelfAction(if (zh) "分享" else "Share", valid != null) {
+                        dropped = null
+                        dispatchTo(recipient, payload, explicit = true)
+                    }
+                    ShelfAction(if (zh) "复制并粘贴" else "Copy and paste", valid?.focused == true && payload.size == 1) {
+                        dropped = null
+                        if (view.hasWindowFocus() && runCatching { pasteShelfItem(ctx, recipient, payload.single()) }.getOrDefault(false))
+                            onDismiss()
+                        else Toast.makeText(ctx, R.string.file_shelf_failed, Toast.LENGTH_SHORT).show()
+                    }
+                    ShelfAction(if (zh) "取消" else "Cancel") { dropped = null }
+                }
+                if (valid?.focused != true) OpalText(if (zh) "粘贴前请先聚焦目标输入框" else "Focus the destination field before pasting",
+                    fontSize = 11.sp, color = OpalPalette.TextSecondary)
+            } else if (destinations != null) {
                 FileShelfDestinationList(destinations, latestWindows, Modifier.weight(1f, fill = false),
                     onPick = { window ->
                         if (destinationRequest === destinations && view.hasWindowFocus()) {
@@ -185,6 +208,7 @@ internal fun FileShelfOverlay(
                 LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 316.dp)
                     .desktopMouseWheel(shelfListState), state = shelfListState,
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    item { SessionShelfInput(transfer) }
                     item {
                         OpalText(stringResource(if (files.isEmpty()) R.string.file_shelf_empty else R.string.file_shelf_hint),
                             color = OpalPalette.TextSecondary, fontSize = 12.sp)
@@ -206,7 +230,7 @@ internal fun FileShelfOverlay(
                             Spacer(Modifier.width(8.dp))
                             Column(Modifier.weight(1f)) {
                                 OpalText(file.name, fontSize = 13.sp, maxLines = 1)
-                                OpalText(file.mime, fontSize = 10.sp, color = OpalPalette.TextSecondary, maxLines = 1)
+                                OpalText((if (file in transfer.items) (if (zh) "临时 · " else "Session · ") else "") + file.mime, fontSize = 10.sp, color = OpalPalette.TextSecondary, maxLines = 1)
                             }
                             val dragLabel = stringResource(R.string.shelf_drag_file, file.name)
                             Box(Modifier.size(44.dp).onGloballyPositioned { handleOrigin = it.positionInRoot() }
@@ -237,7 +261,7 @@ internal fun FileShelfOverlay(
                                                 Toast.makeText(ctx, R.string.file_shelf_target_missing, Toast.LENGTH_SHORT).show()
                                             } else if (!delivering && view.hasWindowFocus()) {
                                                 selected = gesture.files
-                                                dispatchTo(destination, payload)
+                                                dropped = destination to payload
                                             }
                                         }
                                     },
@@ -246,7 +270,8 @@ internal fun FileShelfOverlay(
                                 OpalText("⠿", color = OpalPalette.TextSecondary, fontSize = 20.sp)
                             }
                             ShelfIconAction(ChromeGlyph.TRASH, stringResource(R.string.shelf_remove_file, file.name), onClick = {
-                                scope.launch { FileShelfStore.remove(ctx, setOf(file.id)) }
+                                if (file in transfer.items) transfer.remove(setOf(file.id))
+                                else scope.launch { FileShelfStore.remove(ctx, setOf(file.id)) }
                             })
                         }
                     }
@@ -275,6 +300,7 @@ internal fun FileShelfOverlay(
                         }
                         ShelfAction(stringResource(R.string.file_shelf_remove)) {
                             val ids = selected
+                            transfer.remove(ids)
                             scope.launch { FileShelfStore.remove(ctx, ids) }
                         }
                     }

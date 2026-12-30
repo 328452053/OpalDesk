@@ -121,6 +121,11 @@ internal fun MultitaskModeSurface(
                 }
             }
         } }
+        if (ui.multitask.browsing != null) {
+            SideEffect { ui.multitask.unlink() }
+            BrowseControls(ui, layout, scene, zh)
+            return@Box
+        }
         MultitaskEmphasisReturn(layout) { ui.multitask.emphasis = null }
         if (stacked) MultitaskSplitBar(ui, layout, byId, icons, ::togglePicker)
         // Overlay, never reserve another row or cover the video. Retain the original app
@@ -174,6 +179,7 @@ internal fun MultitaskModeSurface(
                 }
             }
         }
+        LinkControls(ui, layout, scene)
         if (ui.multitask.pickerOpen) {
             MultitaskPresetPicker(ui, layout, presetLabels, availablePresets) { ui.multitask.pickerOpen = false }
         }

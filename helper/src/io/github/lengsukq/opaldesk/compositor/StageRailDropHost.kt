@@ -18,7 +18,7 @@ internal fun StageSessionState.railScope(grant: DesktopRenderGrant?, scene: Comp
  * for the same numeric group ID after an owner, task, display or focus replacement. */
 @Composable
 internal fun ConsumeStageRailDrop(ui: WorkspaceUiState, connected: Boolean, visible: Boolean,
-    grant: DesktopRenderGrant?, merge: (StageTaskGroups, Int, StageRailSplitTarget?, (CompositorScene) -> Boolean) -> Unit) {
+    grant: DesktopRenderGrant?, merge: (StageTaskGroups, Int, StageRailSplitTarget?, androidx.compose.ui.geometry.Rect?, (CompositorScene) -> Boolean) -> Unit) {
     val request = ui.stage.railDropRequest
     LaunchedEffect(request) {
         if (request == null || ui.stage.railDropRequest !== request) return@LaunchedEffect
@@ -41,7 +41,7 @@ internal fun ConsumeStageRailDrop(ui: WorkspaceUiState, connected: Boolean, visi
                 if (StageCatalogDropPolicy.conflicts(source, active, scene.windows.associate { it.windowId to it.appKey })) return@LaunchedEffect
                 val split = (drop as? StageRailDrop.Split)?.target
                 if (split != null && (split.area != ui.stage.workArea || split.frames(groups, scene) == null)) return@LaunchedEffect
-                merge(groups.mergeIntoActive(source.id), active.id, split) { fresh ->
+                merge(groups.mergeIntoActive(source.id), active.id, split, request.release) { fresh ->
                     available(true) && (split == null || split.area == ui.stage.workArea && split.frames(groups, fresh) != null) && request.matches(ui.stage.groups, ui.stage.railScope(grant, fresh), fresh)
                 }
             }

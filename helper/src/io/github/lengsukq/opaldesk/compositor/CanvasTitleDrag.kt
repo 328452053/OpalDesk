@@ -18,6 +18,7 @@ internal suspend fun AwaitPointerEventScope.awaitCanvasTitleDrag(
     pressWindow: CompositorWindow,
     currentWindow: () -> CompositorWindow,
     slop: Float,
+    onTap: (Long) -> Unit,
     onDrag: (Float, Float) -> Unit,
 ) {
     val startRoot = rootPosition(down.position)
@@ -27,7 +28,14 @@ internal suspend fun AwaitPointerEventScope.awaitCanvasTitleDrag(
         val event = awaitPointerEvent(PointerEventPass.Main)
         val change = event.changes.firstOrNull { it.id == down.id } ?: break
         if (change.isConsumed) break
-        if (!change.pressed) break
+        if (event.changes.size != 1) break
+        if (!change.pressed) {
+            if (!moved && change.previousPressed && event.type == androidx.compose.ui.input.pointer.PointerEventType.Release &&
+                change.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis &&
+                (rootPosition(change.position) - startRoot).getDistance() < slop &&
+                sameWindowHeaderOwner(pressWindow, currentWindow())) onTap(change.uptimeMillis)
+            break
+        }
         val curRoot = rootPosition(change.position)
         if (!moved && hypot(curRoot.x - startRoot.x, curRoot.y - startRoot.y) >= slop) moved = true
         if (moved) {

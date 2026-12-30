@@ -184,6 +184,8 @@ internal fun BoxScope.WorkspaceOverlayHost(
         position = effectiveDockPos,
     )
 
+    if (!hasFullscreenWindow) WorkspaceCapsule(ui, status.connected, canvasW, canvasH, dockEdgeInsets)
+
     // Transparent outside-click dismiss scrim above live app windows & desktop widgets
     // (below Dock at 10_010f / Top Bar at 10_012f and popovers at 10_020f+) so tapping/clicking
     // anywhere outside floating popovers closes them cleanly for both touch and mouse.
@@ -238,10 +240,14 @@ internal fun BoxScope.WorkspaceOverlayHost(
         ).estimatedTotalHeightDp + 8f,
     )
 
+    DisposableEffect(ui.transfers) {
+        onDispose { ui.transfers.clear() }
+    }
     val catalogDrag = remember { SpotlightDragController() }
     if (ui.showFileShelf && !hasFullscreenWindow) {
         val groupIds = if (ui.stageRequested) ui.stage.groups?.active?.windows?.toSet().orEmpty() else null
         io.github.lengsukq.opaldesk.fileshelf.FileShelfOverlay(
+            transfer = ui.transfers, visualBounds = { ui.visualGeometry.bounds(it.windowId) },
             windows = scene.visibleWindows.filter { groupIds == null || it.windowId in groupIds },
             onDismiss = { ui.showFileShelf = false },
             panelModifier = Modifier.padding(

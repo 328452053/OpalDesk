@@ -241,3 +241,10 @@ internal object CanvasGeometry {
 internal fun lerpCanvas(a: Float, b: Float, t: Float): Float = a + (b - a) * t
 
 internal val CanvasTile.edge: Float get() = max(width, height)
+
+/** Stable spatial order, independent of focus-driven changes to the Z stack. */
+internal fun nextCanvasKey(tiles: List<CanvasTile>, current: String?): String? {
+    val ordered = tiles.filter { it.valid }.sortedWith(compareBy({ it.centerX }, { it.centerY }, { it.key }))
+    if (ordered.isEmpty()) return null
+    return ordered[(ordered.indexOfFirst { it.key == current } + 1) % ordered.size].key
+}

@@ -97,6 +97,7 @@ fun DesktopDockOrbHost(
     unreadNotificationCount: Int,
     hasOpenOverlay: Boolean,
     collapsePulse: Long,
+    capsuleDockOpen: Boolean = false,
     isCompactWidth: Boolean,
     dockOpacity: Float,
     dockScale: Float,
@@ -223,6 +224,12 @@ fun DesktopDockOrbHost(
         }
     }
 
+    LaunchedEffect(capsuleDockOpen) {
+        if (capsuleDockOpen) {
+            orbExpanded = true
+            expandedByHover = false
+        }
+    }
     LaunchedEffect(collapsePulse) {
         if (collapsePulse != lastCollapsePulse) {
             lastCollapsePulse = collapsePulse

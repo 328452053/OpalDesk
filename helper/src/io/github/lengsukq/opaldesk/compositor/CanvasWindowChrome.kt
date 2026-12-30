@@ -309,6 +309,7 @@ internal fun CanvasMinimap(
     onOpenSettings: () -> Unit,
     onFitAll: () -> Unit,
     onPreviousView: () -> Unit,
+    onNextWindow: () -> Unit,
     onBoundsChanged: (Rect) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -369,6 +370,9 @@ internal fun CanvasMinimap(
             if (state.minimapVisible) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 CanvasMapButton(ChromeGlyph.EXPOSE, stringResource(R.string.canvas_show_all), tiles.isNotEmpty(), onFitAll, Modifier.weight(1f))
                 CanvasMapButton(ChromeGlyph.BACK, stringResource(R.string.canvas_previous_view), state.hasHistory(), onPreviousView, Modifier.weight(1f))
+                if (tiles.size > 1) CanvasMapButton(ChromeGlyph.TILE_RIGHT,
+                    if (androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "zh") "下一个窗口" else "Next window",
+                    true, onNextWindow, Modifier.weight(1f))
             }
             Row(Modifier.fillMaxWidth().height(36.dp).clip(OpalShapes.control).desktopMotionClick(onClick = onOpenSettings)
                 .semantics { contentDescription = listOf(menuLabel, modeLabel, percent).joinToString(", ") },

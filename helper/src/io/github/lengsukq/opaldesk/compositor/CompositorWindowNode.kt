@@ -150,7 +150,7 @@ internal fun CompositorWindowFrameNode(
     var resizeCommitShrink by remember(window.windowId) { mutableStateOf(false) }
 
     fun armResizeBridge(shrinking: Boolean) {
-        LiveWindowPreviewRegistry.armCachedResizeBridge(currentWin.windowId, preserveAspect = currentWin.stageFrame)
+        LiveWindowPreviewRegistry.armCachedResizeBridge(currentWin.windowId, preserveAspect = true)
         resizeCommitShrink = shrinking
         resizeCommitToken += 1L
     }
@@ -445,8 +445,7 @@ internal fun CompositorWindowFrameNode(
                         val tapHistory = MinimalHeaderTapHistory()
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = true)
-                            // The title bar owns this gesture only after child chrome
-                            // declined DOWN on the Main pass.
+                            // Child controls get first refusal.
                             val secondary = currentEvent.buttons.isSecondaryPressed
                             if (minimal && (minimalScope?.isCurrent(currentWin.windowId) != true ||
                                 !minimalGripContains(down.position, size) || currentEvent.changes.size != 1 ||
@@ -454,13 +453,13 @@ internal fun CompositorWindowFrameNode(
                             down.consume()
                             if (currentCanvasView != null) {
                                 val rootPosition = { point: Offset -> titleCoords?.localToRoot(point) ?: point }
-                                if (!currentWin.focused) {
-                                    BridgeClient.sendWindowActionAsync(currentWin.windowId, BridgeProtocol.WinAction.FOCUS)
-                                }
+                                if (!currentWin.focused) BridgeClient.sendWindowActionAsync(currentWin.windowId, BridgeProtocol.WinAction.FOCUS)
                                 awaitCanvasTitleDrag(down, rootPosition, currentWin, { currentWin },
-                                    viewConfiguration.touchSlop) { dx, dy ->
-                                    currentCanvasWindowDrag?.invoke(dx, dy)
-                                }
+                                    viewConfiguration.touchSlop, { time ->
+                                        val twice = time - lastTapMs in viewConfiguration.doubleTapMinTimeMillis..viewConfiguration.doubleTapTimeoutMillis
+                                        lastTapMs = if (twice) 0 else time
+                                        if (twice) currentCanvasView?.session?.toggleTitleFocus?.invoke(currentWin)
+                                    }) { dx, dy -> currentCanvasWindowDrag?.invoke(dx, dy) }
                                 return@awaitEachGesture
                             }
                             val rootPosition = { point: Offset -> titleCoords?.localToRoot(point) ?: point }

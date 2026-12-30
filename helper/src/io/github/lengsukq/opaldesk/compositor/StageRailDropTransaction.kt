@@ -78,6 +78,7 @@ internal class StageRailLifetime {
  * Admission is one-use; the same immutable owner is rechecked before asynchronous IPC. */
 internal class StageRailDropRequest(
     val owner: StageRailPickupOwner, val drop: StageRailDrop, private val lifetime: StageRailLifetime,
+    val release: androidx.compose.ui.geometry.Rect? = null,
 ) {
     private var consumed = false
 

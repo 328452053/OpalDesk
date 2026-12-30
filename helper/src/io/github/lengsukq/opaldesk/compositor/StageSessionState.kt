@@ -17,6 +17,8 @@ internal class StageSessionState {
     var deferredPermit by mutableStateOf<Int?>(null)
     var slotRevision by mutableStateOf<Long?>(null)
     var workArea by mutableStateOf<io.github.lengsukq.opaldesk.protocol.WindowRect?>(null)
+    // Default parking retains the live VD. Opted-out apps use the ordinary snapshot/minimize path.
+    val conserveApps = mutableStateMapOf<String, Boolean>()
     var busy by mutableStateOf(false)
     var addAppPicker by mutableStateOf(false)
     var newGroupPicker by mutableStateOf(false)
@@ -27,6 +29,7 @@ internal class StageSessionState {
     var moveRequest by mutableStateOf<Pair<Int, Int>?>(null)
     // A recycled numeric window ID must not inherit a deferred Dock command.
     var dockMoveGuard: Pair<Pair<Int, Int>, () -> Boolean>? = null
+    var transitioningTo by mutableStateOf<Int?>(null)
     var switchRequest by mutableStateOf<StageGroupSwitchRequest?>(null)
     var catalogDrop by mutableStateOf<StageCatalogDrop?>(null)
     var catalogLaunch by mutableStateOf<StageCatalogDrop?>(null)
@@ -56,7 +59,7 @@ internal class StageSessionState {
 
     fun queueAdjacentGroup(delta: Int) {
         val current = groups ?: return
-        val next = current.adjacentGroup(switchRequest?.groupId, delta) ?: return
+        val next = current.adjacentGroup(switchRequest?.groupId ?: transitioningTo, delta) ?: return
         switchRequest = StageGroupSwitchRequest(next)
     }
     val layoutStamps = mutableMapOf<Int, StageLayoutStamp>()

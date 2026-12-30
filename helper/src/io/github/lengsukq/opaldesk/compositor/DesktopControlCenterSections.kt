@@ -144,6 +144,7 @@ internal fun ControlCenterQuickTab(
     val contextualSlot = QuickControlSlot.resolve(showPhoneTrackpadSection, isExternalMonitor)
 
     SessionWorkspaceModePicker(sessionMode, modeAvailable, onSelectMode)
+    CapsuleSetting()
     val tiles = buildList {
         add(
             QuickBentoSpec(

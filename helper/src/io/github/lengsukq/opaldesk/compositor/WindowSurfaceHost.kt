@@ -105,6 +105,7 @@ internal fun WindowSurfaceHost(
 ) {
     val hostCtx = LocalContext.current
     val renderGrant = LocalDesktopRenderGrant.current
+    val paneLink by rememberUpdatedState(LocalPaneLink.current)
     val visualGeometry = LocalWindowVisualGeometry.current
     val profileState by ProfileConfigStore.stateFlow.collectAsState()
     val savedCropDp = profileState.workingConfig.appTopCropDps[window.pkg]
@@ -151,8 +152,9 @@ internal fun WindowSurfaceHost(
         mutableStateOf(window.contentWidth to window.contentHeight)
     }
     val liveFrameCounter = remember(window.windowId) { AtomicLong(0L) }
-    // UI-thread-only probe. Observe the existing frame callback without logging on every frame.
     val resizeFrameProbe = remember(window.windowId) { LongArray(2) }
+    val readiness = remember(window.windowId) { ResizeReadiness() }
+    val motion = io.github.lengsukq.opaldesk.ui.LocalDesktopChromeAppearance.current
     val hoverInputState = remember(window.windowId) { WindowHoverInputState() }
 
     LaunchedEffect(window.windowId, window.isHibernated, window.hasSnapshot, window.snapshotVersion, occludedByFullscreen) {
@@ -249,7 +251,7 @@ internal fun WindowSurfaceHost(
                         transitionAnimScale = animScale,
                     )
                     if (settleMs > 0L) {
-                        val armed = LiveWindowPreviewRegistry.armCachedResizeBridge(window.windowId, preserveAspect = window.stageFrame || window.canvasFrame == true)
+                        val armed = LiveWindowPreviewRegistry.armCachedResizeBridge(window.windowId, preserveAspect = true)
                         if (armed) {
                             resizeBridgeSettleMs = settleMs
                             resizeBridgeGen += 1L
@@ -260,8 +262,13 @@ internal fun WindowSurfaceHost(
                         }
                     }
                 }
-                // A surface can have been destroyed while the committed scene was queued.
-                runCatching { surfaceContainer?.textureView?.forceSyncBufferSize(cw, ch) }
+                runCatching {
+                    val host = surfaceContainer ?: return@runCatching
+                    host.textureView.forceSyncBufferSize(cw, ch)
+                    val texture = host.textureView.surfaceTexture ?: return@runCatching
+                    if (host.isResizeBridgeShowing) readiness.arm(host.resizeBridgeRevision,
+                        StageFrameIdentity.active(window), texture, texture.timestamp)
+                }
                 if (prevW != window.contentWidth || prevH != window.contentHeight) {
                     val tv = surfaceContainer?.textureView
                     OpalLogStore.i("DisplayDiag", "scene_resize wid=${window.windowId} tid=${window.taskId} display=${window.displayId} " +
@@ -283,31 +290,23 @@ internal fun WindowSurfaceHost(
                 resizeFrameProbe[0] = startMs
                 resizeFrameProbe[1] = 0L
                 try {
-                delay(resizeBridgeSettleMs)
+                val fast = readiness.await(revision, resizeBridgeSettleMs) {
+                    stillOwnsBridge() && readiness.matches(currentWin, container.textureView)
+                }
                 if (!stillOwnsBridge()) return@LaunchedEffect
                 val cw = currentWin.contentWidth.coerceAtLeast(240)
                 val ch = currentWin.contentHeight.coerceAtLeast(200)
                 container.textureView.forceSyncBufferSize(cw, ch)
                 applyTopCropTransform(container.textureView, currentCropTopPx, ch)
                 val framesAtSettle = liveFrameCounter.get()
-                if (!awaitResizeBridgeFrames(framesAtSettle, liveFrameCounter, ::stillOwnsBridge)) return@LaunchedEffect
+                if (!fast && !awaitResizeBridgeFrames(framesAtSettle, liveFrameCounter, ::stillOwnsBridge)) return@LaunchedEffect
                 OpalLogStore.i(
                     "ResizeBridge",
-                    "release wid=${window.windowId} postFrames=${liveFrameCounter.get() - framesAtSettle} elapsedMs=${SystemClock.uptimeMillis() - startMs} confirmed=${liveFrameCounter.get() - framesAtSettle >= 2L}",
+                    "release wid=${window.windowId} postFrames=${liveFrameCounter.get() - framesAtSettle} elapsedMs=${SystemClock.uptimeMillis() - startMs} early=$fast",
                 )
-                val tv = container.textureView
-                val matrix = android.graphics.Matrix()
-                tv.getTransform(matrix)
-                val values = FloatArray(9)
-                matrix.getValues(values)
-                val first = resizeFrameProbe[1]
-                OpalLogStore.i("DisplayDiag", "resize_bridge wid=${currentWin.windowId} tid=${currentWin.taskId} display=${currentWin.displayId} " +
-                    "generation=$resizeBridgeGen content=${cw}x${ch}@${currentWin.contentDpi}dpi " +
-                    "view=${tv.width}x${tv.height} requestedBuffer=${cw}x${ch} actualProducerBuffer=unavailable " +
-                    "transformScale=${values[0]},${values[4]} transformTranslate=${values[2]},${values[5]} cropPx=$currentCropTopPx " +
-                    "framesDuringSettle=${framesAtSettle - framesAtStart} framesAfterSettle=${liveFrameCounter.get() - framesAtSettle} " +
-                    "firstCallbackMs=${if (first > 0L) first - startMs else -1L} totalMs=${SystemClock.uptimeMillis() - startMs}")
-                container.fadeOutResizeBridge(ResizeBridgePolicy.FADE_OUT_MS, revision)
+                logResizeHandoff(container.textureView, currentWin, resizeBridgeGen, cw, ch, currentCropTopPx,
+                    resizeFrameProbe[1], startMs, framesAtStart, framesAtSettle, liveFrameCounter.get())
+                container.fadeOutResizeBridge(if (motion.speed == 0) 0 else ResizeBridgePolicy.FADE_OUT_MS, revision)
                 } finally {
                     resizeFrameProbe[0] = 0L
                     resizeFrameProbe[1] = 0L
@@ -387,6 +386,7 @@ internal fun WindowSurfaceHost(
                                 override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
                                     if (tv.surfaceTexture !== st || !holderState.isCurrentTexture(st)) return
                                     liveFrameCounter.incrementAndGet()
+                                    if (resizeFrameProbe[0] > 0L) readiness.observe(st, st.timestamp)
                                     if (resizeFrameProbe[0] > 0L && resizeFrameProbe[1] == 0L) {
                                         resizeFrameProbe[1] = SystemClock.uptimeMillis()
                                     }
@@ -447,8 +447,7 @@ internal fun WindowSurfaceHost(
                                 if (masked == MotionEvent.ACTION_DOWN) {
                                     contactSequence.begin(contact, target)
                                 } else if (!contactSequence.accepts(contact, target)) {
-                                    // DOWN was discarded during restore (or belonged to a replaced
-                                    // display). Never inject the orphan UP/MOVE into the new task.
+                                    // Never inject an orphan UP/MOVE into a replacement task.
                                     WindowMouseLifecycleDiagnostics.route(ev, win.windowId, win.displayId, "stale-contact")
                                     return@setOnTouchListener true
                                 }
@@ -457,6 +456,8 @@ internal fun WindowSurfaceHost(
                                     forwardMotionEventToWindow(v.width, v.height, terminal, currentWin, currentHeaderPx,
                                         currentCropTopPx, currentFocusCb, hoverInputState, visualGeometry)
                                 }
+                                if (handled && !interrupted) paneLink?.forward(win, ev, v.width, v.height,
+                                    android.view.ViewConfiguration.get(v.context).scaledTouchSlop)
                                 contactSequence.finishIf(!handled || interrupted || masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL)
                                 handled
                             }
@@ -472,7 +473,7 @@ internal fun WindowSurfaceHost(
                     },
                     update = { container ->
                         container.previewContacts.setPreview(previewOnly)
-                        container.onCanvasInputObscured = canvasInput?.let { relay -> { relay.cancel(); Unit } }
+                        container.onCanvasInputObscured = canvasInput?.let { relay -> { relay.cancel() } }
                         surfaceContainer = container
                         val remoteCursor = io.github.lengsukq.opaldesk.external.ExternalTrackpadBridge.sessionFlow.value.isRemoteCastDisplay
                         val desiredPointerIcon = if (remoteCursor) android.view.PointerIcon.getSystemIcon(

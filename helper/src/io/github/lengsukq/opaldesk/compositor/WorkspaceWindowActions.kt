@@ -73,17 +73,22 @@ internal object WorkspaceWindowActions {
     fun focus(ui: WorkspaceUiState, window: CompositorWindow, sourceCurrent: (() -> Boolean)? = null) {
         if (sourceCurrent?.invoke() == false) return
         if (ui.stageRequested) {
-            if (ui.stage.busy) return
+            if (ui.stage.busy && ui.stage.transitioningTo == null) return
             val groups = ui.stage.groups
             if (window.windowId in groups?.detached.orEmpty()) {
+                if (ui.stage.busy) return
                 ui.stage.switchRequest = StageGroupSwitchRequest(StageTaskGroups.NEW_GROUP_TARGET, window.windowId, sourceCurrent)
                 return
             }
             val owner = groups?.groups?.firstOrNull { window.windowId in it.windows }
-            if (owner != null && (owner.id != groups.activeId || window.isMinimized || window.isHibernated)) {
-                ui.stage.switchRequest = StageGroupSwitchRequest(owner.id, window.windowId, sourceCurrent)
+            if (owner != null && (ui.stage.busy || owner.id != groups.activeId || window.isMinimized || window.isHibernated)) {
+                val request = StageGroupSwitchRequest(owner.id, window.windowId, sourceCurrent)
+                ui.stage.switchRequest = if (!ui.stage.busy) request else request.copy(sourceCurrent = {
+                    sourceCurrent?.invoke() != false && BridgeClient.sceneFlow.value.windows.any { StageGhostKey(it) == StageGhostKey(window) }
+                })
                 return
             }
+            if (ui.stage.busy) return
         }
         BridgeClient.sendWindowActionAsyncImpl(window.windowId, BridgeProtocol.WinAction.FOCUS, stillTargets = { sourceCurrent?.invoke() != false })
     }

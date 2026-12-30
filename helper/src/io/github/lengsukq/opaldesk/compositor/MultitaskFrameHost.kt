@@ -117,6 +117,8 @@ internal class MultitaskState {
     var page by mutableIntStateOf(0)
     var overrideKey by mutableStateOf<String?>(null)
     var restoredSplitPermille by mutableStateOf<Int?>(null)
+    var link by mutableStateOf<PaneLink?>(null)
+    fun unlink() { link?.stop(); link = null }
     var splitToolsOpen by mutableStateOf(false)
     var splitKeyHandler by mutableStateOf<((android.view.KeyEvent) -> Boolean)?>(null)
     var splitDrag by mutableStateOf<MultitaskSplitDrag?>(null)
@@ -134,6 +136,7 @@ internal class MultitaskState {
         if (!commit || currentLayout != owner.layout || order != owner.layout.order) return null
         return owner.result()
     }
+    var browsing by mutableStateOf<PaneBrowse?>(null)
     var emphasis by mutableStateOf<MultitaskEmphasis?>(null)
     var vacancyPicker by mutableStateOf<MultitaskVacancy?>(null)
     var cellOrder by mutableStateOf<ScopedCellOrder?>(null)
@@ -144,6 +147,8 @@ internal class MultitaskState {
     var pickerBack: (() -> Unit)? = null
 
     fun applyPreset(key: String) {
+        unlink()
+        browsing = null
         emphasis = null
         vacancyPicker = null
         cellOrder = null
@@ -165,12 +170,15 @@ internal class MultitaskState {
     var modeGeneration = 0L
         private set
     fun cancelGestures() {
+        unlink()
         splitDrag = null
         drag = null
     }
 
     fun leaveMode() {
+        unlink()
         modeGeneration++
+        browsing = null
         emphasis = null
         vacancyPicker = null
         cellOrder = null
@@ -254,8 +262,10 @@ internal fun rememberMultitaskLayout(
     } else null
     val openingCells = state.pendingVacancyPane?.preview(slotScope, baseLayout, state.order, state.page, scene, cellOrder)
     val layout = if (openingCells == null) baseLayout else remember(baseLayout, openingCells) { plan(openingCells) }
+    val browse = state.browsing?.project(slotScope, layout, scene, density)
     val enlarged = state.emphasis?.render(slotScope, layout, scene)
     SideEffect {
+        if (browse == null) state.browsing = null
         if (enlarged == null) state.emphasis = null
         state.requestedKey = requestedKey
         state.currentLayout = layout
@@ -285,7 +295,7 @@ internal fun rememberMultitaskLayout(
     }
     key(grant) { MultitaskFrameEffect(ui, scene, connected, layout, grant) }
     // Only the presentation sees the temporary loupe. Never send its dimensions or ordering to the daemon.
-    return enlarged ?: layout
+    return browse ?: enlarged ?: layout
 }
 
 /**

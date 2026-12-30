@@ -208,6 +208,17 @@ internal fun CanvasModeSurface(
         else state.snapTo(destination, anchor, entry.attention)
     }
 
+    val toggleTitle by rememberUpdatedState<(CompositorWindow) -> Unit> { window ->
+        if (!state.cropEditing && ui.canvasRequested && scene.visibleWindows.any { sameWindowHeaderOwner(window, it) }) {
+            if (state.anchor == CanvasAnchor.FOCUS && state.focusAnchorKey == WorkspaceSnapshotPolicy.key(window) &&
+                state.hasHistory()) goBack() else focusOn(window)
+        }
+    }
+    DisposableEffect(state) {
+        state.toggleTitleFocus = { toggleTitle(it) }
+        onDispose { state.toggleTitleFocus = null }
+    }
+
     fun tapAt(position: Offset) {
         val hit = canvasWindowsBackToFront(scene.visibleWindows, pinnedWindowIds).asReversed()
             .firstOrNull { window ->
@@ -462,6 +473,13 @@ internal fun CanvasModeSurface(
             onOpenSettings = { state.settingsOpen = true },
             onFitAll = ::fitAll,
             onPreviousView = { goBack() },
+            onNextWindow = {
+                val next = nextCanvasKey(visibleTiles, state.focusAnchorKey ?: focusKey)
+                scene.visibleWindows.firstOrNull { WorkspaceSnapshotPolicy.key(it) == next }?.let {
+                    selectWindow(it)
+                    focusOn(it)
+                }
+            },
             onBoundsChanged = { mapAnchor = it },
             modifier = Modifier.align(Alignment.TopEnd).padding(end = (rightInsetDp + 10f).dp, top = top).zIndex(2f),
         )

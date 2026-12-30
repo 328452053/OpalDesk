@@ -26,6 +26,8 @@ enum class PopoverAnchorSource {
 
 @Stable
 class WorkspaceUiState(initialSpotlightPulse: Long) {
+    internal val visualGeometry = WindowVisualGeometryRegistry()
+    internal val transfers = io.github.lengsukq.opaldesk.fileshelf.SessionShelf()
     internal val memory = WorkspaceMemorySession(this)
     internal val stage = StageSessionState()
     internal val multitask = MultitaskState()
@@ -34,6 +36,8 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
     internal var canvasFrameBusy by mutableStateOf(false)
     internal var windowDockInsets by mutableStateOf(DockEdgeInsetsDp())
     internal var windowTopInsetDp by mutableStateOf(io.github.lengsukq.opaldesk.protocol.CompositorGeometry.TOP_BAR_DP)
+    internal var previousMode by mutableStateOf(WorkspaceMode.STAGE)
+        private set
     internal var workMode by mutableStateOf(WorkspaceMode.DESKTOP)
         private set
     internal var stageRequested: Boolean
@@ -67,6 +71,7 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
         showWidgetStore = false
         snapPreviewRect = null
         if (next == WorkspaceMode.MULTITASK && showDexSettings) minimizeDexSettings(dexSettingsInitialCategory)
+        previousMode = workMode
         workMode = next
     }
 
@@ -214,6 +219,7 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
     var guideIconMenuPos by mutableStateOf<Offset?>(null)
     var wallpaperMenuPos by mutableStateOf<Offset?>(null)
     var snapPreviewRect by mutableStateOf<WindowRect?>(null)
+    internal var capsuleDockOpen by mutableStateOf(false)
     var orbDockCollapsePulse by mutableLongStateOf(0L)
     val dockLastTapMsByPkg = mutableMapOf<String, Long>()
 

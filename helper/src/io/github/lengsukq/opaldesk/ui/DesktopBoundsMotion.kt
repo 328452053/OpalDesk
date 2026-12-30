@@ -40,8 +40,8 @@ internal class DesktopBoundsMotion(initial: Rect, private var extent: DesktopExt
         extent = next
     }
 
-    suspend fun moveTo(bounds: Rect, next: DesktopExtent, appearance: DesktopChromeAppearance) {
-        val style = extent.transitionTo(next)
+    suspend fun moveTo(bounds: Rect, next: DesktopExtent, appearance: DesktopChromeAppearance,
+        style: DesktopMotionStyle = extent.transitionTo(next)) {
         val durationMs = style.duration(appearance)
         val start = visual
         val entryVelocity = velocity

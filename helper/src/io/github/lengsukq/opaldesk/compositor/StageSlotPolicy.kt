@@ -45,7 +45,8 @@ internal object StageSlotPolicy {
                 val sourceArea = if (group.id == groups.activeId && !win.isMinimized && !win.isFullscreen) area else previous?.area ?: area
                 val sourceFrame = if (group.id == groups.activeId && !win.isMinimized && !win.isFullscreen) win.frame
                     else previous?.frames?.get(win.windowId) ?: win.frame
-                entry(win, sourceFrame, sourceArea)
+                val saved = entry(win, sourceFrame, sourceArea)
+                if (win.windowId in groups.hiddenByStage) saved.copy(minimized = false) else saved
             }
             val focus = if (group.id == groups.activeId) scene.focusedWindow?.takeIf { it.windowId in group.windows }?.appKey else null
             val rememberedFocus = members.firstOrNull { it.windowId == previous?.focusId }?.appKey
