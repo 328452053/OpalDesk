@@ -7,7 +7,6 @@ import android.content.IntentFilter
 import android.content.pm.LauncherApps
 import android.content.pm.ShortcutInfo
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -61,9 +60,10 @@ object AppCatalogRepository {
 
     @Volatile
     private var cachedWithDaemonSecondary: Boolean = false
+    @Volatile private var cachedShortcutHost = false
 
     private val changes = AppCatalogChanges(
-        clearApps = { cachedApps = emptyList(); cachedWithDaemonSecondary = false },
+        clearApps = { cachedApps = emptyList(); cachedWithDaemonSecondary = false; cachedShortcutHost = false },
         snapshotIconKeys = { iconCache.snapshot().keys },
         removeIcon = { iconCache.remove(it) },
     )
@@ -175,8 +175,10 @@ object AppCatalogRepository {
     suspend fun loadLaunchableApps(ctx: Context, forceReload: Boolean = false): List<InstalledAppEntry> {
         observePackages(ctx)
         val daemonReady = BridgeClient.isBinderAliveFast()
+        val shortcutHost = hasOwnedShortcutHostPermission(ctx)
         val loadRevision = synchronized(changes) {
-            if (!forceReload && cachedApps.isNotEmpty() && (!daemonReady || cachedWithDaemonSecondary)) {
+            if (!forceReload && cachedApps.isNotEmpty() && cachedShortcutHost == shortcutHost &&
+                (!daemonReady || cachedWithDaemonSecondary)) {
                 return cachedApps
             }
             revision.value
@@ -222,7 +224,7 @@ object AppCatalogRepository {
             }
 
             // Only shortcuts pinned by the currently authorized launcher can launch from it.
-            for (entry in queryLocalPinnedShortcuts(appCtx, selfPkg)) {
+            for (entry in if (shortcutHost) queryLocalPinnedShortcuts(appCtx, selfPkg) else emptyList()) {
                 if (seenKeys.add(entry.appKey)) out.add(entry)
             }
 
@@ -233,6 +235,7 @@ object AppCatalogRepository {
             changes.publishIfCurrent(loadRevision) {
                 cachedApps = out
                 cachedWithDaemonSecondary = daemonUsed
+                cachedShortcutHost = shortcutHost
             }
             out
         }
@@ -293,7 +296,7 @@ object AppCatalogRepository {
             val userId = pinnedShortcutUserId(info.userHandle) ?: return@mapNotNull null
             InstalledAppEntry(
                 pkg = info.`package`, activityClass = info.activity?.className.orEmpty(),
-                label = info.shortLabel?.toString()?.takeIf { it.isNotBlank() } ?: info.`package`,
+                label = AppProfileKey.shortcutLabel(info.shortLabel ?: info.longLabel, info.`package`),
                 userId = userId, profileType = AppProfileKey.normalizeProfileType(null, userId), shortcutId = info.id,
             )
         }

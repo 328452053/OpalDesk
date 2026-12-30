@@ -1,6 +1,8 @@
 package io.github.lengsukq.opaldesk.compositor
 
 import android.os.UserHandle
+import android.os.Process
+import io.github.lengsukq.opaldesk.protocol.AppProfileKey
 import android.os.UserManager
 import android.content.Context
 import android.content.pm.LauncherApps
@@ -21,10 +23,14 @@ internal fun pinnedShortcutUserId(handle: UserHandle?): Int? {
 private fun Context.pinnedLauncher(): LauncherApps? =
     getSystemService(LauncherApps::class.java)?.takeIf { runCatching { it.hasShortcutHostPermission() }.getOrDefault(false) }
 
+internal fun hasOwnedShortcutHostPermission(ctx: Context): Boolean = ctx.pinnedLauncher() != null
+
 private fun Context.accessibleShortcutProfiles(launcher: LauncherApps): List<UserHandle> {
     val manager = getSystemService(UserManager::class.java) ?: return emptyList()
-    return runCatching { launcher.profiles.filter { manager.isUserUnlocked(it) && !manager.isQuietModeEnabled(it) } }
-        .getOrDefault(emptyList())
+    val profiles = runCatching { launcher.profiles }.getOrDefault(listOf(Process.myUserHandle()))
+    return profiles.filter { handle ->
+        runCatching { manager.isUserUnlocked(handle) && !manager.isQuietModeEnabled(handle) }.getOrDefault(false)
+    }
 }
 
 internal fun ownedPinnedShortcuts(ctx: Context): List<ShortcutInfo> {
@@ -32,12 +38,13 @@ internal fun ownedPinnedShortcuts(ctx: Context): List<ShortcutInfo> {
     return ctx.accessibleShortcutProfiles(launcher).flatMap { handle ->
         val query = LauncherApps.ShortcutQuery().setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED)
         runCatching { launcher.getShortcuts(query, handle).orEmpty().filter {
-            it.isPinned && it.isEnabled && it.userHandle == handle
+            it.isPinned && it.isEnabled && it.userHandle == handle && AppProfileKey.isSupportedShortcutId(it.id)
         } }.getOrDefault(emptyList())
-    }
+    }.take(256)
 }
 
 internal fun findOwnedPinnedShortcut(ctx: Context, pkg: String, id: String, userId: Int): ShortcutInfo? {
+    if (!AppProfileKey.isSupportedShortcutId(id)) return null
     val launcher = ctx.pinnedLauncher() ?: return null
     val handle = ctx.accessibleShortcutProfiles(launcher).firstOrNull { pinnedShortcutUserId(it) == userId } ?: return null
     val query = LauncherApps.ShortcutQuery().setPackage(pkg).setShortcutIds(listOf(id))

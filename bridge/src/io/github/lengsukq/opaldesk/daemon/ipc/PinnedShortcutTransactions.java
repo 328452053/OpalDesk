@@ -1,6 +1,5 @@
 package io.github.lengsukq.opaldesk.daemon.ipc;
 
-import android.os.Binder;
 import android.os.IBinder;
 import android.view.Surface;
 import io.github.lengsukq.opaldesk.daemon.compositor.WindowSession;
@@ -8,9 +7,8 @@ import io.github.lengsukq.opaldesk.daemon.platform.PinnedShortcutLaunchContext;
 import android.os.Parcel;
 
 /**
- * Binder dispatcher for standard Android system pinned shortcuts ({@code TX_PINNED_SHORTCUTS}
- * and {@code TX_OPEN_PINNED_SHORTCUT}). Clears calling identity around {@code LauncherApps}
- * operations so queries/icons execute as {@code com.android.shell} ({@code uid=2000}).
+ * Surface/action launch capability routing and the shortcut-window entry point.
+ * Catalog reads belong to the authorized foreground launcher, not the shell daemon.
  */
 final class PinnedShortcutTransactions {
     private PinnedShortcutTransactions() {}
@@ -51,32 +49,17 @@ final class PinnedShortcutTransactions {
         if (code == BridgeProtocol.TX_PINNED_SHORTCUTS) {
             if (reply == null || data.dataAvail() < 4) return false;
             int op = data.readInt();
+            // The old read-only wire number is reserved; never enumerate another Home's pins.
             if (op == BridgeProtocol.PINNED_SHORTCUTS_OP_LIST) {
                 if (data.dataAvail() != 0) return false;
-                long identity = Binder.clearCallingIdentity();
-                try {
-                    String json = (host.services != null) ? host.services.queryPinnedShortcutsJson() : "[]";
-                    reply.writeString(json != null ? json : "[]");
-                } finally {
-                    Binder.restoreCallingIdentity(identity);
-                }
+                reply.writeString("[]");
                 return true;
             }
             if (op == BridgeProtocol.PINNED_SHORTCUTS_OP_ICON) {
-                String pkg = data.readString();
-                String shortcutId = data.readString();
-                if (data.dataAvail() != 4) return false;
-                int userId = data.readInt();
-                if (userId < 0) return false;
-                long identity = Binder.clearCallingIdentity();
-                try {
-                    byte[] png = (host.services != null)
-                            ? host.services.loadPinnedShortcutIconPng(pkg, shortcutId, userId)
-                            : null;
-                    reply.writeByteArray(png != null ? png : new byte[0]);
-                } finally {
-                    Binder.restoreCallingIdentity(identity);
-                }
+                data.readString();
+                data.readString();
+                if (data.dataAvail() != 4 || data.readInt() < 0) return false;
+                reply.writeByteArray(new byte[0]);
                 return true;
             }
             return false;
