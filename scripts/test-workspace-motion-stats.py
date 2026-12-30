@@ -24,6 +24,24 @@ class MotionStatsTest(unittest.TestCase):
         self.assertEqual(stats['total_pss_kb'], 21345)
         self.assertIsNone(stats['input_to_present_ms'])
 
+    def test_stage_windows_exclude_sentinels_missing_malformed_and_reversed_rows(self):
+        head = ('Flags,IntendedVsync,FrameCompleted,FrameDeadline,DrawStart,SyncQueued,'
+                'CommandSubmissionCompleted,GpuCompleted')
+        raw = '\n'.join(['---PROFILEDATA---', head,
+                         '0,100000000,130000000,116000000,102000000,104000000,106000000,128000000',
+                         '0,invalid,230000000,216000000,0,0,0,0',
+                         '0,300000000,330000000,316000000,bad,304000000,306000000,9223372036854775807',
+                         '0,400000000,430000000,416000000,408000000,402000000,410000000,429000000',
+                         '---PROFILEDATA---'])
+        summary = motion.summarize(raw)
+        self.assertEqual(summary['render_ring']['samples'], 3)
+        self.assertEqual(summary['gpu_submission_to_completion']['samples'], 2)
+        self.assertEqual(summary['gpu_submission_to_completion']['p95_ms'], 22.)
+        self.assertEqual(summary['ui_draw_to_sync_queue']['samples'], 1)
+        self.assertEqual(summary['ui_draw_to_sync_queue']['p95_ms'], 2.)
+        self.assertEqual(motion.summarize('')['ui_draw_to_sync_queue']['p95_ms'], None)
+        self.assertIsNone(summary['input_to_present_ms'])
+
     def test_no_samples_not_zero_latency(self):
         self.assertEqual(motion.summarize('')['render_ring']['samples'], 0)
         self.assertIsNone(motion.summarize('')['render_ring']['p95_ms'])

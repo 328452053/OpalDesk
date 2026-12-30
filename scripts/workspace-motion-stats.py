@@ -24,22 +24,36 @@ def distribution(values):
                 p95_ms=percentile(values, .95), p99_ms=percentile(values, .99))
 
 
+def optional_stamp(row, key):
+    try:
+        return int(row.get(key) or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
 def valid_frames(gfxinfo):
     for block in re.findall(r'^---PROFILEDATA---\s*\n(.*?)^---PROFILEDATA---',
                             gfxinfo, re.MULTILINE | re.DOTALL):
-        try:
-            for row in csv.DictReader(block.strip().splitlines()):
+        for row in csv.DictReader(block.strip().splitlines()):
+            try:
                 frame = {key: int(row[key]) for key in (
                     'Flags', 'IntendedVsync', 'FrameCompleted', 'FrameDeadline')}
-                duration = frame['FrameCompleted'] - frame['IntendedVsync']
-                if frame['Flags'] != 0 or not 0 < duration < MAX_FRAME_NS:
-                    continue
-                frame['InputEventId'] = int(row.get('InputEventId') or 0)
-                frame['HandleInputStart'] = int(row.get('HandleInputStart') or 0)
-                yield frame
-        except (KeyError, ValueError):
-            # Platform versions without the required timestamps have no comparable ring.
-            continue
+            except (KeyError, TypeError, ValueError):
+                continue  # A damaged row must not hide the rest of a valid ring.
+            duration = frame['FrameCompleted'] - frame['IntendedVsync']
+            if frame['Flags'] != 0 or not 0 < duration < MAX_FRAME_NS:
+                continue
+            for key in ('InputEventId', 'HandleInputStart', 'DrawStart', 'SyncQueued',
+                        'CommandSubmissionCompleted', 'GpuCompleted'):
+                frame[key] = optional_stamp(row, key)
+            yield frame
+
+
+def stage_window(frames, start, end):
+    # These endpoints belong to the same frame. Never turn zero, sentinel, inverted or
+    # unavailable timestamps into a fictitious zero-duration stage.
+    return distribution([(f[end] - f[start]) / NS_PER_MS for f in frames
+                         if f['IntendedVsync'] <= f[start] < f[end] <= f['FrameCompleted']])
 
 
 def summarize(gfxinfo, meminfo=''):
@@ -57,6 +71,8 @@ def summarize(gfxinfo, meminfo=''):
                                      'p99_ms': r'^99th percentile: (\d+)ms'}.items()}
     pss = re.search(r'TOTAL PSS:\s*(\d+)', meminfo)
     return dict(render_ring=distribution(render), handle_input_to_frame_complete=distribution(handled),
+                ui_draw_to_sync_queue=stage_window(frames, 'DrawStart', 'SyncQueued'),
+                gpu_submission_to_completion=stage_window(frames, 'CommandSubmissionCompleted', 'GpuCompleted'),
                 ring_deadline_misses=misses, ring_frames_with_deadlines=len(deadline_samples),
                 gfxinfo_histogram=histogram, total_pss_kb=int(pss.group(1)) if pss else None,
                 input_to_present_ms=None,
