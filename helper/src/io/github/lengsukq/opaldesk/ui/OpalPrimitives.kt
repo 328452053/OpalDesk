@@ -559,6 +559,19 @@ fun OpalSegmentedRow(
     onDisabledSelect: ((Int) -> Unit)? = null,
 ) {
     if (options.isEmpty()) return
+    AdaptiveSegmentContainer(options, modifier, collapsed = {
+        WrappedOpalSegments(options, selectedIndex, onSelect, disabledIndices, onDisabledSelect)
+    }) {
+        OpalSlidingSegments(options, selectedIndex, onSelect, disabledIndices, onDisabledSelect)
+    }
+}
+
+@Composable
+private fun OpalSlidingSegments(
+    options: List<String>, selectedIndex: Int, onSelect: (Int) -> Unit,
+    disabledIndices: Set<Int>, onDisabledSelect: ((Int) -> Unit)?,
+) {
+    if (options.isEmpty()) return
     val colors = LocalOpalColors.current
     val shape = OpalShapes.capsule
     val validSelection = selectedIndex in options.indices && selectedIndex !in disabledIndices
@@ -567,7 +580,7 @@ fun OpalSegmentedRow(
     val selectionAlpha = animateFloatAsState(if (validSelection) 1f else 0f,
         DesktopMotionStyle.PANEL_EXIT.spec(LocalDesktopChromeAppearance.current), label = "segmentVisibility")
     Row(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
             .selectableGroup()
             .clip(shape)
