@@ -30,40 +30,6 @@ internal fun BridgeClient.notifyPinnedShortcutLaunchFailed() {
             ctx.packString(R.string.pin_shortcut_launch_failed), android.widget.Toast.LENGTH_LONG).show()
     }
 }
-internal fun BridgeClient.fetchPinnedShortcutsJsonImpl(): String {
-    val svc = getService()?.takeIf { pinnedShortcutWireAllowed(it) } ?: return "[]"
-    return transact(
-        svc,
-        BridgeProtocol.Tx.PINNED_SHORTCUTS,
-        oneway = false,
-        writeArgs = { d -> d.writeInt(BridgeProtocol.PinnedShortcutsOp.LIST) },
-    ) { reply ->
-        reply.readString().orEmpty()
-    }?.takeIf { it.isNotBlank() } ?: "[]"
-}
-
-internal fun BridgeClient.fetchPinnedShortcutIconPngImpl(
-    pkg: String,
-    shortcutId: String,
-    userId: Int,
-): ByteArray? {
-    if (userId < 0) return null
-    val svc = getService()?.takeIf { pinnedShortcutWireAllowed(it) } ?: return null
-    return transact(
-        svc,
-        BridgeProtocol.Tx.PINNED_SHORTCUTS,
-        oneway = false,
-        writeArgs = { d ->
-            d.writeInt(BridgeProtocol.PinnedShortcutsOp.ICON)
-            d.writeString(pkg)
-            d.writeString(shortcutId)
-            d.writeInt(userId)
-        },
-    ) { reply ->
-        reply.createByteArray()
-    }?.takeIf { it.isNotEmpty() }
-}
-
 internal fun BridgeClient.openPinnedShortcutImpl(
     pkg: String,
     shortcutId: String,

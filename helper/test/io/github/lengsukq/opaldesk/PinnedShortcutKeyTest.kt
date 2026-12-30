@@ -46,6 +46,15 @@ class PinnedShortcutKeyTest {
     }
 
     @Test
+    fun ownLauncherCatalogUsesSameBoundsAsDaemon() {
+        assertTrue(AppProfileKey.isSupportedShortcutId(" id "))
+        assertTrue(!AppProfileKey.isSupportedShortcutId("bad\n"))
+        assertTrue(!AppProfileKey.isSupportedShortcutId("x".repeat(513)))
+        assertEquals("a".repeat(120), AppProfileKey.shortcutLabel("a".repeat(200), "fallback"))
+        assertEquals("fallback", AppProfileKey.shortcutLabel("\n", "fallback"))
+    }
+
+    @Test
     fun parsePinnedShortcutsJsonDeduplicatesAndSkipsInvalidEntries() {
         val json = """
             [

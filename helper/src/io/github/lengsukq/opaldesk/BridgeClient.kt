@@ -586,9 +586,6 @@ object BridgeClient {
     // ---- Window Operations & Logs Facade (BridgeClientWindowOps.kt) ----
     fun refreshSceneSnapshot(): CompositorScene = refreshSceneSnapshotImpl()
     fun fetchSecondaryUserAppsJson(): String = fetchSecondaryUserAppsJsonImpl()
-    fun fetchPinnedShortcutsJson(): String = fetchPinnedShortcutsJsonImpl()
-    fun fetchPinnedShortcutIconPng(pkg: String, shortcutId: String, userId: Int): ByteArray? =
-        fetchPinnedShortcutIconPngImpl(pkg, shortcutId, userId)
     fun openPinnedShortcut(
         pkg: String,
         shortcutId: String,
