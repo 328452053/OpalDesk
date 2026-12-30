@@ -92,6 +92,9 @@ internal fun HeaderDpiButton(focused: Boolean, onClick: () -> Unit) {
     }
 }
 
+internal fun canOfferWindowGrip(mode: WorkspaceMode, bound: Boolean): Boolean =
+    bound || mode != WorkspaceMode.DESKTOP && mode != WorkspaceMode.STAGE
+
 internal fun ownsResizeGripContact(samePointer: Boolean, count: Int, consumed: Boolean, action: Int?, flags: Int): Boolean =
     samePointer && count == 1 && !consumed && action != MotionEvent.ACTION_CANCEL && flags and MotionEvent.FLAG_CANCELED == 0
 

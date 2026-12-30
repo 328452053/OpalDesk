@@ -8,6 +8,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WindowGripContactTest {
+    @Test fun onlyTheScopedDesktopModesWaitForRendererOwnership() {
+        for (mode in WorkspaceMode.entries) {
+            assertTrue(canOfferWindowGrip(mode, true))
+            org.junit.Assert.assertEquals(mode == WorkspaceMode.MULTITASK || mode == WorkspaceMode.CANVAS,
+                canOfferWindowGrip(mode, false))
+        }
+    }
+
     private fun released(same: Boolean = true, count: Int = 1, consumed: Boolean = false,
                          action: Int? = MotionEvent.ACTION_UP, flags: Int = 0,
                          type: PointerEventType = PointerEventType.Release, previous: Boolean = true): Boolean =

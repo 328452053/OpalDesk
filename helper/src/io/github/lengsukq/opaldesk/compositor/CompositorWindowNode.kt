@@ -753,7 +753,7 @@ internal fun CompositorWindowFrameNode(
 
         // 8-Way Live GPU Resize Handles (pure GPU frame preview during drag; single atomic VirtualDisplay resize on commit)
         multitaskChrome?.invoke()
-        if (!managed && !window.isMaximized && !isFullscreen && canvasView == null &&
+        if (!managed && !window.isMaximized && !isFullscreen && canvasView == null && canOfferWindowGrip(workspaceMode, captionScope != null) &&
             (!minimal || stageWorkArea != window.frame)) {
             val onStart = {
                 isInteracting = true
