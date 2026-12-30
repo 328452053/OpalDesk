@@ -23,6 +23,45 @@ class CanvasSessionTest {
         id, id, id, focused, 0L, false, geometryInstanceSlot = instance,
     )
 
+    @Test fun undoRestoresNativeEdgesAndLeavesViewportAndLaterMovementAlone() {
+        val w = window(1).copy(displayUniqueId = "vd:one")
+        val state = CanvasSessionState().apply { seed(listOf(w)) }
+        val key = WorkspaceSnapshotPolicy.key(w)
+        state.resizeTile(key, 95f, -31f)
+        val baseline = state.tiles.getValue(key)
+        val beforeFrame = canvasNativeArea(baseline, 1280, 1080, 0)
+        state.applySizePreset(key, io.github.lengsukq.opaldesk.input.WindowPresetSizing.contentAspect(WindowSizeShortcut.PORTRAIT.preset))
+        assertEquals(WindowSizeShortcut.PORTRAIT, state.tiles.getValue(key).currentSizeShortcut())
+        state.moveTile(key, 91f, 7f)
+        val moved = state.tiles.getValue(key)
+        state.direct(CanvasCamera(100f, -57f, .8f))
+        assertTrue(state.undoSize(w))
+        val restored = state.tiles.getValue(key)
+        assertEquals(beforeFrame, canvasNativeArea(restored, 1280, 1080, 0))
+        assertEquals(moved.left, restored.left, .001f)
+        assertEquals(moved.top, restored.top, .001f)
+        assertEquals(CanvasCamera(100f, -57f, .8f), state.camera)
+        assertTrue(!state.undoSize(w))
+    }
+
+    @Test fun noUndoForRecycledOwnerReplacedTaskProfileOldDaemonOrCancelledDrag() {
+        val w = window(1).copy(displayUniqueId = "vd:one")
+        val state = CanvasSessionState().apply { seed(listOf(w)) }
+        val key = WorkspaceSnapshotPolicy.key(w)
+        val base = state.tiles.getValue(key)
+        state.previewCorner(base, 93f, 17f)
+        state.finishCorner(base, false)
+        assertTrue(!state.sizeJournal.available(w))
+        state.resizeTile(key, 93f, 17f)
+        for (other in listOf(w.copy(taskId = 99), w.copy(displayUniqueId = "vd:other"),
+            w.copy(userId = 10), w.copy(displayUniqueId = ""), w.copy(taskVerified = false))) {
+            assertTrue(!state.undoSize(other))
+        }
+        state.syncWindows(emptyList(), viewport)
+        state.syncWindows(listOf(w), viewport)
+        assertTrue(!state.sizeJournal.available(w))
+    }
+
     @Test fun threeMenuPresetsCommitIndependentGeometryAndPreserveTheTileOrigin() {
         val w = window(1, focused = true)
         val state = CanvasSessionState().apply { seed(listOf(w)) }

@@ -350,7 +350,7 @@ private fun SavedTaskLayoutCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                preset.windows.distinctBy { "${it.pkg}:${it.userId}" }.take(3).forEach { w ->
+                preset.windows.filter { it.userId == 0 }.distinctBy { "${it.pkg}:${it.userId}" }.take(3).forEach { w ->
                     val bmp = rememberCatalogAppIcon(w.pkg, w.userId)
                     if (bmp != null) {
                         Image(
@@ -386,6 +386,10 @@ private fun SavedTaskLayoutCard(
 
 @Composable
 internal fun WorkspaceLayoutDiagram(snapshot: io.github.lengsukq.opaldesk.prefs.WorkspaceSnapshot) {
+    if (snapshot.mode == io.github.lengsukq.opaldesk.prefs.WorkspaceLaunchMode.CANVAS) {
+        SavedCanvasLayoutDiagram(snapshot)
+        return
+    }
     val windows = remember(snapshot) {
         val groups = snapshot.stage?.groups
         when {

@@ -1,0 +1,16 @@
+<resources>
+    <string name="canvas_show_all">显示全部</string>
+    <string name="canvas_size_free">自由尺寸</string>
+    <string name="canvas_size_undo">撤销上次调大小</string>
+    <string name="canvas_window_number">窗口 %1$d</string>
+    <string name="dock_instances">打开的窗口（%1$d）</string>
+    <string name="dock_instance_row">%1$s · %2$s</string>
+    <string name="dock_instance_focused">当前窗口</string>
+    <string name="dock_instance_open">已打开</string>
+    <string name="dock_instance_parked">其他任务组</string>
+    <string name="dock_instance_minimized">已最小化</string>
+    <string name="dock_instance_asleep">已休眠</string>
+    <string name="dock_move_new_group">将此窗口移到新任务组</string>
+    <string name="desktop_entry_unavailable">应用暂不可用</string>
+    <string name="desktop_entry_retry">刷新应用列表</string>
+</resources>

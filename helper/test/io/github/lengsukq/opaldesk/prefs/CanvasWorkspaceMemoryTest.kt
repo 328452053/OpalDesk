@@ -23,6 +23,7 @@ class CanvasWorkspaceMemoryTest {
                 zOrder = listOf(key),
                 camera = SavedCanvasCamera(620f, 430f, 1.35f),
                 anchor = anchor,
+                viewportAspect = 1.8f,
             ),
         ).checked())
 
@@ -51,6 +52,8 @@ class CanvasWorkspaceMemoryTest {
         val decoded = requireNotNull(WorkspaceMemoryCodec.decode(raw))
         assertEquals(state, decoded)
         assertEquals(canvas, decoded.entry(1, WorkspaceLaunchMode.CANVAS).snapshot)
+        val older = requireNotNull(WorkspaceMemoryCodec.decode(raw.replace(",\"viewportAspect\":1.8", "")))
+        assertNull(older.entry(1, WorkspaceLaunchMode.CANVAS).snapshot!!.canvas!!.viewportAspect)
     }
 
     @Test fun filesWithoutCanvasArraysStillDecode() {
