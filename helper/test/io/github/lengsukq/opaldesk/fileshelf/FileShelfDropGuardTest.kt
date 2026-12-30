@@ -114,4 +114,20 @@ class FileShelfDropGuardTest {
         assertFalse(request.matches(first, listOf(first.copy(displayUniqueId = "changed"))))
         assertFalse(request.matches(first, emptyList()))
     }
+
+    @Test fun explicitShareRechecksTaskVerificationAfterAsyncPermissionOrFileRead() {
+        val target = first.copy(taskVerified = true)
+        fun matches(live: CompositorWindow, strict: Boolean = true) =
+            FileShelfRecipientPolicy.matches(live, target, target.userId, strict)
+        assertTrue(matches(target.copy(title = "Renamed")))
+        assertFalse(matches(target.copy(taskVerified = false)))
+        assertFalse(matches(target.copy(displayUniqueId = "other")))
+        assertFalse(matches(target.copy(shortcutId = "replacement")))
+        assertFalse(matches(target.copy(taskId = target.taskId + 1)))
+        assertFalse(matches(target.copy(userId = target.userId + 1)))
+        assertFalse(matches(target.copy(state = "MINIMIZED")))
+        assertTrue(matches(target.copy(taskVerified = false), strict = false))
+        val unverified = target.copy(displayUniqueId = "")
+        assertFalse(FileShelfRecipientPolicy.matches(unverified, unverified, target.userId, true))
+    }
 }

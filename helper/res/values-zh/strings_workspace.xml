@@ -614,7 +614,8 @@
     <string name="file_shelf_title">文件中转站</string>
     <string name="dock_reveal_accessible">展开 Dock</string>
     <string name="file_shelf_send_to_window">发送到窗口…</string>
-    <string name="file_shelf_choose_window">选择接收所选文件的窗口。</string>
+    <string name="file_shelf_choose_window">选择接收窗口，再确认发送所选文件。</string>
+    <string name="file_shelf_window_identity">%1$s · 屏幕 %2$d · 窗口 %3$d</string>
     <string name="file_shelf_no_windows">没有可用窗口，可使用分享选择应用。</string>
     <string name="file_shelf_send_destination">发送到 %1$s</string>
     <string name="file_shelf_cancel_destination">返回文件列表</string>

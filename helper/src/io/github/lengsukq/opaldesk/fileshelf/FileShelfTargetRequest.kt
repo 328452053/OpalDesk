@@ -15,6 +15,5 @@ internal class FileShelfTargetRequest(
 
     fun stillAvailable(target: CompositorWindow, latest: List<CompositorWindow>): Boolean =
         matches(target, latest) &&
-            latest.any { FileShelfDropGuard.sameWindow(it, target) && FileShelfDelivery.isEligible(it) &&
-                it.taskVerified && it.displayUniqueId.isNotBlank() }
+            latest.any { FileShelfDropGuard.sameWindow(it, target) && FileShelfDelivery.isVerifiedTarget(it) }
 }
