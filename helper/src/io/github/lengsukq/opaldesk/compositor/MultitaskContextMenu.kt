@@ -67,7 +67,8 @@ internal fun MultitaskContextMenu(
         layout?.let { MultitaskPlacementOwner.capture(ui.multitask.modeGeneration,
             ProfileConfigStore.stateFlow.value, scene, window, it) }
     }
-    fun stillTargets(current: CompositorScene) = grant != null &&
+    val profileId = window?.userId ?: app?.userId
+    fun stillTargets(current: CompositorScene) = grant != null && multitaskProfileCurrent(ctx, ui, key, profileId) &&
         DesktopSessionCoordinator.isCurrent(grant) && BridgeClient.statusFlow.value.connected &&
         ui.multitaskRequested && !ui.memory.switching && !ui.memory.exiting &&
         owner?.ownsSource(ui.multitask.modeGeneration, ProfileConfigStore.stateFlow.value, current) == true &&

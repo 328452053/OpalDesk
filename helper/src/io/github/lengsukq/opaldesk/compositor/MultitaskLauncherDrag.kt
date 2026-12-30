@@ -36,6 +36,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 
+internal fun multitaskProfileCurrent(ctx: Context, ui: WorkspaceUiState, key: String?, user: Int?): Boolean =
+    key != null && user != null && (user == 0 || ui.allApps.any { it.appKey == key } && desktopProfileAvailable(ctx, user))
+
 /** Keep the command lifetime with its workspace, not with a popup dismissed on selection. */
 @Composable
 internal fun rememberMultitaskLauncher(ui: WorkspaceUiState): MultitaskLauncher {
@@ -52,6 +55,14 @@ internal class MultitaskLauncher(
     private val grant: DesktopRenderGrant?,
 ) {
     private val state get() = ui.multitask
+
+    private fun focusPane(window: CompositorWindow) {
+        val identity = MultitaskCellIdentity(window)
+        BridgeClient.sendWindowActionAsyncImpl(window.windowId, BridgeProtocol.WinAction.FOCUS, grant) { scene ->
+            ui.multitaskRequested && identity.stillIn(scene) &&
+                multitaskProfileCurrent(ctx, ui, window.appKey, window.userId)
+        }
+    }
 
     private fun canDrop(layout: MultitaskLayout): Boolean =
         ui.multitaskRequested && state.currentLayout == layout && !state.launchInProgress &&
@@ -141,17 +152,20 @@ internal class MultitaskLauncher(
                 !vacancy.permits(slotScope(before), layout, before))) return false
         if (!layout.allowsLaunchTarget(target)) return false
         val key = window?.appKey ?: app?.appKey ?: return false
+        val profileId = window?.userId ?: app?.userId ?: return false
+        fun profileCurrent() = multitaskProfileCurrent(ctx, ui, key, profileId)
+        if (!profileCurrent()) return false
         val existing = if (window == null) before.windows.lastOrNull { it.appKey == key }
             else before.windows.firstOrNull { it.windowId == window.windowId && it.appKey == key } ?: return false
         ui.dismissAllPopovers()
         ui.dexSettingsFocused = false
         if (existing != null && existing.windowId in layout.order) {
-            if (target == null || target == existing.windowId) WorkspaceWindowActions.focus(ui, existing)
+            if (target == null || target == existing.windowId) focusPane(existing)
             else apply(layout.placeExisting(existing.windowId, target))
             return true
         }
         if (existing != null && target == null) {
-            WorkspaceWindowActions.focus(ui, existing)
+            focusPane(existing)
             return true
         }
         if (existing == null && app == null) return false
@@ -166,7 +180,7 @@ internal class MultitaskLauncher(
         scope.launch {
             try {
                 val (id, opened) = withContext(Dispatchers.IO) {
-                    val id = if (existing != null) {
+                    val id = if (!profileCurrent()) -1 else if (existing != null) {
                         val valid = BridgeClient.sceneFlow.value.windows.any {
                             it.windowId == existing.windowId && it.appKey == key
                         }
@@ -182,7 +196,7 @@ internal class MultitaskLauncher(
                     id to BridgeClient.refreshSceneSnapshot()
                 }
                 val currentSlot = ProfileConfigStore.stateFlow.value
-                if (id <= 0 || !ui.multitaskRequested || !DesktopSessionCoordinator.isCurrent(grant) ||
+                if (id <= 0 || !profileCurrent() || !ui.multitaskRequested || !DesktopSessionCoordinator.isCurrent(grant) ||
                     state.modeGeneration != modeGeneration || preset != state.requestedKey ||
                     currentSlot.activeSlotId != slot.activeSlotId || currentSlot.loadRevision != slot.loadRevision ||
                     opened.focusedWindow?.windowId != id || opened.focusedWindow?.appKey != key) return@launch
@@ -191,7 +205,7 @@ internal class MultitaskLauncher(
                     state.pendingVacancyPane = PendingVacancyPane(vacancy, allocation)
                     val receipt = awaitVacancyTask(vacancy, allocation, grant) ?: return@launch
                     val live = BridgeClient.sceneFlow.value
-                    if (!ui.multitaskRequested || !DesktopSessionCoordinator.isCurrent(grant) || preset != state.requestedKey ||
+                    if (!profileCurrent() || !ui.multitaskRequested || !DesktopSessionCoordinator.isCurrent(grant) || preset != state.requestedKey ||
                         ui.memory.busy || ui.memory.switching || ui.memory.exiting || !vacancy.acceptsReceipt(slotScope(live), state.currentLayout, state.order, state.page, live, receipt)) return@launch
                     if (layout.preset.isMixed) {
                         val current = state.cellOrder?.takeIf { it.scope == vacancy.scope }?.order
@@ -210,7 +224,8 @@ internal class MultitaskLauncher(
                         val latest = BridgeClient.sceneFlow.value
                         if (latest.focusedWindow?.windowId == id && latest.focusedWindow?.appKey == key &&
                             latest.visibleWindows.any { it.windowId == oldMain.windowId && it.appKey == oldMain.appKey } &&
-                            DesktopSessionCoordinator.isCurrent(grant))
+                            DesktopSessionCoordinator.isCurrent(grant) && profileCurrent() &&
+                            multitaskProfileCurrent(ctx, ui, oldMain.appKey, oldMain.userId))
                             BridgeClient.performWindowActionSync(oldMain.windowId, BridgeProtocol.WinAction.FOCUS, grant)
                         BridgeClient.refreshSceneSnapshot()
                     }
@@ -235,7 +250,7 @@ internal class MultitaskLauncher(
             is MultitaskDrop.Activate -> BridgeClient.sceneFlow.value.visibleWindows
                 .firstOrNull { it.windowId == result.id }?.let {
                     state.pendingMainTarget = result.takeIf { it.mainIndex != null }
-                    WorkspaceWindowActions.focus(ui, it)
+                    focusPane(it)
                 }
             null -> Unit
         }
