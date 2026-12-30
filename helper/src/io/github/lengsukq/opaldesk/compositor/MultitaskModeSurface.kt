@@ -97,30 +97,29 @@ internal fun MultitaskModeSurface(
     )
     val byId = remember(scene.windows) { scene.windows.associateBy { it.windowId } }
     Box(modifier) {
-        layout.emptyLower?.let { area ->
-            Box(Modifier.multitaskSlot(area).pointerInput(Unit) { detectTapGestures {} },
+        val zh = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "zh"
+        val slotScope = MultitaskSlotScope(ui.multitask.modeGeneration, profile, scene)
+        (layout.emptyMains + listOfNotNull(layout.emptyLower)).forEach { area -> key(area) {
+            val request = remember(slotScope, layout, area, scene) { MultitaskVacancy.capture(slotScope, layout, area, scene) }
+            val enabled = request != null && !ui.multitask.launchInProgress && !ui.multitask.interacting
+            Box(Modifier.multitaskSlot(area).clipToBounds().border(.5.dp, OpalPalette.BorderSubtle),
                 contentAlignment = Alignment.Center) {
-                Row(Modifier.desktopMenuGlass(OpalShapes.capsule, elevation = 8.dp, overWindow = true)
-                    .desktopMotionClick { ui.toggleAppPicker() }.padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DockActionIcon(BarComponentId.APPS, icons, OpalPalette.AccentBlue, 20.dp)
-                    OpalText(stringResource(R.string.multitask_split_add), color = OpalPalette.AccentBlue,
-                        fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                Row(Modifier.padding(4.dp).desktopMenuGlass(OpalShapes.capsule, elevation = 8.dp, overWindow = true)
+                    .semantics { role = Role.Button }.desktopMotionClick(enabled) {
+                        if (request != null && ui.multitask.currentLayout == layout) {
+                            ui.dismissAllPopovers()
+                            ui.multitask.vacancyPicker = request
+                            ui.showAppDrawer = true
+                        }
+                    }.heightIn(min = 44.dp).padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    DockActionIcon(BarComponentId.APPS, icons, if (enabled) OpalPalette.AccentBlue else OpalPalette.TextSecondary, 16.dp)
+                    OpalText(request?.label(zh) ?: if (zh) "暂不可添加" else "Unavailable",
+                        color = if (enabled) OpalPalette.AccentBlue else OpalPalette.TextSecondary,
+                        fontWeight = FontWeight.Medium, fontSize = 12.sp, maxLines = 2)
                 }
             }
-        }
-        layout.emptyMains.forEachIndexed { index, area ->
-            Box(Modifier.multitaskSlot(area)
-                .border(.5.dp, OpalPalette.BorderSubtle), contentAlignment = Alignment.Center) {
-                if (index == 0) Row(Modifier.desktopMenuGlass(OpalShapes.capsule, elevation = 8.dp, overWindow = true)
-                    .desktopMotionClick { ui.toggleAppPicker() }.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    DockActionIcon(BarComponentId.APPS, icons, OpalPalette.AccentBlue, 18.dp)
-                    OpalText(stringResource(R.string.multitask_open), color = OpalPalette.AccentBlue,
-                        fontWeight = FontWeight.Medium, fontSize = 12.sp)
-                }
-            }
-        }
+        } }
         if (stacked) MultitaskSplitBar(ui, layout, byId, icons, ::togglePicker)
         // Overlay, never reserve another row or cover the video. Retain the original app
         // strip and gesture owner while its active shortcut is being dragged out.

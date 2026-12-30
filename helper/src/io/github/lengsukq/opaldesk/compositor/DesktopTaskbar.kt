@@ -579,6 +579,7 @@ fun DexAppDrawerPopover(
     stageDragEnabled: Boolean = false,
     stageNewGroupMode: Boolean = false,
     multitaskMode: Boolean = false,
+    targetedTitle: String? = null,
 ) {
     val launchCounts by AppPrefs.appLaunchCountsFlow.collectAsState()
 
@@ -611,7 +612,9 @@ fun DexAppDrawerPopover(
                 ?: InstalledAppEntry(item.pkg, item.activityClass, item.label, item.userId, item.profileType, item.shortcutId)
             onLaunch(entry)
         },
-        headerContent = if (multitaskMode) ({
+        headerContent = if (targetedTitle != null) ({
+            OpalText(targetedTitle, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        }) else if (multitaskMode) ({
             val zh = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "zh"
             OpalText(packText("ui.desktop_taskbar.tap_to_focus_hold_to.72c10de9", "Tap to focus · Hold to choose a pane · Drag to place", "轻点在主区打开 · 长按选位置 · 拖到主区或预览栏", zh),
                 fontSize = 12.sp, color = OpalPalette.TextSecondary)
@@ -620,7 +623,7 @@ fun DexAppDrawerPopover(
             OpalText(stringResource(if (stageNewGroupMode) R.string.stage_new_group_hint else if (stageDragEnabled) R.string.stage_catalog_drag_hint else R.string.stage_add_app_hint),
                 fontSize = 12.sp, color = OpalPalette.TextSecondary)
         }) else null,
-        onContextApp = if (stageAddMode) null else ({ item, rootPos ->
+        onContextApp = if (stageAddMode || targetedTitle != null) null else ({ item, rootPos ->
             val entry = byKey[item.appKey]
                 ?: InstalledAppEntry(item.pkg, item.activityClass, item.label, item.userId, item.profileType, item.shortcutId)
             onContextApp(entry, rootPos)

@@ -131,7 +131,9 @@ internal fun MultitaskContextMenu(
                 layout.mainIds.chunked(columns).forEachIndexed { row, ids ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         ids.forEachIndexed { col, pane ->
-                            val number = row * columns + col + 1
+                            val cell = layout.slots[pane]
+                            val physicalIndex = if (cell == null) -1 else layout.mainCells.indexOf(cell)
+                            val number = if (physicalIndex >= 0) physicalIndex + 1 else row * columns + col + 1
                             val active = pane == id
                             val position = when {
                                 layout.split == null -> null

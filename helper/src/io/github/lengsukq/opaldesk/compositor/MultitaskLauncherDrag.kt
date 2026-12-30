@@ -110,12 +110,18 @@ internal class MultitaskLauncher(
         return place(null, upper, lower.windowId)
     }
 
-    fun place(app: InstalledAppEntry?, window: CompositorWindow?, target: Int? = null): Boolean {
+    private fun slotScope(scene: io.github.lengsukq.opaldesk.protocol.CompositorScene) =
+        MultitaskSlotScope(state.modeGeneration, ProfileConfigStore.stateFlow.value, scene)
+
+    fun place(app: InstalledAppEntry?, window: CompositorWindow?, target: Int? = null, vacancy: MultitaskVacancy? = null): Boolean {
         val layout = state.currentLayout ?: return false
         if (!canDrop(layout) || state.interacting || grant == null) return false
         val before = BridgeClient.sceneFlow.value
         if (before.visibleWindows.any { it.isFullscreen } || state.order != layout.order ||
             layout.reconcile(before, state.lastMainFocus) != layout.order) return false
+        if (vacancy != null && (ui.multitask.vacancyPicker !== vacancy || !ui.showAppDrawer ||
+                app == null || window != null || target != null || !vacancy.canOpen(app, before) ||
+                !vacancy.permits(slotScope(before), layout, before))) return false
         if (!layout.allowsLaunchTarget(target)) return false
         val key = window?.appKey ?: app?.appKey ?: return false
         val existing = if (window == null) before.windows.lastOrNull { it.appKey == key }
@@ -138,7 +144,7 @@ internal class MultitaskLauncher(
         val preset = state.requestedKey
         val modeGeneration = state.modeGeneration
         state.launchInProgress = true
-        state.launchHoldPrimary = oldMain?.windowId?.takeIf { toRail || layout.hasMultipleMains }
+        state.launchHoldPrimary = oldMain?.windowId?.takeIf { vacancy != null || toRail || layout.hasMultipleMains }
         if (existing == null) AppPrefs.recordAppLaunch(ctx, key)
         scope.launch {
             try {
@@ -151,7 +157,10 @@ internal class MultitaskLauncher(
                             BridgeProtocol.WinAction.FOCUS, grant)) existing.windowId else -1
                     } else {
                         val launch = requireNotNull(app)
-                        BridgeClient.openCatalogEntry(launch)
+                        val latest = BridgeClient.sceneFlow.value
+                        if (vacancy != null && (!DesktopSessionCoordinator.isCurrent(grant) || !ui.multitaskRequested ||
+                                !vacancy.permits(slotScope(latest), state.currentLayout, latest) || !vacancy.canOpen(launch, latest))) -1
+                        else BridgeClient.openCatalogEntry(launch)
                     }
                     id to BridgeClient.refreshSceneSnapshot()
                 }
@@ -160,7 +169,15 @@ internal class MultitaskLauncher(
                     state.modeGeneration != modeGeneration || preset != state.requestedKey ||
                     currentSlot.activeSlotId != slot.activeSlotId || currentSlot.loadRevision != slot.loadRevision ||
                     opened.focusedWindow?.windowId != id || opened.focusedWindow?.appKey != key) return@launch
-                if (toRail && target != null && opened.visibleWindows.any {
+                if (vacancy != null) {
+                    if (!vacancy.acceptsLaunch(slotScope(opened), state.currentLayout, opened, id)) return@launch
+                    if (layout.preset.isMixed) {
+                        val current = state.cellOrder?.takeIf { it.scope == vacancy.scope }?.order
+                        val placed = vacancy.orderAfter(current) ?: return@launch
+                        state.cellOrder = ScopedCellOrder(vacancy.scope, placed)
+                    }
+                    state.order = layout.order + id
+                } else if (toRail && target != null && opened.visibleWindows.any {
                         it.windowId == oldMain.windowId && it.appKey == oldMain.appKey
                     }) {
                     // Opening an Android task grants it focus. Restore only the same previously

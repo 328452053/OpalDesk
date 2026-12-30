@@ -78,6 +78,7 @@ class WorkspaceUiState(initialSpotlightPulse: Long) {
         set(value) {
             appDrawerVisible = value
             if (!value) {
+                multitask.vacancyPicker = null
                 val assist = stage.pickerSplitAssist
                 if (stageRequested && stage.splitAssist == null && assist?.groupId == stage.groups?.activeId)
                     stage.splitAssist = assist

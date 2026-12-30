@@ -55,6 +55,7 @@ internal data class MultitaskLayout(
     val toolbarAutoHide: Boolean = false,
     val vdCapacity: Int = Int.MAX_VALUE,
     val emptyMains: List<WindowRect> = emptyList(),
+    val mainCells: List<WindowRect> = emptyList(),
 ) {
     val emptyLower get() = newAppRail?.takeIf { split != null && order.size == 1 }
     val workspaceTop get() = if (split == null) toolbar.top else main.top
@@ -273,7 +274,7 @@ internal object MultitaskLayoutPolicy {
         order: List<Int>, requestedPage: Int, requestedPreset: MultitaskPreset = MultitaskPreset.AUTO,
         focusedMainId: Int? = null, custom: MultitaskGrid? = null, splitPermille: Int = 0,
         toolbarHidden: Boolean = false, appAspects: Map<Int, Pair<Int, Int>> = emptyMap(),
-        toolbarAutoHide: Boolean = false, vdCapacity: Int = Int.MAX_VALUE,
+        toolbarAutoHide: Boolean = false, vdCapacity: Int = Int.MAX_VALUE, mixedOrder: MixedCellOrder? = null,
     ): MultitaskLayout? {
         if (canvasW < 4 || canvasH < 8 || !density.isFinite() || density <= 0f || !topInsetDp.isFinite()) return null
         fun px(dp: Float) = (dp * density).roundToInt().coerceAtLeast(1)
@@ -312,7 +313,7 @@ internal object MultitaskLayoutPolicy {
                 if (requestedPreset.mixedPortraitRight) MultitaskPreset.MIXED4_RIGHT else MultitaskPreset.MIXED4_LEFT)
                 .firstOrNull { it in eligible }
             if (mixed != null) return MixedMultitaskPlanner.plan(bar, body, density, order, requestedPage,
-                focusedMainId, mixed).copy(toolbarHidden = compact, toolbarAutoHide = autoHide, vdCapacity = vdCapacity)
+                focusedMainId, mixed, mixedOrder).copy(toolbarHidden = compact, toolbarAutoHide = autoHide, vdCapacity = vdCapacity)
         }
         val preset = when {
             narrow -> if (body.height >= px(300f)) MultitaskPreset.TOP else MultitaskPreset.LEFT

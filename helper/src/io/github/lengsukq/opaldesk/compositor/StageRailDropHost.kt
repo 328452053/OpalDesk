@@ -18,7 +18,7 @@ internal fun StageSessionState.railScope(grant: DesktopRenderGrant?, scene: Comp
  * for the same numeric group ID after an owner, task, display or focus replacement. */
 @Composable
 internal fun ConsumeStageRailDrop(ui: WorkspaceUiState, connected: Boolean, visible: Boolean,
-    grant: DesktopRenderGrant?, merge: (StageTaskGroups, Int, (CompositorScene) -> Boolean) -> Unit) {
+    grant: DesktopRenderGrant?, merge: (StageTaskGroups, Int, StageRailSplitTarget?, (CompositorScene) -> Boolean) -> Unit) {
     val request = ui.stage.railDropRequest
     LaunchedEffect(request) {
         if (request == null || ui.stage.railDropRequest !== request) return@LaunchedEffect
@@ -35,12 +35,14 @@ internal fun ConsumeStageRailDrop(ui: WorkspaceUiState, connected: Boolean, visi
         val scene = BridgeClient.sceneFlow.value
         if (!available(false) || !request.consume(groups, ui.stage.railScope(grant, scene), scene)) return@LaunchedEffect
         when (val drop = request.drop) {
-            StageRailDrop.Merge -> {
+            StageRailDrop.Merge, is StageRailDrop.Split -> {
                 val source = request.owner.source
                 val active = request.owner.active
                 if (StageCatalogDropPolicy.conflicts(source, active, scene.windows.associate { it.windowId to it.appKey })) return@LaunchedEffect
-                merge(groups.mergeIntoActive(source.id), active.id) { fresh ->
-                    available(true) && request.matches(ui.stage.groups, ui.stage.railScope(grant, fresh), fresh)
+                val split = (drop as? StageRailDrop.Split)?.target
+                if (split != null && (split.area != ui.stage.workArea || split.frames(groups, scene) == null)) return@LaunchedEffect
+                merge(groups.mergeIntoActive(source.id), active.id, split) { fresh ->
+                    available(true) && (split == null || split.area == ui.stage.workArea && split.frames(groups, fresh) != null) && request.matches(ui.stage.groups, ui.stage.railScope(grant, fresh), fresh)
                 }
             }
             is StageRailDrop.Reorder -> ui.stage.groups = groups.reorderTo(request.owner.source.id, drop.targetId)

@@ -255,7 +255,8 @@ internal fun BoxScope.WorkspaceOverlayHost(
     val stageDragEnabled = ui.showAppDrawer && StageOverlayPolicy.from(ui, status.connected, hasFullscreenWindow).catalogDrag
     var catalogOrigin by remember { mutableStateOf(Offset.Zero) }
     val multitaskLauncher = rememberMultitaskLauncher(ui)
-    val multitaskDrag = if (ui.showAppDrawer && ui.multitaskRequested &&
+    val vacancy = ui.multitask.vacancyPicker.takeIf { ui.showAppDrawer && ui.multitaskRequested }
+    val multitaskDrag = if (vacancy == null && ui.showAppDrawer && ui.multitaskRequested &&
         ui.multitask.currentLayout != null && !hasFullscreenWindow && status.connected)
         rememberMultitaskDragController(ui, multitaskLauncher) { catalogOrigin } else null
     Box(Modifier.fillMaxSize().onGloballyPositioned { catalogOrigin = it.positionInRoot() })
@@ -331,7 +332,9 @@ internal fun BoxScope.WorkspaceOverlayHost(
         ) {
             CompositionLocalProvider(LocalSpotlightDrag provides (multitaskDrag ?: catalogDrag.takeIf { stageDragEnabled })) {
                 DexAppDrawerPopover(
-                    apps = ui.allApps,
+                    apps = remember(ui.allApps, scene.windows, vacancy) {
+                        if (vacancy == null) ui.allApps else ui.allApps.filter { vacancy.canOpen(it, scene) }
+                    },
                     desktopPkgs = if (ui.stageRequested || ui.multitaskRequested) emptyList() else desktopPkgs,
                     dockPinnedPkgs = dockPinnedPkgs,
                     maxHeight = drawerMaxH,
@@ -339,6 +342,7 @@ internal fun BoxScope.WorkspaceOverlayHost(
                     stageNewGroupMode = ui.stageRequested && ui.stage.newGroupPicker,
                     stageDragEnabled = stageDragEnabled,
                     multitaskMode = multitaskDrag != null,
+                    targetedTitle = vacancy?.label(androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "zh"),
                     onLaunch = { entry ->
                         if (!ui.showAppDrawer) return@DexAppDrawerPopover
                         val stageGroup = ui.stage.pickerTargetGroupId()?.takeIf { ui.stageRequested }
@@ -352,7 +356,9 @@ internal fun BoxScope.WorkspaceOverlayHost(
                             }
                             ui.stage.catalogDrop = StageCatalogDrop(entry.appKey, stageGroup)
                         } else if (ui.multitaskRequested) {
-                            multitaskLauncher.place(entry, null)
+                            if (vacancy == null || ui.multitask.vacancyPicker === vacancy) {
+                                multitaskLauncher.place(entry, null, vacancy = vacancy)
+                            }
                         } else {
                             ui.showAppDrawer = false
                             AppPrefs.recordAppLaunch(ctx, entry.appKey)
