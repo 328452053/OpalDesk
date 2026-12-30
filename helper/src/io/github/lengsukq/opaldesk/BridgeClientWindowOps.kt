@@ -385,12 +385,14 @@ internal fun BridgeClient.injectWindowMotionOnewayImpl(
     penAxes: FloatArray? = null,
     penHistoryTimes: LongArray? = null,
     penHistorySamples: FloatArray? = null,
+    stillCurrent: (() -> Boolean)? = null,
 ) {
     val airMouse = AirMouseDispatchScope.active
     val grant = DesktopSessionCoordinator.commandGrant() ?: return
     val expectedBinder = grant.daemon
     val send: () -> Unit = send@ {
         val svc = expectedBinder.takeIf { DesktopSessionCoordinator.isCurrent(grant) } ?: return@send
+        if (stillCurrent?.invoke() == false) return@send
         val count = pointerIds.size
         if (count <= 0) return@send
         transact(

@@ -6,6 +6,8 @@ import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
@@ -40,7 +42,7 @@ internal fun Modifier.windowSurfaceHoverAndScrollInput(
     visualGeometry: WindowVisualGeometryRegistry?,
     liveCanvasPixels: () -> Boolean = { true },
 ): Modifier = pointerInput(windowId, "mouse_hover_and_scroll") {
-    awaitPointerEventScope {
+    awaitWindowWheelScope(windowId, hoverInputState) {
         while (true) {
             val ev = awaitPointerEvent(PointerEventPass.Initial)
             val original = ev.motionEvent
@@ -115,7 +117,7 @@ internal fun Modifier.windowSurfaceHoverAndScrollInput(
                             getCurrentCropTopPx(),
                         )
                         WindowSmoothScrollDispatcher.enqueue(
-                            windowId = win.windowId,
+                            window = win, device = original?.deviceId ?: -1, owner = hoverInputState,
                             mappedX = mappedX,
                             mappedY = mappedY,
                             rawH = hScroll,
@@ -200,6 +202,17 @@ internal fun Modifier.windowSurfaceHoverAndScrollInput(
                 }
             }
         }
+    }
+}
+
+private suspend fun PointerInputScope.awaitWindowWheelScope(
+    windowId: Int, hoverInputState: WindowHoverInputState,
+    block: suspend AwaitPointerEventScope.() -> Unit,
+) {
+    try {
+        awaitPointerEventScope(block)
+    } finally {
+        WindowSmoothScrollDispatcher.cancelOwner(windowId, hoverInputState)
     }
 }
 
@@ -456,10 +469,10 @@ internal fun forwardMotionEventToWindow(
             return false
         }
     }
-    if (hoverInputState?.consumeMappedMouseContact(ev, win.pkg) == true) return true
     if (masked == MotionEvent.ACTION_DOWN) {
         WindowSmoothScrollDispatcher.cancelWindow(win.windowId)
     }
+    if (hoverInputState?.consumeMappedMouseContact(ev, win.pkg) == true) return true
     if (!win.isLive || win.displayId <= 0) {
         if (!win.focused && masked == MotionEvent.ACTION_DOWN) {
             onFocusRequested()
@@ -560,7 +573,7 @@ internal fun forwardMotionEventToWindow(
     if (masked == MotionEvent.ACTION_SCROLL) {
         if (hoverInputState != null && !hoverInputState.tryClaimScroll(ev.eventTime)) return true
         WindowSmoothScrollDispatcher.enqueue(
-            windowId = win.windowId,
+            window = win, device = ev.deviceId, owner = hoverInputState,
             mappedX = xs[0],
             mappedY = ys[0],
             rawH = ev.getAxisValue(MotionEvent.AXIS_HSCROLL),
