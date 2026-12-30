@@ -67,17 +67,23 @@ internal fun WrappedOpalSegments(options: List<String>, selectedIndex: Int, onSe
             val disabled = index in disabledIndices
             val selected = !disabled && index == selectedIndex
             val shape = OpalShapes.control
+            val ink = opalControlInk(
+                if (selected) colors.segmentedSelected else colors.segmentedTrack,
+                if (selected) colors.segmentedSelectedBorder else colors.borderHairline,
+                if (disabled) colors.textMuted else if (selected) colors.textPrimary else colors.textSecondary,
+                enabled = !disabled,
+            )
             Box(Modifier.heightIn(min = 44.dp).clip(shape)
-                .background(if (selected) colors.segmentedSelected else colors.segmentedTrack)
-                .border(.8.dp, if (selected) colors.segmentedSelectedBorder else colors.borderHairline, shape)
-                .then(if (!disabled) Modifier.selectable(selected, role = Role.Tab) { onSelect(index) }
+                .background(ink.fill)
+                .border(.8.dp, ink.rim, shape)
+                .then(if (!disabled) Modifier.selectable(selected, interactionSource = ink.source, indication = null, role = Role.Tab) { onSelect(index) }
                     else if (onDisabledSelect != null) Modifier.clickable { onDisabledSelect(index) }
                     else Modifier.selectable(selected = false, enabled = false, role = Role.Tab, onClick = {}))
                 .padding(horizontal = 12.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center) {
                 OpalText(label, fontSize = 12.sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (disabled) colors.textMuted else if (selected) colors.textPrimary else colors.textSecondary)
+                    color = ink.glyph)
             }
         }
     }

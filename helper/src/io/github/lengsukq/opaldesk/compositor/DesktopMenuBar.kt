@@ -13,9 +13,6 @@ import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -265,10 +262,24 @@ fun MacDesktopMenuBar(
         ) {
             val recovery = BarComponentRegistry.requiresRecovery(BarKind.TOP, custom)
             Box(Modifier.weight(1f)) {
-                CenteredMenuBarLayout(custom, protectedEnd = {
+                CenteredMenuBarLayout(custom, isVisible = { id ->
+                    when (id) {
+                        "apps", "expose" -> !showDockFallbackActions
+                        "slot" -> activeSlotLabel.isNotBlank()
+                        "tile", "dpi", "fullscreen" -> focusedWindow != null
+                        "search" -> onToggleSpotlight != null
+                        "screen" -> showHostScreenToggle || hostScreenOff
+                        "trackpad" -> showPhoneTrackpadButton
+                        "control" -> !showDockFallbackActions && !recovery
+                        else -> true
+                    }
+                }, protectedEnd = {
                     if (showDockFallbackActions) MenuBarDockFallbackCluster(icons, isCompactWidth, showAppDrawer, showExpose, onToggleAppDrawer, onToggleExpose)
                     if (showDockFallbackActions || recovery) MenuBarIconButton(BarComponentId.CONTROL, icons, showControlCenter, OpalPalette.AccentBlue, onToggleControlCenter)
                 }) { id ->
+                    val owner = if (id in windowOwnedMenuActions) focusedWindow else null
+                    // A press begun on a previous window must not become a command on the next one.
+                    androidx.compose.runtime.key(id, owner?.windowId, owner?.taskId, owner?.displayUniqueId, owner?.appKey) {
                     when (id) {
                         "brand" -> Row(
                             modifier = menuBarAction(
@@ -370,6 +381,7 @@ fun MacDesktopMenuBar(
                         "control" -> if (!showDockFallbackActions && !recovery) MenuBarIconButton(id, icons, showControlCenter, OpalPalette.AccentBlue, onToggleControlCenter)
                         "clock" -> OpalText(listOf(tray.dateText, tray.clockText).filter { it.isNotBlank() }.joinToString("  "), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
+                    }
                 }
             }
         }
@@ -381,6 +393,8 @@ fun MacDesktopMenuBar(
         )
     }
 }
+
+private val windowOwnedMenuActions = setOf("tile", "fullscreen", "dpi")
 
 @Composable
 private fun MenuBarDockFallbackCluster(
@@ -479,17 +493,16 @@ private fun menuBarAction(
     filled: Boolean = false,
     onClick: () -> Unit,
 ): Modifier {
-    val interactions = remember { MutableInteractionSource() }
-    val hovered by interactions.collectIsHoveredAsState()
     val fill = when {
         active -> OpalPalette.ChipActiveFill
-        hovered || filled -> OpalPalette.ChipFill
+        filled -> OpalPalette.ChipFill
         else -> Color.Transparent
     }
+    val ink = io.github.lengsukq.opaldesk.ui.opalControlInk(fill, Color.Transparent, OpalPalette.TextPrimary)
     return Modifier
         .widthIn(min = MenuBarActionWidth)
         .heightIn(min = MenuBarActionHeight)
         .clip(RoundedCornerShape(MenuBarActionRadius))
-        .background(fill)
-        .clickable(interactionSource = interactions, indication = LocalIndication.current, onClick = onClick)
+        .background(ink.fill)
+        .then(ink.click(onClick = onClick))
 }

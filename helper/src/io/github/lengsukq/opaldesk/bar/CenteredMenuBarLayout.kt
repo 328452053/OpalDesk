@@ -1,5 +1,11 @@
 package io.github.lengsukq.opaldesk.bar
 
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.animateBounds
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.layout.LookaheadScope
+import io.github.lengsukq.opaldesk.ui.DesktopMotionStyle
+import io.github.lengsukq.opaldesk.ui.LocalDesktopChromeAppearance
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -22,16 +28,20 @@ internal val MenuBarActionRadius = 6.dp
 internal fun menuBarCenterStart(width: Int, start: Int, end: Int, center: Int): Int =
     ((width - center) / 2).coerceIn(start, width - end - center)
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 internal fun CenteredMenuBarLayout(
     bar: BarLayout,
+    isVisible: (String) -> Boolean,
     protectedEnd: @Composable () -> Unit,
     render: @Composable (String) -> Unit,
 ) {
-    val start = bar.visibleItems(BarRegion.LEFT)
-    val center = bar.visibleItems(BarRegion.CENTER)
-    val end = bar.visibleItems(BarRegion.RIGHT)
+    val start = bar.visibleItems(BarRegion.LEFT).filter(isVisible)
+    val center = bar.visibleItems(BarRegion.CENTER).filter(isVisible)
+    val end = bar.visibleItems(BarRegion.RIGHT).filter(isVisible)
     val spacing = MenuBarItemGap
+    val appearance = LocalDesktopChromeAppearance.current
+    LookaheadScope {
     Layout(
         modifier = Modifier.fillMaxWidth(),
         content = {
@@ -41,7 +51,15 @@ internal fun CenteredMenuBarLayout(
                     horizontalArrangement = Arrangement.spacedBy(spacing),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    items.forEach { id -> key(id) { render(id) } }
+                    items.forEach { id -> key(id) {
+                        // Place the real command at its animated bounds. Removed IDs are
+                        // absent immediately; no invisible button occupies their old place.
+                        val movement = if (appearance.speed == 0) Modifier else
+                            Modifier.animateBounds(this@LookaheadScope, boundsTransform = { _, _ ->
+                                DesktopMotionStyle.SNAP.spec(appearance)
+                            })
+                        Box(movement, contentAlignment = Alignment.Center) { render(id) }
+                    } }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(spacing), verticalAlignment = Alignment.CenterVertically) {
@@ -77,4 +95,5 @@ internal fun CenteredMenuBarLayout(
             fixed.placeRelative(width - fixed.width, (height - fixed.height) / 2)
         }
     }
+}
 }

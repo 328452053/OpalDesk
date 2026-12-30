@@ -391,12 +391,13 @@ fun OpalButton(
         filled -> Color.White
         else -> if (accent == OpalPalette.AccentDanger) accent else OpalPalette.TextPrimary
     }
+    val ink = opalControlInk(bg, borderCol, textCol, enabled)
     Box(
         modifier = modifier
             .clip(shape)
-            .background(bg)
-            .border(0.8.dp, borderCol, shape)
-            .then(if (enabled) Modifier.desktopMotionClick(onClick = onClick) else Modifier)
+            .background(ink.fill)
+            .border(0.8.dp, ink.rim, shape)
+            .then(ink.click(enabled, onClick))
             .padding(
                 horizontal = if (compact) 12.dp else 16.dp,
                 vertical = if (compact) 7.dp else 10.dp,
@@ -405,7 +406,7 @@ fun OpalButton(
     ) {
         OpalText(
             text = label,
-            color = textCol,
+            color = ink.glyph,
             fontSize = if (compact) 12.sp else 13.5.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
@@ -615,7 +616,7 @@ private fun OpalSlidingSegments(
                         when {
                             !disabled -> Modifier.selectable(selected = selected, role = Role.Tab, onClick = { onSelect(index) })
                             onDisabledSelect != null -> Modifier.clickable { onDisabledSelect(index) }
-                            else -> Modifier
+                            else -> Modifier.selectable(selected = false, enabled = false, role = Role.Tab, onClick = {})
                         },
                     )
                     .padding(vertical = 7.dp, horizontal = 6.dp),
@@ -627,8 +628,8 @@ private fun OpalSlidingSegments(
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     color = when {
                         disabled -> colors.textMuted.copy(alpha = 0.48f)
-                        selected -> colors.textPrimary
-                        else -> colors.textSecondary
+                        else -> androidx.compose.ui.graphics.lerp(colors.textSecondary, colors.textPrimary,
+                            ((1f - kotlin.math.abs(index - animatedIndex.value)).coerceIn(0f, 1f) * selectionAlpha.value))
                     },
                     maxLines = 1,
                 )
@@ -683,17 +684,18 @@ fun OpalTopPillIconButton(
     } else {
         Color.Transparent
     }
+    val ink = opalControlInk(bg, borderColor, effectiveTint)
     Box(
         modifier = Modifier
             .size(width = 30.dp, height = 26.dp)
             .clip(CircleShape)
-            .background(bg)
-            .border(0.8.dp, borderColor, CircleShape)
+            .background(ink.fill)
+            .border(0.8.dp, ink.rim, CircleShape)
             .semantics { this.contentDescription = contentDescription }
-            .clickable(onClick = onClick),
+            .then(ink.click(onClick = onClick)),
         contentAlignment = Alignment.Center,
     ) {
-        renderGlyph(glyph, effectiveTint, 13.5.dp)
+        renderGlyph(glyph, ink.glyph, 13.5.dp)
     }
 }
 
@@ -731,25 +733,26 @@ fun OpalTopPillChip(
         danger -> OpalPalette.AccentDanger
         else -> tint
     }
+    val ink = opalControlInk(bg, borderColor, contentTint)
     Row(
         modifier = Modifier
             .height(26.dp)
             .clip(CircleShape)
-            .background(bg)
-            .border(0.8.dp, borderColor, CircleShape)
-            .clickable(onClick = onClick)
+            .background(ink.fill)
+            .border(0.8.dp, ink.rim, CircleShape)
+            .then(ink.click(onClick = onClick))
             .padding(horizontal = if (glyph != null) 8.dp else 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (glyph != null) {
-            renderGlyph(glyph, contentTint, 12.dp)
+            renderGlyph(glyph, ink.glyph, 12.dp)
         }
         OpalText(
             text = label,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
-            color = contentTint,
+            color = ink.glyph,
             maxLines = 1,
         )
     }
