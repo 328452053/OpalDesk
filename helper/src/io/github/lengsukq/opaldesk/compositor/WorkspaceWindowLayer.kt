@@ -211,6 +211,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
     SideEffect { visualGeometry.canvasProjectionActive = ui.canvasRequested && fullscreenWin == null }
     val minimalChrome = LocalWorkspaceWindowChrome.current.minimal
     val headerGrant = LocalDesktopRenderGrant.current
+    val dexSizeHost = rememberDexResizeHost(ui, scene.windows, status.connected && !status.restartRequired, scope)
     val minimalKeys = rememberMinimalWindowKeys(ui, headerGrant, minimalChrome && fullscreenWin == null)
     val closeArea = if (minimalChrome) with(density) {
         // Allow an auto-hidden Dock to reveal without covering the destructive target.
@@ -287,6 +288,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
                 CompositorWindowFrameNode(
                     window = if (win.title == displayTitle) win else win.copy(title = displayTitle),
                     workspaceMode = ui.workMode,
+                    dexSizeHost = dexSizeHost,
                     minimalChromeRequested = minimalChrome,
                     minimalKeys = minimalKeys,
                     minimalCloseHost = closeHost,
