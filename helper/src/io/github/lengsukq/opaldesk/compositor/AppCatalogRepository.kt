@@ -221,34 +221,9 @@ object AppCatalogRepository {
                 }
             }
 
-            // 3. Standard Android system pinned shortcuts (daemon sees pinned shortcuts across all launchers
-            //    via shell ACCESS_SHORTCUTS; when offline or acting as default HOME, fall back to local LauncherApps).
-            val daemonShortcuts = if (daemonUsed) {
-                runCatching { AppProfileKey.parsePinnedShortcutsJson(BridgeClient.fetchPinnedShortcutsJson()) }
-                    .getOrDefault(emptyList())
-            } else {
-                emptyList()
-            }
-            for (sc in daemonShortcuts) {
-                if (sc.pkg == selfPkg || sc.pkg == "com.android.systemui") continue
-                if (!seenKeys.add(sc.appKey)) continue
-                out.add(
-                    InstalledAppEntry(
-                        pkg = sc.pkg,
-                        activityClass = sc.activityClass,
-                        label = sc.label,
-                        userId = sc.userId,
-                        profileType = sc.profileType,
-                        shortcutId = sc.shortcutId,
-                    ),
-                )
-            }
-            if (!daemonUsed || daemonShortcuts.isEmpty()) {
-                for (entry in queryLocalPinnedShortcuts(appCtx, selfPkg)) {
-                    if (seenKeys.add(entry.appKey)) {
-                        out.add(entry)
-                    }
-                }
+            // Only shortcuts pinned by the currently authorized launcher can launch from it.
+            for (entry in queryLocalPinnedShortcuts(appCtx, selfPkg)) {
+                if (seenKeys.add(entry.appKey)) out.add(entry)
             }
 
             out.sortWith { a, b ->
@@ -312,37 +287,16 @@ object AppCatalogRepository {
         return fromSerial.coerceAtLeast(0)
     }
 
-    private fun queryLocalPinnedShortcuts(ctx: Context, selfPkg: String): List<InstalledAppEntry> {
-        val launcherApps = ctx.getSystemService(LauncherApps::class.java) ?: return emptyList()
-        if (!runCatching { launcherApps.hasShortcutHostPermission() }.getOrDefault(false)) return emptyList()
-        val query = LauncherApps.ShortcutQuery()
-            .setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED)
-        val handle = Process.myUserHandle()
-        val currentUserId = pinnedShortcutUserId(handle) ?: return emptyList()
-        val shortcuts = runCatching { launcherApps.getShortcuts(query, handle) }
-            .getOrNull().orEmpty()
-        val out = ArrayList<InstalledAppEntry>(shortcuts.size)
-        for (si in shortcuts) {
-            val pkg = si.`package`
-            val id = si.id
-            if (si.userHandle != handle || !si.isPinned || !si.isEnabled ||
-                id.isEmpty() || pkg == selfPkg || pkg == "com.android.systemui") continue
-            val label = si.shortLabel?.toString()?.trim()?.ifEmpty { null }
-                ?: si.longLabel?.toString()?.trim()?.ifEmpty { null }
-                ?: pkg
-            out.add(
-                InstalledAppEntry(
-                    pkg = pkg,
-                    activityClass = si.activity?.className.orEmpty(),
-                    label = label,
-                    userId = currentUserId,
-                    profileType = AppProfileKey.normalizeProfileType(null, currentUserId),
-                    shortcutId = id,
-                ),
+    private fun queryLocalPinnedShortcuts(ctx: Context, selfPkg: String): List<InstalledAppEntry> =
+        ownedPinnedShortcuts(ctx).mapNotNull { info ->
+            if (info.`package` == selfPkg || info.`package` == "com.android.systemui") return@mapNotNull null
+            val userId = pinnedShortcutUserId(info.userHandle) ?: return@mapNotNull null
+            InstalledAppEntry(
+                pkg = info.`package`, activityClass = info.activity?.className.orEmpty(),
+                label = info.shortLabel?.toString()?.takeIf { it.isNotBlank() } ?: info.`package`,
+                userId = userId, profileType = AppProfileKey.normalizeProfileType(null, userId), shortcutId = info.id,
             )
         }
-        return out
-    }
 
     /** O(1) non-blocking memory lookup safe to call directly during Compose scroll frames. */
     fun getCachedIcon(pkg: String, userId: Int = 0, shortcutId: String = ""): ImageBitmap? {
@@ -414,24 +368,9 @@ object AppCatalogRepository {
     }
 
     private fun loadShortcutIconBitmap(ctx: Context, pkg: String, userId: Int, shortcutId: String): Bitmap? {
-        if (BridgeClient.isBinderAliveFast()) {
-            val png = runCatching { BridgeClient.fetchPinnedShortcutIconPng(pkg, shortcutId, userId) }.getOrNull()
-            if (png != null && png.isNotEmpty()) {
-                BitmapFactory.decodeByteArray(png, 0, png.size)?.let { return it }
-            }
-        }
-        val launcherApps = ctx.getSystemService(LauncherApps::class.java) ?: return null
-        if (!runCatching { launcherApps.hasShortcutHostPermission() }.getOrDefault(false)) return null
-        val userManager = ctx.getSystemService(UserManager::class.java)
-        val handle = if (userId <= 0) Process.myUserHandle()
-        else runCatching { launcherApps.profiles }.getOrNull().orEmpty()
-            .firstOrNull { extractUserId(it, userManager) == userId } ?: return null
-        val query = LauncherApps.ShortcutQuery()
-            .setPackage(pkg)
-            .setShortcutIds(listOf(shortcutId))
-            .setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED)
-        val si = runCatching { launcherApps.getShortcuts(query, handle)?.firstOrNull() }.getOrNull() ?: return null
-        val drawable = runCatching { launcherApps.getShortcutIconDrawable(si, 0) }.getOrNull() ?: return null
+        val launcher = ctx.getSystemService(LauncherApps::class.java) ?: return null
+        val info = findOwnedPinnedShortcut(ctx, pkg, shortcutId, userId) ?: return null
+        val drawable = runCatching { launcher.getShortcutIconDrawable(info, 0) }.getOrNull() ?: return null
         return drawableToBitmap(drawable, TARGET_ICON_PX)
     }
 
