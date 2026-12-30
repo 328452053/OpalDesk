@@ -753,7 +753,7 @@ internal fun CompositorWindowFrameNode(
 
         // 8-Way Live GPU Resize Handles (pure GPU frame preview during drag; single atomic VirtualDisplay resize on commit)
         multitaskChrome?.invoke()
-        if (!managed && !window.isMaximized && !isFullscreen && canvasView == null &&
+        if (!managed && !window.isMaximized && !isFullscreen && canvasView == null && canOfferWindowGrip(workspaceMode, captionScope != null) &&
             (!minimal || stageWorkArea != window.frame)) {
             val onStart = {
                 isInteracting = true
@@ -777,19 +777,20 @@ internal fun CompositorWindowFrameNode(
             }
 
             val getFrameCoords = { frameCoords }
+            val gripScope = captionScope.takeIf { workspaceMode == WorkspaceMode.DESKTOP || workspaceMode == WorkspaceMode.STAGE }
             if (minimal) {
                 ResizeHandleZone(ResizeEdge.SE, Alignment.BottomEnd, Modifier.size(WindowCornerGrip.hitSize), currentWin, headerHeightPx,
                     getFrameCoords, canvasW, canvasH, densityVal, onStart, { liveFrame = it }, onCommit, onCancel,
-                    showGrip = true, topBarDp = currentTopBarDp, stageArea = stageWorkArea, minimalScope = minimalScope)
+                    showGrip = true, topBarDp = currentTopBarDp, stageArea = stageWorkArea, renderScope = gripScope)
             } else {
-            ResizeHandleZone(ResizeEdge.E, Alignment.CenterEnd, Modifier.width(14.dp).height((frameHeightDp - 52.dp).coerceAtLeast(36.dp)), currentWin, headerHeightPx, getFrameCoords, canvasW, canvasH, densityVal, onStart, { liveFrame = it }, onCommit, onCancel, topBarDp = currentTopBarDp, stageArea = stageWorkArea)
-            ResizeHandleZone(ResizeEdge.W, Alignment.CenterStart, Modifier.width(14.dp).height((frameHeightDp - 52.dp).coerceAtLeast(36.dp)), currentWin, headerHeightPx, getFrameCoords, canvasW, canvasH, densityVal, onStart, { liveFrame = it }, onCommit, onCancel, topBarDp = currentTopBarDp, stageArea = stageWorkArea)
-            ResizeHandleZone(ResizeEdge.S, Alignment.BottomCenter, Modifier.height(14.dp).width((frameWidthDp - 52.dp).coerceAtLeast(36.dp)), currentWin, headerHeightPx, getFrameCoords, canvasW, canvasH, densityVal, onStart, { liveFrame = it }, onCommit, onCancel, topBarDp = currentTopBarDp, stageArea = stageWorkArea)
-            ResizeHandleZone(ResizeEdge.N, Alignment.TopCenter, Modifier.height(5.dp).width((frameWidthDp - 180.dp).coerceAtLeast(36.dp)), currentWin, headerHeightPx, getFrameCoords, canvasW, canvasH, densityVal, onStart, { liveFrame = it }, onCommit, onCancel, topBarDp = currentTopBarDp, stageArea = stageWorkArea)
-            ResizeHandleZone(ResizeEdge.SE, Alignment.BottomEnd, Modifier.size(WindowCornerGrip.hitSize), currentWin, headerHeightPx, getFrameCoords, canvasW, canvasH, densityVal, onStart, { liveFrame = it }, onCommit, onCancel, showGrip = true, topBarDp = currentTopBarDp, stageArea = stageWorkArea)
-            ResizeHandleZone(ResizeEdge.SW, Alignment.BottomStart, Modifier.size(26.dp), currentWin, headerHeightPx, getFrameCoords, canvasW, canvasH, densityVal, onStart, { liveFrame = it }, onCommit, onCancel, topBarDp = currentTopBarDp, stageArea = stageWorkArea)
-            ResizeHandleZone(ResizeEdge.NE, Alignment.TopEnd, Modifier.size(16.dp), currentWin, headerHeightPx, getFrameCoords, canvasW, canvasH, densityVal, onStart, { liveFrame = it }, onCommit, onCancel, topBarDp = currentTopBarDp, stageArea = stageWorkArea)
-            ResizeHandleZone(ResizeEdge.NW, Alignment.TopStart, Modifier.size(16.dp), currentWin, headerHeightPx, getFrameCoords, canvasW, canvasH, densityVal, onStart, { liveFrame = it }, onCommit, onCancel, topBarDp = currentTopBarDp, stageArea = stageWorkArea)
+            ResizeHandleZone(ResizeEdge.E, Alignment.CenterEnd, Modifier.width(14.dp).height((frameHeightDp - 52.dp).coerceAtLeast(36.dp)), currentWin, headerHeightPx, getFrameCoords, canvasW, canvasH, densityVal, onStart, { liveFrame = it }, onCommit, onCancel, topBarDp = currentTopBarDp, stageArea = stageWorkArea, renderScope = gripScope)
+            ResizeHandleZone(ResizeEdge.W, Alignment.CenterStart, Modifier.width(14.dp).height((frameHeightDp - 52.dp).coerceAtLeast(36.dp)), currentWin, headerHeightPx, getFrameCoords, canvasW, canvasH, densityVal, onStart, { liveFrame = it }, onCommit, onCancel, topBarDp = currentTopBarDp, stageArea = stageWorkArea, renderScope = gripScope)
+            ResizeHandleZone(ResizeEdge.S, Alignment.BottomCenter, Modifier.height(14.dp).width((frameWidthDp - 52.dp).coerceAtLeast(36.dp)), currentWin, headerHeightPx, getFrameCoords, canvasW, canvasH, densityVal, onStart, { liveFrame = it }, onCommit, onCancel, topBarDp = currentTopBarDp, stageArea = stageWorkArea, renderScope = gripScope)
+            ResizeHandleZone(ResizeEdge.N, Alignment.TopCenter, Modifier.height(5.dp).width((frameWidthDp - 180.dp).coerceAtLeast(36.dp)), currentWin, headerHeightPx, getFrameCoords, canvasW, canvasH, densityVal, onStart, { liveFrame = it }, onCommit, onCancel, topBarDp = currentTopBarDp, stageArea = stageWorkArea, renderScope = gripScope)
+            ResizeHandleZone(ResizeEdge.SE, Alignment.BottomEnd, Modifier.size(WindowCornerGrip.hitSize), currentWin, headerHeightPx, getFrameCoords, canvasW, canvasH, densityVal, onStart, { liveFrame = it }, onCommit, onCancel, showGrip = true, topBarDp = currentTopBarDp, stageArea = stageWorkArea, renderScope = gripScope)
+            ResizeHandleZone(ResizeEdge.SW, Alignment.BottomStart, Modifier.size(26.dp), currentWin, headerHeightPx, getFrameCoords, canvasW, canvasH, densityVal, onStart, { liveFrame = it }, onCommit, onCancel, topBarDp = currentTopBarDp, stageArea = stageWorkArea, renderScope = gripScope)
+            ResizeHandleZone(ResizeEdge.NE, Alignment.TopEnd, Modifier.size(16.dp), currentWin, headerHeightPx, getFrameCoords, canvasW, canvasH, densityVal, onStart, { liveFrame = it }, onCommit, onCancel, topBarDp = currentTopBarDp, stageArea = stageWorkArea, renderScope = gripScope)
+            ResizeHandleZone(ResizeEdge.NW, Alignment.TopStart, Modifier.size(16.dp), currentWin, headerHeightPx, getFrameCoords, canvasW, canvasH, densityVal, onStart, { liveFrame = it }, onCommit, onCancel, topBarDp = currentTopBarDp, stageArea = stageWorkArea, renderScope = gripScope)
             }
         }
     }

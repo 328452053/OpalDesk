@@ -11,11 +11,22 @@ import io.github.lengsukq.opaldesk.protocol.WindowRect
 import io.github.lengsukq.opaldesk.ui.DesktopMotion
 import kotlinx.coroutines.withTimeoutOrNull
 
-internal data class StageGhostKey(val id: Int, val appKey: String)
+internal data class StageGhostKey(val id: Int, val pkg: String, val userId: Int, val shortcut: String) {
+    constructor(w: CompositorWindow) : this(w.windowId, w.pkg, w.userId, w.shortcutId)
+
+    // Park/wake may recreate the display or task; neither belongs to this logical identity.
+    // In contrast, a removed/replaced window must lose its bitmap even mid-fade.
+    inline fun resolve(window: CompositorWindow?, awaitsLive: Boolean,
+                       incomingHandoff: (CompositorWindow) -> StageGhostHandoff): StageGhostHandoff {
+        if (window == null || window.windowId != id || window.pkg != pkg ||
+            window.userId != userId || window.shortcutId != shortcut) return StageGhostHandoff.LOST_WINDOW
+        return if (awaitsLive) incomingHandoff(window) else StageGhostHandoff.WAIT
+    }
+}
 
 internal data class StageWindowGhost(
     val key: StageGhostKey, val frame: WindowRect, val bitmap: Bitmap, val thumbnail: Rect?, val incoming: Boolean,
-    val pkg: String, val userId: Int, val profile: String,
+    val profile: String,
 )
 
 internal enum class StageGhostHandoff { WAIT, CONFIRMED, STATIC_FALLBACK, LOST_WINDOW }
@@ -33,9 +44,10 @@ internal class StageGhostTransition(val owner: DesktopRenderGrant, val windows: 
         if (incoming.isNotEmpty()) frameWatch = LiveWindowPreviewRegistry.watchStageFrames(owner.generation, incoming)
     }
 
-    fun handoff(ghost: StageWindowGhost, windowsById: Map<Int, CompositorWindow>, now: Long): StageGhostHandoff {
-        val window = windowsById[ghost.key.id]?.takeIf { it.appKey == ghost.key.appKey }
-            ?: return StageGhostHandoff.LOST_WINDOW
+    fun handoff(ghost: StageWindowGhost, window: CompositorWindow?, hasTarget: Boolean, now: Long): StageGhostHandoff =
+        ghost.key.resolve(window, hasTarget && ghost.incoming) { incomingHandoff(ghost, it, now) }
+
+    private fun incomingHandoff(ghost: StageWindowGhost, window: CompositorWindow, now: Long): StageGhostHandoff {
         if (now - (committedAt ?: requestedAt) >= DesktopMotion.SURFACE_HANDOFF_TIMEOUT_MS) {
             return StageGhostHandoff.STATIC_FALLBACK
         }
@@ -76,14 +88,13 @@ internal class StageGhostTransition(val owner: DesktopRenderGrant, val windows: 
                 cached(window)?.takeIf {
                     StageSwitchMotionPolicy.snapshotOpacity(it.width, it.height, frame.width.toFloat(), frame.height.toFloat()) == 1f
                 }?.let {
-                    StageWindowGhost(StageGhostKey(window.windowId, window.appKey), window.frame, it,
-                        anchors[group?.id], false, window.pkg, window.userId, window.profileType)
+                    StageWindowGhost(StageGhostKey(window), window.frame, it,
+                        anchors[group?.id], false, window.profileType)
                 }
             }
             val incoming = arriving.asReversed().mapNotNull { window ->
-                cached(window)?.let { StageWindowGhost(StageGhostKey(window.windowId, window.appKey),
-                    frames[window.windowId] ?: window.frame, it, anchors[target], true,
-                    window.pkg, window.userId, window.profileType) }
+                cached(window)?.let { StageWindowGhost(StageGhostKey(window),
+                    frames[window.windowId] ?: window.frame, it, anchors[target], true, window.profileType) }
             }
             val ghosts = outgoing + incoming
             return if (ghosts.isEmpty()) null else StageGhostTransition(owner, ghosts)

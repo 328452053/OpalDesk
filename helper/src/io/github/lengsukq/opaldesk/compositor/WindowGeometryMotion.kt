@@ -56,6 +56,9 @@ internal object DockMotionAnchors {
 }
 
 internal object WindowMotionPolicy {
+    fun showMinimizeGhost(id: Int, visible: Set<Int>, minimized: Set<Int>): Boolean =
+        id !in visible && id in minimized
+
     fun dockFallback(position: DockPosition, canvasWidth: Float, canvasHeight: Float, inset: Float): Offset =
         when (position) {
             DockPosition.BOTTOM -> Offset(canvasWidth / 2, canvasHeight - inset)
@@ -184,12 +187,12 @@ internal fun WindowExitMotionLayer(store: WindowExitMotionStore, visibleIds: Set
     var previous by remember { mutableStateOf(visibleIds) }
     val ghosts = remember { mutableStateListOf<WindowExitMotion>() }
     DisposableEffect(Unit) { onDispose { ghosts.clear() } }
-    LaunchedEffect(visibleIds, animateExits) {
+    LaunchedEffect(visibleIds, minimizedIds, animateExits) {
         val exits = (previous - visibleIds).mapNotNull(store::take).filter {
             it.minimized && it.id in minimizedIds
         }
         previous = visibleIds
-        ghosts.removeAll { it.id in visibleIds }
+        ghosts.removeAll { !WindowMotionPolicy.showMinimizeGhost(it.id, visibleIds, minimizedIds) }
         if (animateExits) {
             ghosts.addAll(exits)
             while (ghosts.size > 6) ghosts.removeAt(0)
@@ -210,7 +213,9 @@ internal fun WindowExitMotionLayer(store: WindowExitMotionStore, visibleIds: Set
                         ghosts.remove(ghost)
                     }
                 }
-                if (animateExits && !ghost.bitmap.isRecycled) {
+                // Closing an already minimized window doesn't change visibleIds. Never paint its old buffer.
+                if (animateExits && !ghost.bitmap.isRecycled &&
+                    WindowMotionPolicy.showMinimizeGhost(ghost.id, visibleIds, minimizedIds)) {
                     Image(ghost.bitmap.asImageBitmap(), null,
                         modifier = Modifier.offset { IntOffset(ghost.frame.left, ghost.frame.top) }
                             .size(with(density) { ghost.frame.width.toDp() }, with(density) { ghost.frame.height.toDp() })

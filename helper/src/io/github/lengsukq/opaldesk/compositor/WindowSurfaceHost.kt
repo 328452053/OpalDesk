@@ -340,7 +340,7 @@ internal fun WindowSurfaceHost(
                                     tv.forceSyncBufferSize(w, h)
                                     tv.post {
                                         // A rotation/resize or a new texture may arrive before this runs.
-                                        if (tv.surfaceTexture === st) {
+                                        if (tv.surfaceTexture === st && holderState.isCurrentTexture(st)) {
                                             val latestW = currentWin.contentWidth.coerceAtLeast(240)
                                             val latestH = currentWin.contentHeight.coerceAtLeast(200)
                                             tv.forceSyncBufferSize(latestW, latestH)
@@ -351,6 +351,7 @@ internal fun WindowSurfaceHost(
                                 }
 
                                 override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
+                                    if (tv.surfaceTexture !== st || !holderState.isCurrentTexture(st)) return
                                     val resizeStart = SystemClock.uptimeMillis()
                                     // Keep buffer dimensions strictly synced with the daemon's committed VirtualDisplay
                                     // resolution so transient GPU resize drags or TextureView relayouts never clobber
@@ -359,7 +360,7 @@ internal fun WindowSurfaceHost(
                                     val ch = currentWin.contentHeight.coerceAtLeast(200)
                                     tv.forceSyncBufferSize(cw, ch)
                                     tv.post {
-                                        if (tv.surfaceTexture === st) {
+                                        if (tv.surfaceTexture === st && holderState.isCurrentTexture(st)) {
                                             val latestW = currentWin.contentWidth.coerceAtLeast(240)
                                             val latestH = currentWin.contentHeight.coerceAtLeast(200)
                                             tv.forceSyncBufferSize(latestW, latestH)
@@ -372,11 +373,12 @@ internal fun WindowSurfaceHost(
 
                                 override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
                                     holderState.traceTexture(Phase.TEXTURE_DESTROYED, DisplayStabilityTrace.viewDisplay(tv))
+                                    // Old producers may release their resources, never the new preview or its input state.
+                                    if (!holderState.onTextureDestroyed(st)) return false
                                     flushStylusHoverExitIfActive(currentWin, hoverInputState)
                                     LiveWindowPreviewRegistry.unregister(currentWin.windowId, tv)
                                     OpalLogStore.i("Surface", "TextureView destroyed wid=${currentWin.windowId} hadFrame=$hasRenderedLiveFrame")
                                     hasRenderedLiveFrame = false
-                                    holderState.onTextureDestroyed(st)
                                     // Return false so OpalSurfBind releases Surface BEFORE SurfaceTexture,
                                     // preventing native BufferQueue/writeToParcel use-after-free races.
                                     return false
@@ -754,22 +756,21 @@ private object WindowSurfaceCoordinator {
 private class SurfaceBindHolder(private val windowId: Int, private val grant: DesktopRenderGrant?) {
     private val holderToken = WindowSurfaceCoordinator.allocateHolderToken()
 
-    @Volatile
-    private var surfaceTexture: SurfaceTexture? = null
+    private val texture = LiveTextureSlot<SurfaceTexture>()
     private var firstFrameLogged = false // Diagnostic state, only on the TextureView's UI thread.
 
     fun attachAsync(st: SurfaceTexture, fps: Float) {
         firstFrameLogged = false
-        surfaceTexture = st
+        texture.attach(st)
         WindowSurfaceCoordinator.attachAsync(grant, windowId, holderToken, st, fps)
     }
 
-    fun isCurrentTexture(st: SurfaceTexture): Boolean = surfaceTexture === st
+    fun isCurrentTexture(st: SurfaceTexture): Boolean = texture.owns(st)
 
     fun traceFirstFrame(st: SurfaceTexture, hostDisplay: Int) {
         // The UI readiness flag can reset without replacing the texture (e.g. fullscreen
         // occlusion). Do not report another "first" frame of the same attachment.
-        if (surfaceTexture !== st || firstFrameLogged) return
+        if (!texture.owns(st) || firstFrameLogged) return
         firstFrameLogged = true
         traceTexture(Phase.FIRST_FRAME, hostDisplay)
     }
@@ -782,18 +783,16 @@ private class SurfaceBindHolder(private val windowId: Int, private val grant: De
     suspend fun refreshCommittedSurface(window: CompositorWindow, owner: SurfaceFitOwner, dispatchAllowed: () -> Boolean): Boolean =
         WindowSurfaceCoordinator.refreshCommittedSurface(grant, holderToken, window, owner, dispatchAllowed)
 
-    fun onTextureDestroyed(st: SurfaceTexture) {
-        if (surfaceTexture !== st) {
+    fun onTextureDestroyed(st: SurfaceTexture): Boolean {
+        if (!texture.clearIfCurrent(st)) {
             WindowSurfaceCoordinator.releaseObsoleteTexture(st)
-            return
+            return false
         }
-        surfaceTexture = null
         WindowSurfaceCoordinator.releaseDestroyedTexture(grant, windowId, holderToken, st)
+        return true
     }
 
     fun releaseAll(notifyDaemon: Boolean) {
-        val previous = surfaceTexture
-        surfaceTexture = null
-        WindowSurfaceCoordinator.disposeHolder(grant, windowId, holderToken, notifyDaemon, previous)
+        WindowSurfaceCoordinator.disposeHolder(grant, windowId, holderToken, notifyDaemon, texture.clear())
     }
 }
