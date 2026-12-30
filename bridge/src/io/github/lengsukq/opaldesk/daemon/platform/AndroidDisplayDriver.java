@@ -367,6 +367,8 @@ public final class AndroidDisplayDriver
         return DisplayResize.launchIndependentFullscreenApp(this, pkg, cls, userId, displayId, ownedTaskId);
     }
 
+    @Override public boolean canLaunchPinnedShortcut() { return PinnedShortcutLaunchContext.available(); }
+
     @Override
     public int launchPinnedShortcutOnDisplay(String pkg, String shortcutId, int userId, int displayId, int existingTaskId) {
         if (displayId <= 0 || PackagePolicy.isBlockedWindowPkg(pkg)) return CompositorEngine.LAUNCH_REJECTED;

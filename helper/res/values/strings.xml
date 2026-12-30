@@ -712,6 +712,6 @@
     <string name="pin_shortcut_add">Add</string>
     <string name="pin_shortcut_added">Shortcut added to desktop</string>
     <string name="pin_shortcut_failed">Unable to add this shortcut</string>
-    <string name="pin_shortcut_launch_failed">Android could not open this shortcut here. Check that it is still pinned and its profile unlocked, or open it from your system home screen.</string>
+    <string name="pin_shortcut_launch_failed">Android could not open this shortcut here. Set OpalDesk as your system Home screen and pin the shortcut again, or use your current Home screen.</string>
     <string name="workspace_shortcut_badge">Shortcut</string>
 </resources>

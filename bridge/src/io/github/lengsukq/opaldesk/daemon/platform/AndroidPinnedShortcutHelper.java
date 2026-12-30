@@ -1,7 +1,5 @@
 package io.github.lengsukq.opaldesk.daemon.platform;
 
-import android.app.ActivityOptions;
-import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.pm.LauncherApps;
 import android.content.pm.ShortcutInfo;
@@ -151,36 +149,9 @@ final class AndroidPinnedShortcutHelper {
                 || !PinnedShortcutPolicy.isValidShortcutId(shortcutId)) {
             return false;
         }
-        long identity = Binder.clearCallingIdentity();
-        try {
-            LauncherApps launcherApps = services.context.getSystemService(LauncherApps.class);
-            if (launcherApps == null || !launcherApps.hasShortcutHostPermission()) {
-                System.err.println("OPALDESK_SHORTCUT_START_DENIED pkg=" + pkg
-                        + " user=" + userId + " displayId=" + displayId);
-                return false;
-            }
-            UserHandle handle = userHandleFor(userId);
-            if (findPinnedShortcut(services.context, launcherApps, pkg, shortcutId, userId) == null) {
-                logQueryWarningOnce("pinned_shortcut_unavailable");
-                return false;
-            }
-            // Keep the publisher's launch identity and Android's background-start decision.
-            ActivityOptions options = TaskApiAdapter.makeFullscreenLaunchOptions(displayId);
-            launcherApps.startShortcut(pkg, shortcutId, null, options.toBundle(), handle);
-            return true;
-        } catch (ActivityNotFoundException | SecurityException | IllegalStateException e) {
-            System.err.println("OPALDESK_SHORTCUT_START_ERR pkg=" + pkg
-                    + " user=" + userId + " displayId=" + displayId
-                    + " err=" + e.getClass().getSimpleName());
-            return false;
-        } catch (RuntimeException e) {
-            System.err.println("OPALDESK_SHORTCUT_START_ERR pkg=" + pkg
-                    + " user=" + userId + " displayId=" + displayId
-                    + " err=" + e.getClass().getSimpleName());
-            return false;
-        } finally {
-            Binder.restoreCallingIdentity(identity);
-        }
+        // The authenticated foreground launcher, not the background shell, requests Android
+        // to start its own pinned shortcut. Without a live capability there is no launch.
+        return PinnedShortcutLaunchContext.launch(pkg, shortcutId, userId, displayId);
     }
 
     private static ShortcutInfo findPinnedShortcut(Context context, LauncherApps launcherApps,
