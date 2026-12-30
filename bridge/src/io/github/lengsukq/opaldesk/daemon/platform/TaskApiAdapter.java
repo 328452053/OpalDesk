@@ -262,12 +262,22 @@ public final class TaskApiAdapter {
     }
 
     public boolean hasConflictingShortcutTask(String pkg, int userId) {
+        return hasConflictingShortcutTask(pkg, userId, -1, -1);
+    }
+
+    public boolean hasConflictingShortcutTask(String pkg, int userId, int ownedTask, int ownedDisplay) {
         final int limit = 256;
-        return hasConflictingShortcutTasks(pkg, userId, invokeTaskQuery("getTasks", limit, userId), limit);
+        return hasConflictingShortcutTasks(pkg, userId, invokeTaskQuery("getTasks", limit, userId), limit, ownedTask, ownedDisplay);
     }
 
     static boolean hasConflictingShortcutTasks(String pkg, int userId, List<?> running, int limit) {
+        return hasConflictingShortcutTasks(pkg, userId, running, limit, -1, -1);
+    }
+
+    static boolean hasConflictingShortcutTasks(String pkg, int userId, List<?> running, int limit,
+            int ownedTask, int ownedDisplay) {
         if (running == null || running.isEmpty() || running.size() >= limit) return true;
+        boolean verifiedOwned = ownedTask <= 0;
         // Only running activities can be displaced; a finished entry in Recents is not a window.
         for (Object task : running) {
             if (task == null) return true;
@@ -277,9 +287,14 @@ public final class TaskApiAdapter {
             if (root == null || root.isEmpty() || top == null || top.isEmpty()) return true;
             if (!pkg.equals(root) && !pkg.equals(top) && !pkg.equals(readComponentPkg(task, "baseActivity"))) continue;
             int taskUser = readIntField(task, "userId", -1);
-            if (taskUser == userId || taskUser < 0) return true;
+            if (taskUser < 0) return true;
+            if (taskUser != userId) continue;
+            if (ownedTask > 0 && ownedDisplay > 0 && pkg.equals(root)
+                    && extractTaskId(task) == ownedTask && readIntField(task, "displayId", -1) == ownedDisplay) {
+                verifiedOwned = true;
+            } else return true;
         }
-        return false;
+        return !verifiedOwned;
     }
 
     /** Strict lookup: no fallback to another package or user on this display. */
