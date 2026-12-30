@@ -475,18 +475,8 @@ public final class BridgeBinderService extends Binder {
                 if (reply != null) reply.writeInt(winId);
                 return true;
             }
-            case BridgeProtocol.TX_ATTACH_WINDOW_SURFACE: {
-                int winId = data.readInt();
-                int cw = data.readInt();
-                int ch = data.readInt();
-                int dpi = data.readInt();
-                int fpsX100 = data.readInt();
-                Surface surf = (data.readInt() != 0) ? Surface.CREATOR.createFromParcel(data) : null;
-                float fps = (fpsX100 > 0) ? (fpsX100 / 100.0f) : 60.0f;
-                int displayId = compositor.attachWindowSurface(winId, surf, cw, ch, dpi, fps);
-                if (reply != null) reply.writeInt(displayId);
-                return true;
-            }
+            case BridgeProtocol.TX_ATTACH_WINDOW_SURFACE:
+                return PinnedShortcutTransactions.attachSurface(this, data, reply);
             case BridgeProtocol.TX_DETACH_WINDOW_SURFACE: {
                 int winId = data.readInt();
                 boolean releaseDisplay = data.readInt() != 0;
@@ -547,9 +537,7 @@ public final class BridgeBinderService extends Binder {
                 if (action == BridgeProtocol.WIN_ACTION_MINIMIZE && ws != null && ws.taskId > 0) {
                     preSnap = taskApi.captureTaskSnapshotJpeg(ws.taskId);
                 }
-                boolean ok = compositor.performWindowAction(winId, action, preSnap);
-                if (reply != null) reply.writeInt(ok ? 1 : 0);
-                return true;
+                return PinnedShortcutTransactions.performWindowAction(this, data, reply, ws, winId, action, preSnap);
             }
             case BridgeProtocol.TX_AUTOMATION_TAP: {
                 int windowId = data.readInt();

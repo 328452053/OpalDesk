@@ -88,6 +88,7 @@ public final class CompositorEngine {
         }
         default int launchIndependentFullscreenApp(String pkg, String cls, int userId, int displayId, int ownedTaskId) { return LAUNCH_REJECTED; }
         default int launchPinnedShortcutOnDisplay(String pkg, String shortcutId, int userId, int displayId, int existingTaskId) { return LAUNCH_REJECTED; }
+        default boolean canLaunchPinnedShortcut() { return true; }
         default boolean supportsIndependentLaunch(String pkg, String cls, int userId) { return false; }
         /** Strict launcher-only path; failure must never fall through to launchOrMoveFullscreenApp. */
         default boolean launchReplayApp(String pkg, String cls, int userId, int displayId, boolean independent,

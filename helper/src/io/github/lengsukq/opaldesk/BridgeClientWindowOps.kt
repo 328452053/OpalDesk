@@ -134,6 +134,7 @@ internal fun BridgeClient.attachWindowSurfaceImpl(
             d.writeInt((fps * 100f).toInt())
             d.writeInt(1)
             surface.writeToParcel(d, 0)
+            pinnedShortcutLaunchCallback(windowId, grant)?.let { d.writeStrongBinder(it) }
         },
     ) { it.readInt() } ?: -1
     if (displayId > 0) {
@@ -269,6 +270,9 @@ internal fun BridgeClient.performWindowActionSync(windowId: Int, action: Int,
                 d.writeInt(target.displayId)
                 d.writeInt(target.taskId)
                 d.writeString(target.uniqueId)
+            }
+            if (action == BridgeProtocol.WinAction.RELOAD_APP && grant != null) {
+                pinnedShortcutLaunchCallback(windowId, grant)?.let { d.writeStrongBinder(it) }
             }
         },
     ) { it.readInt() != 0 } ?: false
