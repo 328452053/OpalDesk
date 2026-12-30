@@ -156,6 +156,8 @@ internal object MouseCrossingController {
         private var pending = true
         private val global = GlobalMouseCrossingSession(external)
         private var globalTask: Runnable? = null
+        // Only the serialized control executor accesses this timestamp.
+        private var lastGlobalProbeAt: Long? = null
         @Volatile private var gestureEpoch = 0L
         val automatic = MouseCrossingPrefs.automatic.value
         private var layout = DisplayPairLayout.DEFAULT
@@ -257,10 +259,13 @@ internal object MouseCrossingController {
             BridgeClient.desktopControlExec.execute {
                 if (active !== this || token != global.generation) return@execute
                 val command = if (start) MouseCrossing.GLOBAL_START else MouseCrossing.GLOBAL_STATUS
-                val display = if (valid()) globalTransaction(command, geometry) else -1
-                if (display != 0 && display != external) {
-                    globalTransaction(MouseCrossing.GLOBAL_STOP)
-                    schedule(token, 260L) { resumeWindow(token) }
+                val display = if (valid()) globalTransaction(command, geometry) else null
+                if (display == null || display != 0 && display != external) {
+                    val stopped = globalTransaction(MouseCrossing.GLOBAL_STOP)
+                    val delay = GlobalMouseCrossingSession.fallbackDelayMs(
+                        SystemClock.elapsedRealtime(), lastGlobalProbeAt, stopped == -1 || display == -1,
+                    )
+                    schedule(token, delay) { resumeWindow(token) }
                     return@execute
                 }
                 BridgeClient.mainHandler.post {
@@ -281,15 +286,16 @@ internal object MouseCrossingController {
 
         private fun globalTransaction(
             command: Int, layout: DisplayPairGeometry? = null,
-        ): Int {
-            if (!DesktopSessionCoordinator.isCurrent(grant)) return -1
+        ): Int? {
+            if (!DesktopSessionCoordinator.isCurrent(grant)) return null
             val bundledSha = BridgeClient.expectedDaemonSha256()
             fun current() = DesktopSessionCoordinator.isCurrent(grant) &&
                 BridgeClient.isCurrentBinderFast(grant.daemon)
-            if (!GlobalMouseCrossingSession.canProbe(current(), BridgeClient.statusFlow.value, bundledSha)) return -1
+            if (!GlobalMouseCrossingSession.canProbe(current(), BridgeClient.statusFlow.value, bundledSha)) return null
             // Check the service itself, not stale status from another renderer/daemon.
             val confirmed = BridgeClient.refreshStatus()
-            if (!GlobalMouseCrossingSession.canProbe(current(), confirmed, bundledSha)) return -1
+            if (!GlobalMouseCrossingSession.canProbe(current(), confirmed, bundledSha)) return null
+            if (command != MouseCrossing.GLOBAL_STOP) lastGlobalProbeAt = SystemClock.elapsedRealtime()
             return BridgeClient.transact(grant.daemon, BridgeProtocol.Tx.MOUSE_CROSSING_GLOBAL, false, { p ->
                 p.writeDesktopGrant(grant)
                 p.writeInt(command)
@@ -304,7 +310,7 @@ internal object MouseCrossingController {
                     p.writeInt(layout.externalRect.height)
                     p.writeInt(layout.effectiveOffsetPx)
                 }
-            }) { if (it.dataAvail() >= 4) it.readInt() - 1 else -1 } ?: -1
+            }) { if (it.dataAvail() >= 4) it.readInt() - 1 else null }
         }
 
         fun cancelDwell() {

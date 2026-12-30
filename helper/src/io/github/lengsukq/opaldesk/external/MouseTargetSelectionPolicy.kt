@@ -78,6 +78,12 @@ internal class GlobalMouseCrossingSession(private val external: Int) {
             sameBinder && status.versionState == DaemonVersionState.MATCH &&
                 DaemonVersionPolicy.evaluate(status.connected, status.protocolVersion,
                     bundledSha, status.daemonJarSha256) == DaemonVersionState.MATCH
+
+        // A lost reply may hide an active daemon reader. Let its six-second
+        // heartbeat lease expire before allowing concurrent window observation.
+        fun fallbackDelayMs(now: Long, lastProbe: Long?, stopConfirmed: Boolean): Long =
+            if (stopConfirmed || lastProbe == null) 260L
+            else maxOf(260L, lastProbe + 6_200L - now)
     }
 
     enum class Mode(val requested: Boolean, val windowHover: Boolean) {

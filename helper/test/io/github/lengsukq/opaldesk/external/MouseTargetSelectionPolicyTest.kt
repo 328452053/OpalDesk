@@ -142,6 +142,13 @@ class MouseTargetSelectionPolicyTest {
         assertTrue(session.mode.windowHover)
     }
 
+    @Test fun noSecondObserverUntilUnconfirmedLeaseExpires() {
+        assertEquals(260L, GlobalMouseCrossingSession.fallbackDelayMs(2000, null, false))
+        assertEquals(260L, GlobalMouseCrossingSession.fallbackDelayMs(2000, 1000L, true))
+        assertEquals(5200L, GlobalMouseCrossingSession.fallbackDelayMs(2000, 1000L, false))
+        assertEquals(260L, GlobalMouseCrossingSession.fallbackDelayMs(9000, 1000L, false))
+    }
+
     @Test fun layoutChangeRequiresANewAcknowledgement() {
         val session = GlobalMouseCrossingSession(4)
         val first = session.begin()
