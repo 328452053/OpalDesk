@@ -30,7 +30,7 @@ internal object MixedMultitaskPlanner {
             portraitWidth(width, height, density, preset.portraitColumns) != null
 
     fun plan(bar: WindowRect, body: WindowRect, density: Float, order: List<Int>, requestedPage: Int,
-        focused: Int?, preset: MultitaskPreset): MultitaskLayout {
+        focused: Int?, preset: MultitaskPreset, mixedOrder: MixedCellOrder? = null): MultitaskLayout {
         val columns = preset.portraitColumns
         val capacity = columns + 2
         val extras = (order.size - capacity).coerceAtLeast(0)
@@ -51,9 +51,11 @@ internal object MixedMultitaskPlanner {
             landscape.copy(top = landscape.top + landscape.height * i / 2,
                 bottom = landscape.top + landscape.height * (i + 1) / 2)
         }
+        val orderedCells = mixedOrder?.takeIf { it.preset == preset && it.indexes.size == capacity &&
+            it.indexes.toSet() == cells.indices.toSet() }?.indexes?.map(cells::get) ?: cells
         val slots = linkedMapOf<Int, WindowRect>()
         val mains = order.take(capacity)
-        mains.forEachIndexed { index, id -> slots[id] = cells[index] }
+        mains.forEachIndexed { index, id -> slots[id] = orderedCells[index] }
         val pages = if (railCapacity > 0) 1 + (extras - 1) / railCapacity else 1
         val page = requestedPage.coerceIn(0, pages - 1)
         if (railCapacity > 0) {
@@ -64,10 +66,10 @@ internal object MixedMultitaskPlanner {
             }
         }
         return MultitaskLayout(bar, slots.values.firstOrNull() ?: area, slots, order, page, pages,
-            horizontalRail = true, preset = preset, newAppRail = cells.getOrNull(mains.size).takeIf { mains.isNotEmpty() },
+            horizontalRail = true, preset = preset, newAppRail = orderedCells.getOrNull(mains.size).takeIf { mains.isNotEmpty() },
             focusedMainId = focused, mainCapacity = capacity, railCapacity = railCapacity,
             canvasBottom = body.bottom, railEdge = MultitaskRailEdge.BOTTOM,
-            emptyMains = if (mains.isEmpty()) emptyList() else cells.drop(mains.size),
+            emptyMains = if (mains.isEmpty()) emptyList() else orderedCells.drop(mains.size), mainCells = cells,
             nativeReference = nativeOrientedMultitaskSlot(cells.first(), area),
             nativeSlotFrames = mains.associateWith { nativeOrientedMultitaskSlot(slots.getValue(it), area) })
     }

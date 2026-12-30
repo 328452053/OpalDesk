@@ -134,12 +134,16 @@ internal class MultitaskState {
         if (!commit || currentLayout != owner.layout || order != owner.layout.order) return null
         return owner.result()
     }
+    var vacancyPicker by mutableStateOf<MultitaskVacancy?>(null)
+    var cellOrder by mutableStateOf<ScopedCellOrder?>(null)
     var requestedKey by mutableStateOf(MultitaskPreset.AUTO.name)
     val requestedPreset get() = MultitaskPreset.entries.firstOrNull { it.name == requestedKey } ?: MultitaskPreset.AUTO
     var pickerOpen by mutableStateOf(false)
     var pickerBack: (() -> Unit)? = null
 
     fun applyPreset(key: String) {
+        vacancyPicker = null
+        cellOrder = null
         overrideKey = key
         requestedKey = key
         restoredSplitPermille = null
@@ -163,6 +167,8 @@ internal class MultitaskState {
 
     fun leaveMode() {
         modeGeneration++
+        vacancyPicker = null
+        cellOrder = null
         splitToolsOpen = false
         cancelGestures()
         launchInProgress = false
@@ -232,13 +238,19 @@ internal fun rememberMultitaskLayout(
         MultitaskLayoutPolicy.reconcilePanes(state.order, scene, capacity, state.lastMainFocus, held, requested,
             pinFirst = preset.isStacked)
     } else emptyList()
-    val layout = if (ready) remember(canvasW, canvasH, density, topInsetDp, order, state.page, preset, focus, grid, splitPermille, hidden, autoHide, capacityLimit, appAspects) {
+    val slotScope = MultitaskSlotScope(state.modeGeneration, profile, scene)
+    val cellOrder = state.cellOrder?.takeIf { it.scope == slotScope && it.order.preset == preset }?.order
+    val layout = if (ready) remember(canvasW, canvasH, density, topInsetDp, order, state.page, preset, focus, grid, splitPermille, hidden, autoHide, capacityLimit, appAspects, cellOrder) {
         MultitaskLayoutPolicy.plan(canvasW, canvasH, density, topInsetDp, order, state.page, preset, focus, grid, splitPermille,
-            toolbarHidden = hidden, appAspects = appAspects, toolbarAutoHide = autoHide, vdCapacity = capacityLimit)
+            toolbarHidden = hidden, appAspects = appAspects, toolbarAutoHide = autoHide, vdCapacity = capacityLimit, mixedOrder = cellOrder)
     } else null
     SideEffect {
         state.requestedKey = requestedKey
         state.currentLayout = layout
+        if (cellOrder == null) state.cellOrder = null
+        state.vacancyPicker?.let { request ->
+            if (!request.permits(slotScope, layout, scene)) ui.showAppDrawer = false
+        }
         if (layout != null && !ui.memory.busy) {
             state.order = layout.order
             state.page = layout.page
