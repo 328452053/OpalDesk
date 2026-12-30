@@ -43,13 +43,11 @@ class PinShortcutActivity : Activity() {
         }
         val pkg = info.`package`
         val shortcutId = info.id
-        if (pkg.isNullOrBlank() || shortcutId.isNullOrBlank() || pkg == packageName) {
+        if (pkg.isBlank() || !AppProfileKey.isSupportedShortcutId(shortcutId) || pkg == packageName) {
             fail()
             return
         }
-        val label = info.shortLabel?.toString()?.trim()?.ifEmpty { null }
-            ?: info.longLabel?.toString()?.trim()?.ifEmpty { null }
-            ?: pkg
+        val label = AppProfileKey.shortcutLabel(info.shortLabel ?: info.longLabel, pkg)
         val appLabel = runCatching {
             val ai = packageManager.getApplicationInfo(pkg, 0)
             packageManager.getApplicationLabel(ai).toString().trim()

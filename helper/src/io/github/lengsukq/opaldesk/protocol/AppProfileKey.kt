@@ -14,6 +14,15 @@ object AppProfileKey {
     const val PROFILE_WORK = "work"
     const val PROFILE_PRIVATE = "private"
     const val PROFILE_SECONDARY = "profile"
+    const val MAX_SHORTCUT_ID_LEN = 512
+    const val MAX_SHORTCUT_LABEL_LEN = 120
+
+    fun isSupportedShortcutId(id: String): Boolean =
+        id.isNotEmpty() && id.length <= MAX_SHORTCUT_ID_LEN && id.none { it < ' ' || it == '\u007f' }
+
+    fun shortcutLabel(raw: CharSequence?, fallback: String): String =
+        raw?.toString().orEmpty().filter { it >= ' ' && it != '\u007f' }.take(MAX_SHORTCUT_LABEL_LEN).toString().trim().ifEmpty { fallback }
+
 
     data class SecondaryAppRecord(
         val pkg: String,
@@ -148,8 +157,7 @@ object AppProfileKey {
             val pkg = strs["pkg"].orEmpty().trim()
             val shortcutId = strs["id"].orEmpty()
             val userId = nums["userId"] ?: continue
-            if (pkg.isEmpty() || shortcutId.isEmpty() || shortcutId.length > 512 || userId < 0 ||
-                shortcutId.any { it < ' ' || it == '\u007f' }) continue
+            if (pkg.isEmpty() || !isSupportedShortcutId(shortcutId) || userId < 0) continue
             val key = format(pkg, userId, shortcutId)
             if (!seen.add(key)) continue
             val label = strs["label"].orEmpty().trim().ifEmpty { pkg }
