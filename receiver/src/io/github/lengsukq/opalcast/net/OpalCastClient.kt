@@ -265,6 +265,7 @@ class OpalCastClient(
     internal val lastRxActivityMs = AtomicLong(0L)
     private var lastGenericMouseButtons = 0
     private var suppressNonPrimaryTouchUp = false
+    private val mouseButtons = io.github.lengsukq.opaldesk.input.CastMouseButtonState()
     private var lastTouchDownButtons = MotionEvent.BUTTON_PRIMARY
     internal val wireCodec = OpalCastWireCodec()
 
@@ -468,7 +469,7 @@ class OpalCastClient(
             if (resolvedAct == MotionEvent.BUTTON_BACK) {
                 sharedSideBackDedup.tryClaimSideButtonBack(SystemClock.uptimeMillis())
             }
-            if (resolvedAct != 0 && resolvedAct != MotionEvent.BUTTON_PRIMARY) {
+            if (resolvedAct != 0) {
                 sendMouseEvent(ev, viewW, viewH, overrideActionButton = resolvedAct)
             }
             return true
@@ -477,7 +478,7 @@ class OpalCastClient(
             val rawAct = AndroidApiCompat.extractActionButton(ev)
             val resolvedAct = if (rawAct != 0) rawAct else (lastGenericMouseButtons and ev.buttonState.inv())
             lastGenericMouseButtons = ev.buttonState
-            if (resolvedAct != 0 && resolvedAct != MotionEvent.BUTTON_PRIMARY) {
+            if (resolvedAct != 0) {
                 sendMouseEvent(ev, viewW, viewH, overrideActionButton = resolvedAct)
             }
             return true
@@ -508,7 +509,7 @@ class OpalCastClient(
                     suppressNonPrimaryTouchUp = true
                     return
                 }
-                if ((masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL) && suppressNonPrimaryTouchUp) {
+                if (masked == MotionEvent.ACTION_UP && suppressNonPrimaryTouchUp) {
                     suppressNonPrimaryTouchUp = false
                     return
                 }
@@ -523,6 +524,7 @@ class OpalCastClient(
         val rx = frameSize.mapX(ev.x, viewW)
         val ry = frameSize.mapY(ev.y, viewH)
         val mouseAction = when {
+            masked == MotionEvent.ACTION_CANCEL -> io.github.lengsukq.opaldesk.input.CastMouseButtonState.CANCEL
             masked == MotionEvent.ACTION_DOWN || isBtnPress -> 1
             masked == MotionEvent.ACTION_UP || isBtnRelease -> 2
             masked == MotionEvent.ACTION_SCROLL -> 3
@@ -532,29 +534,25 @@ class OpalCastClient(
         val actBtn = when {
             overrideActionButton != 0 -> overrideActionButton
             isBtnPress || isBtnRelease -> AndroidApiCompat.extractActionButton(ev)
+            AndroidApiCompat.supportsActionButtonEvents() &&
+                (masked == MotionEvent.ACTION_DOWN || masked == MotionEvent.ACTION_UP) -> MotionEvent.BUTTON_PRIMARY
             masked == MotionEvent.ACTION_DOWN ->
                 if (ev.buttonState != 0) ev.buttonState else MotionEvent.BUTTON_PRIMARY
             masked == MotionEvent.ACTION_UP ->
                 if (ev.buttonState != 0) ev.buttonState else lastTouchDownButtons
             else -> 0
         }
-        val normButtons = when {
-            isBtnPress && ev.buttonState == 0 && actBtn != 0 -> actBtn
-            (masked == MotionEvent.ACTION_DOWN || masked == MotionEvent.ACTION_MOVE) && ev.buttonState == 0 ->
-                MotionEvent.BUTTON_PRIMARY
-            else -> ev.buttonState
-        }
         if (masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL) {
             lastTouchDownButtons = MotionEvent.BUTTON_PRIMARY
+            suppressNonPrimaryTouchUp = false
         }
         val hScroll = if (masked == MotionEvent.ACTION_SCROLL) ev.getAxisValue(MotionEvent.AXIS_HSCROLL) else 0f
         val vScroll = if (masked == MotionEvent.ACTION_SCROLL) ev.getAxisValue(MotionEvent.AXIS_VSCROLL) else 0f
 
-        enqueue(
-            OpalCastWireCodec.TYPE_INPUT_MOUSE,
-            0,
-            OpalCastWireCodec.encodeMouseEvent(mouseAction, rx, ry, normButtons, actBtn, hScroll, vScroll),
-        )
+        mouseButtons.deliver(mouseAction, actBtn) { action, mask, changed ->
+            enqueue(OpalCastWireCodec.TYPE_INPUT_MOUSE, 0,
+                OpalCastWireCodec.encodeMouseEvent(action, rx, ry, mask, changed, hScroll, vScroll))
+        }
     }
 
     internal val touchGamepadPort = CastTouchGamepadPort(send = ::enqueue)

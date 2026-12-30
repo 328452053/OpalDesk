@@ -11,14 +11,18 @@ extension DisplayCanvasNSView {
         static let threeFingerCooldownNs: UInt64 = 450_000_000
     }
 
+    private func cancelTransformIfNeeded() {
+        emitTouchPayloads(twoFingerTransform.cancel(videoWidth: config.videoWidth, videoHeight: config.videoHeight))
+    }
+
     // MARK: - Pinch-to-Zoom & Two-Finger Rotation -> Synthetic 2-Finger Android Touch
 
     public override func magnify(with event: NSEvent) {
-        guard let phase = mapGesturePhase(event.phase) else { return }
+        guard canHandleCanvasKeyboardInput, threeFingerStartCentroid == nil, let phase = mapGesturePhase(event.phase),
+              let pt = mapEventPoint(event, clamp: twoFingerTransform.isActive) else { return }
         if phase == .began {
             cancelEdgeGestureIfNeeded()
         }
-        let pt = mapEventPoint(event)
         let payloads = twoFingerTransform.handleMagnify(
             phase: phase,
             magnification: event.magnification,
@@ -30,11 +34,11 @@ extension DisplayCanvasNSView {
     }
 
     public override func rotate(with event: NSEvent) {
-        guard let phase = mapGesturePhase(event.phase) else { return }
+        guard canHandleCanvasKeyboardInput, threeFingerStartCentroid == nil, let phase = mapGesturePhase(event.phase),
+              let pt = mapEventPoint(event, clamp: twoFingerTransform.isActive) else { return }
         if phase == .began {
             cancelEdgeGestureIfNeeded()
         }
-        let pt = mapEventPoint(event)
         let payloads = twoFingerTransform.handleRotate(
             phase: phase,
             rotationDegrees: CGFloat(event.rotation),
@@ -49,9 +53,12 @@ extension DisplayCanvasNSView {
 
     public override func touchesBegan(with event: NSEvent) {
         super.touchesBegan(with: event)
+        guard canHandleCanvasKeyboardInput else { return }
         let active = event.touches(matching: .touching, in: self)
         if active.count == GestureMetrics.threeFingerCount {
             cancelEdgeGestureIfNeeded()
+            cancelTransformIfNeeded()
+            cancelTransformIfNeeded()
             threeFingerStartCentroid = centroid(of: active)
             threeFingerDidTrigger = false
             return
@@ -70,6 +77,7 @@ extension DisplayCanvasNSView {
 
     public override func touchesMoved(with event: NSEvent) {
         super.touchesMoved(with: event)
+        guard canHandleCanvasKeyboardInput else { return }
         let active = event.touches(matching: .touching, in: self)
         if active.count == GestureMetrics.threeFingerCount {
             cancelEdgeGestureIfNeeded()
@@ -106,9 +114,11 @@ extension DisplayCanvasNSView {
         threeFingerStartCentroid = nil
         threeFingerDidTrigger = false
         cancelEdgeGestureIfNeeded()
+        cancelTransformIfNeeded()
     }
 
     public override func swipe(with event: NSEvent) {
+        guard canHandleCanvasKeyboardInput else { return }
         if event.deltaX > 0 {
             emitThreeFingerSwipe(.right)
         } else if event.deltaX < 0 {

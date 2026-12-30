@@ -258,6 +258,7 @@ class OpalCastPeerClient(
     private val textSeq = AtomicLong(1L)
     private val lastIdrRequestMs = AtomicLong(0L)
     private val sideNavTouchFilter = CompositorGeometry.SideNavigationTouchFilter()
+    private val mouseButtons = io.github.lengsukq.opaldesk.input.CastMouseButtonState()
     internal val frameCodec = OpalCastPeerFrameCodec(TAG)
     internal val lastRxActivityMs = AtomicLong(0L)
     private var lastMouseButtonState = 0
@@ -485,7 +486,7 @@ class OpalCastPeerClient(
                     // BUTTON_BACK is swallowed locally instead of triggering back/exit.
                     WorkstationKeyDispatcher.tryClaimMouseSideBack()
                 }
-                if (btn > 0 && btn != MotionEvent.BUTTON_PRIMARY) {
+                if (btn > 0) {
                     sendMouseEvent(ev, viewW, viewH, resolvedActionButton = btn)
                 }
                 true
@@ -494,7 +495,7 @@ class OpalCastPeerClient(
                 val prev = lastMouseButtonState
                 val btn = if (ev.actionButton > 0) ev.actionButton else (prev and ev.buttonState.inv())
                 lastMouseButtonState = ev.buttonState
-                if (btn > 0 && btn != MotionEvent.BUTTON_PRIMARY) {
+                if (btn > 0) {
                     sendMouseEvent(ev, viewW, viewH, resolvedActionButton = btn)
                 }
                 true
@@ -517,7 +518,8 @@ class OpalCastPeerClient(
         val isGenericButtonEvent = masked == MotionEvent.ACTION_BUTTON_PRESS ||
             masked == MotionEvent.ACTION_BUTTON_RELEASE
         if (!isGenericButtonEvent) {
-            if (sideNavTouchFilter.shouldSuppress(masked, isMouseMotion(ev), ev.buttonState)) {
+            val suppressedSide = sideNavTouchFilter.shouldSuppress(masked, isMouseMotion(ev), ev.buttonState)
+            if (masked != MotionEvent.ACTION_CANCEL && suppressedSide) {
                 return
             }
             if (masked == MotionEvent.ACTION_DOWN) {
@@ -528,7 +530,7 @@ class OpalCastPeerClient(
                     return
                 }
                 suppressedNonPrimaryTouch = false
-            } else if ((masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL) && suppressedNonPrimaryTouch) {
+            } else if (masked == MotionEvent.ACTION_UP && suppressedNonPrimaryTouch) {
                 suppressedNonPrimaryTouch = false
                 return
             }
@@ -537,6 +539,7 @@ class OpalCastPeerClient(
         val rx = frameSize.mapX(ev.x, viewW)
         val ry = frameSize.mapY(ev.y, viewH)
         val mouseAction = when (masked) {
+            MotionEvent.ACTION_CANCEL -> io.github.lengsukq.opaldesk.input.CastMouseButtonState.CANCEL
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_BUTTON_PRESS -> 1
             MotionEvent.ACTION_UP, MotionEvent.ACTION_BUTTON_RELEASE -> 2
             MotionEvent.ACTION_SCROLL -> 3
@@ -549,36 +552,25 @@ class OpalCastPeerClient(
             masked == MotionEvent.ACTION_DOWN || masked == MotionEvent.ACTION_UP -> MotionEvent.BUTTON_PRIMARY
             else -> 0
         }
-        if ((mouseAction == 1 || mouseAction == 2) && Integer.bitCount(actBtn) != 1) return
-        val normButtons = when {
-            masked == MotionEvent.ACTION_BUTTON_PRESS ->
-                if (ev.buttonState != 0) ev.buttonState else actBtn
-            (masked == MotionEvent.ACTION_DOWN || masked == MotionEvent.ACTION_MOVE) && ev.buttonState == 0 ->
-                MotionEvent.BUTTON_PRIMARY
-            else -> ev.buttonState
-        }
+        if (masked == MotionEvent.ACTION_CANCEL) suppressedNonPrimaryTouch = false
         val hScroll = if (masked == MotionEvent.ACTION_SCROLL) ev.getAxisValue(MotionEvent.AXIS_HSCROLL) else 0f
         val vScroll = if (masked == MotionEvent.ACTION_SCROLL) ev.getAxisValue(MotionEvent.AXIS_VSCROLL) else 0f
 
-        val bb = ByteBuffer.allocate(25).order(ByteOrder.BIG_ENDIAN)
-        bb.put((mouseAction and 0xFF).toByte())
-        bb.putFloat(rx)
-        bb.putFloat(ry)
-        bb.putInt(normButtons)
-        bb.putInt(actBtn)
-        bb.putFloat(hScroll)
-        bb.putFloat(vScroll)
-        enqueue(TYPE_INPUT_MOUSE, 0, bb.array())
+        mouseButtons.deliver(mouseAction, actBtn) { action, mask, changed ->
+            val bb = ByteBuffer.allocate(25).order(ByteOrder.BIG_ENDIAN)
+            bb.put((action and 0xFF).toByte()).putFloat(rx).putFloat(ry)
+                .putInt(mask).putInt(changed).putFloat(hScroll).putFloat(vScroll)
+            enqueue(TYPE_INPUT_MOUSE, 0, bb.array())
+        }
     }
 
     fun isMouseMotion(ev: MotionEvent): Boolean =
         (ev.source and InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE ||
             (ev.pointerCount > 0 && ev.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE)
 
-    private fun enqueue(type: Int, flags: Int, payload: ByteArray) {
-        if (stopping.get() || closed.get()) return
-        outQueue.offer(OpalPeerUplinkFrame(type, flags, safeElapsedRealtimeNanos() / 1000L, payload))
-    }
+    private fun enqueue(type: Int, flags: Int, payload: ByteArray): Boolean =
+        !stopping.get() && !closed.get() &&
+            outQueue.offer(OpalPeerUplinkFrame(type, flags, safeElapsedRealtimeNanos() / 1000L, payload))
 
     internal var effectiveAuthToken = savedAuthToken
 
