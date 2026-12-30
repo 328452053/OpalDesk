@@ -9,6 +9,8 @@ import io.github.lengsukq.opaldesk.BridgeClient
 import io.github.lengsukq.opaldesk.DesktopRenderGrant
 import io.github.lengsukq.opaldesk.DesktopSessionCoordinator
 import io.github.lengsukq.opaldesk.injectWindowMotionOnewayImpl
+import io.github.lengsukq.opaldesk.input.FingerWheelHit
+import io.github.lengsukq.opaldesk.input.FingerWheelProbe
 import io.github.lengsukq.opaldesk.protocol.CompositorWindow
 import kotlin.math.abs
 import kotlin.math.exp
@@ -91,13 +93,15 @@ internal class SmoothScrollAccumulator(
  */
 internal object WindowSmoothScrollDispatcher {
     private class Target(val window: CompositorWindow, val grant: DesktopRenderGrant, val device: Int,
-                         val owner: WindowHoverInputState?, val focusedId: Int?) {
+                         val owner: WindowHoverInputState?, val focusedId: Int?,
+                         val tailEpoch: Long? = null, val sceneSeq: Long = -1L, val ticket: Any? = null) {
         fun same(other: Target) = grant === other.grant && device == other.device && owner === other.owner &&
-            focusedId == other.focusedId && window.sameWheelFrame(other.window)
+            focusedId == other.focusedId && ticket === other.ticket && window.sameWheelFrame(other.window)
 
         fun live(): Boolean {
             if (!DesktopSessionCoordinator.isCurrent(grant)) return false
             val scene = BridgeClient.sceneFlow.value
+            if (tailEpoch != null && (tailEpoch != FingerWheelProbe.epoch || scene.seq != sceneSeq)) return false
             return scene.focusedWindow?.windowId == focusedId &&
                 scene.visibleWindows.any { window.sameWheelFrame(it) }
         }
@@ -131,8 +135,30 @@ internal object WindowSmoothScrollDispatcher {
                 mappedX: Float, mappedY: Float, rawH: Float, rawV: Float) {
         if (Looper.myLooper() !== Looper.getMainLooper()) return
         val grant = DesktopSessionCoordinator.commandGrant() ?: return
-        val focused = BridgeClient.sceneFlow.value.focusedWindow?.windowId
-        frames.enqueue(window.windowId, Target(window, grant, device, owner, focused), mappedX, mappedY, rawH, rawV)
+        val scene = BridgeClient.sceneFlow.value
+        val target = Target(window, grant, device, owner, scene.focusedWindow?.windowId)
+        if (FingerWheelProbe.observing && device in -1..0 && owner != null && window.taskVerified &&
+            window.taskId > 0 && window.displayUniqueId.isNotEmpty() && target.live()) {
+            // Only the phone wheel's synchronous hit qualifies. Native, remote/async, and touch
+            // swipe gestures never enter this branch. Real finger displacement has no wheel tail.
+            frames.precise(window.windowId, target, mappedX, mappedY, rawH, rawV)
+            FingerWheelProbe.report(Hit(target, mappedX, mappedY, scene.seq))
+        } else frames.enqueue(window.windowId, target, mappedX, mappedY, rawH, rawV)
+    }
+
+    private class Hit(val target: Target, val x: Float, val y: Float, val seq: Long) : FingerWheelHit {
+        override fun same(other: FingerWheelHit) = other is Hit && target.same(other.target) &&
+            x == other.x && y == other.y && seq == other.seq
+
+        override fun tail(h: Float, v: Float, epoch: Long): (() -> Unit)? {
+            val ticket = Any()
+            val bound = Target(target.window, target.grant, target.device, target.owner, target.focusedId,
+                epoch, seq, ticket)
+            if (!bound.live()) return null
+            val id = target.window.windowId
+            frames.enqueue(id, bound, x, y, h, v)
+            return { frames.cancelIf(id) { it.ticket === ticket } }
+        }
     }
 
     fun cancelWindow(windowId: Int) = frames.cancel(windowId)

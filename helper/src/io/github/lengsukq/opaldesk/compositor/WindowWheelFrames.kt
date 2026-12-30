@@ -17,6 +17,13 @@ internal class WindowWheelFrames<T : Any>(
     private val sessions = mutableMapOf<Int, Session<T>>()
     internal val activeCount get() = sessions.size
 
+    fun precise(id: Int, target: T, x: Float, y: Float, h: Float, v: Float) {
+        if (!live(target) || !x.isFinite() || !y.isFinite() || !h.isFinite() || !v.isFinite()) return
+        cancel(id)
+        val damp = SmoothScrollAccumulator.APP_SCROLL_DAMP
+        send(target, x, y, h * damp, v * damp) { live(target) }
+    }
+
     fun enqueue(id: Int, target: T, x: Float, y: Float, h: Float, v: Float) {
         if (!x.isFinite() || !y.isFinite() || !h.isFinite() || !v.isFinite() || h == 0f && v == 0f) return
         if (!live(target)) return
@@ -75,7 +82,10 @@ internal class WindowWheelFrames<T : Any>(
 
     private fun emit(session: Session<T>, h: Float, v: Float) {
         if (h != 0f || v != 0f) {
-            send(session.target, session.x, session.y, h, v) { !session.revoked && live(session.target) }
+            val issued = nanos()
+            send(session.target, session.x, session.y, h, v) {
+                !session.revoked && nanos() - issued <= LONG_FRAME_NS && live(session.target)
+            }
         }
     }
 

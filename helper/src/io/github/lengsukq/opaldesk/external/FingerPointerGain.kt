@@ -38,15 +38,25 @@ internal fun FingerPointerGain.deliverMove(
     ev: MotionEvent, fromX: Float, fromY: Float, sensitivity: Float,
     send: (Float, Float) -> Unit,
 ) {
+    sumBatched(fromX, fromY, sensitivity, ev.historySize + 1,
+        { if (it == ev.historySize) ev.x else ev.getHistoricalX(0, it) },
+        { if (it == ev.historySize) ev.y else ev.getHistoricalY(0, it) },
+        { if (it == ev.historySize) ev.eventTime else ev.getHistoricalEventTime(it) }, send)
+}
+
+internal inline fun FingerPointerGain.sumBatched(
+    fromX: Float, fromY: Float, sensitivity: Float, size: Int,
+    xAt: (Int) -> Float, yAt: (Int) -> Float, timeAt: (Int) -> Long,
+    send: (Float, Float) -> Unit,
+) {
     var x = fromX
     var y = fromY
     var totalX = 0f
     var totalY = 0f
-    for (i in 0..ev.historySize) {
-        val current = i == ev.historySize
-        val nx = if (current) ev.x else ev.getHistoricalX(0, i)
-        val ny = if (current) ev.y else ev.getHistoricalY(0, i)
-        val time = if (current) ev.eventTime else ev.getHistoricalEventTime(i)
+    for (i in 0 until size) {
+        val nx = xAt(i)
+        val ny = yAt(i)
+        val time = timeAt(i)
         val multiplier = sample(nx - x, ny - y, time)
         totalX += (nx - x) * multiplier
         totalY += (ny - y) * multiplier

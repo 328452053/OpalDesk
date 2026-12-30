@@ -23,4 +23,6 @@
     <string name="trackpad_reset_gestures">恢复手势默认设置</string>
     <string name="air_mouse_calibration_hint">请以舒适姿势稳住手机后开始控制。重新校准只重置姿态基准，不移动光标。</string>
     <string name="air_mouse_active_hint">转动手机移动光标，调整握姿前请暂停控制。</string>
+    <string name="trackpad_finger_wheel_momentum">双指滚轮惯性（实验）</string>
+    <string name="trackpad_finger_wheel_momentum_description">双指抬起后，在能确认目标的本机应用窗口继续短距离滚动。再次触碰即停，不影响触摸滑动和实体鼠标。</string>
 </resources>

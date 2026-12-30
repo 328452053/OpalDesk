@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.view.InputDevice
 import android.view.MotionEvent
+import io.github.lengsukq.opaldesk.input.PhoneFingerWheel
 import android.view.View
 import android.view.ViewConfiguration
 import androidx.compose.foundation.background
@@ -358,6 +359,7 @@ internal fun TrackpadTouchSurface(
     edgeScrollEnabled: Boolean = false,
     longPressDragEnabled: Boolean = false,
     touchSwipeEnabled: Boolean = false,
+    fingerWheelMomentum: Boolean = false,
     onBeginSwipe: () -> Boolean = { false },
     onSwipeMove: (Float, Float) -> Unit = { _, _ -> },
     onEndSwipe: (Boolean) -> Unit = {},
@@ -376,6 +378,7 @@ internal fun TrackpadTouchSurface(
     val curEdgeScroll by rememberUpdatedState(edgeScrollEnabled)
     val curLongDrag by rememberUpdatedState(longPressDragEnabled)
     val curTouchSwipe by rememberUpdatedState(touchSwipeEnabled)
+    val curFingerWheel by rememberUpdatedState(fingerWheelMomentum)
     val curBeginSwipe by rememberUpdatedState(onBeginSwipe)
     val curSwipeMove by rememberUpdatedState(onSwipeMove)
     val curEndSwipe by rememberUpdatedState(onEndSwipe)
@@ -397,6 +400,7 @@ internal fun TrackpadTouchSurface(
                 edgeScrollEnabled = { curEdgeScroll },
                 longPressDragEnabled = { curLongDrag },
                 touchSwipeEnabled = { curTouchSwipe },
+                fingerWheelMomentum = { curFingerWheel },
                 onBeginSwipe = { curBeginSwipe() },
                 onSwipeMove = { dx, dy -> curSwipeMove(dx, dy) },
                 onEndSwipe = { cancelled -> curEndSwipe(cancelled) },
@@ -421,6 +425,7 @@ private class PrecisionTrackpadView(
     private val edgeScrollEnabled: () -> Boolean,
     private val longPressDragEnabled: () -> Boolean,
     private val touchSwipeEnabled: () -> Boolean,
+    private val fingerWheelMomentum: () -> Boolean,
     private val onBeginSwipe: () -> Boolean,
     private val onSwipeMove: (Float, Float) -> Unit,
     private val onEndSwipe: (Boolean) -> Unit,
@@ -434,6 +439,7 @@ private class PrecisionTrackpadView(
 
     fun setWorkspaceMouse(scoped: Boolean, next: WorkspaceSurfaceMouse?) {
         if (sceneMouse !== next || sceneMouseOnly != scoped) {
+            fingerWheel.cancel()
             sceneMouse?.cancel()
             releaseMouse()
             sceneMouse = next
@@ -464,8 +470,10 @@ private class PrecisionTrackpadView(
         return sceneMouse?.handle(event, width, height, hasWindowFocus()) == true
     }
 
-    override fun onHoverEvent(event: MotionEvent): Boolean =
-        dispatchSceneMouse(event) ?: super.onHoverEvent(event)
+    override fun onHoverEvent(event: MotionEvent): Boolean {
+        fingerWheel.cancel()
+        return dispatchSceneMouse(event) ?: super.onHoverEvent(event)
+    }
 
     private var downTimeMs = 0L
     private var lastTapUpMs = 0L
@@ -488,6 +496,7 @@ private class PrecisionTrackpadView(
     private var swiping = false
     private val density = resources.displayMetrics.density
     private val fingerGain = FingerPointerGain(density)
+    private val fingerWheel = PhoneFingerWheel()
     private val slop = ViewConfiguration.get(ctx).scaledTouchSlop.toFloat()
     private val tapTimeout = ViewConfiguration.getDoubleTapTimeout().toLong()
     private val holdDrag = Runnable {
@@ -504,6 +513,7 @@ private class PrecisionTrackpadView(
     }
 
     private fun finishGesture(cancelled: Boolean) {
+        if (cancelled) fingerWheel.cancel()
         removeCallbacks(holdDrag)
         gestureActive = false
         if (dragLockActive) {
@@ -548,12 +558,12 @@ private class PrecisionTrackpadView(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        if (w != oldw || h != oldh) sceneMouse?.clearPending()
+        if (w != oldw || h != oldh) { fingerWheel.cancel(); sceneMouse?.clearPending() }
     }
 
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        if (visibility != VISIBLE) releaseMouse()
+        if (visibility != VISIBLE) { fingerWheel.cancel(); releaseMouse() }
     }
 
     private fun releaseMouse(includeScene: Boolean = true) {
@@ -567,6 +577,8 @@ private class PrecisionTrackpadView(
     }
 
     override fun onTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN || ev.pointerCount > 2 ||
+            ev.isFromSource(InputDevice.SOURCE_MOUSE)) fingerWheel.cancel()
         dispatchSceneMouse(ev)?.let { return it }
         val isMouse = (ev.source and InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE
         if (isMouse) return handleMouseTouch(ev)
@@ -641,10 +653,17 @@ private class PrecisionTrackpadView(
                             if (swiping && count == 2) onSwipeMove(dx * getSensitivity(), dy * getSensitivity())
                         } else {
                             val scrollScale = (0.045f / density.coerceAtLeast(1f)) * getSensitivity()
-                            onScroll(if (edgeGesture) 0f else -dx * scrollScale, dy * scrollScale)
+                            val h = if (edgeGesture) 0f else -dx * scrollScale
+                            val v = dy * scrollScale
+                            if (fingerWheelMomentum() && !edgeGesture && count == 2 && maxPointers == 2 &&
+                                ev.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER &&
+                                ev.getToolType(1) == MotionEvent.TOOL_TYPE_FINGER) {
+                                fingerWheel.move(ev.eventTime, h, v) { onScroll(h, v) }
+                            } else onScroll(h, v)
                         }
                     }
                 } else if (maxPointers >= 2) {
+                    if (hypot(dx, dy) > slop) fingerWheel.cancel()
                     // The final finger of a two-finger gesture must not move the cursor.
                     return true
                 } else if (secondTap && !dragLockActive) {
@@ -669,6 +688,7 @@ private class PrecisionTrackpadView(
             MotionEvent.ACTION_UP -> {
                 if (!gestureActive) return true
                 val elapsed = ev.eventTime - downTimeMs
+                if (scrolled && maxPointers == 2 && !swipeMode && !edgeGesture) fingerWheel.release(ev.eventTime)
                 if (dragLockActive) {
                     lastTapUpMs = 0L
                 } else if (TrackpadGesturePolicy.shouldClick(elapsed, totalDistance, tapTimeout, slop, scrolled)) {
@@ -690,6 +710,7 @@ private class PrecisionTrackpadView(
     }
 
     override fun onGenericMotionEvent(ev: MotionEvent): Boolean {
+        fingerWheel.cancel()
         dispatchSceneMouse(ev)?.let { return it }
         when (ev.actionMasked) {
             MotionEvent.ACTION_HOVER_MOVE -> {

@@ -4,6 +4,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WindowWheelFramesTest {
+    @Test fun preciseFingerContactCancelsAnOlderDetentInsteadOfStackingInertias() {
+        val r = Rig()
+        r.wheel()
+        val old = r.frames.single()
+        val before = r.sum
+        r.owner.precise(7, r.target, 3f, 4f, 0f, -2f)
+        assertEquals(before - 1.1f, r.sum, 0.0001f)
+        assertEquals(0, r.owner.activeCount)
+        old(30_000_000L)
+        assertEquals(before - 1.1f, r.sum, 0.0001f)
+    }
     private class Rig {
         var now = 0L
         var target = 1
@@ -72,6 +83,7 @@ class WindowWheelFramesTest {
         r.pulse(300)
         assertEquals(0, r.owner.activeCount)
         assertEquals(listOf(1,2), r.sent)
+        assertFalse(r.queued.last()())
     }
 
     @Test fun fifteenHundredRacesAcrossThreeInputRatesNeverDeliverRevokedWork() {

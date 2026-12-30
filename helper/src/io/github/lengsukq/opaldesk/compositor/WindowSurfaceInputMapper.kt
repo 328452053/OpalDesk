@@ -1,6 +1,7 @@
 package io.github.lengsukq.opaldesk.compositor
 
 import io.github.lengsukq.opaldesk.input.GamepadBindingSuspension
+import io.github.lengsukq.opaldesk.input.FingerWheelProbe
 import android.graphics.Matrix
 import android.os.SystemClock
 import android.view.InputDevice
@@ -45,6 +46,7 @@ internal fun Modifier.windowSurfaceHoverAndScrollInput(
     awaitWindowWheelScope(windowId, hoverInputState) {
         while (true) {
             val ev = awaitPointerEvent(PointerEventPass.Initial)
+            FingerWheelProbe.interrupt()
             val original = ev.motionEvent
             if (!liveCanvasPixels() && ev.type != PointerEventType.Exit &&
                 original?.actionMasked != MotionEvent.ACTION_HOVER_EXIT) continue
@@ -317,6 +319,7 @@ internal fun handleGenericMotionForWindow(
     visualGeometry: WindowVisualGeometryRegistry? = null,
 ): Boolean {
     if (ev == null || viewW <= 0 || viewH <= 0) return false
+    FingerWheelProbe.interrupt()
     val masked = ev.actionMasked
     if (masked == MotionEvent.ACTION_BUTTON_PRESS || masked == MotionEvent.ACTION_BUTTON_RELEASE) {
         val localX = ev.x

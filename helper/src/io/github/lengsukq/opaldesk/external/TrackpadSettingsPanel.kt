@@ -91,6 +91,9 @@ internal fun TrackpadSettingsPanel(
                     prefs.touchSwipe && canSwipe, { onPrefs(prefs.copy(touchSwipe = it)) }, enabled = canSwipe)
                 OpalSwitchRow(stringResource(R.string.trackpad_real_right_option), stringResource(R.string.trackpad_real_right_description),
                     prefs.trackpadRightClick, { onPrefs(prefs.copy(trackpadRightClick = it)) }, enabled = canRightClick)
+                OpalSwitchRow(stringResource(R.string.trackpad_finger_wheel_momentum),
+                    stringResource(R.string.trackpad_finger_wheel_momentum_description), prefs.fingerWheelMomentum,
+                    { onPrefs(prefs.copy(fingerWheelMomentum = it)) }, enabled = !(prefs.touchSwipe && canSwipe))
                 OpalSwitchRow(stringResource(R.string.trackpad_haptic), "", prefs.haptic, { onPrefs(prefs.copy(haptic = it)) })
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OpalText(stringResource(R.string.mouse_trackpad_speed), fontSize = 12.sp)

@@ -6,6 +6,23 @@ import org.junit.Test
 import kotlin.math.roundToLong
 
 class FingerPointerGainTest {
+    @Test fun batchedHistoricalOppositeDirectionsMatchIndividualMovesWithOneEmission() {
+        val xs = listOf(0f, 1f, 5f, 13f, 6f, 2f, -3f)
+        val ys = listOf(0f, 3f, 4f, 8f, -2f, -1f, 2f)
+        val batch = FingerPointerGain(2f).also { it.begin(0L) }
+        val steps = FingerPointerGain(2f).also { it.begin(0L) }
+        var expectedX = 0f; var expectedY = 0f; var called = 0
+        for (i in 1 until xs.size) {
+            val dx = xs[i] - xs[i-1]; val dy = ys[i] - ys[i-1]
+            val multiplier = steps.sample(dx, dy, (i * 7).toLong())
+            expectedX += dx * multiplier; expectedY += dy * multiplier
+        }
+        batch.sumBatched(0f, 0f, 1f, xs.size - 1, { xs[it+1] }, { ys[it+1] },
+            { (it+1) * 7L }) { x,y ->
+            called++; assertEquals(expectedX, x, 0.00001f); assertEquals(expectedY, y, 0.00001f)
+        }
+        assertEquals(1, called)
+    }
     private fun distance(hz: Int, density: Float, sensitivity: Float = 1f): Float {
         val gain = FingerPointerGain(density)
         gain.begin(0)
@@ -13,7 +30,7 @@ class FingerPointerGainTest {
         var last = 0f
         repeat(hz) { i ->
             val t = ((i + 1) * 1000.0 / hz).roundToLong()
-            val x = t * 0.6f * density
+            val x = ((i + 1) * 600f / hz) * density // independent continuous path; actual timestamps quantized to ms
             val dx = x - last
             pos += dx * gain.sample(dx, 0f, t) * sensitivity
             last = x
@@ -23,6 +40,7 @@ class FingerPointerGainTest {
 
     @Test fun sameDpPathRegardlessOfSampleRateDensityOrSensitivity() {
         val base = distance(60, 1f)
+        println("Finger endpoint (dp): " + listOf(60, 120, 240, 500, 1000).associateWith { distance(it, 1f) })
         assertTrue(base > 600f)
         for (rate in listOf(60, 120, 240, 500, 1000)) for (density in listOf(1f, 2f, 3.5f)) {
             assertEquals(base, distance(rate, density), base * .005f)
