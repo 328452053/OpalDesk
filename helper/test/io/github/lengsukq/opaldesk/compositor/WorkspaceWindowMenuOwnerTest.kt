@@ -29,6 +29,10 @@ class WorkspaceWindowMenuOwnerTest {
         }
         val newFocus = floating.copy(windowId = 12, taskId = 22, zOrder = 3)
         assertFalse(owner.matches(desktop, scene(floating.copy(focused = false), newFocus)))
+        assertFalse(owner.matches(desktop, scene(floating.copy(focused = false))))
+        assertFalse(owner.matches(desktop, scene(floating, newFocus)))
+        assertFalse(owner.matches(desktop, scene(floating.copy(stageParked = true))))
+        assertFalse(owner.matches(desktop, scene(floating.copy(state = BridgeProtocol.WinState.HIBERNATED))))
         for (replacement in listOf(floating.copy(taskId = 47), floating.copy(userId = 8),
             floating.copy(displayId = 17), floating.copy(displayUniqueId = "other-output"), full)) {
             assertFalse(owner.matches(desktop, scene(replacement)))

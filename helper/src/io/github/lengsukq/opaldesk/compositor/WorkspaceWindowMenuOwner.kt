@@ -14,6 +14,10 @@ import io.github.lengsukq.opaldesk.prefs.ProfileStoreState
 import io.github.lengsukq.opaldesk.protocol.CompositorScene
 import io.github.lengsukq.opaldesk.protocol.CompositorWindow
 
+/** Presentation may fall back to z-order when focus disappears. A command must never do so. */
+internal fun CompositorScene.focusedTopBarCommandWindow(): CompositorWindow? =
+    visibleWindows.singleOrNull { it.focused }?.takeIf { it.isLive && !it.isFullscreen }
+
 internal enum class WorkspaceWindowMenuSurface { FULLSCREEN, CANVAS, TOP_BAR }
 
 /** A slot reload or renderer/mode replacement must invalidate an outstanding popup even
@@ -37,8 +41,9 @@ internal class WorkspaceWindowMenuOwner(
         // The fullscreen pill belongs to the same first fullscreen window as the renderer.
         val fullscreen = scene.visibleWindows.firstOrNull { it.isFullscreen }
         return when (surface) {
-            WorkspaceWindowMenuSurface.TOP_BAR -> fullscreen == null && !window.isFullscreen &&
-                scene.focusedWindow?.let { sameWindowHeaderOwner(window, it) } == true
+            WorkspaceWindowMenuSurface.TOP_BAR -> fullscreen == null && window.focused && window.isLive &&
+                !window.isMinimized && !window.isFullscreen &&
+                scene.focusedTopBarCommandWindow()?.let { sameWindowHeaderOwner(window, it) } == true
             WorkspaceWindowMenuSurface.FULLSCREEN ->
                 window.isFullscreen && fullscreen != null && sameWindowMenuIdentity(window, fullscreen)
             WorkspaceWindowMenuSurface.CANVAS ->
