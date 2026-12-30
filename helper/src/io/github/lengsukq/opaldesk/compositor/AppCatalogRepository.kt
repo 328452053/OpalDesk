@@ -71,6 +71,7 @@ object AppCatalogRepository {
     internal val publishedRevision = changes.publishedRevision
     private var observerRegistered = false
     private var profileObserverRegistered = false
+    private var profileStateReceiverRegistered = false
     private val profileCallback = object : LauncherApps.Callback() {
         override fun onPackageRemoved(packageName: String, user: UserHandle) = changes.invalidate(arrayOf(packageName))
         override fun onPackageAdded(packageName: String, user: UserHandle) = changes.invalidate(arrayOf(packageName))
@@ -102,6 +103,23 @@ object AppCatalogRepository {
                 val apps = ctx.applicationContext.getSystemService(LauncherApps::class.java)
                     ?: return@runCatching false
                 apps.registerCallback(profileCallback, Handler(Looper.getMainLooper()))
+                true
+            }.getOrDefault(false)
+        }
+        if (!profileStateReceiverRegistered) {
+            // Profile visibility can change without a package mutation. These protected system events
+            // only invalidate the cache; they never grant access or supply trusted app metadata.
+            val filter = IntentFilter().apply {
+                listOf(Intent.ACTION_MANAGED_PROFILE_AVAILABLE, Intent.ACTION_MANAGED_PROFILE_UNAVAILABLE,
+                    Intent.ACTION_MANAGED_PROFILE_ADDED, Intent.ACTION_MANAGED_PROFILE_REMOVED,
+                    "android.intent.action.PROFILE_AVAILABLE", "android.intent.action.PROFILE_UNAVAILABLE",
+                    "android.intent.action.PROFILE_ACCESSIBLE", "android.intent.action.PROFILE_INACCESSIBLE",
+                    "android.intent.action.USER_SWITCHED").forEach(::addAction)
+            }
+            profileStateReceiverRegistered = runCatching {
+                val app = ctx.applicationContext
+                if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(packageReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+                else app.registerReceiver(packageReceiver, filter)
                 true
             }.getOrDefault(false)
         }

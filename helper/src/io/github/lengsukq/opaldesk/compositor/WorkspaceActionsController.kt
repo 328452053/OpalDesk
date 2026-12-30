@@ -108,13 +108,16 @@ internal fun launchNewWorkspaceApp(
     userId: Int,
     shortcutId: String = "",
     label: String = pkg,
+    stillAllowed: () -> Boolean = { true },
 ) {
+    if (!stillAllowed() || !desktopProfileAvailable(ctx, userId)) return
     if (ui.stageRequested) {
         StageLaunchPolicy.enqueue(ui, InstalledAppEntry(pkg, cls, label, userId, shortcutId = shortcutId))
         return
     }
     AppPrefs.recordAppLaunch(ctx, AppProfileKey.format(pkg, userId, shortcutId))
     scope.launch(Dispatchers.IO) {
+        if (!stillAllowed() || !desktopProfileAvailable(ctx, userId)) return@launch
         if (shortcutId.isNotEmpty()) {
             BridgeClient.openPinnedShortcut(pkg, shortcutId, label, userId = userId)
         } else {
@@ -145,6 +148,7 @@ internal fun launchOrToggleDockAppAction(
     label: String = pkg,
 ) {
     val appKey = AppProfileKey.format(pkg, userId, shortcutId)
+    if (!desktopProfileAvailable(ctx, userId) || userId > 0 && ui.allApps.none { it.appKey == appKey }) return
     val nowMs = SystemClock.uptimeMillis()
     val prevTapMs = ui.dockLastTapMsByPkg[appKey] ?: 0L
     if (nowMs - prevTapMs < 280L) return

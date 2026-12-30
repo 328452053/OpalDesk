@@ -1,6 +1,8 @@
 package io.github.lengsukq.opaldesk.compositor
 
 import io.github.lengsukq.opaldesk.BridgeClient
+import io.github.lengsukq.opaldesk.sendWindowActionAsyncImpl
+import io.github.lengsukq.opaldesk.updateWindowFrameAsyncImpl
 import io.github.lengsukq.opaldesk.protocol.BridgeProtocol
 import io.github.lengsukq.opaldesk.protocol.CompositorScene
 import io.github.lengsukq.opaldesk.protocol.CompositorWindow
@@ -35,11 +37,11 @@ internal object WorkspaceWindowActions {
     }
 
     /** Returns true when stage owns the action, even if temporarily busy. Never fall through to desktop IPC. */
-    fun requestSnap(ui: WorkspaceUiState, windowId: Int, presentation: String): Boolean {
+    fun requestSnap(ui: WorkspaceUiState, windowId: Int, presentation: String, sourceCurrent: (() -> Boolean)? = null): Boolean {
         if (ui.multitaskRequested || ui.multitask.ownsFrame) return true
         if (!ui.stageRequested) return false
         if (!ui.stage.busy && ui.stage.groups?.groups?.any { windowId in it.windows } == true) {
-            ui.stage.snapRequest = StageSnapRequest(windowId, presentation)
+            ui.stage.snapRequest = StageSnapRequest(windowId, presentation, sourceCurrent)
         }
         return true
     }
@@ -68,21 +70,22 @@ internal object WorkspaceWindowActions {
         return windows.firstOrNull { it.windowId == windowId && it.appKey == appKey }
     }
 
-    fun focus(ui: WorkspaceUiState, window: CompositorWindow) {
+    fun focus(ui: WorkspaceUiState, window: CompositorWindow, sourceCurrent: (() -> Boolean)? = null) {
+        if (sourceCurrent?.invoke() == false) return
         if (ui.stageRequested) {
             if (ui.stage.busy) return
             val groups = ui.stage.groups
             if (window.windowId in groups?.detached.orEmpty()) {
-                ui.stage.switchRequest = StageGroupSwitchRequest(StageTaskGroups.NEW_GROUP_TARGET, window.windowId)
+                ui.stage.switchRequest = StageGroupSwitchRequest(StageTaskGroups.NEW_GROUP_TARGET, window.windowId, sourceCurrent)
                 return
             }
             val owner = groups?.groups?.firstOrNull { window.windowId in it.windows }
             if (owner != null && (owner.id != groups.activeId || window.isMinimized || window.isHibernated)) {
-                ui.stage.switchRequest = StageGroupSwitchRequest(owner.id, window.windowId)
+                ui.stage.switchRequest = StageGroupSwitchRequest(owner.id, window.windowId, sourceCurrent)
                 return
             }
         }
-        BridgeClient.sendWindowActionAsync(window.windowId, BridgeProtocol.WinAction.FOCUS)
+        BridgeClient.sendWindowActionAsyncImpl(window.windowId, BridgeProtocol.WinAction.FOCUS, stillTargets = { sourceCurrent?.invoke() != false })
     }
 
     fun selectSplitCompanion(ui: WorkspaceUiState, appKey: String, scene: CompositorScene, target: WindowRect? = null): Boolean {
@@ -101,16 +104,16 @@ internal object WorkspaceWindowActions {
     }
 
     fun snap(ui: WorkspaceUiState, window: CompositorWindow, presentation: String,
-        canvasW: Int, canvasH: Int, density: Float, dockInsetDp: Float, topBarDp: Float) {
-        if (requestSnap(ui, window.windowId, presentation)) return
+        canvasW: Int, canvasH: Int, density: Float, dockInsetDp: Float, topBarDp: Float, sourceCurrent: (() -> Boolean)? = null) {
+        if (sourceCurrent?.invoke() == false || requestSnap(ui, window.windowId, presentation, sourceCurrent)) return
         if (presentation == BridgeProtocol.Presentation.MAXIMIZED) {
-            BridgeClient.sendWindowActionAsync(window.windowId, BridgeProtocol.WinAction.TOGGLE_MAXIMIZE)
+            BridgeClient.sendWindowActionAsyncImpl(window.windowId, BridgeProtocol.WinAction.TOGGLE_MAXIMIZE, stillTargets = { sourceCurrent?.invoke() != false })
             return
         }
         val insets = ui.windowDockInsets
         val r = CompositorGeometry.computeSnapPreviewRect(presentation, canvasW, canvasH, density,
             insets.bottom, ui.windowTopInsetDp, insets.left, insets.right)
-        BridgeClient.updateWindowFrameAsync(window.windowId, r.left, r.top, r.right, r.bottom, presentation)
+        BridgeClient.updateWindowFrameAsyncImpl(window.windowId, r.left, r.top, r.right, r.bottom, presentation, sourceCurrent)
     }
 }
 

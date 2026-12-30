@@ -25,6 +25,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import io.github.lengsukq.opaldesk.BridgeClient
+import io.github.lengsukq.opaldesk.sendWindowActionAsyncImpl
+import io.github.lengsukq.opaldesk.protocol.CompositorWindow
 import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.external.ExternalTrackpadBridge
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
@@ -238,14 +240,25 @@ internal fun WorkspaceContextMenusHost(
         val (parsedPkg, parsedUid) = io.github.lengsukq.opaldesk.protocol.AppProfileKey.parse(appKey)
         val parsedShortcutId = io.github.lengsukq.opaldesk.protocol.AppProfileKey.parseShortcutId(appKey)
         val appEntry = ui.allApps.firstOrNull { it.appKey == appKey }
+        val profileRevision by AppCatalogRepository.revision.collectAsState()
+        val requestedRevision = remember(opening) { AppCatalogRepository.revision.value }
+        val grants = checkedDesktopProfiles(ctx, if (parsedUid > 0) setOf(parsedUid) else emptySet())
+        val session = rememberDockSessionGuard(ui, opening)
+        fun profileCurrent() = parsedUid == 0 || (requestedRevision == AppCatalogRepository.revision.value &&
+            DockSlotPolicy.canPresent(appKey, parsedUid, ui.allApps.firstOrNull { it.appKey == appKey },
+                desktopProfileAvailable(ctx, parsedUid)))
+        fun dismissOpening() { if (ui.contextMenuTarget === opening) ui.contextMenuTarget = null }
+        if (!session.canClick() || parsedUid > 0 && (profileRevision != requestedRevision ||
+                grants != null && !DockSlotPolicy.canPresent(appKey, parsedUid, appEntry, parsedUid in grants))) {
+            LaunchedEffect(opening) { dismissOpening() }
+            return@let
+        }
+        if (parsedUid > 0 && grants == null) return@let // checking, not denied
         val targetPkg = appEntry?.pkg ?: win?.pkg ?: parsedPkg
         val targetUserId = appEntry?.userId ?: win?.userId ?: parsedUid
         val targetShortcutId = appEntry?.shortcutId ?: win?.shortcutId ?: parsedShortcutId
-        val targetProfileType = appEntry?.profileType?.ifEmpty { win?.profileType.orEmpty() }
-            ?: win?.profileType.orEmpty()
-        val profileVisible = parsedUid <= 0 || parsedUid in visibleDesktopProfiles(ctx, setOf(parsedUid))
-        val baseLabel = if (parsedUid > 0) appEntry?.label?.takeIf { profileVisible } ?: ctx.packString(R.string.desktop_entry_unavailable)
-        else win?.title ?: appEntry?.label ?: targetPkg
+        val targetProfileType = appEntry?.profileType ?: win?.profileType.orEmpty()
+        val baseLabel = appEntry?.label ?: win?.title ?: targetPkg
         val profileSuffix = if (targetUserId > 0) {
             " · ${AppCatalogRepository.formatProfileBadge(ctx, targetProfileType, targetUserId)}"
         } else {
@@ -258,20 +271,29 @@ internal fun WorkspaceContextMenusHost(
         }
         val scene by BridgeClient.sceneFlow.collectAsState()
         val instances = remember(opening) { DockInstanceSet.capture(scene.windows, appKey) }
-        val currentSession = rememberDockSessionGuard(ui, opening)
-        fun selectable(w: io.github.lengsukq.opaldesk.protocol.CompositorWindow) = !ui.stageRequested ||
-            ui.stage.groups?.groups.orEmpty().any { w.windowId in it.windows }
-        fun current(w: io.github.lengsukq.opaldesk.protocol.CompositorWindow) =
-            if (!currentSession() || !desktopProfileAvailable(ctx, w.userId) ||
-                w.userId > 0 && ui.allApps.none { it.appKey == w.appKey }) null
-            else instances.current(w, BridgeClient.sceneFlow.value.windows)
-        fun focusChosen(w: io.github.lengsukq.opaldesk.protocol.CompositorWindow) {
-            val target = current(w)?.takeIf(::selectable) ?: return
+        val groupOf: (CompositorWindow) -> Int? = { w -> ui.stage.groups?.groups?.firstOrNull { w.windowId in it.windows }?.id }
+        val openedGroups = remember(opening) { instances.windows.associate { it.windowId to groupOf(it) } }
+        fun selectable(w: CompositorWindow) = !ui.stageRequested || (groupOf(w) != null && groupOf(w) == openedGroups[w.windowId])
+        fun current(w: CompositorWindow) = if (!session.ownsWorkspace() || !profileCurrent()) null
+            else instances.current(w, BridgeClient.sceneFlow.value.windows)?.takeIf(::selectable)
+        fun sourceCheck(w: CompositorWindow): () -> Boolean = { current(w) != null }
+        fun focusChosen(w: CompositorWindow) {
+            val target = current(w)?.takeIf { session.canClick() } ?: return
             ui.showSpotlight = false
             ui.showAppDrawer = false
-            WorkspaceWindowActions.focus(ui, target)
+            WorkspaceWindowActions.focus(ui, target, sourceCheck(w))
             if (ui.canvasRequested) ui.canvas.revealDockSelection?.invoke(target)
-            if (ui.contextMenuTarget === opening) ui.contextMenuTarget = null
+            dismissOpening()
+        }
+        fun snapChosen(w: CompositorWindow?, presentation: String) {
+            val target = w?.let(::current) ?: return
+            WorkspaceWindowActions.snap(ui, target, presentation, canvasW, canvasH, densityVal,
+                effectiveDockInsetDp, effectiveTopBarDp, sourceCheck(w))
+        }
+        val originalStillPresent = win == null || instances.current(win, scene.windows) != null
+        if (win != null && win.taskVerified && !win.isHibernated && win.displayUniqueId.isNotBlank() && !originalStillPresent) {
+            LaunchedEffect(opening) { dismissOpening() }
+            return@let
         }
         DockContextMenuLayout(anchorPos, canvasW, canvasH, effectiveTopBarDp,
             Modifier.fillMaxSize().zIndex(if (aboveSpotlight) 10_050f else 10_026f)) {
@@ -283,39 +305,28 @@ internal fun WorkspaceContextMenusHost(
             isPinnedToDock = dockPinnedPkgs.contains(appKey),
             dockPinnedCount = dockPinnedPkgs.size,
             stageMode = ui.stageRequested,
-            instances = { if (profileVisible && (parsedUid == 0 || appEntry != null)) {
-                DockInstanceRows(instances, scene.windows, ::selectable, ::focusChosen)
-            } },
+            actionAllowed = { session.canClick() && profileCurrent() &&
+                (win == null || !win.taskVerified || win.isHibernated || current(win) != null) },
+            windowActionsEnabled = win?.let { originalStillPresent && selectable(it) } != false,
+            instances = { DockInstanceRows(instances, scene.windows, ::selectable, ::focusChosen) },
             onNewGroup = if (win != null && ui.stageRequested && win.windowId in ui.stage.groups?.active?.windows.orEmpty()) ({
-                current(win)?.let { ui.stage.moveRequest = it.windowId to StageTaskGroups.NEW_GROUP_TARGET }
+                current(win)?.takeIf { ui.stage.moveRequest == null }?.let {
+                    val move = it.windowId to StageTaskGroups.NEW_GROUP_TARGET
+                    ui.stage.dockMoveGuard = move to sourceCheck(win)
+                    ui.stage.moveRequest = move
+                }
             }) else null,
             onFocusOrLaunch = {
-                ui.showSpotlight = false
-                ui.showAppDrawer = false
-                if (win != null) {
-                    WorkspaceWindowActions.focus(ui, win)
-                } else {
-                    launchNewWorkspaceApp(ctx, scope, ui, targetPkg, appEntry?.activityClass.orEmpty(), targetUserId, targetShortcutId, baseLabel)
+                if (win != null) focusChosen(win) else {
+                    ui.showSpotlight = false
+                    ui.showAppDrawer = false
+                    launchNewWorkspaceApp(ctx, scope, ui, targetPkg, appEntry?.activityClass.orEmpty(),
+                        targetUserId, targetShortcutId, baseLabel) { session.ownsWorkspace() && profileCurrent() }
                 }
             },
-            onSnapLeft = {
-                if (win != null) {
-                    WorkspaceWindowActions.snap(ui, win, BridgeProtocol.Presentation.SNAP_LEFT,
-                        canvasW, canvasH, densityVal, effectiveDockInsetDp, effectiveTopBarDp)
-                }
-            },
-            onSnapRight = {
-                if (win != null) {
-                    WorkspaceWindowActions.snap(ui, win, BridgeProtocol.Presentation.SNAP_RIGHT,
-                        canvasW, canvasH, densityVal, effectiveDockInsetDp, effectiveTopBarDp)
-                }
-            },
-            onMaximize = {
-                if (win != null) {
-                    WorkspaceWindowActions.snap(ui, win, BridgeProtocol.Presentation.MAXIMIZED,
-                        canvasW, canvasH, densityVal, effectiveDockInsetDp, effectiveTopBarDp)
-                }
-            },
+            onSnapLeft = { snapChosen(win, BridgeProtocol.Presentation.SNAP_LEFT) },
+            onSnapRight = { snapChosen(win, BridgeProtocol.Presentation.SNAP_RIGHT) },
+            onMaximize = { snapChosen(win, BridgeProtocol.Presentation.MAXIMIZED) },
             onEditAppDpi = {
                 ui.showSpotlight = false
                 ui.editingAppDpiTarget = targetPkg to baseLabel
@@ -339,9 +350,8 @@ internal fun WorkspaceContextMenusHost(
                 }
             },
             onCloseWindow = {
-                if (win != null) {
-                    BridgeClient.sendWindowActionAsync(win.windowId, BridgeProtocol.WinAction.CLOSE)
-                }
+                win?.let(::current)?.let { target -> BridgeClient.sendWindowActionAsyncImpl(target.windowId,
+                    BridgeProtocol.WinAction.CLOSE, stillTargets = { current(target) != null }) }
             },
             onDismiss = { if (ui.contextMenuTarget === opening) ui.contextMenuTarget = null },
         )

@@ -25,10 +25,15 @@ internal fun desktopProfileAvailable(ctx: Context, id: Int): Boolean {
 
 /** Invalidate previous grants immediately and query Android off the composition/UI thread. */
 @Composable
-internal fun visibleDesktopProfiles(ctx: Context, candidates: Set<Int>): Set<Int> {
+internal fun visibleDesktopProfiles(ctx: Context, candidates: Set<Int>): Set<Int> =
+    checkedDesktopProfiles(ctx, candidates).orEmpty()
+
+/** null is still resolving, not locked. Never render an identity before Android grants access. */
+@Composable
+internal fun checkedDesktopProfiles(ctx: Context, candidates: Set<Int>): Set<Int>? {
     if (candidates.isEmpty()) return emptySet()
     val revision by AppCatalogRepository.revision.collectAsState()
-    val allowed = remember(ctx, candidates, revision) { mutableStateOf(emptySet<Int>()) }
+    val allowed = remember(ctx, candidates, revision) { mutableStateOf<Set<Int>?>(null) }
     LaunchedEffect(allowed) {
         allowed.value = withContext(Dispatchers.IO) { candidates.filterTo(mutableSetOf()) { desktopProfileAvailable(ctx, it) } }
     }

@@ -20,11 +20,13 @@ import io.github.lengsukq.opaldesk.ui.packStringResource as stringResource
 /** A popup cannot inherit a recycled ID, an app clone, or a different render owner. */
 internal class DockInstanceSet private constructor(val windows: List<CompositorWindow>) {
     fun current(opened: CompositorWindow, live: List<CompositorWindow>): CompositorWindow? {
-        if (opened !in windows || !opened.taskVerified || opened.displayUniqueId.isBlank() ||
-            opened.displayId <= 0 || opened.taskId <= 0 || opened.isHibernated) return null
-        return live.singleOrNull { it.taskVerified && !it.isHibernated && it.windowId == opened.windowId &&
+        if (!opened.taskVerified || opened.displayUniqueId.isBlank() || opened.displayId <= 0 ||
+            opened.taskId <= 0 || opened.isHibernated) return null
+        fun matches(it: CompositorWindow) = it.taskVerified && !it.isHibernated && it.windowId == opened.windowId &&
             it.taskId == opened.taskId && it.displayId == opened.displayId && it.displayUniqueId == opened.displayUniqueId &&
-            it.appKey == opened.appKey && it.geometryInstanceSlot == opened.geometryInstanceSlot }
+            it.appKey == opened.appKey && it.userId == opened.userId && it.geometryInstanceSlot == opened.geometryInstanceSlot
+        if (windows.none(::matches)) return null
+        return live.singleOrNull(::matches)
     }
 
     companion object {
@@ -34,20 +36,23 @@ internal class DockInstanceSet private constructor(val windows: List<CompositorW
 }
 
 @Composable
-internal fun rememberDockSessionGuard(ui: WorkspaceUiState, opening: Any): () -> Boolean {
+internal fun rememberDockSessionGuard(ui: WorkspaceUiState, opening: Any): DockMenuSession {
     val grant = LocalDesktopRenderGrant.current
     return remember(ui, opening) {
         val profile = ProfileConfigStore.stateFlow.value
         val revision = ui.workspaceModeRevision
         val group = ui.stage.groups?.activeId.takeIf { ui.stageRequested }
-        val validate: () -> Boolean = {
-            val active = ProfileConfigStore.stateFlow.value
-            ui.contextMenuTarget === opening && grant != null && DesktopSessionCoordinator.isCurrent(grant) &&
-                active.activeSlotId == profile.activeSlotId && active.loadRevision == profile.loadRevision &&
-                revision == ui.workspaceModeRevision && group == ui.stage.groups?.activeId.takeIf { ui.stageRequested } &&
-                !ui.stage.busy && !ui.memory.switching && !ui.memory.exiting && BridgeClient.statusFlow.value.connected
-        }
-        validate
+        DockMenuSession(
+            ownsWorkspace = {
+                val active = ProfileConfigStore.stateFlow.value
+                grant != null && DesktopSessionCoordinator.isCurrent(grant) &&
+                    active.activeSlotId == profile.activeSlotId && active.loadRevision == profile.loadRevision &&
+                    revision == ui.workspaceModeRevision && !ui.memory.switching && !ui.memory.exiting &&
+                    BridgeClient.statusFlow.value.connected
+            },
+            ownsOpening = { ui.contextMenuTarget === opening && !ui.stage.busy &&
+                group == ui.stage.groups?.activeId.takeIf { ui.stageRequested } },
+        )
     }
 }
 
@@ -70,6 +75,11 @@ internal fun DockInstanceRows(instances: DockInstanceSet, live: List<CompositorW
         }
         ContextMenuRow(stringResource(R.string.dock_instance_row, name, stringResource(status)), enabled = current != null) { choose(opened) }
     }
+}
+
+/** Opening identity is required for a click, but a legitimate queued command outlives normal menu dismissal. */
+internal class DockMenuSession(val ownsWorkspace: () -> Boolean, private val ownsOpening: () -> Boolean) {
+    fun canClick() = ownsOpening() && ownsWorkspace()
 }
 
 /** Actual measured height, not a count × row estimate, anchors menus above the short-screen Dock. */
