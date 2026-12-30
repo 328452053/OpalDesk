@@ -168,7 +168,8 @@ final class WindowActions {
                 case WindowContract.WIN_ACTION_RELOAD_APP:
                     boolean isShortcutReload = ws.isPinnedShortcut();
                     if (WindowSurfaceLifecycle.conflictsWithShortcutLocked(self, ws.pkg, ws.userId, isShortcutReload, ws.windowId)
-                            || isShortcutReload && !self.runtimeBridge.canLaunchPinnedShortcut()) return false;
+                            || isShortcutReload && !self.runtimeBridge.canReloadPinnedShortcut(
+                                    ws.pkg, ws.userId, ws.displayId, ws.taskId)) return false;
                     independentReload = !isShortcutReload && (ws.independentTask || self.hasOtherWindowForSameAppLocked(ws));
                     if (independentReload && (ws.displayId <= 0 ||
                             !self.runtimeBridge.supportsIndependentLaunch(ws.pkg, ws.activityClass, ws.userId))) return false;
@@ -178,6 +179,9 @@ final class WindowActions {
                         }
                         if (independentReload && !self.runtimeBridge.taskIdentityMatches(ws.taskId, ws.pkg, ws.userId)) return false;
                     }
+                    // Shortcut identity is task-specific. Keep the old model intact until Android
+                    // confirms removal of precisely this window's task; never force-stop its package.
+                    if (isShortcutReload && !self.runtimeBridge.removeTaskOnOwnedDisplay(ws.taskId, ws.displayId)) return false;
                     pkgToReload = ws.pkg; reloadUserId = ws.userId; reloadCls = ws.activityClass;
                     reloadShortcutId = isShortcutReload ? ws.shortcutId : "";
                     reloadDisplayId = ws.displayId; reloadOldTaskId = ws.taskId;
@@ -235,7 +239,7 @@ final class WindowActions {
         }
         if (allSurfacesNowDetached) self.runtimeBridge.onAllClientSurfacesDetached();
         if (pkgToReload != null && !pkgToReload.isEmpty()) {
-            if (reloadOldTaskId > 0 && reloadDisplayId > 0
+            if (reloadShortcutId.isEmpty() && reloadOldTaskId > 0 && reloadDisplayId > 0
                     && self.runtimeBridge.taskIdentityMatches(reloadOldTaskId, pkgToReload, reloadUserId)) {
                 self.runtimeBridge.removeTaskOnOwnedDisplay(reloadOldTaskId, reloadDisplayId);
             }
@@ -264,7 +268,15 @@ final class WindowActions {
                 }
                 System.out.println("OPALDESK_DISPLAY_DIAG stage=user_reload wid=" + windowId
                         + " display=" + reloadDisplayId + " previousTid=" + reloadOldTaskId + " resolvedTid=" + newTid
-                        + " independent=" + independentReload + " forceStopRequested=" + !independentReload);
+                        + " independent=" + independentReload + " forceStopRequested="
+                        + (!independentReload && reloadShortcutId.isEmpty()));
+                if (!reloadShortcutId.isEmpty() && newTid <= 0) {
+                    final int failedDisplay = reloadDisplayId;
+                    self.performWindowActionInternal(windowId, WindowContract.WIN_ACTION_CLOSE, null, false, null,
+                            current -> current.isPinnedShortcut() && current.taskId <= 0
+                                    && current.displayId == failedDisplay && current.lastLaunchAtMs == relaunchedAt);
+                    return false;
+                }
                 if (independentReload && newTid <= 0) return false;
             }
         }

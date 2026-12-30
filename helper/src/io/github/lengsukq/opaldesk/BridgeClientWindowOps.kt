@@ -259,7 +259,9 @@ internal fun BridgeClient.performWindowActionSync(windowId: Int, action: Int,
 ): Boolean {
     if (verifiedClose != null && (action != BridgeProtocol.WinAction.CLOSE || grant == null)) return false
     val svc = grant?.takeIf { DesktopSessionCoordinator.isCurrent(it) }?.daemon ?: idle?.service() ?: return false
-    return transact(
+    val shortcutReload = action == BridgeProtocol.WinAction.RELOAD_APP &&
+        sceneFlow.value.windows.any { it.windowId == windowId && it.isPinnedShortcut }
+    val result = transact(
         svc,
         BridgeProtocol.Tx.WINDOW_ACTION,
         oneway = false,
@@ -273,10 +275,12 @@ internal fun BridgeClient.performWindowActionSync(windowId: Int, action: Int,
                 d.writeString(target.uniqueId)
             }
             if (action == BridgeProtocol.WinAction.RELOAD_APP && grant != null) {
-                pinnedShortcutLaunchCallback(windowId, grant)?.let { d.writeStrongBinder(it) }
+                pinnedShortcutLaunchCallback(windowId, grant, reload = true)?.let { d.writeStrongBinder(it) }
             }
         },
     ) { it.readInt() != 0 } ?: false
+    if (!result && shortcutReload) notifyPinnedShortcutLaunchFailed()
+    return result
 }
 
 /** Refresh only the committed, authenticated renderer surface; never launch an app or alter geometry. */

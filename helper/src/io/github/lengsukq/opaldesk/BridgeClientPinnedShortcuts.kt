@@ -84,11 +84,17 @@ internal fun BridgeClient.openPinnedShortcutImpl(
 }
 
 
-internal fun BridgeClient.pinnedShortcutLaunchCallback(windowId: Int, grant: DesktopRenderGrant): IBinder? {
+internal fun BridgeClient.pinnedShortcutLaunchCallback(windowId: Int, grant: DesktopRenderGrant, reload: Boolean = false): IBinder? {
     if (!pinnedShortcutWireAllowed(grant.daemon) || !DesktopSessionCoordinator.isCurrent(grant)) return null
     val window = sceneFlow.value.windows.firstOrNull { it.windowId == windowId && it.isPinnedShortcut } ?: return null
     val ctx = appContext ?: return null
     val info = findOwnedPinnedShortcut(ctx, window.pkg, window.shortcutId, window.userId) ?: return null
+    if (reload) {
+        val process = ActivityManager.RunningAppProcessInfo().also { ActivityManager.getMyMemoryState(it) }
+        val display = ctx.getSystemService(DisplayManager::class.java)?.getDisplay(window.displayId)
+        if (process.importance != ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND ||
+            window.taskId <= 0 || display?.isValid != true || display.name != "OpalWin-$windowId") return null
+    }
     val used = AtomicBoolean(false)
     return object : Binder() {
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {

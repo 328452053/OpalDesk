@@ -713,6 +713,6 @@
     <string name="pin_shortcut_added">Shortcut added to desktop</string>
     <string name="pin_shortcut_failed">Unable to add this shortcut</string>
     <string name="pin_shortcut_launch_failed">Android could not open this shortcut. Close other windows of its app, make OpalDesk your Home screen and pin it again if needed.</string>
-    <string name="pin_shortcut_window_conflict">This app already has a window. Close it before opening a different shortcut or the regular app.</string>
+    <string name="pin_shortcut_window_conflict">Android cannot confirm a separate window can be opened safely. Close any existing window of this app and try again.</string>
     <string name="workspace_shortcut_badge">Shortcut</string>
 </resources>
