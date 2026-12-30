@@ -37,7 +37,9 @@ internal class MultitaskVacancy private constructor(
     fun acceptsLaunch(current: MultitaskSlotScope, now: MultitaskLayout?, scene: CompositorScene, id: Int): Boolean =
         current == scope && now != null && now.preset == layout.preset && now.page == layout.page &&
             now.toolbar == layout.toolbar && now.canvasBottom == layout.canvasBottom && now.splitPermille == layout.splitPermille &&
-            now.mainCells == layout.mainCells && scene.visibleWindows.none { it.isFullscreen } &&
+            now.mainCells == layout.mainCells && now.order.filterNot { it == id } == layout.order &&
+            layout.slots.all { (key, frame) -> now.slots[key] == frame } &&
+            scene.visibleWindows.any { it.windowId == id } && !scene.resourceProtected &&
             sameOccupants(scene, except = id) && occupants.none { it.id == id } &&
             scene.activeVdCount <= minOf(scene.maxVdCount, scene.softVdBudget)
 
