@@ -16,7 +16,7 @@ import kotlin.math.min
 
 internal enum class CanvasAnchor { FREE, FOCUS, FIT }
 
-/** One level of navigation for the "原布局" return view. */
+/** Camera-only navigation. The oldest entry is the original view; later entries are real previous views. */
 internal data class CanvasHistoryEntry(
     val camera: CanvasCamera,
     val anchor: CanvasAnchor,
@@ -32,6 +32,7 @@ internal data class CanvasCropEdit(
     val sourceAspect: Float,
     val previousView: CanvasHistoryEntry,
     val initial: SavedCanvasCrop,
+    val previousInput: CanvasResizeOwner? = null,
 )
 
 /**
@@ -243,6 +244,7 @@ internal class CanvasSessionState {
             key, windowId, CanvasGeometry.tileWithAspect(tile, sourceAspect), sourceAspect,
             CanvasHistoryEntry(camera, anchor, attention, if (anchor == CanvasAnchor.FOCUS) focusAnchorKey ?: focusKey else focusKey),
             crops[key] ?: SavedCanvasCrop(.1f, .15f, .9f, .85f),
+            focusKey?.let(sizeJournal::owner),
         )
         cropPreviewPose = CanvasCropPreviewPose()
         cropEdit = edit
@@ -267,7 +269,7 @@ internal class CanvasSessionState {
     fun applyCropEdit(key: String, draft: SavedCanvasCrop): Boolean {
         val edit = cropEdit?.takeIf { it.key == key } ?: return false
         if (!draft.valid || key !in tiles) return false
-        if (history.isEmpty()) history = listOf(edit.previousView)
+        rememberView(edit.previousView)
         setCrop(key, draft, edit.sourceAspect)
         clearCropEdit()
         return true
@@ -368,23 +370,30 @@ internal class CanvasSessionState {
         minimumZoom = min(CanvasGeometry.MIN_ZOOM, zoom)
     }
 
-    /** Keep only the view from before the most recent reading/navigation action. */
     fun recordHistory(focusKey: String?) {
-        if (history.isNotEmpty()) return
-        history = listOf(CanvasHistoryEntry(camera, anchor, attention,
+        rememberView(CanvasHistoryEntry(camera, anchor, attention,
             if (anchor == CanvasAnchor.FOCUS) focusAnchorKey ?: focusKey else focusKey))
     }
 
-    fun pruneHistory(validKeys: Set<String>) {
-        val entry = history.lastOrNull() ?: return
-        val focus = entry.focusKey?.takeIf { it in validKeys }
-        if (focus != entry.focusKey) history = listOf(entry.copy(focusKey = focus))
+    private fun rememberView(view: CanvasHistoryEntry) {
+        val previous = history.lastOrNull()
+        // A change of Android input focus alone is not a camera navigation.
+        if (previous != null && previous.camera == view.camera && previous.anchor == view.anchor &&
+            previous.attention == view.attention && (view.anchor != CanvasAnchor.FOCUS || previous.focusKey == view.focusKey)) return
+        history = if (history.size < 8) history + view else listOf(history.first()) + history.takeLast(6) + view
     }
 
-    fun popHistory(validKeys: Set<String>): CanvasHistoryEntry? {
-        val entry = history.lastOrNull() ?: return null
-        history = history.dropLast(1)
-        return entry.copy(focusKey = entry.focusKey?.takeIf { it in validKeys })
+    private fun CanvasHistoryEntry.validated(keys: Set<String>): CanvasHistoryEntry {
+        if (focusKey == null || focusKey in keys) return this
+        return copy(focusKey = null, anchor = if (anchor == CanvasAnchor.FOCUS) CanvasAnchor.FREE else anchor)
+    }
+
+    fun pruneHistory(validKeys: Set<String>) { history = history.map { it.validated(validKeys) } }
+
+    fun popHistory(validKeys: Set<String>, original: Boolean = false): CanvasHistoryEntry? {
+        val entry = (if (original) history.firstOrNull() else history.lastOrNull()) ?: return null
+        history = if (original) emptyList() else history.dropLast(1)
+        return entry.validated(validKeys)
     }
 
     fun clearHistory() {
@@ -431,9 +440,12 @@ internal fun CanvasSessionState.savedWorkspace(scene: CompositorScene, viewport:
         .map { WorkspaceSnapshotPolicy.key(it) }
     val committedView = cropEdit?.previousView
     val committedCamera = committedView?.camera ?: camera
+    val sceneKeys = savedTiles.mapTo(hashSetOf()) { it.key }
+    val visualKey = (if (committedView != null) committedView.focusKey else focusAnchorKey ?: scene.focusedWindow?.let(WorkspaceSnapshotPolicy::key))
+        ?.takeIf { it in sceneKeys }
     val savedAnchor = when (committedView?.anchor ?: anchor) {
         CanvasAnchor.FREE -> SavedCanvasAnchor.FREE
-        CanvasAnchor.FOCUS -> if (scene.focusedWindow != null) SavedCanvasAnchor.FOCUS else SavedCanvasAnchor.FREE
+        CanvasAnchor.FOCUS -> if (visualKey != null) SavedCanvasAnchor.FOCUS else SavedCanvasAnchor.FREE
         CanvasAnchor.FIT -> SavedCanvasAnchor.FIT
     }
     return SavedCanvasWorkspace(
@@ -442,5 +454,6 @@ internal fun CanvasSessionState.savedWorkspace(scene: CompositorScene, viewport:
         camera = SavedCanvasCamera(committedCamera.centerX, committedCamera.centerY, committedCamera.zoom),
         anchor = savedAnchor,
         viewportAspect = viewport.width / viewport.height,
+        visualFocusKey = visualKey?.takeIf { savedAnchor == SavedCanvasAnchor.FOCUS },
     )
 }

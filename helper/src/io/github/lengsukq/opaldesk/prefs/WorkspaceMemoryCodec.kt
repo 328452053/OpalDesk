@@ -57,6 +57,7 @@ internal object WorkspaceMemoryCodec {
             append(",\"cameraY\":").append(canvas.camera.centerY)
             append(",\"zoom\":").append(canvas.camera.zoom)
             canvas.viewportAspect?.let { append(",\"viewportAspect\":").append(it) }
+            field("visualFocus", canvas.visualFocusKey)
             field("anchor", canvas.anchor.name)
             append('}')
         }
@@ -178,6 +179,7 @@ internal object WorkspaceMemoryCodec {
             camera = camera,
             anchor = anchor,
             viewportAspect = (canvasMap["viewportAspect"] as? Number)?.toFloat(),
+            visualFocusKey = canvasMap["visualFocus"] as? String,
         )
     }
 

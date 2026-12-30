@@ -56,6 +56,24 @@ class CanvasWorkspaceMemoryTest {
         assertNull(older.entry(1, WorkspaceLaunchMode.CANVAS).snapshot!!.canvas!!.viewportAspect)
     }
 
+    @Test fun visualCameraKeyRoundTripsSeparatelyFromAndroidFocusAndStaleExplicitKeyDoesNotFallBackToA() {
+        val b = SavedLayoutWindow("org.test.secondary", activityClass = ".Home")
+        val bKey = b.geometryMemoryKey
+        val raw = snapshot()
+        val saved = raw.canvas!!.copy(visualFocusKey = bKey,
+            tiles = raw.canvas.tiles + SavedCanvasTile(bKey, 900f, 10f, 300f, 500f))
+        val both = raw.copy(windows = listOf(window, b), canvas = saved).checked()!!
+        val state = WorkspaceMemoryState().change(WorkspaceMemoryKey(1, WorkspaceLaunchMode.CANVAS)) { it.copy(snapshot = both) }
+        val decoded = WorkspaceMemoryCodec.decode(WorkspaceMemoryCodec.encode(state))!!.entry(1, WorkspaceLaunchMode.CANVAS).snapshot!!
+        assertEquals(key, decoded.focusKey)
+        assertEquals(bKey, decoded.canvas!!.visualFocusKey)
+        assertEquals(SavedCanvasAnchor.FOCUS, decoded.canvas.anchor)
+        val missing = requireNotNull(raw.copy(canvas = saved).checked()).canvas!!
+        assertEquals(SavedCanvasAnchor.FREE, missing.anchor)
+        assertNull(missing.visualFocusKey)
+        assertEquals(saved.camera, missing.camera)
+    }
+
     @Test fun filesWithoutCanvasArraysStillDecode() {
         var state = WorkspaceMemoryState()
         state = state.change(WorkspaceMemoryKey(0, WorkspaceLaunchMode.DESKTOP)) {

@@ -233,6 +233,55 @@ class CanvasSessionTest {
         assertEquals(center, state.tiles.getValue(key).centerX, .001f)
     }
 
+    @Test fun visualAnchorSurvivesSaveRotationAndRestoreWithoutTransferringInputFromAtoB() {
+        val a = window(1, focused = true).copy(displayUniqueId = "display:a")
+        val b = window(2).copy(displayUniqueId = "display:b")
+        val scene = CompositorScene(windows = listOf(a, b))
+        val aKey = WorkspaceSnapshotPolicy.key(a)
+        val bKey = WorkspaceSnapshotPolicy.key(b)
+        val source = CanvasSessionState().apply { seed(scene.windows) }
+        source.markFocusAnchor(bKey)
+        source.snapTo(CanvasGeometry.alignedTo(source.tiles.getValue(bKey), viewport)!!, CanvasAnchor.FOCUS, CanvasAttention.READING)
+        val saved = source.savedWorkspace(scene, viewport)
+        assertEquals(bKey, saved.visualFocusKey)
+        assertEquals(aKey, WorkspaceSnapshotPolicy.key(scene.focusedWindow!!))
+        val rotated = CanvasViewport(0f, 0f, 600f, 1000f)
+        val restored = CanvasSessionState()
+        restored.restoreSavedView(saved, aKey, scene, rotated, 1f)
+        assertEquals(bKey, restored.focusAnchorKey)
+        assertEquals(CanvasGeometry.alignedTo(restored.tiles.getValue(bKey), rotated), restored.camera)
+        assertEquals(a.windowId, scene.focusedWindow?.windowId)
+        val editing = restored.beginCropEdit(bKey, 2, 1f, aKey)!!
+        assertEquals(bKey, editing.previousView.focusKey)
+        assertEquals(aKey, editing.previousInput?.key)
+        assertEquals(bKey, restored.savedWorkspace(scene, rotated).visualFocusKey)
+        restored.cancelCropEdit()
+        val lostTarget = scene.copy(windows = listOf(a))
+        restored.restoreSavedView(saved, aKey, lostTarget, rotated, 1f)
+        assertEquals(CanvasAnchor.FREE, restored.anchor)
+        assertNull(restored.focusAnchorKey)
+        assertEquals(source.camera, restored.camera)
+        // Old snapshots did not separate the two keys and continue using their actual input target.
+        restored.restoreSavedView(saved.copy(visualFocusKey = null), aKey, scene, rotated, 1f)
+        assertEquals(aKey, restored.focusAnchorKey)
+        assertEquals(CanvasGeometry.alignedTo(restored.tiles.getValue(aKey), rotated), restored.camera)
+    }
+
+    @Test fun previousReturnsOneRealCameraStepWhileOriginalSurvivesLongHistory() {
+        val state = CanvasSessionState()
+        val poses = (0..15).map { CanvasCamera(it.toFloat() * 100, 0f, 1f) }
+        for (pose in poses) {
+            state.direct(pose)
+            state.recordHistory("input-A")
+            state.recordHistory("input-B")
+        }
+        assertEquals(8, state.history.size)
+        assertEquals(poses.last(), state.popHistory(emptySet())!!.camera)
+        assertEquals(poses[14], state.popHistory(emptySet())!!.camera)
+        assertEquals(poses.first(), state.popHistory(emptySet(), original = true)!!.camera)
+        assertTrue(!state.hasHistory())
+    }
+
     @Test fun savedWorkspaceKeepsTileWorldPositionsRatherThanDesktopFrames() {
         val first = window(1, focused = true)
         val state = CanvasSessionState()
