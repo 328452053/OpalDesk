@@ -245,7 +245,6 @@ internal fun WindowHeaderMenu(
     val title = request.title ?: stringResource(R.string.window_header_more)
     Column(
         modifier = Modifier.fillMaxWidth()
-            .desktopPanelEntrance(travelDp = 3f)
             .desktopMenuGlass(OpalShapes.card, elevation = 16.dp, overWindow = true)
             .semantics { paneTitle = title }
             .pointerInput(Unit) { detectTapGestures {} }

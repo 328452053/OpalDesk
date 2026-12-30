@@ -1,5 +1,10 @@
 package io.github.lengsukq.opaldesk.compositor
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
+import io.github.lengsukq.opaldesk.ui.DesktopMotionStyle
+import io.github.lengsukq.opaldesk.ui.LocalDesktopChromeAppearance
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
@@ -47,28 +52,35 @@ internal fun MultitaskAutoHideToolbar(ui: WorkspaceUiState, layout: MultitaskLay
     }
     val handleHeight = with(density) { layout.toolbar.height.toDp() }
     val label = packStringResource(R.string.multitask_reveal_toolbar)
-    Box(Modifier.offset { IntOffset(0, layout.toolbar.top) }.fillMaxWidth()
-        .height(if (revealed) expandedHeight else handleHeight)
-        .hoverable(interaction)
-        .pointerInput(Unit) {
-            try {
-                awaitPointerEventScope {
-                    while (true) {
-                        pressed = awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }
-                    }
-                }
-            } finally { pressed = false }
+    val appearance = LocalDesktopChromeAppearance.current
+    val style = if (revealed) DesktopMotionStyle.RAIL_REVEAL else DesktopMotionStyle.PANEL_EXIT
+    val fraction = animateFloatAsState(if (revealed) 1f else 0f, style.spec(appearance), label = "multitaskToolbar")
+    fun progress() = if (appearance.speed == 0) { if (revealed) 1f else 0f } else fraction.value
+    val watch = Modifier.hoverable(interaction).pointerInput(Unit) {
+        try {
+            awaitPointerEventScope {
+                while (true) pressed = awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }
+            }
+        } finally { pressed = false }
+    }
+    // Always measure chrome at the destination. Only a placed live child may intercept input.
+    // The native pane reserve stays at layout.toolbar.height; this overlay never changes it.
+    Box(Modifier.offset { IntOffset(0, layout.toolbar.top) }.fillMaxWidth().height(expandedHeight).clipToBounds()) {
+        val retain by remember(revealed, appearance.speed) { derivedStateOf { revealed || progress() > 0f } }
+        val live by remember(revealed, appearance.speed) { derivedStateOf { revealed && progress() > 0f } }
+        if (retain) PanelExitLayer(live, ::progress, Modifier.fillMaxWidth().height(expandedHeight).graphicsLayer {
+            translationY = -(expandedHeight - handleHeight).toPx() * (1f - progress())
         }) {
-        if (revealed) {
-            content(Modifier.fillMaxSize().multitaskBarGlass())
-        } else {
-            // The entire reserved edge is a hover target. A high-contrast center
-            // grab handle also exposes an explicit touch/accessibility action.
-            Box(Modifier.fillMaxSize().clickable(role = Role.Button, onClickLabel = label) {
-                tapped = true
-                revealed = true
-            }.semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-                Box(Modifier.size(64.dp, 5.dp).background(OpalPalette.TextSecondary, OpalShapes.capsule))
+            if (live) content(Modifier.fillMaxSize().then(watch).multitaskBarGlass())
+        }
+        if (!revealed) {
+            Box(Modifier.fillMaxWidth().height(handleHeight).then(watch)
+                .clickable(role = Role.Button, onClickLabel = label) {
+                    tapped = true
+                    revealed = true
+                }.semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(64.dp, 5.dp).graphicsLayer { alpha = 1f - progress() }
+                    .background(OpalPalette.TextSecondary, OpalShapes.capsule))
             }
         }
     }

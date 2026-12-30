@@ -42,13 +42,16 @@ import io.github.lengsukq.opaldesk.l10n.packString
 // Keep only the anchor for drawing after dismissal, not a stale menu action.
 @Composable
 private fun RetiringMenuAnchor(
-    anchor: Offset?,
+    ui: WorkspaceUiState, anchor: Offset?,
     content: @Composable (Offset, Boolean, () -> Float) -> Unit,
 ) {
-    KeepPanelForExit(anchor != null) { opacity ->
-        var lastAnchor by remember { mutableStateOf(anchor) }
-        SideEffect { if (anchor != null) lastAnchor = anchor }
-        (anchor ?: lastAnchor)?.let { content(it, anchor != null, opacity) }
+    androidx.compose.runtime.key(ui.workMode, LocalDesktopRenderGrant.current, ui.memory.binding?.slot) {
+        if (ui.memory.exiting || anchor == null && ui.hasAnyOpenOverlay()) return@key
+        KeepPanelForExit(anchor != null) { opacity ->
+            var lastAnchor by remember { mutableStateOf(anchor) }
+            SideEffect { if (anchor != null) lastAnchor = anchor }
+            (anchor ?: lastAnchor)?.let { content(it, anchor != null, opacity) }
+        }
     }
 }
 
@@ -71,7 +74,7 @@ internal fun WorkspaceContextMenusHost(
     val multitaskLauncher = rememberMultitaskLauncher(ui)
 
     // Built-in Desktop "使用指南" Icon Right-Click / Long-Press Context Menu
-    RetiringMenuAnchor(ui.guideIconMenuPos) { pos, visible, opacity ->
+    RetiringMenuAnchor(ui, ui.guideIconMenuPos) { pos, visible, opacity ->
         val menuW = with(density) { 214.dp.toPx() }.roundToInt()
         val menuH = with(density) { 112.dp.toPx() }.roundToInt()
         val (xPx, yPx) = CompositorGeometry.computeAnchoredMenuPosition(
@@ -85,7 +88,7 @@ internal fun WorkspaceContextMenusHost(
             topBarDp = effectiveTopBarDp,
         )
         PanelExitLayer(
-            visible, opacity, Modifier.zIndex(10_026f).offset { IntOffset(xPx, yPx) },
+            visible, opacity, Modifier.zIndex(10_026f).movingMenuAnchor(IntOffset(xPx, yPx)),
         ) {
             if (visible) io.github.lengsukq.opaldesk.ui.GuideIconContextMenu(
                 onOpenGuide = { ui.showFeatureGuide = true },
@@ -103,7 +106,7 @@ internal fun WorkspaceContextMenusHost(
     }
 
     // Desktop Wallpaper Right-Click / Long-Press Context Menu (anchored right at cursor)
-    RetiringMenuAnchor(ui.wallpaperMenuPos) { pos, visible, opacity ->
+    RetiringMenuAnchor(ui, ui.wallpaperMenuPos) { pos, visible, opacity ->
         val wallpaperPreset by AppPrefs.wallpaperPresetFlow.collectAsState()
         val customWallpaperPath by AppPrefs.customWallpaperPathFlow.collectAsState()
         val showDesktopGuideIcon by AppPrefs.showDesktopGuideIconFlow.collectAsState()
@@ -127,7 +130,7 @@ internal fun WorkspaceContextMenusHost(
             topBarDp = effectiveTopBarDp,
         )
         PanelExitLayer(
-            visible, opacity, Modifier.zIndex(10_025f).offset { IntOffset(xPx, yPx) },
+            visible, opacity, Modifier.zIndex(10_025f).movingMenuAnchor(IntOffset(xPx, yPx)),
         ) {
             if (visible) DesktopWallpaperContextMenu(
                 wallpaperPreset = wallpaperPreset,
@@ -202,25 +205,7 @@ internal fun WorkspaceContextMenusHost(
     }
 
     // Header menus live above app surfaces, not inside a clipped TextureView/window.
-    ui.windowHeaderMenu?.let { request ->
-        val menuScene by BridgeClient.sceneFlow.collectAsState()
-        val visible = request.hasVisibleOwner(ui.dexSettingsFocused && ui.canPresentSettings()) { id ->
-            menuScene.visibleWindows.any { it.windowId == id }
-        }
-        LaunchedEffect(visible, request.windowId) {
-            if (!visible && ui.windowHeaderMenu === request) ui.windowHeaderMenu = null
-        }
-        if (visible) {
-            WindowHeaderMenuHost(request, canvasW, canvasH, effectiveTopBarDp,
-                isCurrent = {
-                    ui.windowHeaderMenu === request && request.hasVisibleOwner(ui.dexSettingsFocused && ui.canPresentSettings()) { id ->
-                        BridgeClient.sceneFlow.value.visibleWindows.any { it.windowId == id }
-                    }
-                },
-                onDismiss = { if (ui.windowHeaderMenu === request) ui.windowHeaderMenu = null },
-            )
-        }
-    }
+    WindowHeaderMenuHost(ui, canvasW, canvasH, effectiveTopBarDp)
 
     // Unified App Context Menu anchored right at cursor / finger position (auto-flips near edges!)
     ui.contextMenuTarget?.let { (appKey, win, anchorPos) ->
