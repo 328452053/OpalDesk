@@ -17,6 +17,10 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.runtime.key
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -238,10 +242,15 @@ fun DexMacTaskbar(
     var autoHideRevealed by remember { mutableStateOf(false) }
     var isPointerHoveringDock by remember { mutableStateOf(false) }
     var isInteractingWithDock by remember { mutableStateOf(false) }
+    var revealFocused by remember { mutableStateOf(false) }
+    var transferFocus by remember { mutableStateOf(false) }
+    var dockFocused by remember { mutableStateOf(false) }
+    val dockFocus = remember { FocusRequester() }
+    val expandDockLabel = stringResource(R.string.dock_reveal_accessible)
     var lastDockInteractionToken by remember { mutableLongStateOf(0L) }
     val anyPopoverOpen = hasOpenOverlay || showAppDrawer || showControlCenter || showNotificationCenter || showSpotlight || showExpose
     val autoHideDelayMs = DockAppearancePolicy.autoHideDelayMs(dockCustom.autoHideDelaySec)
-    val dockShown = !dockCustom.autoHide || anyPopoverOpen || autoHideRevealed || isPointerHoveringDock || isInteractingWithDock || dockDrag?.item != null || dockDrag?.settling == true || desktopDragActive
+    val dockShown = !dockCustom.autoHide || anyPopoverOpen || autoHideRevealed || isPointerHoveringDock || isInteractingWithDock || dockFocused || dockDrag?.item != null || dockDrag?.settling == true || desktopDragActive
 
     LaunchedEffect(
         dockCustom.autoHide,
@@ -249,6 +258,7 @@ fun DexMacTaskbar(
         autoHideRevealed,
         isPointerHoveringDock,
         isInteractingWithDock,
+        dockFocused,
         anyPopoverOpen,
         lastDockInteractionToken,
     ) {
@@ -261,7 +271,7 @@ fun DexMacTaskbar(
                 autoHide = dockCustom.autoHide,
                 revealed = autoHideRevealed,
                 isPointerHovering = isPointerHoveringDock,
-                isInteracting = isInteractingWithDock,
+                isInteracting = isInteractingWithDock || dockFocused,
                 anyPopoverOpen = anyPopoverOpen,
             )
         ) {
@@ -302,25 +312,22 @@ fun DexMacTaskbar(
                         if (isVertical) Modifier.fillMaxHeight().width(16.dp)
                         else Modifier.fillMaxWidth().height(16.dp),
                     )
-                    .pointerInput(Unit) {
-                        detectTapGestures { autoHideRevealed = true }
+                    .onFocusChanged { revealFocused = it.isFocused }
+                    .desktopMotionClick {
+                        autoHideRevealed = true
+                        if (revealFocused) transferFocus = true
                     }
+                    .semantics { contentDescription = expandDockLabel }
                     .pointerInput(dockPos) {
+                        val inward = if (dockPos == DockPosition.LEFT || dockPos == DockPosition.TOP) 1f else -1f
+                        val gesture = DockRevealGesture(inward, 4.dp.toPx())
                         if (isVertical) {
-                            detectHorizontalDragGestures { _, dragAmount ->
-                                if ((dockPos == DockPosition.LEFT && dragAmount > 4f) ||
-                                    (dockPos == DockPosition.RIGHT && dragAmount < -4f)
-                                ) {
-                                    autoHideRevealed = true
-                                }
+                            detectHorizontalDragGestures(onDragStart = { gesture.reset() }) { _, amount ->
+                                if (gesture.move(amount)) autoHideRevealed = true
                             }
                         } else {
-                            detectVerticalDragGestures { _, dragAmount ->
-                                if ((dockPos == DockPosition.BOTTOM && dragAmount < -4f) ||
-                                    (dockPos == DockPosition.TOP && dragAmount > 4f)
-                                ) {
-                                    autoHideRevealed = true
-                                }
+                            detectVerticalDragGestures(onDragStart = { gesture.reset() }) { _, amount ->
+                                if (gesture.move(amount)) autoHideRevealed = true
                             }
                         }
                     }
@@ -368,7 +375,18 @@ fun DexMacTaskbar(
             enter = enterAnim,
             exit = exitAnim,
         ) {
+            LaunchedEffect(transferFocus) {
+                if (transferFocus) {
+                    // Wait for AnimatedVisibility to attach the focus group.
+                    androidx.compose.runtime.withFrameNanos { }
+                    runCatching { dockFocus.requestFocus() }
+                    transferFocus = false
+                }
+            }
             val dockSurfaceModifier = Modifier
+                .focusRequester(dockFocus)
+                .onFocusChanged { dockFocused = it.hasFocus }
+                .focusGroup()
                 .onGloballyPositioned { coords -> dockDrag?.sourceBounds = coords.boundsInRoot() }
                 .pointerInput(dockCustom.autoHide) {
                     if (!dockCustom.autoHide) return@pointerInput

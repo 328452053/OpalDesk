@@ -7,6 +7,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -63,6 +65,8 @@ internal fun FileShelfOverlay(
     var dragPoint by remember { mutableStateOf<Offset?>(null) }
     val view = LocalView.current
     var delivering by remember { mutableStateOf(false) }
+    var destinationRequest by remember { mutableStateOf<FileShelfTargetRequest?>(null) }
+    var focusGeneration by remember { mutableLongStateOf(0L) }
     var search by remember { mutableStateOf("") }
     var dockLeft by remember { mutableStateOf(true) }
     val currentSelected by rememberUpdatedState(selected)
@@ -80,10 +84,33 @@ internal fun FileShelfOverlay(
         guard.cancel(gesture)
         clearDrag(gesture)
     }
+    fun dispatchTo(window: CompositorWindow, payload: List<ShelfFile>) {
+        if (delivering || !view.hasWindowFocus()) return
+        val generation = focusGeneration
+        delivering = true
+        scope.launch {
+            try {
+                val message = when (FileShelfDelivery.shareTo(ctx, window, payload) {
+                    view.hasWindowFocus() && focusGeneration == generation
+                }) {
+                    FileShelfDelivery.Result.REQUESTED -> R.string.file_shelf_dispatched
+                    FileShelfDelivery.Result.UNAVAILABLE -> R.string.file_shelf_failed
+                    FileShelfDelivery.Result.TARGET_CHANGED -> R.string.file_shelf_target_missing
+                    FileShelfDelivery.Result.UNVERIFIED -> R.string.file_shelf_unverified
+                    FileShelfDelivery.Result.NOT_ALLOWED -> R.string.file_shelf_target_failed
+                }
+                Toast.makeText(ctx, message, Toast.LENGTH_LONG).show()
+            } finally { delivering = false }
+        }
+    }
     DisposableEffect(view) {
         val observer = view.viewTreeObserver
         val listener = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
-            if (!focused) drag?.let(::cancelDrag)
+            if (!focused) {
+                focusGeneration++
+                drag?.let(::cancelDrag)
+                destinationRequest = null
+            }
         }
         observer.addOnWindowFocusChangeListener(listener)
         onDispose {
@@ -134,112 +161,118 @@ internal fun FileShelfOverlay(
                 ShelfIconAction(ChromeGlyph.CLOSE, stringResource(R.string.shelf_close), onDismiss)
             }
             val shelfListState = rememberLazyListState()
-            LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 316.dp)
-                .desktopMouseWheel(shelfListState), state = shelfListState,
-                verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                item {
-                    OpalText(stringResource(if (files.isEmpty()) R.string.file_shelf_empty else R.string.file_shelf_hint),
-                        color = OpalPalette.TextSecondary, fontSize = 12.sp)
-                }
-                if (files.isNotEmpty()) item {
-                    OpalTextInput(value = search, onValueChange = { search = it },
-                        placeholder = stringResource(R.string.file_shelf_search), modifier = Modifier.fillMaxWidth())
-                }
-                items(files.filter { search.isBlank() || it.name.contains(search, true) || it.mime.contains(search, true) }, key = { it.id }) { file ->
-                    var handleOrigin by remember { mutableStateOf(Offset.Zero) }
-                    Row(Modifier.fillMaxWidth()
-                        .clip(OpalShapes.compact)
-                        .background(if (file.id in selected) OpalPalette.ChipActiveFill else OpalPalette.GlassSurface)
-                        .toggleable(value = file.id in selected, role = Role.Checkbox, onValueChange = { checked ->
-                            selected = if (checked) selected + file.id else selected - file.id
-                        }).heightIn(min = 44.dp).padding(horizontal = 10.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        OpalText(if (file.id in selected) "✓" else "○", color = OpalPalette.AccentBlue)
-                        Spacer(Modifier.width(8.dp))
-                        Column(Modifier.weight(1f)) {
-                            OpalText(file.name, fontSize = 13.sp, maxLines = 1)
-                            OpalText(file.mime, fontSize = 10.sp, color = OpalPalette.TextSecondary, maxLines = 1)
-                        }
-                        val dragLabel = stringResource(R.string.shelf_drag_file, file.name)
-                        Box(Modifier.size(44.dp).onGloballyPositioned { handleOrigin = it.positionInRoot() }
-                            .semantics { contentDescription = dragLabel }
-                            .pointerInput(file.id) {
-                            trackFileShelfHandle(
-                                begin = { localPoint ->
-                                    if (delivering || !view.hasWindowFocus()) null
-                                    else guard.begin(if (file.id in currentSelected) currentSelected else setOf(file.id))
-                                        ?.also { gesture -> drag = gesture; dragPoint = handleOrigin + localPoint }
-                                },
-                                move = { gesture, localPoint ->
-                                    if (guard.owns(gesture)) {
-                                        val point = handleOrigin + localPoint
-                                        val candidate = targetAt(point)
-                                        guard.hover(gesture, candidate)
-                                        highlighted = candidate
-                                        dragPoint = point
-                                    }
-                                },
-                                cancel = ::cancelDrag,
-                                release = { gesture, localPoint ->
-                                    if (guard.owns(gesture)) {
-                                        val destination = guard.release(gesture, targetAt(handleOrigin + localPoint))
-                                        val payload = latestFiles.filter { it.id in gesture.files }
-                                        clearDrag(gesture)
-                                        if (destination == null || payload.size != gesture.files.size) {
-                                            Toast.makeText(ctx, R.string.file_shelf_target_missing, Toast.LENGTH_SHORT).show()
-                                        } else if (!delivering && view.hasWindowFocus()) {
-                                            selected = gesture.files
-                                            delivering = true
-                                            scope.launch {
-                                                try {
-                                                    val message = when (FileShelfDelivery.shareTo(ctx, destination, payload)) {
-                                                        FileShelfDelivery.Result.REQUESTED -> R.string.file_shelf_dispatched
-                                                        FileShelfDelivery.Result.UNAVAILABLE -> R.string.file_shelf_failed
-                                                        FileShelfDelivery.Result.TARGET_CHANGED -> R.string.file_shelf_target_missing
-                                                        FileShelfDelivery.Result.UNVERIFIED -> R.string.file_shelf_unverified
-                                                        FileShelfDelivery.Result.NOT_ALLOWED -> R.string.file_shelf_target_failed
-                                                    }
-                                                    Toast.makeText(ctx, message, Toast.LENGTH_LONG).show()
-                                                } finally { delivering = false }
+            val destinations = destinationRequest
+            if (destinations != null) {
+                FileShelfDestinationList(destinations, latestWindows, Modifier.weight(1f, fill = false),
+                    onPick = { window ->
+                        destinationRequest = null
+                        val payload = latestFiles.filter { it.id in destinations.files }
+                        if (destinations.stillAvailable(window, latestWindows) && payload.size == destinations.files.size) {
+                            dispatchTo(window, payload)
+                        } else Toast.makeText(ctx, R.string.file_shelf_target_missing, Toast.LENGTH_SHORT).show()
+                    },
+                    onBack = { destinationRequest = null })
+            } else {
+                LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 316.dp)
+                    .desktopMouseWheel(shelfListState), state = shelfListState,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    item {
+                        OpalText(stringResource(if (files.isEmpty()) R.string.file_shelf_empty else R.string.file_shelf_hint),
+                            color = OpalPalette.TextSecondary, fontSize = 12.sp)
+                    }
+                    if (files.isNotEmpty()) item {
+                        OpalTextInput(value = search, onValueChange = { search = it },
+                            placeholder = stringResource(R.string.file_shelf_search), modifier = Modifier.fillMaxWidth())
+                    }
+                    items(files.filter { search.isBlank() || it.name.contains(search, true) || it.mime.contains(search, true) }, key = { it.id }) { file ->
+                        var handleOrigin by remember { mutableStateOf(Offset.Zero) }
+                        Row(Modifier.fillMaxWidth()
+                            .clip(OpalShapes.compact)
+                            .background(if (file.id in selected) OpalPalette.ChipActiveFill else OpalPalette.GlassSurface)
+                            .toggleable(value = file.id in selected, role = Role.Checkbox, onValueChange = { checked ->
+                                selected = if (checked) selected + file.id else selected - file.id
+                            }).heightIn(min = 44.dp).padding(horizontal = 10.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            OpalText(if (file.id in selected) "✓" else "○", color = OpalPalette.AccentBlue)
+                            Spacer(Modifier.width(8.dp))
+                            Column(Modifier.weight(1f)) {
+                                OpalText(file.name, fontSize = 13.sp, maxLines = 1)
+                                OpalText(file.mime, fontSize = 10.sp, color = OpalPalette.TextSecondary, maxLines = 1)
+                            }
+                            val dragLabel = stringResource(R.string.shelf_drag_file, file.name)
+                            Box(Modifier.size(44.dp).onGloballyPositioned { handleOrigin = it.positionInRoot() }
+                                .semantics { contentDescription = dragLabel }
+                                .pointerInput(file.id) {
+                                trackFileShelfHandle(
+                                    begin = { localPoint ->
+                                        if (delivering || !view.hasWindowFocus()) null
+                                        else guard.begin(if (file.id in currentSelected) currentSelected else setOf(file.id))
+                                            ?.also { gesture -> drag = gesture; dragPoint = handleOrigin + localPoint }
+                                    },
+                                    move = { gesture, localPoint ->
+                                        if (guard.owns(gesture)) {
+                                            val point = handleOrigin + localPoint
+                                            val candidate = targetAt(point)
+                                            guard.hover(gesture, candidate)
+                                            highlighted = candidate
+                                            dragPoint = point
+                                        }
+                                    },
+                                    cancel = ::cancelDrag,
+                                    release = { gesture, localPoint ->
+                                        if (guard.owns(gesture)) {
+                                            val destination = guard.release(gesture, targetAt(handleOrigin + localPoint))
+                                            val payload = latestFiles.filter { it.id in gesture.files }
+                                            clearDrag(gesture)
+                                            if (destination == null || payload.size != gesture.files.size) {
+                                                Toast.makeText(ctx, R.string.file_shelf_target_missing, Toast.LENGTH_SHORT).show()
+                                            } else if (!delivering && view.hasWindowFocus()) {
+                                                selected = gesture.files
+                                                dispatchTo(destination, payload)
                                             }
                                         }
-                                    }
-                                },
-                            )
-                            }, contentAlignment = Alignment.Center) {
-                            OpalText("⠿", color = OpalPalette.TextSecondary, fontSize = 20.sp)
-                        }
-                        ShelfIconAction(ChromeGlyph.TRASH, stringResource(R.string.shelf_remove_file, file.name), onClick = {
-                            scope.launch { FileShelfStore.remove(ctx, setOf(file.id)) }
-                        })
-                    }
-                }
-            }
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                ShelfAction(stringResource(R.string.file_shelf_add)) {
-                    runCatching {
-                        ctx.startActivity(Intent(ctx, FileShelfImportActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    }.onFailure { Toast.makeText(ctx, R.string.file_shelf_failed, Toast.LENGTH_SHORT).show() }
-                }
-                if (selected.isNotEmpty()) {
-                    ShelfAction(stringResource(R.string.file_shelf_share)) {
-                        if (!delivering) scope.launch {
-                            delivering = true
-                            try {
-                                val payload = files.filter { it.id in selected }
-                                if (FileShelfDelivery.readable(ctx, payload) && FileShelfDelivery.share(ctx, payload)) onDismiss()
-                                else Toast.makeText(ctx, R.string.file_shelf_failed, Toast.LENGTH_SHORT).show()
-                            } finally { delivering = false }
+                                    },
+                                )
+                                }, contentAlignment = Alignment.Center) {
+                                OpalText("⠿", color = OpalPalette.TextSecondary, fontSize = 20.sp)
+                            }
+                            ShelfIconAction(ChromeGlyph.TRASH, stringResource(R.string.shelf_remove_file, file.name), onClick = {
+                                scope.launch { FileShelfStore.remove(ctx, setOf(file.id)) }
+                            })
                         }
                     }
-                    ShelfAction(stringResource(R.string.file_shelf_remove)) {
-                        val ids = selected
-                        scope.launch { FileShelfStore.remove(ctx, ids) }
+                }
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    ShelfAction(stringResource(R.string.file_shelf_add)) {
+                        runCatching {
+                            ctx.startActivity(Intent(ctx, FileShelfImportActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        }.onFailure { Toast.makeText(ctx, R.string.file_shelf_failed, Toast.LENGTH_SHORT).show() }
+                    }
+                    if (selected.isNotEmpty()) {
+                        ShelfAction(stringResource(R.string.file_shelf_send_to_window), enabled = !delivering) {
+                            destinationRequest = FileShelfTargetRequest(selected,
+                                latestWindows.filter { FileShelfDelivery.isEligible(it) &&
+                                    it.taskVerified && it.displayUniqueId.isNotBlank() }.sortedByDescending { it.zOrder })
+                        }
+                        ShelfAction(stringResource(R.string.file_shelf_share)) {
+                            if (!delivering) scope.launch {
+                                delivering = true
+                                try {
+                                    val payload = files.filter { it.id in selected }
+                                    if (FileShelfDelivery.readable(ctx, payload) && FileShelfDelivery.share(ctx, payload)) onDismiss()
+                                    else Toast.makeText(ctx, R.string.file_shelf_failed, Toast.LENGTH_SHORT).show()
+                                } finally { delivering = false }
+                            }
+                        }
+                        ShelfAction(stringResource(R.string.file_shelf_remove)) {
+                            val ids = selected
+                            scope.launch { FileShelfStore.remove(ctx, ids) }
+                        }
                     }
                 }
+                OpalText(stringResource(R.string.file_shelf_limit), color = OpalPalette.TextSecondary, fontSize = 10.sp)
             }
-            OpalText(stringResource(R.string.file_shelf_limit), color = OpalPalette.TextSecondary, fontSize = 10.sp)
         }
         dragPoint?.let { point ->
             val count = drag?.files?.size ?: 0
@@ -252,10 +285,49 @@ internal fun FileShelfOverlay(
     }
 }
 
+/** Explicit keyboard-accessible destination selection. No implicit fallback to another window. */
 @Composable
-private fun ShelfAction(label: String, action: () -> Unit) {
+private fun FileShelfDestinationList(request: FileShelfTargetRequest, latest: List<CompositorWindow>,
+    modifier: Modifier, onPick: (CompositorWindow) -> Unit, onBack: () -> Unit) {
+    val listState = rememberLazyListState()
+    val firstFocus = remember(request) { FocusRequester() }
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        OpalText(stringResource(R.string.file_shelf_choose_window), fontSize = 12.sp,
+            color = OpalPalette.TextSecondary)
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 240.dp).weight(1f, fill = false)
+            .desktopMouseWheel(listState), state = listState,
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (request.windows.isEmpty()) item {
+                OpalText(stringResource(R.string.file_shelf_no_windows), fontSize = 12.sp,
+                    color = OpalPalette.TextSecondary)
+            }
+            items(request.windows, key = { it.windowId }) { target ->
+                val enabled = request.stillAvailable(target, latest)
+                Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(OpalShapes.compact)
+                    .background(OpalPalette.GlassSurface)
+                    .desktopMotionClick(enabled = enabled) { onPick(target) }
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    OpalText(stringResource(R.string.file_shelf_send_destination, target.title.ifBlank { target.pkg }),
+                        fontSize = 13.sp, modifier = Modifier.weight(1f), maxLines = 2,
+                        color = if (enabled) OpalPalette.TextPrimary else OpalPalette.TextMuted)
+                }
+            }
+        }
+        Box(Modifier.focusRequester(firstFocus)) {
+            ShelfAction(stringResource(R.string.file_shelf_cancel_destination), action = onBack)
+        }
+    }
+    LaunchedEffect(request) {
+        androidx.compose.runtime.withFrameNanos { }
+        runCatching { firstFocus.requestFocus() }
+    }
+}
+
+@Composable
+private fun ShelfAction(label: String, enabled: Boolean = true, action: () -> Unit) {
     Box(Modifier.clip(OpalShapes.compact).background(OpalPalette.ChipFill)
-        .semantics { role = Role.Button }.desktopMotionClick(onClick = action)
+        .semantics { role = Role.Button }.desktopMotionClick(enabled = enabled, onClick = action)
         .heightIn(min = 44.dp).padding(horizontal = 9.dp), contentAlignment = Alignment.Center) {
         OpalText(label, color = OpalPalette.AccentBlue, fontSize = 12.sp)
     }
