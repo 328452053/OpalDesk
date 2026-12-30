@@ -114,6 +114,7 @@ fun OpalConsoleHeader(
     onOpenSearch: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     settingsDetailTitle: String? = null,
+    compactHeight: Boolean = false,
 ) {
     val (title, subtitle) = when (selectedTab) {
         0 -> stringResource(R.string.app_name) to stringResource(R.string.nav_header_workstation_subtitle)
@@ -128,9 +129,11 @@ fun OpalConsoleHeader(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                OpalText(title, modifier = Modifier.semantics { heading() }, fontSize = 32.sp, lineHeight = 38.sp,
+                OpalText(title, modifier = Modifier.semantics { heading() },
+                    fontSize = if (compactHeight) 22.sp else 32.sp,
+                    lineHeight = if (compactHeight) 28.sp else 38.sp,
                     fontWeight = FontWeight.Bold)
-                if (subtitle.isNotBlank()) OpalText(subtitle, fontSize = 14.sp, lineHeight = 19.sp, color = OpalPalette.TextSecondary)
+                if (!compactHeight && subtitle.isNotBlank()) OpalText(subtitle, fontSize = 14.sp, lineHeight = 19.sp, color = OpalPalette.TextSecondary)
             }
             if (onOpenSearch != null) ConsoleHeaderSearchButton(onClick = onOpenSearch)
         }
@@ -155,6 +158,8 @@ fun OpalConsoleHeader(
         }
     }
 }
+
+internal fun hostConsoleCompactHeight(windowHeightDp: Int): Boolean = windowHeightDp in 1..420
 
 internal fun engineStatusLabel(status: DaemonStatus): Int = when {
     status.restartRequired -> R.string.engine_upgrade_title
@@ -238,6 +243,7 @@ fun OpalConsoleBottomBar(
     selectedTab: Int,
     onSelectTab: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    compactHeight: Boolean = false,
 ) {
     val c = LocalOpalColors.current
     val duration = LocalDesktopChromeAppearance.current.duration(160)
@@ -251,7 +257,7 @@ fun OpalConsoleBottomBar(
         else Brush.verticalGradient(listOf(Color(0xE6FFFFFF), Color(0x280F172A)))
     BoxWithConstraints(
         modifier = modifier.fillMaxWidth()
-            .navigationBarsPadding().padding(horizontal = 18.dp, vertical = 10.dp),
+            .navigationBarsPadding().padding(horizontal = 18.dp, vertical = if (compactHeight) 5.dp else 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         val fontScale = LocalDensity.current.fontScale
@@ -264,7 +270,7 @@ fun OpalConsoleBottomBar(
                 .liquidGlassSurface(shape = barShape, fill = barFill, rim = barRim,
                     elevation = if (c.isDark) 22.dp else 18.dp)
                 .then(if (overflow) Modifier.horizontalScroll(scroll) else Modifier)
-                .selectableGroup().height(IntrinsicSize.Min).padding(horizontal = 6.dp, vertical = 6.dp),
+                .selectableGroup().height(IntrinsicSize.Min).padding(horizontal = 6.dp, vertical = if (compactHeight) 3.dp else 6.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -290,7 +296,13 @@ fun OpalConsoleBottomBar(
                     .selectable(selected = selected, role = Role.Tab, onClick = { onSelectTab(item.index) })
                     .heightIn(min = 48.dp)
                 val label = stringResource(item.labelRes)
-                if (inline) {
+                if (compactHeight) {
+                    // Labels retain full system font scaling and selected-tab semantics without
+                    // a second icon row consuming the landscape content viewport.
+                    Box(itemModifier.padding(horizontal = 3.dp), contentAlignment = Alignment.Center) {
+                        HostNavCaption(label, selected, contentColor)
+                    }
+                } else if (inline) {
                     Row(itemModifier.padding(horizontal = 3.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)) {
                         HostNavMark(item.index, selected, Color.Transparent, contentColor)

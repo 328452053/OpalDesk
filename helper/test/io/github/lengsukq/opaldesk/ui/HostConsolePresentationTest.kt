@@ -58,4 +58,11 @@ class HostConsolePresentationTest {
         assertTrue(hostNavOverflows(270f, 1f))
         assertTrue(hostNavOverflows(340f, 1.8f))
     }
+    @Test fun compactConsoleOnlyAppliesToConstrainedViewportHeight() {
+        assertTrue(hostConsoleCompactHeight(320))
+        assertTrue(hostConsoleCompactHeight(420))
+        assertFalse(hostConsoleCompactHeight(421))
+        assertFalse(hostConsoleCompactHeight(960))
+        assertFalse(hostConsoleCompactHeight(0))
+    }
 }

@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import io.github.lengsukq.opaldesk.ui.packStringResource as stringResource
 import androidx.compose.ui.unit.dp
 import io.github.lengsukq.opaldesk.adb.ShizukuBootstrap
@@ -57,6 +58,7 @@ import io.github.lengsukq.opaldesk.ui.ConsoleSettingsPage
 import io.github.lengsukq.opaldesk.ui.HostConsoleBackdrop
 import io.github.lengsukq.opaldesk.ui.OpalConsoleBottomBar
 import io.github.lengsukq.opaldesk.ui.OpalConsoleHeader
+import io.github.lengsukq.opaldesk.ui.hostConsoleCompactHeight
 import io.github.lengsukq.opaldesk.ui.OpalFaqModal
 import io.github.lengsukq.opaldesk.ui.withSettingsDestination
 import io.github.lengsukq.opaldesk.ui.OpalSpotlightController
@@ -214,6 +216,7 @@ internal fun OpalConsoleScreen(
         else -> null
     }
 
+    val compactHeight = hostConsoleCompactHeight(LocalConfiguration.current.screenHeightDp)
     var bottomBarHeightPx by remember { mutableIntStateOf(0) }
     val bottomContentPadding = with(LocalDensity.current) {
         if (bottomBarHeightPx == 0) 112.dp else bottomBarHeightPx.toDp() + 12.dp
@@ -250,9 +253,13 @@ internal fun OpalConsoleScreen(
                     modifier = Modifier
                         .widthIn(max = 800.dp)
                         .fillMaxWidth()
+                        // In landscape there must be real scrollable space above navigation, not
+                        // merely extra padding at the end of an obscured full-height list.
+                        .padding(bottom = if (compactHeight) bottomContentPadding else 0.dp)
                         .verticalScroll(scrollState)
-                        .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = bottomContentPadding),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                        .padding(start = 18.dp, end = 18.dp, top = if (compactHeight) 8.dp else 14.dp,
+                            bottom = if (compactHeight) 12.dp else bottomContentPadding),
+                    verticalArrangement = Arrangement.spacedBy(if (compactHeight) 8.dp else 14.dp),
                 ) {
                     OpalConsoleHeader(
                         selectedTab = selectedTab,
@@ -272,9 +279,10 @@ internal fun OpalConsoleScreen(
                             spotlightController.resetSelection()
                             onSetShowSpotlight(true)
                         },
-                        settingsDetailTitle = if (isLabsPage) ConsoleSettingsPage.LABS.title(
-                            ctx.resources.configuration.locales[0].language == "zh",
-                        ) else null,
+                        settingsDetailTitle = if (isLabsPage || compactHeight && inSettingsDetail) {
+                            navController.settingsPage?.title(ctx.resources.configuration.locales[0].language == "zh")
+                        } else null,
+                        compactHeight = compactHeight,
                     )
 
                     if (selectedTab == 0) {
@@ -286,7 +294,7 @@ internal fun OpalConsoleScreen(
                             io.github.lengsukq.opaldesk.ui.ChromeGlyph.BACK,
                             if (returnToSearch) { packText("ui.opal_console_screen.back_to_results.1eeb1544", "Back to results", "返回搜索结果", zh) }
                             else packText("ui.opal_console_screen.back_to_settings.b7f40b3f", "Back to settings", "返回设置", zh),
-                            navController.settingsPage?.takeIf { inSettingsDetail && !isLabsPage }?.title(zh).orEmpty(),
+                            navController.settingsPage?.takeIf { inSettingsDetail && !isLabsPage && !compactHeight }?.title(zh).orEmpty(),
                             ::navigateUp,
                         )
                     }
@@ -410,6 +418,7 @@ internal fun OpalConsoleScreen(
                     if (it == 2) navController.settingsHome() else navController.selectedTab = it
                 },
                 modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged { bottomBarHeightPx = it.height },
+                compactHeight = compactHeight,
             )
         }
 
