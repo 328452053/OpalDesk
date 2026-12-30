@@ -127,7 +127,7 @@
     <string name="remote_files_task_queued">Queued</string>
     <string name="remote_files_rename">Rename</string>
     <string name="remote_files_delete">Delete</string>
-    <string name="remote_files_delete_confirm">Delete %1$s?</string>
+    <string name="remote_files_delete_confirm">Delete %1$s? This cannot be undone.</string>
     <string name="remote_files_pending">Pending task: %1$s</string>
     <string name="remote_files_offline">Reconnect the original device</string>
     <string name="remote_files_working">Working…</string>

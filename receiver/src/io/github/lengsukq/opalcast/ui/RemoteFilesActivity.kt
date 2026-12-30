@@ -157,12 +157,13 @@ class RemoteFilesActivity : Activity() {
         list.setOnItemLongClickListener { _, _, pos, _ ->
             if (busy) return@setOnItemLongClickListener true
             val entry = entries.getOrNull(pos) ?: return@setOnItemLongClickListener true
+            val channel = session() ?: return@setOnItemLongClickListener true
             OpalCastTheme.dialogBuilder(this).setTitle(entry.name)
                 .setItems(arrayOf(packString(R.string.remote_files_rename), packString(R.string.remote_files_delete))) { _, which ->
-                    if (which == 0) promptName(entry)
+                    if (which == 0) promptName(entry, channel)
                     else OpalCastTheme.dialogBuilder(this).setMessage(packString(R.string.remote_files_delete_confirm, entry.name))
                         .setPositiveDanger(true)
-                        .setPositiveButton(android.R.string.ok) { _, _ -> mutate { it.delete(entry.path) } }
+                        .setPositiveButton(R.string.remote_files_delete) { _, _ -> mutate(channel) { it.delete(entry.path) } }
                         .setNegativeButton(android.R.string.cancel, null).show()
                 }.show()
             true
@@ -405,22 +406,31 @@ class RemoteFilesActivity : Activity() {
         directoryError.visibility = android.view.View.VISIBLE
     }
 
-    private fun mutate(operation: (RemoteFileSession) -> Unit) {
-        val channel = session() ?: return
-        runJob({ operation(channel) }) { refresh() }
+    private fun mutate(channel: RemoteFileSession?, operation: (RemoteFileSession) -> Unit) {
+        if (channel == null || session() !== channel) {
+            statusLabel.text = packString(R.string.remote_files_offline)
+            return
+        }
+        runJob({ operation(channel) }) { if (session() === channel) refresh() }
     }
-    private fun promptName(entry: RemoteFileSession.Entry?) {
+    private fun promptName(entry: RemoteFileSession.Entry?, channel: RemoteFileSession? = session()) {
+        val parent = entry?.path?.substringBeforeLast('/') ?: path
         val input = OpalCastDialog.styledInput(this).apply { setText(entry?.name.orEmpty()) }
-        OpalCastTheme.dialogBuilder(this).setTitle(if (entry == null) R.string.remote_files_folder else R.string.remote_files_rename)
+        val dialog = OpalCastTheme.dialogBuilder(this).setTitle(if (entry == null) R.string.remote_files_folder else R.string.remote_files_rename)
             .setView(input).setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                val name = input.text.toString().trim()
-                if (name.isNotEmpty() && !name.startsWith(".") && '/' !in name && '\\' !in name) {
-                    val parent = entry?.path?.substringBeforeLast('/') ?: path
-                    val target = "$parent/$name"
-                    mutate { if (entry == null) it.mkdir(target) else it.rename(entry.path, target) }
-                }
-            }.show()
+            .setPositiveButton(if (entry == null) R.string.remote_files_folder else R.string.remote_files_rename, null).show()
+        dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE)?.setOnClickListener {
+            val name = input.text.toString().trim()
+            if (name.isEmpty() || name.length > 255 || name.startsWith(".") || name.any { it == '/' || it == '\\' || it.isISOControl() }) {
+                input.error = packString(R.string.cast_file_invalid_name)
+                input.requestFocus()
+                return@setOnClickListener
+            }
+            dialog.dismiss()
+            if (entry?.name == name) return@setOnClickListener
+            val target = "$parent/$name"
+            mutate(channel) { if (entry == null) it.mkdir(target) else it.rename(entry.path, target) }
+        }
     }
     private fun resumeJob() {
         val current = job ?: return

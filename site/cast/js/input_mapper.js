@@ -63,6 +63,7 @@ const BLOCKING_OVERLAY_IDS = [
 ];
 
 export function hasBlockingModalOpen() {
+  if (typeof document !== 'undefined' && document.querySelector?.('.file-action-dialog[open]')) return true;
   if (typeof document !== 'undefined' && (document.getElementById?.('fmTransferDialog')?.open ||
       document.getElementById?.('companionClipboardDialog')?.open ||
       document.getElementById?.('deviceDashboardDialog')?.open)) return true;

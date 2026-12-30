@@ -2,6 +2,7 @@ import { fileWorkspaceChannel } from './native_file_workspace.js';
 import { DEFAULT_REMOTE_ROOT, getParentRemotePath, buildPathBreadcrumbs, formatBytes } from './file_browser_client.js';
 import { t, applyDocumentI18n, onLocaleChange, watchLanguageResources } from './i18n.js';
 import { inferApkFormat } from './protocol.js';
+import { askFileAction } from './file_action_dialog.js';
 
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -87,8 +88,11 @@ function renderPath() {
   }
 }
 
-function installPrompt(name) {
-  return confirm(t('fm.nativeInstallTarget', {file:name, device:deviceName || fingerprint.slice(0, 12)}));
+async function installPrompt(name) {
+  const ticket = generation;
+  return await askFileAction({title:t('fm.tabApk'), actionLabel:t('fm.tabApk'),
+    message:t('fm.nativeInstallTarget', {file:name, device:deviceName || fingerprint.slice(0, 12)})})
+    && online && generation === ticket;
 }
 
 function renderEntries() {
@@ -111,16 +115,20 @@ function renderEntries() {
     const action=(label,fn)=>menu.append(mutation(label,()=>{more.open=false;summary.focus();fn();}));
     if(!entry.isDir){
       action(t('fm.nativeDownload'),()=>void operate('download',{path:entry.path}));
-      if(inferApkFormat(entry.path))action(t('fm.tabApk'),()=>{
-        if(installPrompt(entry.name)) void operate('install',{path:entry.path});
+      if(inferApkFormat(entry.path))action(t('fm.tabApk'),async()=>{
+        if(await installPrompt(entry.name)) void operate('install',{path:entry.path});
       });
     }
-    action(t('fm.nativeRename'),()=>{
-      const value=prompt(t('fm.renamePrompt'),entry.name);
-      if(value&&value!==entry.name)void operate('rename',{path:entry.path,name:value},true);
+    action(t('fm.nativeRename'),async()=>{
+      const ticket = generation;
+      const value=await askFileAction({title:t('fm.renamePrompt'),initialName:entry.name,actionLabel:t('fm.nativeRename')});
+      if(value&&value!==entry.name&&online&&generation===ticket)void operate('rename',{path:entry.path,name:value},true);
     });
-    action(t('fm.nativeDelete'),()=>{
-      if(confirm(t('fm.deleteConfirmOne',{name:entry.name})))void operate('delete',{path:entry.path},true);
+    action(t('fm.nativeDelete'),async()=>{
+      const ticket = generation;
+      const confirmed=await askFileAction({title:t('fm.nativeDelete'),message:t('fm.deleteConfirmOne',{name:entry.name}),
+        actionLabel:t('common.delete'),destructive:true});
+      if(confirmed&&online&&generation===ticket)void operate('delete',{path:entry.path},true);
     });
     more.append(summary,menu);
     const reveal=()=>{ for(const other of list.querySelectorAll('.file-menu[open]')) if(other!==more) other.open=false; };
@@ -215,11 +223,15 @@ async function ping() {
 }
 $('up').onclick=()=>void navigate(getParentRemotePath(path));
 $('refresh').onclick=()=>void navigate(path);
-$('mkdir').onclick=()=>{const name=prompt(t('fm.mkdirPrompt'),'');if(name)void operate('mkdir',{path,name},true);};
+$('mkdir').onclick=async()=>{
+  const ticket=generation, directory=path;
+  const name=await askFileAction({title:t('fm.mkdirPrompt'),initialName:'',actionLabel:t('fm.mkdirBtn')});
+  if(name&&online&&generation===ticket)void operate('mkdir',{path:directory,name},true);
+};
 $('upload').onclick=()=>$('uploadFile').click();
 $('apk').onclick=()=>$('apkFile').click();
 $('uploadFile').onchange=event=>{const file=event.target.files?.[0];event.target.value='';if(file)void operate('upload',{path,file},true);};
-$('apkFile').onchange=event=>{const file=event.target.files?.[0];event.target.value='';if(file&&installPrompt(file.name))void operate('apk',{file});};
+$('apkFile').onchange=async event=>{const file=event.target.files?.[0];event.target.value='';if(file&&await installPrompt(file.name))void operate('apk',{file});};
 $('retryFile').onchange=event=>{const file=event.target.files?.[0],id=retryId;retryId=null;event.target.value='';if(file&&id)void operate('retry',{id,file},true);};
 $('search').oninput=renderEntries;
 $('tasksPanel').ontoggle=()=>void refreshTasks();

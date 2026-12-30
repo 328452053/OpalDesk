@@ -205,6 +205,7 @@ extension AppModel {
                 self.refreshFileBrowser(path: parentPath)
                 self.showToast(OpalL10n.format("app.files.created_folder_fmt", name))
             } catch {
+                guard self.deviceFileChannel === channel else { return }
                 self.fileBrowserError = error.localizedDescription
             }
         }
@@ -226,6 +227,7 @@ extension AppModel {
                 self.refreshFileBrowser(path: self.fileBrowserCurrentPath)
                 self.showToast(OpalL10n.format("app.files.renamed_fmt", newName))
             } catch {
+                guard self.deviceFileChannel === channel else { return }
                 self.fileBrowserError = error.localizedDescription
             }
         }
@@ -248,6 +250,7 @@ extension AppModel {
                     lastError = error.localizedDescription
                 }
             }
+            guard self.deviceFileChannel === channel else { return }
             self.refreshFileBrowser(path: self.fileBrowserCurrentPath)
             if self.fileBrowserStorageReport != nil && deletedCount > 0 {
                 self.scanRemoteStorage()

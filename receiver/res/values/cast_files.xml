@@ -9,4 +9,5 @@
     <string name="cast_file_ancestors">Parent folders</string>
     <string name="cast_file_preview_failed">Unable to preview this file</string>
     <string name="cast_catalog_empty">No launchable apps on this device.</string>
+    <string name="cast_file_invalid_name">Enter a name without a leading dot, path separators or control characters.</string>
 </resources>

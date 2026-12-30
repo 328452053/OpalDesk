@@ -10,6 +10,7 @@ import { inferApkFormat } from './protocol.js';
 import { hashBlob, hexBytes } from './stream_sha256.js';
 import { openBrowserDownload, supportsBrowserDownloadStore } from './browser_download_store.js';
 import { t } from './i18n.js';
+import { askFileAction, captureFileMutation } from './file_action_dialog.js';
 import {
   APK_STAGE_KEYS,
   triggerBrowserBlobDownload,
@@ -493,46 +494,61 @@ export class FileBrowserOperations {
   }
 
   async promptMkdir() {
-    const name = window.prompt(t('fm.mkdirPrompt'), '');
-    if (!name || !name.trim()) return;
+    const target = captureFileMutation(this);
+    this.app.input?.releaseAllInputs();
+    const name = await askFileAction({title: t('fm.mkdirPrompt'), initialName: '', actionLabel: t('fm.mkdirBtn')});
+    if (!name || !target.current()) return;
     try {
-      await this.client.mkdir(joinRemotePath(this.currentPath, name.trim()));
+      await target.client.mkdir(joinRemotePath(target.path, name));
+      if (!target.current()) return;
       await this.refreshCurrentDir();
-      this.app.showToast(t('fm.mkdirToast', { name: name.trim() }));
+      if (target.sameDirectory()) this.app.showToast(t('fm.mkdirToast', { name }));
     } catch (err) {
-      this.setStatusBanner(err?.message || t('fm.mkdirFail'), 'error');
+      if (target.sameDirectory()) this.setStatusBanner(err?.message || t('fm.mkdirFail'), 'error');
     }
   }
 
   async promptRename(entry) {
-    const nextName = window.prompt(t('fm.renamePrompt'), entry.name);
-    if (!nextName || !nextName.trim() || nextName.trim() === entry.name) return;
+    const target = captureFileMutation(this);
+    this.app.input?.releaseAllInputs();
+    const nextName = await askFileAction({title: t('fm.renamePrompt'), initialName: entry.name, actionLabel: t('fm.nativeRename')});
+    if (!nextName || nextName === entry.name || !target.current()) return;
     const parent = getParentRemotePath(entry.path);
     const nextPath = joinRemotePath(parent, nextName.trim());
     try {
-      await this.client.rename(entry.path, nextPath);
+      await target.client.rename(entry.path, nextPath);
+      if (!target.current()) return;
       await this.refreshCurrentDir();
-      this.app.showToast(t('fm.renameToast', { name: nextName.trim() }));
+      if (target.sameDirectory()) this.app.showToast(t('fm.renameToast', { name: nextName }));
     } catch (err) {
-      this.setStatusBanner(err?.message || t('fm.renameFail'), 'error');
+      if (target.sameDirectory()) this.setStatusBanner(err?.message || t('fm.renameFail'), 'error');
     }
   }
 
   async confirmDelete(list) {
+    if (!list.length) return;
+    const target = captureFileMutation(this);
     const msg = list.length === 1
       ? t('fm.deleteConfirmOne', { name: list[0].name })
       : t('fm.deleteConfirmMany', { count: list.length });
-    if (!window.confirm(msg)) return;
+    this.app.input?.releaseAllInputs();
+    if (!await askFileAction({title: t('fm.nativeDelete'), message: msg, destructive: true,
+                              actionLabel: t('common.delete')}) || !target.current()) return;
+    let failure = '';
     for (const item of list) {
+      if (!target.current()) return;
       try {
-        await this.client.deletePath(item.path);
+        await target.client.deletePath(item.path);
+        if (!target.current()) return;
         this.selectedPaths.delete(item.path);
       } catch (err) {
-        this.setStatusBanner(err?.message || t('fm.deleteFail', { name: item.name }), 'error');
+        failure = err?.message || t('fm.deleteFail', { name: item.name });
         break;
       }
     }
+    if (!target.current()) return;
     await this.refreshCurrentDir();
+    if (failure && target.sameDirectory()) this.setStatusBanner(failure, 'error');
   }
 
   // ==================== 3-TAB STORAGE SPACE ANALYZER ====================

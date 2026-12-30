@@ -9,4 +9,5 @@
     <string name="cast_file_ancestors">上级目录</string>
     <string name="cast_file_preview_failed">无法预览此文件</string>
     <string name="cast_catalog_empty">这台设备没有可启动的应用。</string>
+    <string name="cast_file_invalid_name">名称不能以点开头，也不能包含路径分隔符或控制字符。</string>
 </resources>

@@ -127,7 +127,7 @@
     <string name="remote_files_task_queued">待执行</string>
     <string name="remote_files_rename">重命名</string>
     <string name="remote_files_delete">删除</string>
-    <string name="remote_files_delete_confirm">删除 %1$s？</string>
+    <string name="remote_files_delete_confirm">删除 %1$s？此操作无法撤销。</string>
     <string name="remote_files_pending">未完成任务：%1$s</string>
     <string name="remote_files_offline">请重新连接原设备</string>
     <string name="remote_files_working">处理中…</string>
