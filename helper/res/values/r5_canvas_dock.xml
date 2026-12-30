@@ -1,0 +1,16 @@
+<resources>
+    <string name="canvas_show_all">Show all</string>
+    <string name="canvas_size_free">Free size</string>
+    <string name="canvas_size_undo">Undo last resize</string>
+    <string name="canvas_window_number">Window %1$d</string>
+    <string name="dock_instances">Open windows (%1$d)</string>
+    <string name="dock_instance_row">%1$s · %2$s</string>
+    <string name="dock_instance_focused">Focused</string>
+    <string name="dock_instance_open">Open</string>
+    <string name="dock_instance_parked">Other group</string>
+    <string name="dock_instance_minimized">Minimized</string>
+    <string name="dock_instance_asleep">Sleeping</string>
+    <string name="dock_move_new_group">Move this window to a new group</string>
+    <string name="desktop_entry_unavailable">App unavailable</string>
+    <string name="desktop_entry_retry">Refresh app list</string>
+</resources>

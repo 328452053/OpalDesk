@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -306,6 +307,8 @@ internal fun CanvasMinimap(
     height: Dp,
     onTapWorld: (Offset) -> Unit,
     onOpenSettings: () -> Unit,
+    onFitAll: () -> Unit,
+    onPreviousView: () -> Unit,
     onBoundsChanged: (Rect) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -363,6 +366,10 @@ internal fun CanvasMinimap(
                         CornerRadius(2.dp.toPx()), style = Stroke(if (grab == null) 1.2.dp.toPx() else 1.7.dp.toPx()))
                 }
             }
+            if (state.minimapVisible) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                CanvasMapButton(ChromeGlyph.EXPOSE, stringResource(R.string.canvas_show_all), tiles.isNotEmpty(), onFitAll, Modifier.weight(1f))
+                CanvasMapButton(ChromeGlyph.BACK, stringResource(R.string.canvas_previous_view), state.hasHistory(), onPreviousView, Modifier.weight(1f))
+            }
             Row(Modifier.fillMaxWidth().height(36.dp).clip(OpalShapes.control).desktopMotionClick(onClick = onOpenSettings)
                 .semantics { contentDescription = listOf(menuLabel, modeLabel, percent).joinToString(", ") },
                 horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
@@ -371,6 +378,16 @@ internal fun CanvasMinimap(
                 OpalText(percent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             }
         }
+    }
+}
+
+@Composable
+private fun CanvasMapButton(glyph: ChromeGlyph, label: String, available: Boolean, act: () -> Unit, modifier: Modifier) {
+    Box(modifier.height(36.dp).clip(OpalShapes.control)
+        .then(if (available) Modifier.desktopMotionClick(onClick = act) else Modifier.pointerInput(Unit) { detectTapGestures {} })
+        .semantics { contentDescription = label; role = Role.Button; if (!available) disabled() },
+        contentAlignment = Alignment.Center) {
+        OpalGlyphIcon(glyph, if (available) OpalPalette.TextPrimary else OpalPalette.TextMuted, 16.dp)
     }
 }
 

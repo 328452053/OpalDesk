@@ -40,6 +40,8 @@ data class SavedCanvasWorkspace(
     val zOrder: List<String> = emptyList(),
     val camera: SavedCanvasCamera = SavedCanvasCamera(),
     val anchor: SavedCanvasAnchor = SavedCanvasAnchor.FREE,
+    /** Optional; old snapshots did not record the viewport shape. */
+    val viewportAspect: Float? = null,
 )
 
 internal object CanvasWorkspaceCodec {
@@ -80,6 +82,7 @@ internal object CanvasWorkspaceCodec {
         val anchor = if (raw.anchor == SavedCanvasAnchor.FOCUS && focusKey == null) {
             SavedCanvasAnchor.FREE
         } else raw.anchor
-        return raw.copy(tiles = tiles, zOrder = zOrder, camera = camera, anchor = anchor)
+        return raw.copy(tiles = tiles, zOrder = zOrder, camera = camera, anchor = anchor,
+            viewportAspect = raw.viewportAspect?.takeIf { it.isFinite() && it in .0625f..16f })
     }
 }

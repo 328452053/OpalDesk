@@ -56,6 +56,7 @@ internal object WorkspaceMemoryCodec {
             append(",\"cameraX\":").append(canvas.camera.centerX)
             append(",\"cameraY\":").append(canvas.camera.centerY)
             append(",\"zoom\":").append(canvas.camera.zoom)
+            canvas.viewportAspect?.let { append(",\"viewportAspect\":").append(it) }
             field("anchor", canvas.anchor.name)
             append('}')
         }
@@ -176,6 +177,7 @@ internal object WorkspaceMemoryCodec {
             zOrder = canvasMap.arr("order").orEmpty().mapNotNull { it as? String },
             camera = camera,
             anchor = anchor,
+            viewportAspect = (canvasMap["viewportAspect"] as? Number)?.toFloat(),
         )
     }
 

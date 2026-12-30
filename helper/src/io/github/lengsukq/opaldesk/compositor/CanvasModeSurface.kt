@@ -140,7 +140,9 @@ internal fun CanvasModeSurface(
     var mapAnchor by remember { mutableStateOf<Rect?>(null) }
     val cropEdit = state.cropEdit
     val focusActionLabel = stringResource(R.string.canvas_action_focus)
-    val originalActionLabel = stringResource(R.string.canvas_action_original)
+    val previousViewLabel = stringResource(R.string.canvas_previous_view)
+    val freeSizeLabel = stringResource(R.string.canvas_size_free)
+    val undoSizeLabel = stringResource(R.string.canvas_size_undo)
     val closeActionLabel = stringResource(R.string.canvas_action_close)
     val sizeLabels = WindowSizeShortcut.entries.map { stringResource(it.label) }
     val cropActionLabel = stringResource(R.string.canvas_action_crop)
@@ -152,7 +154,6 @@ internal fun CanvasModeSurface(
         val target = CanvasGeometry.alignedTo(tile, viewport, fitPaddingPx) ?: return
         state.recordHistory(focusKey)
         state.markFocusAnchor(tile.key)
-        if (scene.focusedWindow?.windowId != window.windowId) WorkspaceWindowActions.focus(ui, window)
         if (animationsEnabled) {
             state.animateTo(target, CanvasAnchor.FOCUS, CanvasAttention.READING)
         } else {
@@ -180,11 +181,6 @@ internal fun CanvasModeSurface(
 
     fun goBack() {
         val entry = state.popHistory(validKeys) ?: return
-        entry.focusKey?.let { key ->
-            scene.windows.firstOrNull { WorkspaceSnapshotPolicy.key(it) == key }?.let { window ->
-                if (window.windowId != scene.focusedWindow?.windowId) WorkspaceWindowActions.focus(ui, window)
-            }
-        }
         val restored = when (entry.anchor) {
             CanvasAnchor.FOCUS -> entry.focusKey?.let(state.tiles::get)
                 ?.let { CanvasGeometry.alignedTo(it, viewport, fitPaddingPx) }
@@ -244,17 +240,21 @@ internal fun CanvasModeSurface(
     fun openWindowMenu(window: CompositorWindow, anchor: Offset) {
         val valid = menuScope.guard(window, WorkspaceWindowMenuSurface.CANVAS)
         if (!valid()) return
-        WorkspaceWindowActions.focus(ui, window)
         val actions = buildList {
             add(WindowHeaderAction(focusActionLabel, run = { focusOn(window) }))
             if (state.hasHistory()) {
-                add(WindowHeaderAction(originalActionLabel, run = ::goBack))
+                add(WindowHeaderAction(previousViewLabel, run = ::goBack))
             }
             val key = WorkspaceSnapshotPolicy.key(window)
+            val selected = state.committedTiles[key]?.currentSizeShortcut()
+            if (selected == null) add(WindowHeaderAction(freeSizeLabel, selected = true, enabled = false, run = {}))
             WindowSizeShortcut.entries.forEachIndexed { index, shortcut ->
-                add(WindowHeaderAction(sizeLabels[index], dividerBefore = index == 0, icon = shortcut.icon,
+                add(WindowHeaderAction(sizeLabels[index], selected = selected == shortcut, dividerBefore = index == 0, icon = shortcut.icon,
                     run = { if (valid()) state.applySizePreset(key, WindowPresetSizing.contentAspect(shortcut.preset)) }))
             }
+            if (state.sizeJournal.available(window)) add(WindowHeaderAction(undoSizeLabel, run = {
+                if (valid()) BridgeClient.sceneFlow.value.windows.firstOrNull { sameWindowHeaderOwner(window, it) }?.let(state::undoSize)
+            }))
             val existingCrop = state.crops[key]
             if (existingCrop == null) {
                 add(WindowHeaderAction(cropActionLabel, run = { beginCrop(window) }))
@@ -272,6 +272,8 @@ internal fun CanvasModeSurface(
         }
         ui.openWindowHeaderMenu(WindowHeaderMenuRequest(window.windowId, anchor, actions, valid = valid, title = window.title))
     }
+
+    DisposableEffect(menuScope) { onDispose { state.sizeJournal.clear() } }
 
     DisposableEffect(state) {
         onDispose {
@@ -411,6 +413,10 @@ internal fun CanvasModeSurface(
 
         if (!state.cropEditing) {
         CanvasWindowOutline(scene, state, viewport, focusKey)
+        if (state.attention == CanvasAttention.OVERVIEW) {
+            val stack = remember(scene.visibleWindows, pinnedWindowIds) { canvasWindowsBackToFront(scene.visibleWindows, pinnedWindowIds) }
+            CanvasOverviewLabels(stack, ui.allApps, state, viewport)
+        }
 
         if (state.attention == CanvasAttention.READING && !state.navigating) {
             CanvasWindowHandles(
@@ -434,12 +440,15 @@ internal fun CanvasModeSurface(
             height = mapHeight,
             onTapWorld = { world ->
                 state.grabCamera()
+                state.recordHistory(focusKey)
                 val target = CanvasCamera(world.x, world.y, state.camera.zoom)
                 if (animationsEnabled) state.animateTo(target, CanvasAnchor.FREE)
                 else state.snapTo(target, CanvasAnchor.FREE,
                     CanvasGeometry.attentionAfterZoom(state.attention, target.zoom))
             },
             onOpenSettings = { state.settingsOpen = true },
+            onFitAll = ::fitAll,
+            onPreviousView = ::goBack,
             onBoundsChanged = { mapAnchor = it },
             modifier = Modifier.align(Alignment.TopEnd).padding(end = (rightInsetDp + 10f).dp, top = top).zIndex(2f),
         )
@@ -485,7 +494,7 @@ internal fun CanvasModeSurface(
         val cropWindow = cropEdit?.let { edit ->
             scene.visibleWindows.firstOrNull { it.windowId == edit.windowId && WorkspaceSnapshotPolicy.key(it) == edit.key }
         }
-        if (cropWindow != null && cropEdit != null) {
+        if (cropWindow != null) {
             key(cropEdit.key, cropEdit.windowId) {
                 CanvasCropEditor(
                     windowTitle = cropWindow.title,
