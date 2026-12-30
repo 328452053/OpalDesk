@@ -72,7 +72,7 @@ fun resolveDexSettingsCategoryForControlTab(tabIndex: Int): DexSettingsCategory 
  * - Context-aware `DeX Settings` | `Console` | `Exit DeX` footer
  */
 @Composable
-fun MacControlCenterPopover(
+internal fun MacControlCenterPopover(
     tray: SystemTrayInfo,
     totalWindows: Int,
     focusedWindowId: Int = -1,
@@ -106,11 +106,9 @@ fun MacControlCenterPopover(
     dexImeDisplayMode: Int = BridgeProtocol.DexImeDisplayMode.AUTO,
     maxHeight: Dp = 580.dp,
     initialTab: Int = 0,
-    stageEnabled: Boolean = false,
-    stageAvailable: Boolean = true,
-    onToggleStage: () -> Unit = {},
-    multitaskEnabled: Boolean = false,
-    onToggleMultitask: () -> Unit = {},
+    sessionMode: WorkspaceMode,
+    modeAvailable: Boolean,
+    onSelectMode: (WorkspaceMode) -> Unit,
     onToggleTopBarVisible: (Boolean) -> Unit = {},
     onToggleDockVisible: (Boolean) -> Unit = {},
     onSelectDockPosition: (DockPosition) -> Unit = {},
@@ -152,6 +150,8 @@ fun MacControlCenterPopover(
     onExitDesktop: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val stageEnabled = sessionMode == WorkspaceMode.STAGE
+    val multitaskEnabled = sessionMode == WorkspaceMode.MULTITASK
     val ctx = LocalContext.current
     val audioMgr = remember(ctx) { ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
     val maxVolume = remember(audioMgr) {
@@ -194,11 +194,12 @@ fun MacControlCenterPopover(
 
     val shape = OpalShapes.panel
     val infoCardShape = OpalShapes.card
+    val shortPage = maxHeight.value < 270f * androidx.compose.ui.platform.LocalDensity.current.fontScale
     Column(
         modifier = modifier
             .widthIn(max = 360.dp)
             .fillMaxWidth()
-            .heightIn(max = maxHeight.coerceAtMost(580.dp))
+            .height(maxHeight.coerceAtMost(580.dp))
             .liquidGlassSurface(
                 shape = shape,
                 fill = OpalPalette.SolidPopoverFill,
@@ -206,6 +207,7 @@ fun MacControlCenterPopover(
                 elevation = 16.dp,
             )
             .pointerInput(Unit) { detectTapGestures {} }
+            .then(if (shortPage) Modifier.desktopVerticalScroll(rememberScrollState()) else Modifier)
             .padding(12.dp),
     ) {
         // Header: Title + Live Window Pill + Status Summary + Compact Guide Trigger
@@ -294,21 +296,19 @@ fun MacControlCenterPopover(
         )
 
         Spacer(Modifier.height(9.dp))
+        CommandPageTransition(selectedTab,
+            Modifier.fillMaxWidth().then(if (shortPage) Modifier else Modifier.weight(1f))) { page ->
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f, fill = false)
-                .desktopVerticalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth().then(
+                if (shortPage) Modifier else Modifier.desktopVerticalScroll(rememberScrollState())),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            when (selectedTab) {
+            when (page) {
                 0 -> ControlCenterQuickTab(
                     tray = tray,
-                    stageEnabled = stageEnabled,
-                    stageAvailable = stageAvailable,
-                    onToggleStage = onToggleStage,
-                    multitaskEnabled = multitaskEnabled,
-                    onToggleMultitask = onToggleMultitask,
+                    sessionMode = sessionMode,
+                    modeAvailable = modeAvailable,
+                    onSelectMode = onSelectMode,
                     onOpenOverview = onOpenExpose,
                     selectedTabKey = selectedTab,
                     focusedWindowId = focusedWindowId,
@@ -356,7 +356,7 @@ fun MacControlCenterPopover(
                     totalWindows = totalWindows,
                     stageMode = stageEnabled,
                     multitaskEnabled = multitaskEnabled,
-                    stageAvailable = stageAvailable,
+                    stageAvailable = modeAvailable,
                     canvasW = canvasW,
                     canvasH = canvasH,
                     showMoreTiling = showMoreTiling,
@@ -422,6 +422,8 @@ fun MacControlCenterPopover(
             }
         }
 
+        }
+
         // Bottom 3-Button Workstation Footer (DeX Settings deep-links active tab category)
         Spacer(Modifier.height(9.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
@@ -464,16 +466,22 @@ internal fun ControlBentoTile(
     enabled: Boolean = true,
 ) {
     val tileShape = OpalShapes.control
+    val ink = io.github.lengsukq.opaldesk.ui.opalControlInk(
+        if (active) accent.copy(alpha = .15f) else OpalPalette.ChipFill,
+        if (active) accent.copy(alpha = .44f) else OpalPalette.BorderHairline,
+        if (!enabled) OpalPalette.TextMuted else if (active) Color.White else OpalPalette.TextSecondary,
+        enabled,
+    )
     Row(
         modifier = modifier
             .clip(tileShape)
-            .background(if (active) accent.copy(alpha = 0.15f) else OpalPalette.ChipFill)
+            .background(ink.fill)
             .border(
                 width = 0.8.dp,
-                color = if (active) accent.copy(alpha = 0.44f) else OpalPalette.BorderHairline,
+                color = ink.rim,
                 shape = tileShape,
             )
-            .clickable(enabled = enabled, onClick = onClick)
+            .then(ink.click(enabled, onClick))
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp),
@@ -485,7 +493,7 @@ internal fun ControlBentoTile(
                 .background(if (active) accent else OpalPalette.ChipActiveFill),
             contentAlignment = Alignment.Center,
         ) {
-            iconContent(if (active) Color.White else OpalPalette.TextSecondary)
+            iconContent(ink.glyph)
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             OpalText(

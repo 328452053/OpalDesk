@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk.compositor
 
+import io.github.lengsukq.opaldesk.ui.desktopVerticalScroll
+import androidx.compose.foundation.rememberScrollState
 import io.github.lengsukq.opaldesk.ui.OpalShapes
 
 import androidx.compose.foundation.background
@@ -37,7 +39,7 @@ import io.github.lengsukq.opaldesk.ui.desktopMenuGlass
  * Consolidates quick workstation navigation without accidental jumps out of DeX desktop.
  */
 @Composable
-fun WorkstationBrandMenuPopover(
+internal fun WorkstationBrandMenuPopover(
     isWidgetEditMode: Boolean,
     hasWindows: Boolean,
     onOpenDexSettings: () -> Unit,
@@ -51,17 +53,18 @@ fun WorkstationBrandMenuPopover(
     onOpenConsole: () -> Unit,
     onExitDesktop: () -> Unit,
     modifier: Modifier = Modifier,
-    stageEnabled: Boolean = false,
-    stageAvailable: Boolean = true,
-    onToggleStage: () -> Unit = {},
-    multitaskEnabled: Boolean = false,
-    onToggleMultitask: () -> Unit = {},
+    sessionMode: WorkspaceMode,
+    modeAvailable: Boolean,
+    onSelectMode: (WorkspaceMode) -> Unit,
     onOpenFileShelf: () -> Unit = {},
     onImportStageTemplate: () -> Unit = {},
     onExportStageTemplate: () -> Unit = {},
     canUndoStageLayout: Boolean = false,
     onUndoStageLayout: () -> Unit = {},
 ) {
+    val stageEnabled = sessionMode == WorkspaceMode.STAGE
+    val multitaskEnabled = sessionMode == WorkspaceMode.MULTITASK
+    val stageAvailable = modeAvailable
     val shape = OpalShapes.card
     Column(
         modifier = modifier
@@ -69,6 +72,7 @@ fun WorkstationBrandMenuPopover(
             .desktopPanelEntrance(travelDp = -4f)
             .desktopMenuGlass(shape, elevation = 24.dp)
             .pointerInput(Unit) { detectTapGestures {} }
+            .desktopVerticalScroll(rememberScrollState())
             .padding(6.dp),
         verticalArrangement = Arrangement.spacedBy(1.dp),
     ) {
@@ -79,26 +83,14 @@ fun WorkstationBrandMenuPopover(
             onClick = onOpenDexSettings,
         )
         BrandMenuDivider()
-        BrandMenuItem(
-            title = stringResource(if (stageEnabled) R.string.workspace_switch_to_desktop else R.string.workspace_switch_to_stage),
-            glyph = if (stageEnabled) ChromeGlyph.HOME_DESKTOP else ChromeGlyph.STAGE_MANAGER,
-            enabled = stageAvailable,
-            accent = OpalPalette.AccentBlue,
-            onClick = onToggleStage,
-        )
-        BrandMenuItem(
-            title = stringResource(if (multitaskEnabled) R.string.workspace_switch_to_desktop else R.string.multitask_enter),
-            glyph = if (multitaskEnabled) ChromeGlyph.HOME_DESKTOP else ChromeGlyph.TILE_RIGHT,
-            enabled = stageAvailable,
-            accent = OpalPalette.AccentEmerald,
-            onClick = onToggleMultitask,
-        )
-        if (!stageEnabled && !multitaskEnabled) BrandMenuItem(
+        SessionWorkspaceModePicker(sessionMode, modeAvailable, onSelectMode)
+        BrandMenuDivider()
+        if (sessionMode == WorkspaceMode.DESKTOP) BrandMenuItem(
             title = stringResource(R.string.topbar_menu_widget_store),
             glyph = ChromeGlyph.APPS_GRID,
             onClick = onOpenWidgetStore,
         )
-        if (!stageEnabled && !multitaskEnabled) BrandMenuItem(
+        if (sessionMode == WorkspaceMode.DESKTOP) BrandMenuItem(
             title = stringResource(
                 if (isWidgetEditMode) R.string.topbar_menu_exit_edit_desktop else R.string.topbar_menu_edit_desktop,
             ),

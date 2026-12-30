@@ -70,11 +70,9 @@ private data class QuickBentoSpec(
 @Composable
 internal fun ControlCenterQuickTab(
     tray: SystemTrayInfo,
-    stageEnabled: Boolean,
-    stageAvailable: Boolean,
-    onToggleStage: () -> Unit,
-    multitaskEnabled: Boolean,
-    onToggleMultitask: () -> Unit,
+    sessionMode: WorkspaceMode,
+    modeAvailable: Boolean,
+    onSelectMode: (WorkspaceMode) -> Unit,
     onOpenOverview: () -> Unit,
     selectedTabKey: Int,
     focusedWindowId: Int,
@@ -145,29 +143,8 @@ internal fun ControlCenterQuickTab(
     val imeLocalEnabled = dexImeDisplayMode == BridgeProtocol.DexImeDisplayMode.ALWAYS_LOCAL
     val contextualSlot = QuickControlSlot.resolve(showPhoneTrackpadSection, isExternalMonitor)
 
+    SessionWorkspaceModePicker(sessionMode, modeAvailable, onSelectMode)
     val tiles = buildList {
-        add(
-            QuickBentoSpec(
-                title = stringResource(R.string.taskbar_cc_stage_manager),
-                subtitle = stringResource(if (stageEnabled) R.string.workspace_switch_to_desktop else R.string.workspace_switch_to_stage),
-                active = stageEnabled,
-                accent = OpalPalette.AccentBlue,
-                icon = { tint -> OpalGlyphIcon(ChromeGlyph.STAGE_MANAGER, tint = tint, size = 14.dp) },
-                onClick = { if (stageAvailable) onToggleStage() },
-                enabled = stageAvailable,
-            ),
-        )
-        add(
-            QuickBentoSpec(
-                title = stringResource(R.string.multitask_name),
-                subtitle = stringResource(if (multitaskEnabled) R.string.workspace_switch_to_desktop else R.string.multitask_intro),
-                active = multitaskEnabled,
-                accent = OpalPalette.AccentEmerald,
-                icon = { tint -> OpalGlyphIcon(ChromeGlyph.TILE_RIGHT, tint = tint, size = 14.dp) },
-                onClick = { if (stageAvailable) onToggleMultitask() },
-                enabled = stageAvailable,
-            ),
-        )
         add(
             QuickBentoSpec(
                 title = "Wi-Fi",

@@ -89,7 +89,7 @@ internal fun WorkspaceControlCenterHost(
     val autoBridgeImeOnCast by AppPrefs.autoBridgeImeOnCastFlow.collectAsState()
 
     val resolutionEditable = isExternalMonitor || extDisplay != null || remote.connected
-    val ccMaxH = (maxHeight - verticalReserveDp.dp).coerceAtLeast(240.dp)
+    val ccMaxH = (maxHeight - verticalReserveDp.dp).coerceAtLeast(1.dp)
 
     val queueDesktopScreenshot = rememberAfterOverlayExit { ui.showControlCenter || ui.showSpotlight }
     MacControlCenterPopover(
@@ -131,23 +131,9 @@ internal fun WorkspaceControlCenterHost(
         dexImeDisplayMode = dexImeDisplayMode,
         maxHeight = ccMaxH,
         initialTab = ui.controlCenterInitialTab,
-        stageEnabled = ui.stageRequested,
-        stageAvailable = status.connected && !ui.stage.busy,
-        multitaskEnabled = ui.multitaskRequested,
-        onToggleMultitask = {
-            if (status.connected && !ui.stage.busy) {
-                ui.multitaskRequested = !ui.multitaskRequested
-                scene.visibleWindows.firstOrNull { it.isFullscreen }?.let {
-                    BridgeClient.sendWindowActionAsync(it.windowId, BridgeProtocol.WinAction.TOGGLE_FULLSCREEN)
-                }
-            }
-        },
-        onToggleStage = {
-            if (status.connected && !ui.stage.busy) {
-                ui.stageRequested = !ui.stageRequested
-                ui.showControlCenter = false
-            }
-        },
+        sessionMode = ui.workMode,
+        modeAvailable = ui.canSelectSessionMode(status.connected),
+        onSelectMode = { ui.selectSessionMode(it) },
         onToggleTopBarVisible = { enabled ->
             if (ui.stageRequested) io.github.lengsukq.opaldesk.prefs.StageModePrefs.update(ctx) { it.copy(top = if (enabled) io.github.lengsukq.opaldesk.prefs.StageBarVisibility.SHOW else io.github.lengsukq.opaldesk.prefs.StageBarVisibility.HIDE) }
             else TopMenuBarPolicy.toggleTopBarVisible(ctx, enabled)
@@ -335,15 +321,9 @@ internal fun BoxScope.WorkspaceTopBarPopoversHost(
     if (ui.showWorkstationMenu && !hasFullscreenWindow) {
         val status by BridgeClient.statusFlow.collectAsState()
         WorkstationBrandMenuPopover(
-            stageEnabled = ui.stageRequested,
-            stageAvailable = status.connected && !ui.stage.busy,
-            multitaskEnabled = ui.multitaskRequested,
-            onToggleMultitask = {
-                if (status.connected && !ui.stage.busy) ui.multitaskRequested = !ui.multitaskRequested
-            },
-            onToggleStage = {
-                if (status.connected && !ui.stage.busy) ui.stageRequested = !ui.stageRequested
-            },
+            sessionMode = ui.workMode,
+            modeAvailable = ui.canSelectSessionMode(status.connected),
+            onSelectMode = { ui.selectSessionMode(it) },
             isWidgetEditMode = ui.isWidgetEditMode,
             hasWindows = scene.windows.isNotEmpty(),
             onOpenDexSettings = {
