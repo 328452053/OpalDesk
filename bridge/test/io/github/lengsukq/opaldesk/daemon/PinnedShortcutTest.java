@@ -56,6 +56,7 @@ public class PinnedShortcutTest {
         final List<Integer> removedTasks = new ArrayList<>();
         int shortcutLaunchOverride = Integer.MIN_VALUE;
         boolean supportsIndependent;
+        boolean pinnedLaunchAllowed = true;
 
         @Override public String resolveAppLabel(String pkg) { return "App(" + pkg + ")"; }
 
@@ -74,6 +75,7 @@ public class PinnedShortcutTest {
             return nextTaskId.getAndIncrement();
         }
 
+        @Override public boolean canLaunchPinnedShortcut() { return pinnedLaunchAllowed; }
         @Override public boolean supportsIndependentLaunch(String pkg, String cls, int userId) {
             return supportsIndependent;
         }
@@ -222,6 +224,20 @@ public class PinnedShortcutTest {
         assertEquals(-1, engine.attachWindowSurface(shortcut, new Object(), 800, 600, 240, 60f));
         assertEquals(1, engine.getWindowCount());
         assertEquals(browserWin, engine.getFocusedLiveWindow().windowId);
+        assertTrue(bridge.forceStopped.isEmpty());
+    }
+
+    @Test public void shortcutReloadWithoutForegroundCapabilityPreservesExistingTask() {
+        FakeRuntimeBridge bridge = new FakeRuntimeBridge();
+        CompositorEngine engine = newEngine(bridge);
+        int shortcut = engine.openPinnedShortcutWindow("com.example.browser", "docs", "Docs", 0, 0, 0, 0, 0);
+        assertTrue(engine.attachWindowSurface(shortcut, new Object(), 800, 600, 240, 60f) > 0);
+        int task = engine.getWindowSnapshot(shortcut).taskId;
+        bridge.pinnedLaunchAllowed = false;
+        assertFalse(engine.performWindowAction(shortcut, WindowContract.WIN_ACTION_RELOAD_APP, null));
+        assertEquals(task, engine.getWindowSnapshot(shortcut).taskId);
+        assertEquals(1, bridge.launchedShortcuts.size());
+        assertTrue(bridge.removedTasks.isEmpty());
         assertTrue(bridge.forceStopped.isEmpty());
     }
 
