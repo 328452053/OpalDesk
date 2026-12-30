@@ -3,6 +3,12 @@ package io.github.lengsukq.opaldesk.compositor
 import android.graphics.Bitmap
 import android.view.ViewTreeObserver
 import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.unit.IntOffset
+import io.github.lengsukq.opaldesk.ui.OpalPalette
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
@@ -77,6 +83,13 @@ internal fun StageRailCarryOverlay(state: StageRailCarryState, carry: StageRailC
     fun position() = lerp(carry.pointer, grab.down, restore.value)
     fun unfolded(point: Offset) = if (canAnimate) grab.unfolded(point, rail.edge, travel) else 1f
     Box(modifier.fillMaxSize().zIndex(2f)) {
+        (carry.target as? StageRailDrop.Split)?.target?.incoming?.let { frame ->
+            val density = LocalDensity.current
+            Box(Modifier.align(AbsoluteAlignment.TopLeft).offset { IntOffset(frame.left, frame.top) }
+                .size(with(density) { frame.width.toDp() }, with(density) { frame.height.toDp() })
+                .background(OpalPalette.AccentBlue.copy(alpha = .14f), OpalShapes.card)
+                .border(2.dp, OpalPalette.AccentBlue, OpalShapes.card).clearAndSetSemantics { })
+        }
         val card = Modifier.align(AbsoluteAlignment.TopLeft).clearAndSetSemantics {}.graphicsLayer {
             val point = position()
             val origin = grab.topLeft(point, unfolded(point)) - rootOrigin
@@ -87,7 +100,8 @@ internal fun StageRailCarryOverlay(state: StageRailCarryState, carry: StageRailC
             lowMemory = lowMemory, modifier = card, previewModifier = Modifier, carryLift = {
                 grab.initialLift + (1f - grab.initialLift) * unfolded(position())
             })
-        val hint = when (carry.target) {
+        val hint = when (val target = carry.target) {
+            is StageRailDrop.Split -> target.target.edge.dropHint(zh)
             StageRailDrop.Merge -> if (zh) "松手合并" else "Drop to merge"
             is StageRailDrop.Reorder -> if (zh) "松手调整顺序" else "Drop to reorder"
             null -> null

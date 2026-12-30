@@ -136,7 +136,7 @@ internal fun StageManagerHost(
     }
 
     fun transition(next: StageTaskGroups, target: Int, disable: Boolean = false, explicit: Boolean = false, focusId: Int? = null, afterSuccess: () -> Unit = {}, afterFailure: () -> Unit = {},
-        authorizeDrop: ((CompositorScene) -> Boolean)? = null) {
+        authorizeDrop: ((CompositorScene) -> Boolean)? = null, railSplit: StageRailSplitTarget? = null) {
         if (ui.stage.busy || !connected) return
         val current = ui.stage.groups ?: return
         val latest = BridgeClient.sceneFlow.value
@@ -153,7 +153,12 @@ internal fun StageManagerHost(
             planned, targetMembers, existing, visible, selectedCompanion ?: focusId, explicit,
         )
         val targetVisible = (visible - change.minimize) + change.restore
-        val layout = if (disable) null else planForGroup(target, latest.windows.filter { it.windowId in targetVisible && it.windowId in targetMembers })
+        val layout = if (railSplit != null) {
+            if (stageWorkArea != railSplit.area) return
+            val frames = railSplit.frames(current, latest) ?: return
+            if (frames.keys != targetVisible.intersect(targetMembers)) return
+            StageLayoutStamp(railSplit.area, frames.keys) to frames
+        } else if (disable) null else planForGroup(target, latest.windows.filter { it.windowId in targetVisible && it.windowId in targetMembers })
         val targetFrames = layout?.second.orEmpty()
         val fitted = latest.windows.filter { win ->
             targetFrames[win.windowId]?.let { StageLaunchPolicy.fitted(win, it) } == true
@@ -236,6 +241,8 @@ internal fun StageManagerHost(
                 ui.stage.layoutStamps[target] = layout.first
                 ui.stage.layoutFailures.remove(target)
                 completeSplit(target, targetFrames)
+                if (railSplit != null) ui.stage.savedLayouts[target] = StageSavedLayout(railSplit.area,
+                    targetFrames, railSplit.sourceId, customized = true)
             } else if (layout != null && !outcome.ok) ui.stage.layoutFailures[target] = layout.first
             if (outcome.ok) {
                 ui.stage.groups = if (disable) null else next.applied(target, outcome.minimized, outcome.restored)
@@ -750,8 +757,8 @@ internal fun StageManagerHost(
         }
         transition(current.mergeIntoActive(mergeRequest), current.activeId)
     }
-    ConsumeStageRailDrop(ui, connected, showPanel, renderGrant) { next, target, valid ->
-        transition(next, target, authorizeDrop = valid)
+    ConsumeStageRailDrop(ui, connected, showPanel, renderGrant) { next, target, split, valid ->
+        transition(next, target, focusId = split?.sourceId, authorizeDrop = valid, railSplit = split)
     }
     StageTaskRail(ui, scene, connected, showPanel, rail, canvasW, canvasH, modifier) { next, removed ->
         ui.memory.unfreeze()

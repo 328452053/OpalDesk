@@ -51,6 +51,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlin.math.roundToInt
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import io.github.lengsukq.opaldesk.prefs.StagePreviewMode
+import io.github.lengsukq.opaldesk.prefs.StageModePrefs
 import io.github.lengsukq.opaldesk.prefs.StageRailDensity
 import androidx.compose.runtime.rememberCoroutineScope
 import io.github.lengsukq.opaldesk.prefs.ProfileConfigStore
@@ -277,7 +278,14 @@ internal fun StageTaskRail(ui: WorkspaceUiState, scene: CompositorScene, connect
                         if (carry.draggingId != group.id) return null
                         val margin = with(density) { 24.dp.toPx() }
                         val result = stageRailDrop(group.id, point, canvas, rail, bounds, margin, ui.stage.dropTargets, latest)
-                        return result?.takeIf { editingOwnerIsCurrent(grab, it) && (it != StageRailDrop.Merge || mergeAllowed) }
+                        if (result == null || !editingOwnerIsCurrent(grab, result)) return null
+                        if (result != StageRailDrop.Merge) return result
+                        if (!mergeAllowed) return null
+                        val area = rail.workArea ?: return null
+                        val previous = (carry.current?.target as? StageRailDrop.Split)?.target
+                        val split = StageRailSplit.resolve(group.id, latest, BridgeClient.sceneFlow.value,
+                            area, point - canvas.topLeft, with(density) { 8.dp.roundToPx() }, previous)
+                        return split?.let { StageRailDrop.Split(it) } ?: StageRailDrop.Merge
                     }
                     fun drop(grab: StageRailGrab, point: Offset) {
                         val latest = ui.stage.groups
@@ -460,9 +468,16 @@ internal fun StageTaskRail(ui: WorkspaceUiState, scene: CompositorScene, connect
             val removal = state.removeGroup(id)
             val isCurrent = id == state.activeId
             val resume = if (isCurrent) state.resumeCurrentRequest(scene.visibleWindows.mapTo(mutableSetOf()) { it.windowId }) else null
+            val railPrefs by remember(ctx) { StageModePrefs.observe(ctx) }.collectAsState(initial = StageModePrefs.current(ctx))
             key(revision, state.activeId, id) {
                 StageGroupEditor(
                     group = editingGroup, zh = zh, appCount = members.size + editingGroup.deferred.size,
+                    railConfig = railPrefs, railEdge = rail.edge, onRailApply = { position, density ->
+                        if (current() && isCurrent) {
+                            ui.stage.menuGroupId = null
+                            StageModePrefs.update(ctx) { it.copy(railPosition = position, railDensity = density) }
+                        }
+                    },
                     busy = busy || ui.memory.busy, active = isCurrent,
                     canMerge = !isCurrent && !StageCatalogDropPolicy.conflicts(editingGroup, state.active, scene.windows.associate { it.windowId to it.appKey }),
                     afterRemoval = removal?.active?.name, width = menuWidth, maxHeight = menuHeight,

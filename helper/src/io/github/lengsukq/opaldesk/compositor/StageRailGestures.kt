@@ -76,6 +76,7 @@ internal class StageTilePress(
 
 internal sealed interface StageRailDrop {
     data object Merge : StageRailDrop
+    data class Split(val target: StageRailSplitTarget) : StageRailDrop
     data class Reorder(val targetId: Int) : StageRailDrop
 }
 

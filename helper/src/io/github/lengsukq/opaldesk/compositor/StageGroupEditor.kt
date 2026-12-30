@@ -19,8 +19,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.lengsukq.opaldesk.ui.*
 import io.github.lengsukq.opaldesk.prefs.StagePreviewMode
+import io.github.lengsukq.opaldesk.prefs.StageModeConfig
+import io.github.lengsukq.opaldesk.prefs.StageRailDensity
+import io.github.lengsukq.opaldesk.prefs.StageRailPosition
 
-private enum class GroupEditorPage { ACTIONS, RENAME, REMOVE }
+private enum class GroupEditorPage { ACTIONS, RENAME, REMOVE, RAIL }
 
 /** Manage current and parked groups from one anchored menu. The destructive action
  * has its own explicit confirmation; no click here is a window close. */
@@ -28,12 +31,14 @@ private enum class GroupEditorPage { ACTIONS, RENAME, REMOVE }
 internal fun StageGroupEditor(group: StageTaskGroup, zh: Boolean, appCount: Int, busy: Boolean,
     active: Boolean, canMerge: Boolean, afterRemoval: String?, width: Dp, maxHeight: Dp,
     onRename: (String) -> Unit, onMerge: () -> Unit, onSave: () -> Unit, onRemove: () -> Unit,
+    railConfig: StageModeConfig, railEdge: StageRailPosition, onRailApply: (StageRailPosition, StageRailDensity) -> Unit,
     onResume: (() -> Unit)?, onPreviewMode: (StagePreviewMode) -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     fun label(chinese: String, english: String) = if (zh) chinese else english
     var page by remember(group, afterRemoval, active) { mutableStateOf(GroupEditorPage.ACTIONS) }
     val scroll = rememberScrollState()
     LaunchedEffect(page) { scroll.scrollTo(0) }
     val title = when (page) {
+        GroupEditorPage.RAIL -> label("预览栏布局", "Preview rail layout")
         GroupEditorPage.ACTIONS -> group.name
         GroupEditorPage.RENAME -> label("重命名任务组", "Rename group")
         GroupEditorPage.REMOVE -> label("移除任务组？", "Remove group?")
@@ -78,12 +83,19 @@ internal fun StageGroupEditor(group: StageTaskGroup, zh: Boolean, appCount: Int,
                 OpalSegmentedRow(options = if (zh) listOf("自动", "优先实时", "仅快照") else listOf("Auto", "Prefer live", "Snapshot"),
                     selectedIndex = group.previewMode.ordinal,
                     onSelect = { if (!busy) onPreviewMode(StagePreviewMode.entries[it]) })
+                if (group.previewMode == StagePreviewMode.SNAPSHOT) OpalText(
+                    label("仅显示最近快照，不代表应用已暂停。", "Last snapshot only. The app may still be running."),
+                    Modifier.padding(horizontal = 8.dp), fontSize = 11.sp, color = OpalPalette.TextSecondary)
+                if (active) StageEditorAction(ChromeGlyph.STAGE_MANAGER, label("预览栏布局", "Preview rail layout"),
+                    label("位置和大小", "Position and size"), !busy) { page = GroupEditorPage.RAIL }
                 Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(.5.dp).background(OpalPalette.DividerColor))
                 StageEditorAction(ChromeGlyph.TRASH, label("移除任务组", "Remove group"),
                     if (afterRemoval == null) label("至少保留一个任务组", "Keep at least one group")
                     else label("保留运行中的应用", "Keep running apps open"),
                     !busy && afterRemoval != null, danger = true) { page = GroupEditorPage.REMOVE }
             }
+            GroupEditorPage.RAIL -> StageRailAppearanceEditor(railConfig, railEdge, zh, !busy,
+                onCancel = { page = GroupEditorPage.ACTIONS }, onApply = onRailApply)
             GroupEditorPage.RENAME -> {
                 var draft by remember(group) { mutableStateOf(group.name) }
                 OpalTextInput(value = draft, onValueChange = { draft = it.take(60) },
