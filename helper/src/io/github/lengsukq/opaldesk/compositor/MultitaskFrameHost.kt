@@ -134,6 +134,7 @@ internal class MultitaskState {
         if (!commit || currentLayout != owner.layout || order != owner.layout.order) return null
         return owner.result()
     }
+    var emphasis by mutableStateOf<MultitaskEmphasis?>(null)
     var vacancyPicker by mutableStateOf<MultitaskVacancy?>(null)
     var cellOrder by mutableStateOf<ScopedCellOrder?>(null)
     var requestedKey by mutableStateOf(MultitaskPreset.AUTO.name)
@@ -142,6 +143,7 @@ internal class MultitaskState {
     var pickerBack: (() -> Unit)? = null
 
     fun applyPreset(key: String) {
+        emphasis = null
         vacancyPicker = null
         cellOrder = null
         overrideKey = key
@@ -167,6 +169,7 @@ internal class MultitaskState {
 
     fun leaveMode() {
         modeGeneration++
+        emphasis = null
         vacancyPicker = null
         cellOrder = null
         splitToolsOpen = false
@@ -244,7 +247,9 @@ internal fun rememberMultitaskLayout(
         MultitaskLayoutPolicy.plan(canvasW, canvasH, density, topInsetDp, order, state.page, preset, focus, grid, splitPermille,
             toolbarHidden = hidden, appAspects = appAspects, toolbarAutoHide = autoHide, vdCapacity = capacityLimit, mixedOrder = cellOrder)
     } else null
+    val enlarged = state.emphasis?.render(slotScope, layout, scene)
     SideEffect {
+        if (enlarged == null) state.emphasis = null
         state.requestedKey = requestedKey
         state.currentLayout = layout
         if (cellOrder == null) state.cellOrder = null
@@ -272,7 +277,8 @@ internal fun rememberMultitaskLayout(
         }
     }
     key(grant) { MultitaskFrameEffect(ui, scene, connected, layout, grant) }
-    return layout
+    // Only the presentation sees the temporary loupe. Never send its dimensions or ordering to the daemon.
+    return enlarged ?: layout
 }
 
 /**

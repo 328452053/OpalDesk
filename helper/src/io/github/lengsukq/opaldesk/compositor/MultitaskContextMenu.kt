@@ -163,6 +163,18 @@ internal fun MultitaskContextMenu(
             if (window != null && window.isLive && window.taskVerified && !window.isMinimized &&
                 (request == null || MultitaskPlacementOwner.stillOccupiesCell(request, scene))) {
                 val identity = MultitaskCellIdentity(window)
+                val emphasisScope = MultitaskSlotScope(ui.multitask.modeGeneration, ProfileConfigStore.stateFlow.value, scene)
+                val magnifier = MultitaskEmphasis.capture(emphasisScope, layout, scene, window.windowId, density.density)
+                if (magnifier != null && ui.multitask.emphasis == null) {
+                    PlacementRow(ChromeGlyph.MAXIMIZE, text("临时放大此窗", "Enlarge this pane")) {
+                        val fresh = BridgeClient.sceneFlow.value
+                        val current = MultitaskSlotScope(ui.multitask.modeGeneration, ProfileConfigStore.stateFlow.value, fresh)
+                        if (magnifier.render(current, ui.multitask.currentLayout, fresh) != null && claim()) {
+                            ui.contextMenuTarget = null
+                            ui.multitask.emphasis = magnifier
+                        }
+                    }
+                }
                 PlacementRow(ChromeGlyph.MAXIMIZE, stringResource(R.string.taskbar_ctx_maximize)) {
                     if (!claim()) return@PlacementRow
                     BridgeClient.sendWindowActionAsyncImpl(window.windowId, BridgeProtocol.WinAction.TOGGLE_FULLSCREEN,

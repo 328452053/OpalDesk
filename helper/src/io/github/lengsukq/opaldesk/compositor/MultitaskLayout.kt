@@ -56,6 +56,7 @@ internal data class MultitaskLayout(
     val vdCapacity: Int = Int.MAX_VALUE,
     val emptyMains: List<WindowRect> = emptyList(),
     val mainCells: List<WindowRect> = emptyList(),
+    val temporaryDivider: WindowRect? = null,
 ) {
     val emptyLower get() = newAppRail?.takeIf { split != null && order.size == 1 }
     val workspaceTop get() = if (split == null) toolbar.top else main.top

@@ -54,6 +54,8 @@ class MultitaskVacancyTest {
         assertFalse(selected.acceptsLaunch(scope, initial.copy(page = 1), opened, 2))
         assertFalse(selected.acceptsLaunch(scope, initial, opened.copy(windows = opened.windows + window(3)), 2))
         assertFalse(selected.acceptsLaunch(scope, initial, opened, 1))
+        assertFalse(selected.acceptsLaunch(scope, initial, scene, 2))
+        assertFalse(selected.acceptsLaunch(scope, initial.copy(slots = mapOf(1 to selected.cell)), opened, 2))
         assertNull(MixedCellOrder.natural(initial.preset).place(1, 0))
         assertNull(MixedCellOrder.natural(initial.preset).place(1, -1))
     }

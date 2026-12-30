@@ -289,7 +289,10 @@ internal fun StageTaskRail(ui: WorkspaceUiState, scene: CompositorScene, connect
                     }
                     fun drop(grab: StageRailGrab, point: Offset) {
                         val latest = ui.stage.groups
-                        val target = latest?.let { destination(grab, point, it) }
+                        val highlighted = (carry.current?.target as? StageRailDrop.Split)?.target
+                        val staleSplit = highlighted != null && (latest == null || highlighted.area != rail.workArea ||
+                            highlighted.frames(latest, BridgeClient.sceneFlow.value) == null)
+                        val target = if (staleSplit) null else latest?.let { destination(grab, point, it) }
                         carry.finish(grab, point, target, motionAllowed) { confirmed ->
                             ui.stage.railDropRequest = StageRailDropRequest(grab.owner, confirmed, carry.lifetime)
                         }
