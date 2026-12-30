@@ -116,4 +116,15 @@ class MultitaskPlacementGuardTest {
         assertFalse(captured.ownsSource(generation + 1, slot, scene))
         assertFalse(captured.ownsSource(generation, slot.copy(loadRevision = 8), scene))
     }
+
+    @Test fun replacingMenuOrUsingTwoInputModalitiesCannotRepeatAnAction() {
+        val stale = MultitaskMenuInvocation()
+        assertFalse(stale.claim(current = false))
+        val current = MultitaskMenuInvocation()
+        assertTrue(current.claim(current = true))
+        assertFalse(current.claim(current = true))
+        current.retry()
+        assertTrue(current.claim(current = true))
+        assertFalse(current.claim(current = true))
+    }
 }

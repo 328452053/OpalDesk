@@ -72,15 +72,16 @@ internal fun MultitaskContextMenu(
         ui.multitaskRequested && !ui.memory.switching && !ui.memory.exiting &&
         owner?.ownsSource(ui.multitask.modeGeneration, ProfileConfigStore.stateFlow.value, current) == true &&
         current.visibleWindows.none { it.isFullscreen }
-    val available = layout != null && key != null && stillTargets(scene)
-    if (!available || layout == null || key == null) {
+    if (layout == null || key == null || !stillTargets(scene)) {
         LaunchedEffect(opening) { if (ui.contextMenuTarget === opening) ui.contextMenuTarget = null }
         return
     }
+    val invocation = remember(opening) { MultitaskMenuInvocation() }
+    fun claim(): Boolean = invocation.claim(ui.contextMenuTarget === opening && stillTargets(BridgeClient.sceneFlow.value))
     fun place(target: Int? = null) {
         val current = BridgeClient.sceneFlow.value
-        if (stillTargets(current) && owner?.ownsDestination(target, current) == true) {
-            launcher.place(app, window, target)
+        if (owner?.ownsDestination(target, current) == true && claim()) {
+            if (!launcher.place(app, window, target)) invocation.retry()
         } else if (ui.contextMenuTarget === opening) ui.contextMenuTarget = null
     }
     val id = window?.windowId
@@ -153,19 +154,22 @@ internal fun MultitaskContextMenu(
                 .height(.5.dp).background(OpalPalette.DividerColor))
             PlacementRow(ChromeGlyph.APPS_GRID, if (pinned) packText("ui.multitask_context_menu.unpin_from_app_bar.986c8139", "Unpin from app bar", "从应用栏取消固定", zh)
                 else text("固定到应用栏", "Pin to app bar")) {
-                if (stillTargets(BridgeClient.sceneFlow.value)) AppPrefs.toggleDockPin(ctx, key)
+                if (!claim()) return@PlacementRow
+                AppPrefs.toggleDockPin(ctx, key)
                 ui.contextMenuTarget = null
             }
             if (window != null && window.isLive && window.taskVerified && !window.isMinimized &&
                 (request == null || MultitaskPlacementOwner.stillOccupiesCell(request, scene))) {
                 val identity = MultitaskCellIdentity(window)
                 PlacementRow(ChromeGlyph.MAXIMIZE, stringResource(R.string.taskbar_ctx_maximize)) {
+                    if (!claim()) return@PlacementRow
                     BridgeClient.sendWindowActionAsyncImpl(window.windowId, BridgeProtocol.WinAction.TOGGLE_FULLSCREEN,
                         grant, stillTargets = { current -> stillTargets(current) && identity.stillIn(current) })
                     ui.contextMenuTarget = null
                 }
             }
             if (window != null) PlacementRow(ChromeGlyph.CLOSE, stringResource(R.string.taskbar_ctx_close_win)) {
+                if (!claim()) return@PlacementRow
                 // Revalidate the task, display, workspace generation and slot both now and after the exit animation,
                 // following the existing guarded tiled-drop dispatch. CLOSE_VERIFIED is restricted to floating windows.
                 val identity = MultitaskCellIdentity(window)
@@ -183,6 +187,17 @@ internal fun MultitaskContextMenu(
         val at = measuredViewport.position(anchor, panel.height)
         layout(constraints.maxWidth, constraints.maxHeight) { panel.place(at.x, at.y) }
     }
+}
+
+/** A mouse release and a keyboard or accessibility action can arrive in the same frame. */
+internal class MultitaskMenuInvocation {
+    private var claimed = false
+    fun claim(current: Boolean): Boolean {
+        if (!current || claimed) return false
+        claimed = true
+        return true
+    }
+    fun retry() { claimed = false }
 }
 
 @Composable
