@@ -18,6 +18,33 @@ class WorkspaceWindowMenuOwnerTest {
     private val floating = full.copy(presentation = BridgeProtocol.Presentation.FLOATING)
     private fun scene(vararg windows: CompositorWindow) = CompositorScene(windows = windows.toList())
 
+    @Test fun focusedCommandHeldAcrossSlotModeFocusOrTaskChangesCannotRunOnReleaseOrIo() {
+        val owner = WorkspaceWindowMenuOwner(desktop, floating, WorkspaceWindowMenuSurface.TOP_BAR)
+        val same = scene(floating)
+        assertTrue(owner.matches(desktop, same))
+        for (changed in listOf(desktop.copy(slot = 4), desktop.copy(rendererGeneration = 22),
+            desktop.copy(profileRevision = 9), desktop.copy(mode = WorkspaceMode.STAGE),
+            desktop.copy(modeRevision = 14), desktop.copy(rendererGeneration = null))) {
+            assertFalse(owner.matches(changed, same))
+        }
+        val newFocus = floating.copy(windowId = 12, taskId = 22, zOrder = 3)
+        assertFalse(owner.matches(desktop, scene(floating.copy(focused = false), newFocus)))
+        for (replacement in listOf(floating.copy(taskId = 47), floating.copy(userId = 8),
+            floating.copy(displayId = 17), floating.copy(displayUniqueId = "other-output"), full)) {
+            assertFalse(owner.matches(desktop, scene(replacement)))
+        }
+        assertFalse(owner.matches(desktop, scene()))
+    }
+
+    @Test fun settingsWindowCanRemainBehindAVisualOnlyRetirementButNewOverlaysCannot() {
+        val ui = WorkspaceUiState(0)
+        ui.openDexSettings()
+        assertTrue(ui.hasAnyOpenOverlay())
+        assertFalse(ui.hasAnyOpenOverlay(ignoreSettingsWindow = true))
+        ui.showControlCenter = true
+        assertTrue(ui.hasAnyOpenOverlay(ignoreSettingsWindow = true))
+    }
+
     @Test fun fullscreenMenuFollowsRenderedOwnerNotAnyVisibleWindowWithTheSameId() {
         val owner = WorkspaceWindowMenuOwner(desktop, full, WorkspaceWindowMenuSurface.FULLSCREEN)
         assertTrue(owner.matches(desktop, scene(full.copy(title = "New title", focused = false))))

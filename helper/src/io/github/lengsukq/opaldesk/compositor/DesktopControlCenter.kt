@@ -31,6 +31,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -219,10 +222,12 @@ internal fun MacControlCenterPopover(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
-                OpalText(text = stringResource(R.string.taskbar_cc_title), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                OpalText(text = stringResource(R.string.taskbar_cc_title), fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 1, modifier = Modifier.weight(1f, fill = false))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -256,28 +261,20 @@ internal fun MacControlCenterPopover(
             ) {
                 val batLabel = if (tray.batteryPct !in 0..100) "—" else if (tray.charging) "⚡${tray.batteryPct}%" else "${tray.batteryPct}%"
                 val summaryText = if (displaySummary.isNotBlank()) "$displaySummary · $batLabel" else "$inputBackendLabel · $batLabel"
-                OpalText(
+                if (!shortPage) OpalText(
                     text = summaryText,
                     fontSize = 10.sp,
                     color = OpalPalette.TextSecondary,
                     maxLines = 1,
                     modifier = Modifier.widthIn(max = 152.dp),
                 )
-                Box(
-                    modifier = Modifier
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .background(OpalPalette.ChipFill)
-                        .border(0.7.dp, OpalPalette.BorderHairline, CircleShape)
-                        .clickable(onClick = onOpenFeatureGuide),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    OpalText(
-                        text = "?",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = OpalPalette.AccentCyan,
-                    )
+                val guideLabel = stringResource(R.string.taskbar_cc_guide)
+                Box(Modifier.size(32.dp).clip(CircleShape).semantics { contentDescription = guideLabel }
+                    .clickable(role = Role.Button, onClick = onOpenFeatureGuide), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(22.dp).clip(CircleShape).background(OpalPalette.ChipFill)
+                        .border(0.7.dp, OpalPalette.BorderHairline, CircleShape), contentAlignment = Alignment.Center) {
+                        OpalText(text = "?", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = OpalPalette.AccentCyan)
+                    }
                 }
             }
         }

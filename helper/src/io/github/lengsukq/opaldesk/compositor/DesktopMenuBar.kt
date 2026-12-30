@@ -193,8 +193,9 @@ fun querySystemTrayStatus(ctx: Context, clockText: String, dateText: String): Sy
  * receiver grab handles never overlap interactive controls.
  */
 @Composable
-fun MacDesktopMenuBar(
+internal fun MacDesktopMenuBar(
     focusedWindow: CompositorWindow?,
+    windowCommandScope: WorkspaceWindowMenuScope,
     focusedWindowTitle: String = "",
     activeSlotLabel: String = "",
     tray: SystemTrayInfo,
@@ -279,7 +280,8 @@ fun MacDesktopMenuBar(
                 }) { id ->
                     val owner = if (id in windowOwnedMenuActions) focusedWindow else null
                     // A press begun on a previous window must not become a command on the next one.
-                    androidx.compose.runtime.key(id, owner?.windowId, owner?.taskId, owner?.displayUniqueId, owner?.appKey) {
+                    androidx.compose.runtime.key(id, windowCommandScope.takeIf { owner != null }, owner?.windowId,
+                        owner?.taskId, owner?.displayId, owner?.displayUniqueId, owner?.appKey) {
                     when (id) {
                         "brand" -> Row(
                             modifier = menuBarAction(

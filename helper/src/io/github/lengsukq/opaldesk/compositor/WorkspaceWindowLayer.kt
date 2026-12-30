@@ -406,8 +406,9 @@ internal fun BoxScope.WorkspaceWindowLayer(
     if (fullscreenWin == null && topBarVisible) {
         val focusedWin = scene.focusedWindow
         val focusedTitle = focusedWin?.let { rememberWindowAppTitle(it, appLabels[it.appKey]) }.orEmpty()
+        val topBarScope = rememberWorkspaceWindowMenuScope(ui)
         MacDesktopMenuBar(
-            focusedWindow = focusedWin,
+            focusedWindow = focusedWin, windowCommandScope = topBarScope,
             focusedWindowTitle = focusedTitle,
             activeSlotLabel = activeSlotLabel,
             tray = trayInfo,
@@ -439,7 +440,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
                 ui.dismissAllPopovers()
                 ui.showExposeOverview = next
             },
-            onToggleTilingPopover = { ui.toggleTilingPopover(PopoverAnchorSource.TOP_BAR) },
+            onToggleTilingPopover = { topBarScope.onFocusedCommand(focusedWin) { ui.toggleTilingPopover(PopoverAnchorSource.TOP_BAR) } },
             onOpenSlotsTab = {
                 val next = !(ui.showControlCenter && ui.controlCenterInitialTab == 1)
                 ui.dismissAllPopovers()
@@ -462,11 +463,11 @@ internal fun BoxScope.WorkspaceWindowLayer(
             onToggleHostScreenPower = { screenOn ->
                 toggleHostScreenPowerAction(ctx, screenOn)
             },
-            onToggleDpiPopover = {
+            onToggleDpiPopover = { topBarScope.onFocusedCommand(focusedWin) {
                 val next = !ui.showDpiPopover
                 ui.dismissAllPopovers()
                 ui.showDpiPopover = next
-            },
+            } },
             onToggleNotificationCenter = {
                 val next = !ui.showNotificationCenter
                 ui.dismissAllPopovers()
@@ -477,14 +478,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
                     io.github.lengsukq.opaldesk.notifications.OpalNotificationStore.requestSync()
                 }
             },
-            onToggleFullscreen = {
-                val focused = scene.focusedWindow ?: return@MacDesktopMenuBar
-                ui.dismissAllPopovers()
-                BridgeClient.sendWindowActionAsync(
-                    focused.windowId,
-                    BridgeProtocol.WinAction.TOGGLE_FULLSCREEN,
-                )
-            },
+            onToggleFullscreen = { topBarScope.toggleFocusedFullscreen(focusedWin, ui::dismissAllPopovers) },
             onToggleControlCenter = {
                 val next = !ui.showControlCenter
                 ui.dismissAllPopovers()

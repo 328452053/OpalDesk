@@ -25,14 +25,16 @@ internal fun WindowHeaderMenuHost(ui: WorkspaceUiState, canvasWidth: Int, canvas
         val request = ui.windowHeaderMenu
         ReversibleChromePresence(request != null) { fraction ->
             var previous by remember { mutableStateOf(request) }
-            SideEffect { if (request != null) previous = request }
+            var settingsBehind by remember { mutableStateOf(false) }
+            val settingsShowing = ui.canPresentSettings()
+            SideEffect { if (request != null) { previous = request; settingsBehind = settingsShowing } }
             val anchorOwner = request ?: previous ?: return@ReversibleChromePresence
             val scene by BridgeClient.sceneFlow.collectAsState()
             val status by BridgeClient.statusFlow.collectAsState()
             val ownerValid = anchorOwner.hasVisibleOwner(ui.dexSettingsFocused && ui.canPresentSettings()) { id ->
                 status.connected && scene.visibleWindows.any { it.windowId == id }
             }
-            if (!ownerValid || ui.memory.exiting || (request == null && ui.hasAnyOpenOverlay())) {
+            if (!ownerValid || ui.memory.exiting || (request == null && ui.hasAnyOpenOverlay(ignoreSettingsWindow = settingsBehind))) {
                 LaunchedEffect(request, ownerValid) {
                     if (!ownerValid && request != null && ui.windowHeaderMenu === request) ui.windowHeaderMenu = null
                 }
