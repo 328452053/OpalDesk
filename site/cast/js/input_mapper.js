@@ -151,6 +151,7 @@ export class OpalInputController {
     this.lastMousePt = null;
     this.pressedKeys = new Map();
     this.activeTouches = new Map();
+    this.inputEpoch = 0;
     this.pendingMove = null;
     this.lastMoveSentAt = -MOVE_COALESCE_INTERVAL_MS;
     this.moveFlushHandle = null;
@@ -238,6 +239,7 @@ export class OpalInputController {
   }
 
   releaseAllInputs() {
+    this.inputEpoch++;
     this.cancelPendingMove();
 
     if (this.primaryTouchPointerId !== null) {
@@ -432,6 +434,12 @@ export class OpalInputController {
     const rect = this.canvas.getBoundingClientRect();
     const { width: rw, height: rh } = this.getRemoteSize();
     return mapClientPointToRemote(rect, rw, rh, clientX, clientY);
+  }
+
+  mapNewContact(clientX, clientY) {
+    const rect = this.canvas.getBoundingClientRect();
+    const { width, height } = this.getRemoteSize();
+    return mapClientPointToRemote(rect, width, height, clientX, clientY, false);
   }
 
   detach() {

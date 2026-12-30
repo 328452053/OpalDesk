@@ -7,8 +7,6 @@ import {
   MOUSE_SCROLL,
   TOUCH_CANCEL,
   TOUCH_DOWN,
-  TOUCH_POINTER_DOWN,
-  TOUCH_POINTER_UP,
   TOUCH_UP,
 } from './protocol.js';
 import {
@@ -23,6 +21,7 @@ import {
 } from './input_keymap.js';
 
 import { attachStageFileDrop } from './stage_file_drop.js';
+import { routeTouchContacts } from './input_touch_contacts.js';
 
 const COMPOSITION_DEDUP_WINDOW_MS = 120;
 const SAFARI_POST_COMP_ENTER_WINDOW_MS = 50;
@@ -52,6 +51,29 @@ async function convertImageFileToPngBytes(file) {
   }
 }
 
+// A mouse generates PointerEvent down/up only for its first/last held button.
+// Additional chord edges arrive as pointermove; never acquire a new remote
+// sequence merely because a still-held physical button appears after blur.
+function syncMouseChord(controller, event, point) {
+  if (!controller.pressedMouseButtons || !Number.isInteger(event.buttons)) return;
+  const physical = domButtonsToAndroidMask(event.buttons);
+  const lost = controller.pressedMouseButtons & ~physical;
+  const changed = Number.isInteger(event.button) && event.button >= 0
+    ? domButtonToAndroidMask(event.button) : 0;
+  const acquired = physical & changed & ~controller.pressedMouseButtons;
+  if (!lost && !acquired) return;
+  controller.flushPendingMove();
+  for (let pending = lost; pending; pending &= pending - 1) {
+    const bit = pending & -pending;
+    controller.pressedMouseButtons &= ~bit;
+    controller.onMouse(MOUSE_BUTTON_UP, point.x, point.y, controller.pressedMouseButtons, bit, 0, 0);
+  }
+  if (acquired && controller.pressedMouseButtons && !(controller.primaryLeftAsTouch && acquired === 1)) {
+    controller.pressedMouseButtons |= acquired;
+    controller.onMouse(MOUSE_BUTTON_DOWN, point.x, point.y, controller.pressedMouseButtons, acquired, 0, 0);
+  }
+}
+
 export function attachInputEvents(controller) {
     const add = (el, type, fn, opts) => {
       if (!el || typeof el.addEventListener !== 'function') return;
@@ -75,14 +97,19 @@ export function attachInputEvents(controller) {
 
     add(controller.canvas, 'pointerdown', (e) => {
       if (!controller.enabled || e.pointerType === 'touch') return;
+      if (controller.isInputBlocked()) {
+        controller.releaseAllInputs();
+        return;
+      }
+      const pt = controller.mapNewContact(e.clientX, e.clientY);
+      if (!pt) return;
       controller.onUserGesture();
       e.preventDefault();
       controller.flushPendingMove();
       try { controller.canvas.setPointerCapture(e.pointerId); } catch {}
-      const pt = controller.mapClientPoint(e.clientX, e.clientY);
-      if (!pt) return;
 
       if (controller.primaryLeftAsTouch && e.button === 0) {
+        if (controller.primaryTouchPointerId !== null || controller.activeTouches.size) return;
         controller.primaryTouchPointerId = e.pointerId;
         controller.lastTouchPt = pt;
         controller.onTouch(TOUCH_DOWN, 0, [{ pointerId: 0, x: pt.x, y: pt.y, pressure: 1.0 }]);
@@ -95,7 +122,7 @@ export function attachInputEvents(controller) {
           MOUSE_BUTTON_DOWN,
           pt.x,
           pt.y,
-          domButtonsToAndroidMask(e.buttons) | controller.pressedMouseButtons,
+          controller.pressedMouseButtons,
           actionButton,
           0,
           0
@@ -113,7 +140,14 @@ export function attachInputEvents(controller) {
 
     add(controller.canvas, 'pointermove', (e) => {
       if (!controller.enabled || e.pointerType === 'touch') return;
-      const pt = controller.mapClientPoint(e.clientX, e.clientY);
+      if (controller.isInputBlocked()) {
+        controller.releaseAllInputs();
+        return;
+      }
+      const dragging = controller.primaryTouchPointerId === e.pointerId || controller.pressedMouseButtons !== 0;
+      const pt = dragging
+        ? controller.mapClientPoint(e.clientX, e.clientY)
+        : controller.mapNewContact(e.clientX, e.clientY);
       if (!pt) return;
       if (controller.primaryTouchPointerId === e.pointerId) {
         if ((e.buttons & 1) === 0) {
@@ -131,11 +165,12 @@ export function attachInputEvents(controller) {
         return;
       }
       controller.lastMousePt = pt;
+      syncMouseChord(controller, e, pt);
       controller.queueCoalescedMove({
         kind: 'mouse',
         x: pt.x,
         y: pt.y,
-        buttons: domButtonsToAndroidMask(e.buttons),
+        buttons: controller.pressedMouseButtons,
       });
     });
 
@@ -154,6 +189,10 @@ export function attachInputEvents(controller) {
     add(controller.canvas, 'pointerup', (e) => {
       if (!controller.enabled || e.pointerType === 'touch') return;
       e.preventDefault();
+      if (controller.isInputBlocked()) {
+        controller.releaseAllInputs();
+        return;
+      }
       if (endPrimaryTouch(e, false)) return;
       controller.flushPendingMove();
       const pt = controller.mapClientPoint(e.clientX, e.clientY) || controller.lastMousePt;
@@ -166,7 +205,7 @@ export function attachInputEvents(controller) {
         MOUSE_BUTTON_UP,
         pt.x,
         pt.y,
-        domButtonsToAndroidMask(e.buttons),
+        controller.pressedMouseButtons,
         actionButton,
         0,
         0
@@ -183,7 +222,7 @@ export function attachInputEvents(controller) {
 
     add(controller.canvas, 'lostpointercapture', (e) => {
       if (e.pointerType === 'touch') return;
-      if (!endPrimaryTouch(e, false)) {
+      if (!endPrimaryTouch(e, true)) {
         controller.flushPendingMove();
         controller.releaseMouseButtons(controller.mapClientPoint(e.clientX, e.clientY));
       }
@@ -200,11 +239,11 @@ export function attachInputEvents(controller) {
       controller.canvas,
       'wheel',
       (e) => {
-        if (!controller.enabled) return;
+        if (!controller.enabled || controller.isInputBlocked()) return;
+        const pt = controller.mapNewContact(e.clientX, e.clientY);
+        if (!pt) return;
         e.preventDefault();
         controller.flushPendingMove();
-        const pt = controller.mapClientPoint(e.clientX, e.clientY);
-        if (!pt) return;
         // Android AXIS_VSCROLL positive scrolls up; invert DOM deltaY and normalize tick size
         const scale = e.deltaMode === 1 ? 1.0 : 1 / 48;
         const hScroll = Math.max(-8, Math.min(8, -e.deltaX * scale));
@@ -214,93 +253,17 @@ export function attachInputEvents(controller) {
       { passive: false }
     );
 
-    // Multi-touch support for touchscreens / tablets (incremental Android MotionEvent sequencing)
+    // A TouchEvent may still contain local touches after focus loss or a cancelled gesture.
+    // Only fingers that actually opened a remote contact can extend it.
     const emitTouch = (ev, type) => {
       if (!controller.enabled) return;
-      controller.onUserGesture();
       ev.preventDefault();
-
-      if (type === 'start') {
-        controller.flushPendingMove();
-        const changedIds = new Set();
-        for (let i = 0; i < ev.changedTouches.length; i++) {
-          changedIds.add(ev.changedTouches[i].identifier);
-        }
-        // Sync coordinates of already-down fingers before adding new fingers one-by-one.
-        const nextExisting = new Map();
-        for (let i = 0; i < ev.touches.length; i++) {
-          const t = ev.touches[i];
-          if (changedIds.has(t.identifier)) continue;
-          const pt = controller.mapClientPoint(t.clientX, t.clientY);
-          if (pt) nextExisting.set(t.identifier, { pointerId: t.identifier, x: pt.x, y: pt.y, pressure: t.force || 1.0 });
-        }
-        controller.activeTouches = nextExisting;
-
-        if (ev.changedTouches.length > 0) {
-          controller.positionImeBridge(ev.changedTouches[0].clientX, ev.changedTouches[0].clientY);
-        }
-        for (let i = 0; i < ev.changedTouches.length; i++) {
-          const ct = ev.changedTouches[i];
-          const pt = controller.mapClientPoint(ct.clientX, ct.clientY);
-          if (!pt) continue;
-          controller.activeTouches.set(ct.identifier, { pointerId: ct.identifier, x: pt.x, y: pt.y, pressure: ct.force || 1.0 });
-          const pointers = Array.from(controller.activeTouches.values());
-          const idx = pointers.findIndex((p) => p.pointerId === ct.identifier);
-          if (idx < 0) continue;
-          const action = pointers.length === 1 ? TOUCH_DOWN : TOUCH_POINTER_DOWN;
-          controller.onTouch(action, idx, pointers);
-        }
-      } else if (type === 'move') {
-        const nextActive = new Map();
-        for (let i = 0; i < ev.touches.length; i++) {
-          const t = ev.touches[i];
-          const pt = controller.mapClientPoint(t.clientX, t.clientY);
-          if (pt) nextActive.set(t.identifier, { pointerId: t.identifier, x: pt.x, y: pt.y, pressure: t.force || 1.0 });
-        }
-        controller.activeTouches = nextActive;
-        const activeList = Array.from(controller.activeTouches.values());
-        if (activeList.length > 0) {
-          controller.queueCoalescedMove({ kind: 'touch', pointers: activeList });
-        }
-      } else {
-        controller.flushPendingMove();
-        // Rebuild full active snapshot including still-down touches + all lifting/cancelling touches.
-        const working = new Map();
-        for (let i = 0; i < ev.touches.length; i++) {
-          const t = ev.touches[i];
-          const pt = controller.mapClientPoint(t.clientX, t.clientY);
-          if (pt) working.set(t.identifier, { pointerId: t.identifier, x: pt.x, y: pt.y, pressure: t.force || 1.0 });
-        }
-        for (let i = 0; i < ev.changedTouches.length; i++) {
-          const ct = ev.changedTouches[i];
-          const pt = controller.mapClientPoint(ct.clientX, ct.clientY);
-          if (pt) working.set(ct.identifier, { pointerId: ct.identifier, x: pt.x, y: pt.y, pressure: 0 });
-        }
-
-        if (type === 'cancel') {
-          const all = Array.from(working.values()).map((p) => ({ ...p, pressure: 0 }));
-          if (all.length > 0) {
-            controller.onTouch(TOUCH_CANCEL, 0, all);
-          }
-          for (let i = 0; i < ev.changedTouches.length; i++) {
-            working.delete(ev.changedTouches[i].identifier);
-          }
-          controller.activeTouches = working;
-          return;
-        }
-
-        // Lift fingers incrementally so only the final finger emits TOUCH_UP.
-        for (let i = 0; i < ev.changedTouches.length; i++) {
-          const ct = ev.changedTouches[i];
-          const pointers = Array.from(working.values());
-          const idx = pointers.findIndex((p) => p.pointerId === ct.identifier);
-          if (idx < 0) continue;
-          const action = pointers.length === 1 ? TOUCH_UP : TOUCH_POINTER_UP;
-          controller.onTouch(action, idx, pointers);
-          working.delete(ct.identifier);
-        }
-        controller.activeTouches = working;
+      if (controller.isInputBlocked()) {
+        controller.releaseAllInputs();
+        return;
       }
+      controller.onUserGesture();
+      routeTouchContacts(controller, ev, type);
     };
     add(controller.canvas, 'touchstart', (e) => emitTouch(e, 'start'), { passive: false });
     add(controller.canvas, 'touchmove', (e) => emitTouch(e, 'move'), { passive: false });
@@ -309,16 +272,23 @@ export function attachInputEvents(controller) {
 
     // Keyboard & CJK IME bridge
     add(controller.imeInput, 'compositionstart', () => {
+      if (!controller.enabled || controller.isInputBlocked()) return;
       controller.composing = true;
       controller._setComposingVisual(Boolean(controller.imeInput?.value));
     });
     add(controller.imeInput, 'compositionupdate', (e) => {
-      if (!controller.enabled) return;
-      controller.composing = true;
+      if (!controller.enabled || controller.isInputBlocked() || !controller.composing) return;
       const preview = (e && typeof e.data === 'string' && e.data.length > 0) ? e.data : (controller.imeInput?.value || '');
       controller._setComposingVisual(Boolean(preview));
     });
     add(controller.imeInput, 'compositionend', (e) => {
+      if (!controller.enabled || controller.isInputBlocked() || !controller.composing) {
+        const staleText = e.data || controller.imeInput.value;
+        controller._resetImeCompositionState(true);
+        controller.lastCompositionCommitText = staleText || '';
+        controller.lastCompositionEndAt = controller.now();
+        return;
+      }
       controller.composing = false;
       controller.imeConsumedCodes.clear();
       controller._setComposingVisual(false);
@@ -334,7 +304,11 @@ export function attachInputEvents(controller) {
       controller._resetImeCompositionState(false);
     });
     add(controller.imeInput, 'input', (e) => {
-      if (controller.composing || e?.isComposing || e?.inputType === 'insertCompositionText' || !controller.enabled) {
+      if (!controller.enabled || controller.isInputBlocked()) {
+        controller._resetImeCompositionState(true);
+        return;
+      }
+      if (controller.composing || e?.isComposing || e?.inputType === 'insertCompositionText') {
         return;
       }
       const val = controller.imeInput.value;
@@ -363,7 +337,7 @@ export function attachInputEvents(controller) {
       }
     });
     add(controller.imeInput, 'paste', async (e) => {
-      if (!controller.enabled) return;
+      if (!controller.enabled || controller.isInputBlocked()) return;
       const dt = e.clipboardData;
       if (!dt) return;
       controller.releaseHeldModifiers(PASTE_MODIFIER_CODES);
@@ -371,10 +345,12 @@ export function attachInputEvents(controller) {
       if (imgItem && controller.onImageClipboard) {
         e.preventDefault();
         const file = imgItem.getAsFile();
+        const epoch = controller.inputEpoch;
         if (file) {
           try {
             const buf = await convertImageFileToPngBytes(file);
-            if (buf && buf.byteLength > 0) {
+            if (buf?.byteLength > 0 && controller.enabled &&
+                controller.inputEpoch === epoch && !controller.isInputBlocked()) {
               controller.onImageClipboard(buf);
             }
           } catch {
