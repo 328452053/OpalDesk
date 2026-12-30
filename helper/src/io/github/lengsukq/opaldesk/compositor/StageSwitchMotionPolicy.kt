@@ -20,6 +20,16 @@ internal object StageSwitchMotionPolicy {
     fun shouldFadeToLive(isSettled: Boolean, snapshotOpacity: Float): Boolean =
         isSettled || snapshotOpacity <= .5f
 
+    /** The outer ghost changes both edges on retarget. Fit the image inside its *current*
+     * displayed rectangle, not the target layout, to avoid stretching the cached content. */
+    fun imageFit(bitmapWidth: Int, bitmapHeight: Int, visualWidth: Float, visualHeight: Float): Pair<Float, Float> {
+        if (bitmapWidth <= 0 || bitmapHeight <= 0 || !visualWidth.isFinite() ||
+            !visualHeight.isFinite() || visualWidth <= 0f || visualHeight <= 0f) return 0f to 0f
+        val scale = minOf(visualWidth / bitmapWidth, visualHeight / bitmapHeight)
+        return (bitmapWidth * scale / visualWidth).coerceIn(0f, 1f) to
+            (bitmapHeight * scale / visualHeight).coerceIn(0f, 1f)
+    }
+
     fun enabled(speed: Int, systemScale: Float): Boolean = speed > 0 && systemScale.isFinite() && systemScale > 0f
 
     // A slow optional GPU copy must not impose a visible pause before group switching.

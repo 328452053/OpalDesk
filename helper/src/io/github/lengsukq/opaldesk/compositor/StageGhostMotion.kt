@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk.compositor
 
+import io.github.lengsukq.opaldesk.ui.DesktopSpringTime
+
 import kotlin.math.abs
 import kotlin.math.exp
 
@@ -32,7 +34,7 @@ internal class StageGhostMotion(initial: StageGhostPose) {
         rotationX.value, rotationY.value)
 
     fun advance(goal: StageGhostPose, seconds: Float, travelMs: Float): StageGhostPose {
-        val elapsed = seconds.coerceIn(0f, MAX_FRAME_GAP_S)
+        val elapsed = DesktopSpringTime.elapsed(seconds, travelMs / STANDARD_TRAVEL_MS)
         val rate = SPRING_OMEGA
         val decay = exp(-rate * elapsed)
         left.step(goal.x, elapsed, rate, decay)
@@ -47,7 +49,7 @@ internal class StageGhostMotion(initial: StageGhostPose) {
     }
 
     companion object {
-        private const val MAX_FRAME_GAP_S = .05f
+        private const val STANDARD_TRAVEL_MS = 280f
         private const val SPRING_OMEGA = 26f
         private const val FADE_RATE_MULTIPLIER = 1.45f
 

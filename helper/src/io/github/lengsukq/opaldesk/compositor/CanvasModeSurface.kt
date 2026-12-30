@@ -35,6 +35,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
+import io.github.lengsukq.opaldesk.ui.DesktopSpringTime
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -120,8 +121,9 @@ internal fun CanvasModeSurface(
     val menuScope = rememberWorkspaceWindowMenuScope(ui)
     val appearance = LocalDesktopChromeAppearance.current
     val systemMotionScale = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
-    val systemAnimatorsEnabled = remember { android.animation.ValueAnimator.areAnimatorsEnabled() }
-    val animationsEnabled = appearance.speed > 0 && systemMotionScale > 0f && systemAnimatorsEnabled
+    val cameraDurationScale = DesktopSpringTime.durationScale(appearance, systemMotionScale)
+    val animationsEnabled = cameraDurationScale > 0f
+    val latestCameraDurationScale by rememberUpdatedState(cameraDurationScale)
     val focusKey = scene.focusedWindow?.let { WorkspaceSnapshotPolicy.key(it) }
     val validKeys = remember(scene.windows) { scene.windows.mapTo(hashSetOf()) { WorkspaceSnapshotPolicy.key(it) } }
     val visibleKeys = remember(scene.windows) { scene.visibleWindows.mapTo(hashSetOf()) { WorkspaceSnapshotPolicy.key(it) } }
@@ -342,7 +344,7 @@ internal fun CanvasModeSurface(
                 val now = withFrameNanos { it }
                 val seconds = if (lastFrameNanos == 0L) 0f else (now - lastFrameNanos) / 1_000_000_000f
                 lastFrameNanos = now
-                if (!state.advance(seconds)) break
+                if (!state.advance(seconds, latestCameraDurationScale)) break
             }
         }
     }

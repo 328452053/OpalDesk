@@ -54,4 +54,20 @@ internal enum class DesktopMotionStyle(private val baseMs: Int, private val curv
 
 /** Avoid even a transparent first frame or a thumbnail readback when Android animations are off. */
 internal fun DesktopChromeAppearance.forSystemMotion(systemScale: Float): DesktopChromeAppearance =
-    if (systemScale == 0f && speed != 0) copy(speed = 0) else this
+    if ((!systemScale.isFinite() || systemScale <= 0f) && speed != 0) copy(speed = 0) else this
+
+/** Manually stepped motion receives wall-clock frame gaps, unlike Compose Animatable.
+ * Apply the user's speed and the system multiplier exactly once, after clamping wall time. */
+internal object DesktopSpringTime {
+    const val MAX_FRAME_GAP_SECONDS = .05f
+
+    fun elapsed(seconds: Float, durationScale: Float): Float {
+        if (!seconds.isFinite() || seconds <= 0f ||
+            !durationScale.isFinite() || durationScale <= 0f) return 0f
+        return (seconds.coerceAtMost(MAX_FRAME_GAP_SECONDS) / durationScale).coerceAtMost(2f)
+    }
+
+    fun durationScale(appearance: DesktopChromeAppearance, systemScale: Float): Float =
+        if (appearance.speed <= 0 || systemScale <= 0f || !systemScale.isFinite()) 0f
+        else 100f / appearance.speed * systemScale
+}

@@ -1,5 +1,7 @@
 package io.github.lengsukq.opaldesk.compositor
 
+import io.github.lengsukq.opaldesk.ui.DesktopSpringTime
+
 import kotlin.math.abs
 import kotlin.math.exp
 
@@ -77,8 +79,12 @@ internal class CanvasCameraMotion(initial: CanvasCamera) {
     }
 
     /** Returns whether any axis still needs another frame. */
-    fun advance(seconds: Float): Boolean {
-        val dt = seconds.coerceIn(0f, MAX_FRAME_GAP_S)
+    fun advance(seconds: Float, durationScale: Float = 1f): Boolean {
+        if (!durationScale.isFinite() || durationScale <= 0f) {
+            snap(target)
+            return false
+        }
+        val dt = DesktopSpringTime.elapsed(seconds, durationScale)
         if (dt <= 0f) return !isSettled
         val movedX = centerX.advance(dt)
         val movedY = centerY.advance(dt)
@@ -88,7 +94,7 @@ internal class CanvasCameraMotion(initial: CanvasCamera) {
 
     companion object {
         const val SPRING_OMEGA = 26f
-        const val MAX_FRAME_GAP_S = .05f
+        const val MAX_FRAME_GAP_S = DesktopSpringTime.MAX_FRAME_GAP_SECONDS
         private const val MAGNIFICATION = 1000f
         private const val SETTLE_DISTANCE = .2f
         private const val SETTLE_VELOCITY = 3f

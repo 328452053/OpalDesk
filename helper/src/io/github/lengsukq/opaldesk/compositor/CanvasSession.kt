@@ -304,9 +304,9 @@ internal class CanvasSessionState {
     }
 
     /** Returns true while another frame is required. */
-    fun advance(seconds: Float): Boolean {
+    fun advance(seconds: Float, durationScale: Float = 1f): Boolean {
         if (!navigating) return false
-        val moving = motion.advance(seconds)
+        val moving = motion.advance(seconds, durationScale)
         camera = motion.pose
         if (moving) return true
         navigating = false

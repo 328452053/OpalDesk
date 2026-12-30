@@ -58,7 +58,7 @@ internal fun rememberDesktopBoundsMotion(
     if (immediate || appearance.speed == 0) {
         SideEffect { motion.follow(bounds, extent) }
     } else {
-        LaunchedEffect(bounds, extent) { motion.moveTo(bounds, extent, appearance) }
+        LaunchedEffect(bounds, extent, appearance.speed) { motion.moveTo(bounds, extent, appearance) }
     }
     return motion
 }

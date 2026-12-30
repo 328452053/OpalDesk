@@ -87,19 +87,20 @@ internal fun StageTransitionGhostLayer(ui: WorkspaceUiState, rail: StageRailPlan
     val start = ui.stage.ghostTransition ?: return
     val density = LocalDensity.current
     val appearance = LocalDesktopChromeAppearance.current
+    val motionScale = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+    val currentTravelMs by rememberUpdatedState(DesktopMotionStyle.STAGE_SWITCH.duration(appearance) * motionScale)
     val currentRail by rememberUpdatedState(rail)
     val currentDensity by rememberUpdatedState(density)
     val headerPx = LocalWorkspaceWindowChrome.current.captionPx(density)
     val currentHeaderPx by rememberUpdatedState(headerPx)
     val tracks = remember(start.owner) { mutableStateMapOf<StageGhostKey, StageGhostTrack>() }
     val stage = ui.stage
-    LaunchedEffect(start.owner, appearance.speed) {
-        val scale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
-        if (!StageSwitchMotionPolicy.enabled(appearance.speed, scale)) {
+    val enabled = StageSwitchMotionPolicy.enabled(appearance.speed, motionScale)
+    LaunchedEffect(start.owner, enabled) {
+        if (!enabled) {
             stage.clearGhosts()
             return@LaunchedEffect
         }
-        val travelMs = DesktopMotionStyle.STAGE_SWITCH.duration(appearance) * scale
         var previousNanos = 0L
         var batch: StageGhostTransition? = null
         var batchHeaderPx = -1
@@ -137,7 +138,7 @@ internal fun StageTransitionGhostLayer(ui: WorkspaceUiState, rail: StageRailPlan
             val finished = tracks.entries.mapNotNull { (key, track) ->
                 val handoff = if (track.hasTarget && track.window.incoming) target.handoff(track.window, windows, now)
                     else StageGhostHandoff.WAIT
-                key.takeIf { track.advance(seconds, travelMs, handoff) }
+                key.takeIf { track.advance(seconds, currentTravelMs, handoff) }
             }
             finished.forEach(tracks::remove)
             if (tracks.isEmpty()) stage.clearGhosts(target)
@@ -231,7 +232,7 @@ private fun GhostImage(track: StageGhostTrack, density: Density, headerPx: Int) 
                 )
                 else -> width * 6f
             }
-        }.clip(RoundedCornerShape(12.dp)),
+        }.clip(RoundedCornerShape(12.dp)).background(OpalPalette.WindowCanvasBg),
         contentAlignment = Alignment.Center,
     ) {
         if (usesPlaceholder) {
@@ -243,7 +244,13 @@ private fun GhostImage(track: StageGhostTrack, density: Density, headerPx: Int) 
             }
         }
         Image(remember(bitmap) { bitmap.asImageBitmap() }, null,
-            modifier = Modifier.matchParentSize().graphicsLayer { if (usesPlaceholder) alpha = track.snapshotOpacity() },
-            contentScale = ContentScale.Fit)
+            modifier = Modifier.matchParentSize().graphicsLayer {
+                val (fitX, fitY) = StageSwitchMotionPolicy.imageFit(bitmap.width, bitmap.height,
+                    track.pose.width, track.pose.height)
+                scaleX = fitX
+                scaleY = fitY
+                if (usesPlaceholder) alpha = track.snapshotOpacity()
+            },
+            contentScale = ContentScale.FillBounds)
     }
 }

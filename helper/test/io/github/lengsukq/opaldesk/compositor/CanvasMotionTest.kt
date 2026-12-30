@@ -75,6 +75,25 @@ class CanvasMotionTest {
         assertTrue(motion.isSettled)
     }
 
+    @Test fun customSpeedAndSystemDurationAreAppliedOnceWithoutResettingAnActiveCamera() {
+        val target = CanvasCamera(900f, -200f, 3f)
+        val normal = CanvasCameraMotion(origin).also { it.retarget(target) }
+        val slower = CanvasCameraMotion(origin).also { it.retarget(target) }
+        val faster = CanvasCameraMotion(origin).also { it.retarget(target) }
+        repeat(4) {
+            normal.advance(1f / 60f, 1f)
+            slower.advance(1f / 60f, 2f)
+            faster.advance(1f / 60f, .5f)
+        }
+        assertTrue(slower.pose.centerX < normal.pose.centerX)
+        assertTrue(faster.pose.centerX > normal.pose.centerX)
+        val before = slower.pose
+        slower.advance(0f, .5f)
+        assertEquals(before, slower.pose)
+        assertFalse(slower.advance(.016f, 0f))
+        assertEquals(target, slower.pose)
+    }
+
     @Test fun invalidTargetsAndSnapDoNotPoisonTheSpring() {
         val motion = CanvasCameraMotion(origin)
         motion.retarget(CanvasCamera(Float.NaN, 0f, 1f))

@@ -41,6 +41,31 @@ class StageSwitchMotionPolicyTest {
         assertFalse(StageSwitchMotionPolicy.shouldFadeToLive(false, 1f))
     }
 
+    @Test fun ghostFitsItsCurrentRectangleDuringAnInterruptedAspectChange() {
+        val sizes = listOf(200f to 600f, 1080f to 600f, 700f to 900f, 800f to 450f)
+        for ((w, h) in sizes) {
+            val (sx, sy) = StageSwitchMotionPolicy.imageFit(1600, 900, w, h)
+            assertEquals(1600f / 900f, w * sx / (h * sy), .001f)
+            assertTrue(sx in 0f..1f && sy in 0f..1f)
+            assertEquals(1f, maxOf(sx, sy), .001f)
+        }
+    }
+
+    @Test fun stageTravelDurationAffectsSpeedAndDoesNotResetAnActivePose() {
+        val from = StageGhostPose(0f, 0f, 100f, 200f, 1f)
+        val goal = StageGhostPose(600f, 400f, 900f, 650f, 1f)
+        val standard = StageGhostMotion(from)
+        val slow = StageGhostMotion(from)
+        repeat(3) {
+            standard.advance(goal, .016f, 280f)
+            slow.advance(goal, .016f, 560f)
+        }
+        assertTrue(slow.pose.x < standard.pose.x)
+        val before = slow.pose
+        assertEquals(before, slow.advance(from, 0f, 140f))
+        assertTrue(slow.advance(from, .001f, 140f).x > before.x)
+    }
+
     @Test fun retargetKeepsCurrentPoseAndVelocityRatherThanRestartingAtTheThumbnail() {
         val origin = StageGhostPose(0f, 0f, 110f, 150f, 1f)
         val goal = StageGhostPose(560f, 250f, 580f, 410f, 1f)
