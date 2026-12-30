@@ -165,13 +165,15 @@ internal fun FileShelfOverlay(
             if (destinations != null) {
                 FileShelfDestinationList(destinations, latestWindows, Modifier.weight(1f, fill = false),
                     onPick = { window ->
-                        destinationRequest = null
-                        val payload = latestFiles.filter { it.id in destinations.files }
-                        if (destinations.stillAvailable(window, latestWindows) && payload.size == destinations.files.size) {
-                            dispatchTo(window, payload)
-                        } else Toast.makeText(ctx, R.string.file_shelf_target_missing, Toast.LENGTH_SHORT).show()
+                        if (destinationRequest === destinations && view.hasWindowFocus()) {
+                            destinationRequest = null
+                            val payload = latestFiles.filter { it.id in destinations.files }
+                            if (destinations.stillAvailable(window, latestWindows) && payload.size == destinations.files.size) {
+                                dispatchTo(window, payload)
+                            } else Toast.makeText(ctx, R.string.file_shelf_target_missing, Toast.LENGTH_SHORT).show()
+                        }
                     },
-                    onBack = { destinationRequest = null })
+                    onBack = { if (destinationRequest === destinations) destinationRequest = null })
             } else {
                 LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 316.dp)
                     .desktopMouseWheel(shelfListState), state = shelfListState,
