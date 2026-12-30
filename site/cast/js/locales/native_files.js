@@ -7,6 +7,7 @@ export const nativeFileLocales = {
     'fm.filterEmpty': 'No matching files.',
     'fm.folderEmpty': 'This folder is empty.',
     'fm.pathLabel': 'Folder path',
+    'fm.invalidEntryName': 'Enter a single file or folder name, without path separators or control characters.',
   },
   'zh-CN': {
     'fm.phoneStorage': '手机存储',
@@ -16,5 +17,6 @@ export const nativeFileLocales = {
     'fm.filterEmpty': '没有匹配的文件。',
     'fm.folderEmpty': '此文件夹为空。',
     'fm.pathLabel': '文件夹路径',
+    'fm.invalidEntryName': '请输入单个有效的文件或文件夹名称，不能包含路径分隔符或控制字符。',
   },
 };

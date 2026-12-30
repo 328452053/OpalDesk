@@ -1,5 +1,6 @@
 import { normalizeRemotePath, joinRemotePath, getParentRemotePath } from './file_browser_client.js';
 import { hexBytes } from './stream_sha256.js';
+import { isRemoteEntryName } from './file_action_dialog.js';
 
 const MAX_FILE = 4 * 1024 ** 3;
 export const fileWorkspaceChannel = token => 'opalcast-file-window-v1:' + token;
@@ -11,8 +12,7 @@ const checkedPath = value => {
   return normalizeRemotePath(value);
 };
 const checkedName = value => {
-  if (typeof value !== 'string' || !value.trim() || value.length > 255 ||
-      /[\\/\x00-\x1f]/.test(value) || value === '.' || value === '..') throw new Error('Invalid file name');
+  if (!isRemoteEntryName(value)) throw new Error('Invalid file name');
   return value;
 };
 const checkedFile = file => {
