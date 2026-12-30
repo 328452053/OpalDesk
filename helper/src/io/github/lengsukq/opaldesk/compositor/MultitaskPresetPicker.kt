@@ -25,6 +25,8 @@ import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.prefs.*
 import io.github.lengsukq.opaldesk.ui.*
 
+private enum class PresetPage { QUICK, ALL, MANAGE }
+
 private data class LayoutDraft(val id: String?, val name: String, val grid: MultitaskGrid)
 
 @Composable
@@ -41,6 +43,7 @@ internal fun MultitaskPresetPicker(
     var deleting by remember(slot.activeSlotId, slot.loadRevision) { mutableStateOf<MultitaskNamedLayout?>(null) }
     var error by remember(slot.activeSlotId, slot.loadRevision) { mutableStateOf(false) }
     var candidateKey by remember(slot.activeSlotId, slot.loadRevision) { mutableStateOf<String?>(null) }
+    var page by remember(slot.activeSlotId, slot.loadRevision) { mutableStateOf(PresetPage.QUICK) }
     val density = LocalDensity.current.density
     val viewport = remember(layout, density, ui.windowTopInsetDp) { layout.presetViewport(density, ui.windowTopInsetDp) }
     val choices = remember(viewport, book, availablePresets, ui.multitask.requestedKey) {
@@ -59,7 +62,12 @@ internal fun MultitaskPresetPicker(
     val previews = remember(viewport, choices, currentKey) {
         MultitaskPresetRecommendations.rank(viewport, choices.values.toList(), currentKey)
     }
-    val selected = choices[candidateKey]
+    val actual = choices[currentKey]?.let { if (it.isExample) it else it.copy(plan = layout) }
+    val quick = remember(actual, previews) {
+        (listOfNotNull(actual) + previews).distinctBy { it.key }.distinctBy { it.geometry() }
+    }
+    val chosenKey = candidateKey?.takeIf { it in choices } ?: currentKey
+    val selected = if (chosenKey == currentKey) actual else choices[chosenKey]
     @Composable
     fun nameOf(key: String): String = book.layouts.firstOrNull { it.id == key }?.name
         ?: presetLabels.entries.firstOrNull { it.key.name == key }?.value?.let { stringResource(it) }
@@ -68,6 +76,7 @@ internal fun MultitaskPresetPicker(
         when {
             deleting != null -> deleting = null
             draft != null -> { draft = null; error = false }
+            page != PresetPage.QUICK -> { page = PresetPage.QUICK; candidateKey = null }
             else -> onDismiss()
         }
     }
@@ -89,16 +98,15 @@ internal fun MultitaskPresetPicker(
         onDispose { if (ui.multitask.pickerBack === callback) ui.multitask.pickerBack = null }
     }
     val scroll = rememberScrollState()
-    LaunchedEffect(draft?.let { it.id ?: "new" }, deleting?.id) { scroll.scrollTo(0) }
+    LaunchedEffect(page, draft?.let { it.id ?: "new" }, deleting?.id) { scroll.scrollTo(0) }
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .28f))
             .clickable(onClickLabel = label("关闭布局预设", "Close layout presets"), onClick = ::back))
         BoxWithConstraints(Modifier.fillMaxSize().imePadding().padding(16.dp),
             contentAlignment = Alignment.Center) {
             val limit = maxHeight
-            val largeText = LocalDensity.current.fontScale > 1.3f
+            val largeText = LocalDensity.current.fontScale >= 1.3f
             val compactPreview = limit < 412.dp || largeText
-            val reviewing = selected != null && draft == null && deleting == null
             val columns = if (maxWidth >= 500.dp && !largeText) 2 else 1
             val stackEditActions = maxWidth < 300.dp || largeText
             Column(Modifier.widthIn(max = 548.dp).fillMaxWidth().heightIn(max = limit)
@@ -120,12 +128,16 @@ internal fun MultitaskPresetPicker(
                         },
                             fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    PresetAction(if (draft != null || deleting != null) label("返回", "Back") else label("关闭", "Close"), onClick = ::back)
+                    PresetAction(if (draft != null || deleting != null || page != PresetPage.QUICK) label("返回", "Back") else label("关闭", "Close"), onClick = ::back)
                 }
                 Column(Modifier.weight(1f, fill = false).verticalScroll(scroll),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val entry = draft
                     val pending = deleting
+                    if (pending == null && entry == null) {
+                        OpalSegmentedRow(listOf(label("推荐", "For you"), label("全部", "All"), label("管理", "Manage")),
+                            page.ordinal, { page = PresetPage.entries[it]; candidateKey = null }, Modifier.fillMaxWidth())
+                    }
                     if (pending != null) {
                         OpalText(label("删除「${pending.name}」？", "Delete “${pending.name}”?"), fontSize = 16.sp)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -145,89 +157,88 @@ internal fun MultitaskPresetPicker(
                         if (entry.name.isBlank()) OpalText(label("输入名称后可保存。", "Enter a name to save the layout."),
                             fontSize = 11.sp, color = OpalPalette.TextSecondary)
                     } else {
-                        if (layout.split == null) {
-                            PresetAction(
-                                if (book.toolbarHidden) label("显示工作区工具栏", "Show workspace toolbar")
-                                else label("隐藏工作区工具栏", "Hide workspace toolbar"),
-                                Modifier.fillMaxWidth(),
-                            ) {
-                                if (ProfileConfigStore.updateMultitaskLayouts(ctx, slot.activeSlotId, book,
-                                        book.copy(toolbarHidden = !book.toolbarHidden, toolbarAutoHide = false))) onDismiss()
-                                else error = true
+                        when (page) {
+                            PresetPage.QUICK -> {
+                                MultitaskQuickChoices(quick, chosenKey, currentKey, { nameOf(it) }) { candidateKey = it }
                             }
-                        }
-                        if (layout.split == null) {
-                            PresetAction(stringResource(if (book.toolbarAutoHide) R.string.multitask_disable_auto_hide_toolbar
-                                else R.string.multitask_auto_hide_toolbar), Modifier.fillMaxWidth()) {
-                                if (ProfileConfigStore.updateMultitaskLayouts(ctx, slot.activeSlotId, book,
-                                        book.copy(toolbarAutoHide = !book.toolbarAutoHide, toolbarHidden = false))) onDismiss()
-                                else error = true
-                            }
-                        }
-                        if (previews.isNotEmpty()) {
-                            if (!reviewing || !compactPreview) {
-                                OpalText(stringResource(R.string.multitask_preview_recommended), fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold)
-                            }
-                            if (!reviewing) OpalText(stringResource(R.string.multitask_preview_recommended_hint),
-                                fontSize = 12.sp, color = OpalPalette.TextSecondary)
-                            for (recommendation in previews) key(recommendation.key) {
-                                MultitaskPresetChoice(nameOf(recommendation.key), candidateKey == recommendation.key,
-                                    Modifier.fillMaxWidth(), recommendation, currentKey == recommendation.key) {
-                                    candidateKey = recommendation.key
+                            PresetPage.ALL -> {
+                                for (custom in book.layouts.filter { it.id in choices }) key(custom.id) {
+                                    MultitaskPresetChoice(custom.name, chosenKey == custom.id, Modifier.fillMaxWidth(),
+                                        choices.getValue(custom.id), currentKey == custom.id) { candidateKey = custom.id }
+                                }
+                                OpalText(label("内置布局", "Built-in layouts"), fontSize = 12.sp, color = OpalPalette.TextSecondary)
+                                if (MultitaskPreset.STACKED in availablePresets)
+                                    OpalText(stringResource(R.string.multitask_split_hint), fontSize = 12.sp,
+                                        color = OpalPalette.TextSecondary)
+                                // Group before filtering: a missing dual rail must not shift all the following
+                                // left/right pairs into unrelated rows on smaller tablets.
+                                val builtins = presetLabels.keys
+                                val groups = listOf(builtins.take(1)) + builtins.drop(1).chunked(2)
+                                val rows = groups.flatMap { group -> group.filter { it.name in choices }.chunked(columns) }
+                                for (presets in rows) {
+                                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        for (preset in presets) key(preset) {
+                                            MultitaskPresetChoice(stringResource(presetLabels.getValue(preset)),
+                                                chosenKey == preset.name, Modifier.weight(1f).fillMaxHeight(),
+                                                choices.getValue(preset.name), currentKey == preset.name) { candidateKey = preset.name }
+                                        }
+                                    }
                                 }
                             }
-                        }
-                        PresetAction(label("＋ 新建布局预设", "+ New layout preset"), active = !reviewing,
-                            enabled = book.layouts.size < MultitaskLayoutBook.MAX_LAYOUTS) {
-                            draft = LayoutDraft(null, "", MultitaskGrid.fromKey(ui.multitask.requestedKey) ?: MultitaskGrid())
-                        }
-                        if (book.layouts.isNotEmpty())
-                            OpalText(label("我的预设 · 当前槽位", "My presets · current slot"), fontSize = 12.sp, color = OpalPalette.TextSecondary)
-                        for (custom in book.layouts.filter { it.id in choices }) key(custom.id) {
-                            val preview = choices.getValue(custom.id)
-                            val choice: @Composable (Modifier) -> Unit = { modifier ->
-                                MultitaskPresetChoice(custom.name, candidateKey == custom.id, modifier, preview,
-                                    currentKey == custom.id) { candidateKey = custom.id }
-                            }
-                            if (stackEditActions) choice(Modifier.fillMaxWidth())
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                if (!stackEditActions) choice(Modifier.weight(1f))
-                                val action = if (stackEditActions) Modifier.weight(1f) else Modifier
-                                PresetAction(label("编辑", "Edit"), action) { draft = LayoutDraft(custom.id, custom.name, custom.grid) }
-                                PresetAction(label("删除", "Delete"), action) { deleting = custom }
-                            }
-                        }
-                        OpalText(label("内置布局", "Built-in layouts"), fontSize = 12.sp, color = OpalPalette.TextSecondary)
-                        if (MultitaskPreset.STACKED in availablePresets)
-                            OpalText(stringResource(R.string.multitask_split_hint), fontSize = 12.sp,
-                                color = OpalPalette.TextSecondary)
-                        // Group before filtering: a missing dual rail must not shift all the following
-                        // left/right pairs into unrelated rows on smaller tablets.
-                        val builtins = presetLabels.keys
-                        val groups = listOf(builtins.take(1)) + builtins.drop(1).chunked(2)
-                        val rows = groups.flatMap { group -> group.filter { it.name in choices }.chunked(columns) }
-                        for (presets in rows) {
-                            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                for (preset in presets) key(preset) {
-                                    MultitaskPresetChoice(stringResource(presetLabels.getValue(preset)),
-                                        candidateKey == preset.name, Modifier.weight(1f).fillMaxHeight(),
-                                        choices.getValue(preset.name), currentKey == preset.name) { candidateKey = preset.name }
+                            PresetPage.MANAGE -> {
+                                PresetAction(label("＋ 新建布局预设", "+ New layout preset"), active = true,
+                                    enabled = book.layouts.size < MultitaskLayoutBook.MAX_LAYOUTS) {
+                                    draft = LayoutDraft(null, "", MultitaskGrid.fromKey(ui.multitask.requestedKey) ?: MultitaskGrid())
                                 }
+                                if (book.layouts.isNotEmpty())
+                                    OpalText(label("我的预设 · 当前槽位", "My presets · current slot"), fontSize = 12.sp, color = OpalPalette.TextSecondary)
+                                for (custom in book.layouts.filter { it.id in choices }) key(custom.id) {
+                                    val preview = choices.getValue(custom.id)
+                                    val choice: @Composable (Modifier) -> Unit = { modifier ->
+                                        MultitaskPresetChoice(custom.name, custom.id == currentKey, modifier, preview,
+                                            currentKey == custom.id) { candidateKey = custom.id; page = PresetPage.ALL }
+                                    }
+                                    if (stackEditActions) choice(Modifier.fillMaxWidth())
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        if (!stackEditActions) choice(Modifier.weight(1f))
+                                        val action = if (stackEditActions) Modifier.weight(1f) else Modifier
+                                        PresetAction(label("编辑", "Edit"), action) { draft = LayoutDraft(custom.id, custom.name, custom.grid) }
+                                        PresetAction(label("删除", "Delete"), action) { deleting = custom }
+                                    }
+                                }
+                                if (layout.split == null) {
+                                    PresetAction(
+                                        if (book.toolbarHidden) label("显示工作区工具栏", "Show workspace toolbar")
+                                        else label("隐藏工作区工具栏", "Hide workspace toolbar"),
+                                        Modifier.fillMaxWidth(),
+                                    ) {
+                                        if (ProfileConfigStore.updateMultitaskLayouts(ctx, slot.activeSlotId, book,
+                                                book.copy(toolbarHidden = !book.toolbarHidden, toolbarAutoHide = false))) onDismiss()
+                                        else error = true
+                                    }
+                                }
+                                if (layout.split == null) {
+                                    PresetAction(stringResource(if (book.toolbarAutoHide) R.string.multitask_disable_auto_hide_toolbar
+                                        else R.string.multitask_auto_hide_toolbar), Modifier.fillMaxWidth()) {
+                                        if (ProfileConfigStore.updateMultitaskLayouts(ctx, slot.activeSlotId, book,
+                                                book.copy(toolbarAutoHide = !book.toolbarAutoHide, toolbarHidden = false))) onDismiss()
+                                        else error = true
+                                    }
+                                }
+                                PresetAction(label("恢复自动布局", "Restore automatic layout")) {
+                                    if (persist(book.copy(selected = MultitaskPreset.AUTO.name))) onDismiss()
+                                }
+                                WorkspaceMemoryButton(slot.activeSavedSlot, WorkspaceLaunchMode.MULTITASK,
+                                    modifier = Modifier.fillMaxWidth(), compact = true)
                             }
                         }
-                        PresetAction(label("恢复自动布局", "Restore automatic layout")) {
-                            if (persist(book.copy(selected = MultitaskPreset.AUTO.name))) onDismiss()
-                        }
-                        WorkspaceMemoryButton(slot.activeSavedSlot, WorkspaceLaunchMode.MULTITASK,
-                            modifier = Modifier.fillMaxWidth(), compact = true)
                     }
                     if (error) OpalText(label("未保存。请检查名称是否重复，或槽位是否已切换。",
                         "Not saved. Check for a duplicate name or a slot change."), fontSize = 12.sp, color = OpalPalette.AccentDanger)
                 }
-                if (draft == null && deleting == null && selected != null) {
+                if (page != PresetPage.MANAGE && draft == null && deleting == null && selected != null) {
                     MultitaskPresetPreviewPanel(nameOf(selected.key), selected, compact = compactPreview, inUse = selected.key == currentKey) {
                         if (selected.key != currentKey) apply(selected.key)
                     }
