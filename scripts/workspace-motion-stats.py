@@ -24,12 +24,16 @@ def distribution(values):
                 p95_ms=percentile(values, .95), p99_ms=percentile(values, .99))
 
 
-def optional_stamp(row, key):
+def integer_field(row, key):
     try:
-        stamp = int(row.get(key))
-        return stamp if stamp > 0 else None
+        return int(row.get(key))
     except (TypeError, ValueError):
         return None
+
+
+def optional_stamp(row, key):
+    value = integer_field(row, key)
+    return value if value is not None and value > 0 else None
 
 
 def valid_frames(gfxinfo):
@@ -44,7 +48,9 @@ def valid_frames(gfxinfo):
             duration = frame['FrameCompleted'] - frame['IntendedVsync']
             if frame['Flags'] != 0 or frame['IntendedVsync'] <= 0 or not 0 < duration < MAX_FRAME_NS:
                 continue
-            for key in ('InputEventId', 'HandleInputStart', 'DrawStart', 'SyncQueued',
+            # Android event ids are opaque signed integers, unlike monotonic timestamps.
+            frame['InputEventId'] = integer_field(row, 'InputEventId')
+            for key in ('HandleInputStart', 'DrawStart', 'SyncQueued',
                         'CommandSubmissionCompleted', 'GpuCompleted'):
                 frame[key] = optional_stamp(row, key)
             yield frame

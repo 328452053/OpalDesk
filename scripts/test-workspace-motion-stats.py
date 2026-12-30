@@ -57,6 +57,13 @@ class MotionStatsTest(unittest.TestCase):
             self.assertEqual(data[stage]["samples"], 0)
             self.assertIsNone(data[stage]["p95_ms"])
 
+    def test_signed_event_identifier_is_not_a_timestamp(self):
+        raw = "\n".join(["---PROFILEDATA---",
+                         "Flags,IntendedVsync,FrameCompleted,FrameDeadline,InputEventId,HandleInputStart",
+                         "0,100000000,130000000,116000000,-864525474,101000000",
+                         "---PROFILEDATA---"])
+        self.assertEqual(motion.summarize(raw)["handle_input_to_frame_complete"]["p95_ms"], 29.)
+
     def test_no_samples_not_zero_latency(self):
         self.assertEqual(motion.summarize('')['render_ring']['samples'], 0)
         self.assertIsNone(motion.summarize('')['render_ring']['p95_ms'])
