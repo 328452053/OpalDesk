@@ -31,6 +31,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -149,6 +151,7 @@ internal fun TaskbarAppEntryTile(
                 shape = RoundedCornerShape(tileCorner),
             )
             .then(if (drag != null) Modifier.spotlightDragGesture(slot.appKey, slot.label, icon, drag,
+                holdForContext = runningWindows.size > 1 || drag.holdForContext,
                 onSecondaryTap = { rootPos -> onContextApp(slot.appKey, runningWin, rootPos) },
                 onTap = launch,
             ) else Modifier.onTapOrContextAction(
@@ -196,6 +199,13 @@ internal fun TaskbarAppEntryTile(
                         fontWeight = FontWeight.Bold,
                     )
                 }
+            }
+        }
+        if (runningWindows.size > 1) {
+            val label = io.github.lengsukq.opaldesk.ui.packStringResource(io.github.lengsukq.opaldesk.R.string.dock_instances, runningWindows.size)
+            Box(Modifier.align(Alignment.TopEnd).clip(CircleShape).background(OpalPalette.BgElevated)
+                .semantics { contentDescription = label }.padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
+                OpalText(runningWindows.size.toString(), fontSize = 10.sp, fontWeight = FontWeight.Bold)
             }
         }
         if (showRunningDots) {

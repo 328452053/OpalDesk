@@ -209,7 +209,8 @@ internal fun WorkspaceContextMenusHost(
     WindowHeaderMenuHost(ui, canvasW, canvasH, effectiveTopBarDp)
 
     // Unified App Context Menu anchored right at cursor / finger position (auto-flips near edges!)
-    ui.contextMenuTarget?.let { (appKey, win, anchorPos) ->
+    ui.contextMenuTarget?.let { opening ->
+        val (appKey, win, anchorPos) = opening
         val aboveSpotlight = ui.showSpotlight
         if (aboveSpotlight) {
             Box(
@@ -228,7 +229,9 @@ internal fun WorkspaceContextMenusHost(
         val targetShortcutId = appEntry?.shortcutId ?: win?.shortcutId ?: parsedShortcutId
         val targetProfileType = appEntry?.profileType?.ifEmpty { win?.profileType.orEmpty() }
             ?: win?.profileType.orEmpty()
-        val baseLabel = win?.title ?: appEntry?.label ?: targetPkg
+        val profileVisible = parsedUid <= 0 || parsedUid in visibleDesktopProfiles(ctx, setOf(parsedUid))
+        val baseLabel = if (parsedUid > 0) appEntry?.label?.takeIf { profileVisible } ?: ctx.packString(R.string.desktop_entry_unavailable)
+        else win?.title ?: appEntry?.label ?: targetPkg
         val profileSuffix = if (targetUserId > 0) {
             " · ${AppCatalogRepository.formatProfileBadge(ctx, targetProfileType, targetUserId)}"
         } else {
@@ -239,18 +242,25 @@ internal fun WorkspaceContextMenusHost(
                 anchorPos, canvasW, canvasH, appKey in dockPinnedPkgs)
             return@let
         }
-        val menuW = with(density) { 248.dp.toPx() }.roundToInt()
-        val menuH = with(density) { (if (win != null) 316.dp else 174.dp).toPx() }.roundToInt()
-        val (xPx, yPx) = CompositorGeometry.computeAnchoredMenuPosition(
-            anchorX = anchorPos.x.roundToInt(),
-            anchorY = anchorPos.y.roundToInt(),
-            menuW = menuW,
-            menuH = menuH,
-            canvasW = canvasW,
-            canvasH = canvasH,
-            density = densityVal,
-            topBarDp = effectiveTopBarDp,
-        )
+        val scene by BridgeClient.sceneFlow.collectAsState()
+        val instances = remember(opening) { DockInstanceSet.capture(scene.windows, appKey) }
+        val currentSession = rememberDockSessionGuard(ui, opening)
+        fun selectable(w: io.github.lengsukq.opaldesk.protocol.CompositorWindow) = !ui.stageRequested ||
+            ui.stage.groups?.groups.orEmpty().any { w.windowId in it.windows }
+        fun current(w: io.github.lengsukq.opaldesk.protocol.CompositorWindow) =
+            if (!currentSession() || !desktopProfileAvailable(ctx, w.userId) ||
+                w.userId > 0 && ui.allApps.none { it.appKey == w.appKey }) null
+            else instances.current(w, BridgeClient.sceneFlow.value.windows)
+        fun focusChosen(w: io.github.lengsukq.opaldesk.protocol.CompositorWindow) {
+            val target = current(w)?.takeIf(::selectable) ?: return
+            ui.showSpotlight = false
+            ui.showAppDrawer = false
+            WorkspaceWindowActions.focus(ui, target)
+            if (ui.canvasRequested) ui.canvas.revealDockSelection?.invoke(target)
+            if (ui.contextMenuTarget === opening) ui.contextMenuTarget = null
+        }
+        DockContextMenuLayout(anchorPos, canvasW, canvasH, effectiveTopBarDp,
+            Modifier.fillMaxSize().zIndex(if (aboveSpotlight) 10_050f else 10_026f)) {
         TaskbarContextMenuPopover(
             pkg = targetPkg,
             label = baseLabel + profileSuffix,
@@ -259,6 +269,12 @@ internal fun WorkspaceContextMenusHost(
             isPinnedToDock = dockPinnedPkgs.contains(appKey),
             dockPinnedCount = dockPinnedPkgs.size,
             stageMode = ui.stageRequested,
+            instances = { if (profileVisible && (parsedUid == 0 || appEntry != null)) {
+                DockInstanceRows(instances, scene.windows, ::selectable, ::focusChosen)
+            } },
+            onNewGroup = if (win != null && ui.stageRequested && win.windowId in ui.stage.groups?.active?.windows.orEmpty()) ({
+                current(win)?.let { ui.stage.moveRequest = it.windowId to StageTaskGroups.NEW_GROUP_TARGET }
+            }) else null,
             onFocusOrLaunch = {
                 ui.showSpotlight = false
                 ui.showAppDrawer = false
@@ -313,10 +329,8 @@ internal fun WorkspaceContextMenusHost(
                     BridgeClient.sendWindowActionAsync(win.windowId, BridgeProtocol.WinAction.CLOSE)
                 }
             },
-            onDismiss = { ui.contextMenuTarget = null },
-            modifier = Modifier
-                .offset { IntOffset(xPx, yPx) }
-                .zIndex(if (aboveSpotlight) 10_050f else 10_026f),
+            onDismiss = { if (ui.contextMenuTarget === opening) ui.contextMenuTarget = null },
         )
+        }
     }
 }

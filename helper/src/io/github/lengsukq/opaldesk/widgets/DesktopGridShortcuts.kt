@@ -165,10 +165,17 @@ sealed interface DesktopGridShortcutItem {
         override val stableKey: String = appPlacementKey(entry.appKey)
     }
 
+    /** No title, profile, launcher intent or icon is retained for a missing entry. */
+    data class Unavailable(val appKey: String, val loading: Boolean) : DesktopGridShortcutItem {
+        override val stableKey: String = appPlacementKey(appKey)
+    }
+
     companion object {
         fun appPlacementKey(appKey: String): String = "app_$appKey"
     }
 }
+
+private val primaryPackageKey = Regex("[A-Za-z][A-Za-z0-9_]*(?:[.][A-Za-z0-9_]+)+")
 
 /**
  * Builds the complete list of desktop shortcut grid items (built-in entries followed by all
@@ -180,13 +187,17 @@ internal fun buildDesktopGridShortcuts(
     allApps: List<InstalledAppEntry>,
     desktopAppKeys: List<String>,
     showDexSettingsIcon: Boolean = true,
+    catalogPending: Boolean = false,
+    visibleSecondary: (InstalledAppEntry) -> Boolean = { true },
 ): List<DesktopGridShortcutItem> {
     val byKey = allApps.associateBy { it.appKey }
     return buildList(2 + desktopAppKeys.size) {
         if (showDexSettingsIcon) add(DesktopGridShortcutItem.BuiltinDexSettings)
         if (showGuideIcon) add(DesktopGridShortcutItem.BuiltinGuide)
-        desktopAppKeys.asSequence().distinct().mapNotNull { byKey[it] }.forEach { entry ->
-            add(DesktopGridShortcutItem.App(entry))
+        desktopAppKeys.asSequence().distinct().forEach { key ->
+            val entry = byKey[key]
+            if (entry != null && (!entry.isSecondaryProfile || visibleSecondary(entry))) add(DesktopGridShortcutItem.App(entry))
+            else if (key.length <= 255 && primaryPackageKey.matches(key)) add(DesktopGridShortcutItem.Unavailable(key, catalogPending))
         }
     }
 }
@@ -278,7 +289,7 @@ internal fun DesktopGridShortcutTile(
     val builtin = when (item) {
         DesktopGridShortcutItem.BuiltinDexSettings -> BuiltinDesktopShortcut.DEX_SETTINGS
         DesktopGridShortcutItem.BuiltinGuide -> BuiltinDesktopShortcut.GUIDE
-        is DesktopGridShortcutItem.App -> null
+        is DesktopGridShortcutItem.App, is DesktopGridShortcutItem.Unavailable -> null
     }
     val lifted by remember(drag, appKey, builtin) { derivedStateOf { drag?.item?.let { it.builtin == builtin && (builtin != null || it.appKey == appKey) } == true } }
     val tileAlpha by animateFloatAsState(if (lifted) .25f else if (isEditMode) .72f else 1f, tween(130), label = "desktopLiftAlpha")
@@ -318,6 +329,21 @@ internal fun DesktopGridShortcutTile(
                     )
                 }
 
+                is DesktopGridShortcutItem.Unavailable -> {
+                    val title = io.github.lengsukq.opaldesk.ui.packStringResource(if (item.loading)
+                        io.github.lengsukq.opaldesk.R.string.display_single_app_loading_catalog else io.github.lengsukq.opaldesk.R.string.desktop_entry_unavailable)
+                    val retry = io.github.lengsukq.opaldesk.ui.packStringResource(io.github.lengsukq.opaldesk.R.string.desktop_entry_retry)
+                    Column(Modifier.widthIn(max = 78.dp).clip(RoundedCornerShape(12.dp))
+                        .then(if (isEditMode) fallbackDragModifier ?: Modifier else Modifier.clickable(enabled = !item.loading, onClickLabel = retry) {
+                            AppCatalogRepository.invalidateCatalog(item.appKey)
+                        }).padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.size(48.dp).clip(RoundedCornerShape(13.dp)).background(OpalPalette.ChipFill), contentAlignment = Alignment.Center) {
+                            OpalGlyphIcon(ChromeGlyph.RELOAD, OpalPalette.TextMuted, 17.dp)
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        OpalText(title, fontSize = 10.5.sp, color = OpalPalette.TextSecondary, maxLines = 2)
+                    }
+                }
                 is DesktopGridShortcutItem.App -> {
                     val app = item.entry
                     val icon = rememberCatalogAppIcon(app.pkg, app.userId, app.profileType, app.shortcutId)

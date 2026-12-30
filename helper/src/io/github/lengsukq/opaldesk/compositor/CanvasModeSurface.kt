@@ -161,6 +161,18 @@ internal fun CanvasModeSurface(
         }
     }
 
+    val revealSelection by rememberUpdatedState<(CompositorWindow) -> Unit> { opened ->
+        if (!state.cropEditing && ui.canvasRequested) {
+            val live = BridgeClient.sceneFlow.value.windows.singleOrNull { sameWindowHeaderOwner(opened, it) }
+            live?.let(::focusOn)
+        }
+    }
+    DisposableEffect(ui, state) {
+        val reveal: (CompositorWindow) -> Unit = { revealSelection(it) }
+        state.revealDockSelection = reveal
+        onDispose { if (state.revealDockSelection === reveal) state.revealDockSelection = null }
+    }
+
     fun fitAll() {
         if (visibleTiles.isEmpty()) return
         val target = CanvasGeometry.fit(visibleTiles, viewport, fitPaddingPx) ?: return
