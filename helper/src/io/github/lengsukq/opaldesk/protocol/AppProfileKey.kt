@@ -21,7 +21,7 @@ object AppProfileKey {
         id.isNotEmpty() && id.length <= MAX_SHORTCUT_ID_LEN && id.none { it < ' ' || it == '\u007f' }
 
     fun shortcutLabel(raw: CharSequence?, fallback: String): String =
-        raw.orEmpty().filter { it >= ' ' && it != '\u007f' }.take(MAX_SHORTCUT_LABEL_LEN).toString().trim().ifEmpty { fallback }
+        raw?.toString().orEmpty().filter { it >= ' ' && it != '\u007f' }.take(MAX_SHORTCUT_LABEL_LEN).toString().trim().ifEmpty { fallback }
 
 
     data class SecondaryAppRecord(
