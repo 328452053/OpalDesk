@@ -7,38 +7,43 @@ public final class CastMouseButtonState {
     public static final int DOWN = 1;
     public static final int UP = 2;
     private int held;
-    private boolean cancelling;
+    private int pendingRelease;
 
     @FunctionalInterface
     public interface Sender {
         boolean send(int action, int buttons, int changed);
     }
 
-    public void deliver(int action, int changed, Sender sender) {
+    public boolean deliver(int action, int changed, Sender sender) {
         if (action == CANCEL) {
-            cancelling = true;
-            releaseAll(sender);
-            return;
+            pendingRelease |= held;
+            return flushReleases(sender);
         }
-        if (cancelling) {
-            releaseAll(sender);
-            if (cancelling || action != DOWN) return;
+        boolean recovering = pendingRelease != 0;
+        if (recovering && !flushReleases(sender)) return false;
+        if (action == UP) {
+            if (changed > 0 && Integer.bitCount(changed) == 1) pendingRelease |= held & changed;
+            return flushReleases(sender);
         }
-        if (action != DOWN && action != UP) {
-            sender.send(action, held, 0);
-            return;
+        if (action != DOWN) {
+            if (!recovering) sender.send(action, held, 0);
+            return true;
         }
-        if (changed <= 0 || Integer.bitCount(changed) != 1) return;
-        int next = action == DOWN ? held | changed : held & ~changed;
+        if (changed <= 0 || Integer.bitCount(changed) != 1) return true;
+        int next = held | changed;
         if (next != held && sender.send(action, next, changed)) held = next;
+        return true;
     }
 
-    private void releaseAll(Sender sender) {
-        for (int remaining = held; remaining != 0; remaining &= remaining - 1) {
+    private boolean flushReleases(Sender sender) {
+        for (int remaining = pendingRelease; remaining != 0; remaining &= remaining - 1) {
             int bit = Integer.lowestOneBit(remaining);
             int next = held & ~bit;
-            if (sender.send(UP, next, bit)) held = next;
+            if (sender.send(UP, next, bit)) {
+                held = next;
+                pendingRelease &= ~bit;
+            }
         }
-        cancelling = held != 0;
+        return pendingRelease == 0;
     }
 }

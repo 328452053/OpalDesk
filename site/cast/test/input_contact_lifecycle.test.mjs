@@ -29,6 +29,33 @@ test('a late clipboard image conversion and completed composition cannot enter a
   } finally { h.cleanup(); }
 });
 
+test('another pen or mouse pointer cannot release, inherit, or cancel a held pointer lease', () => {
+  const h = createInputTestHarness();
+  const mouse = {pointerType:'mouse',pointerId:1,clientX:400,clientY:400};
+  const pen = {...mouse,pointerType:'pen',pointerId:7};
+  try {
+    for (let i = 0; i < 100; i++) {
+      h.mice.length = 0;
+      h.fireCanvas('pointerdown', {...mouse,button:0,buttons:1});
+      h.fireCanvas('pointermove', {...pen,button:-1,buttons:0});
+      h.fireCanvas('pointerdown', {...pen,button:2,buttons:2});
+      h.fireCanvas('pointercancel', pen);
+      h.fireCanvas('lostpointercapture', pen);
+      h.fireCanvas('pointerup', {...pen,button:0,buttons:0});
+      h.fireCanvas('pointermove', {...mouse,button:-1,buttons:1});
+      h.fireCanvas('pointerup', {...mouse,button:0,buttons:0});
+      const edges=h.mice.filter(e=>e.action===MOUSE_BUTTON_DOWN || e.action===MOUSE_BUTTON_UP);
+      assert.deepEqual(edges.map(e=>[e.action,e.buttons]), [[MOUSE_BUTTON_DOWN,1],[MOUSE_BUTTON_UP,0]]);
+      assert.ok(h.mice.some(e=>e.action===0 && e.buttons===1));
+    }
+    h.ctrl.setPrimaryLeftAsTouch(true);
+    h.fireCanvas('pointerdown',{...mouse,button:0,buttons:1});
+    h.fireCanvas('lostpointercapture',pen);
+    h.fireCanvas('pointerup',{...mouse,button:0,buttons:0});
+    assert.deepEqual(h.touches.map(t=>t.action),[TOUCH_DOWN,TOUCH_UP]);
+  } finally { h.cleanup(); }
+});
+
 test('100 interrupted gestures never revive released or unaccepted browser touches', () => {
   const h = createInputTestHarness();
   const finger = (identifier, clientX = 500, clientY = 500) => ({ identifier, clientX, clientY });

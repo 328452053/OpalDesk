@@ -72,6 +72,7 @@ function syncMouseChord(controller, event, point) {
     controller.pressedMouseButtons |= acquired;
     controller.onMouse(MOUSE_BUTTON_DOWN, point.x, point.y, controller.pressedMouseButtons, acquired, 0, 0);
   }
+  if (!controller.pressedMouseButtons) controller.mousePointerOwner = null;
 }
 
 export function attachInputEvents(controller) {
@@ -103,19 +104,23 @@ export function attachInputEvents(controller) {
       }
       const pt = controller.mapNewContact(e.clientX, e.clientY);
       if (!pt) return;
+      const emulating = controller.primaryLeftAsTouch && e.button === 0;
+      if (emulating && (controller.primaryTouchPointerId !== null || controller.activeTouches.size)) return;
+      if (!emulating && controller.mousePointerOwner && !controller.ownsMousePointer(e)) return;
       controller.onUserGesture();
       e.preventDefault();
       controller.flushPendingMove();
       try { controller.canvas.setPointerCapture(e.pointerId); } catch {}
 
-      if (controller.primaryLeftAsTouch && e.button === 0) {
-        if (controller.primaryTouchPointerId !== null || controller.activeTouches.size) return;
+      if (emulating) {
         controller.primaryTouchPointerId = e.pointerId;
+        controller.primaryTouchPointerType = e.pointerType;
         controller.lastTouchPt = pt;
         controller.onTouch(TOUCH_DOWN, 0, [{ pointerId: 0, x: pt.x, y: pt.y, pressure: 1.0 }]);
       } else {
         const actionButton = domButtonToAndroidMask(e.button);
         if (!actionButton || (controller.pressedMouseButtons & actionButton)) return;
+        controller.mousePointerOwner = { id: e.pointerId, type: e.pointerType };
         controller.lastMousePt = pt;
         controller.pressedMouseButtons |= actionButton;
         controller.onMouse(
@@ -144,15 +149,19 @@ export function attachInputEvents(controller) {
         controller.releaseAllInputs();
         return;
       }
-      const dragging = controller.primaryTouchPointerId === e.pointerId || controller.pressedMouseButtons !== 0;
+      const ownsPrimary = controller.ownsPrimaryTouch(e);
+      if (!ownsPrimary && controller.mousePointerOwner && !controller.ownsMousePointer(e)) return;
+      if (!ownsPrimary && controller.primaryTouchPointerId !== null && !controller.ownsMousePointer(e)) return;
+      const dragging = ownsPrimary || controller.ownsMousePointer(e);
       const pt = dragging
         ? controller.mapClientPoint(e.clientX, e.clientY)
         : controller.mapNewContact(e.clientX, e.clientY);
       if (!pt) return;
-      if (controller.primaryTouchPointerId === e.pointerId) {
+      if (ownsPrimary) {
         if ((e.buttons & 1) === 0) {
           controller.flushPendingMove();
           controller.primaryTouchPointerId = null;
+          controller.primaryTouchPointerType = null;
           controller.lastTouchPt = pt;
           controller.onTouch(TOUCH_UP, 0, [{ pointerId: 0, x: pt.x, y: pt.y, pressure: 0 }]);
           return;
@@ -175,9 +184,10 @@ export function attachInputEvents(controller) {
     });
 
     const endPrimaryTouch = (e, cancelled) => {
-      if (controller.primaryTouchPointerId !== e.pointerId) return false;
+      if (!controller.ownsPrimaryTouch(e)) return false;
       controller.flushPendingMove();
       controller.primaryTouchPointerId = null;
+      controller.primaryTouchPointerType = null;
       const pt = controller.mapClientPoint(e.clientX, e.clientY) || controller.lastTouchPt;
       if (pt) {
         controller.lastTouchPt = pt;
@@ -194,6 +204,7 @@ export function attachInputEvents(controller) {
         return;
       }
       if (endPrimaryTouch(e, false)) return;
+      if (!controller.ownsMousePointer(e)) return;
       controller.flushPendingMove();
       const pt = controller.mapClientPoint(e.clientX, e.clientY) || controller.lastMousePt;
       if (!pt) return;
@@ -201,6 +212,7 @@ export function attachInputEvents(controller) {
       if (!actionButton || !(controller.pressedMouseButtons & actionButton)) return;
       controller.lastMousePt = pt;
       controller.pressedMouseButtons &= ~actionButton;
+      if (!controller.pressedMouseButtons) controller.mousePointerOwner = null;
       controller.onMouse(
         MOUSE_BUTTON_UP,
         pt.x,
@@ -214,7 +226,7 @@ export function attachInputEvents(controller) {
 
     add(controller.canvas, 'pointercancel', (e) => {
       if (e.pointerType === 'touch') return;
-      if (!endPrimaryTouch(e, true)) {
+      if (!endPrimaryTouch(e, true) && controller.ownsMousePointer(e)) {
         controller.flushPendingMove();
         controller.releaseMouseButtons(controller.mapClientPoint(e.clientX, e.clientY));
       }
@@ -222,7 +234,7 @@ export function attachInputEvents(controller) {
 
     add(controller.canvas, 'lostpointercapture', (e) => {
       if (e.pointerType === 'touch') return;
-      if (!endPrimaryTouch(e, true)) {
+      if (!endPrimaryTouch(e, true) && controller.ownsMousePointer(e)) {
         controller.flushPendingMove();
         controller.releaseMouseButtons(controller.mapClientPoint(e.clientX, e.clientY));
       }

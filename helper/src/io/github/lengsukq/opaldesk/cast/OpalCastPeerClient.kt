@@ -552,16 +552,20 @@ class OpalCastPeerClient(
             masked == MotionEvent.ACTION_DOWN || masked == MotionEvent.ACTION_UP -> MotionEvent.BUTTON_PRIMARY
             else -> 0
         }
-        if (masked == MotionEvent.ACTION_CANCEL) suppressedNonPrimaryTouch = false
+        if (masked == MotionEvent.ACTION_CANCEL) {
+            suppressedNonPrimaryTouch = false
+            lastMouseButtonState = 0
+        }
         val hScroll = if (masked == MotionEvent.ACTION_SCROLL) ev.getAxisValue(MotionEvent.AXIS_HSCROLL) else 0f
         val vScroll = if (masked == MotionEvent.ACTION_SCROLL) ev.getAxisValue(MotionEvent.AXIS_VSCROLL) else 0f
 
-        mouseButtons.deliver(mouseAction, actBtn) { action, mask, changed ->
+        val terminalDelivered = mouseButtons.deliver(mouseAction, actBtn) { action, mask, changed ->
             val bb = ByteBuffer.allocate(25).order(ByteOrder.BIG_ENDIAN)
             bb.put((action and 0xFF).toByte()).putFloat(rx).putFloat(ry)
                 .putInt(mask).putInt(changed).putFloat(hScroll).putFloat(vScroll)
             enqueue(TYPE_INPUT_MOUSE, 0, bb.array())
         }
+        if (!terminalDelivered) stop() // Disconnect releases ownership if a reliable UP cannot enter the queue.
     }
 
     fun isMouseMotion(ev: MotionEvent): Boolean =
@@ -570,7 +574,11 @@ class OpalCastPeerClient(
 
     private fun enqueue(type: Int, flags: Int, payload: ByteArray): Boolean =
         !stopping.get() && !closed.get() &&
-            outQueue.offer(OpalPeerUplinkFrame(type, flags, safeElapsedRealtimeNanos() / 1000L, payload))
+            io.github.lengsukq.opaldesk.input.CastUplinkQueue.offer(outQueue,
+                OpalPeerUplinkFrame(type, flags, safeElapsedRealtimeNanos() / 1000L, payload),
+                io.github.lengsukq.opaldesk.input.CastUplinkQueue.isMouseRelease(type, payload)) {
+                io.github.lengsukq.opaldesk.input.CastUplinkQueue.isDiscardableMove(it.type, it.payload)
+            }
 
     internal var effectiveAuthToken = savedAuthToken
 
