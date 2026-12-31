@@ -1,5 +1,6 @@
 package io.github.lengsukq.opaldesk.settings
 
+import io.github.lengsukq.opaldesk.compositor.TaskbarPreview
 import io.github.lengsukq.opaldesk.ui.packText
 
 import androidx.compose.foundation.background
@@ -106,7 +107,7 @@ internal fun DexDockLivePreviewCard(
             val pct = (config.clampedOrbOpacity() * 100f).roundToInt()
             packText("ui.dex_top_bar_settings_card.arg1_floating_orb_opacity_arg2.52201f8a", "{arg1}Floating Orb · Opacity {arg2}%", "{arg1}小白点悬浮球模式 · 透明度 {arg2}%", isZh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(topBarTag), "arg2" to io.github.lengsukq.opaldesk.l10n.packArgument(pct)))
         } else {
-            val styleTag = if (config.floatingStyle) (packText("ui.dex_top_bar_settings_card.floating.05d2aad9", "Floating", "悬浮", isZh)) else (packText("ui.dex_top_bar_settings_card.edge.b9dda3ce", "Edge", "贴边", isZh))
+            val styleTag = if (config.taskbarStyle) (if (isZh) "任务栏" else "Taskbar") else if (config.floatingStyle) (packText("ui.dex_top_bar_settings_card.floating.05d2aad9", "Floating", "悬浮", isZh)) else (packText("ui.dex_top_bar_settings_card.edge.b9dda3ce", "Edge", "贴边", isZh))
             val hideTag = if (config.autoHide) {
                 val sec = config.clampedAutoHideDelaySec()
                 packText("ui.dex_top_bar_settings_card.auto_hide_arg1_s.02b05974", " · Auto-hide {arg1}s", " · 自动隐藏 {arg1}s", isZh, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(sec)))
@@ -228,7 +229,9 @@ internal fun DexDockLivePreviewCard(
                             isTop -> Modifier.align(Alignment.TopCenter).fillMaxWidth()
                             else -> Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                         }
-                        Row(
+                        if (config.taskbarStyle) {
+                            TaskbarPreview(config.taskbarLayout, icons, dockModifier.background(dockFill))
+                        } else Row(
                             modifier = dockModifier
                                 .clip(dockShape)
                                 .background(dockFill)

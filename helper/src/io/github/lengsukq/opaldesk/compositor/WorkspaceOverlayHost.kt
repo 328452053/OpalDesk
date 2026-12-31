@@ -240,7 +240,8 @@ internal fun BoxScope.WorkspaceOverlayHost(
         ).estimatedTotalHeightDp + 8f,
     )
 
-    DisposableEffect(ui.transfers) {
+    io.github.lengsukq.opaldesk.fileshelf.WorkspaceDropFeedback(ui)
+    DisposableEffect(ui.transfers, LocalDesktopRenderGrant.current) {
         onDispose { ui.transfers.clear() }
     }
     val catalogDrag = remember { SpotlightDragController() }

@@ -30,7 +30,8 @@ internal enum class CapsuleAction(val cn: String, val en: String, val glyph: Chr
     CONTROLS("控制中心", "Controls", ChromeGlyph.CONTROL_CENTER),
     SHELF("中转站", "Shelf", ChromeGlyph.FILE_SHELF),
     SEARCH("搜索", "Search", ChromeGlyph.SEARCH),
-    MODES("工作模式", "Modes", ChromeGlyph.STAGE_MANAGER);
+    MODES("工作模式", "Modes", ChromeGlyph.STAGE_MANAGER),
+    CYCLE("轮换模式", "Cycle modes", ChromeGlyph.STAGE_MANAGER);
 
     companion object {
         fun decode(raw: String?) = raw.orEmpty().split(',').mapNotNull { name ->
@@ -79,11 +80,14 @@ internal fun WorkspaceCapsule(ui: WorkspaceUiState, connected: Boolean, width: I
     var open by remember(ui.workMode) { mutableStateOf(false) }
     var edit by remember(ui.workMode) { mutableStateOf(false) }
     var modes by remember(ui.workMode) { mutableStateOf(false) }
+    var horizontal by remember { mutableStateOf(prefs.getBoolean("horizontal", false)) }
+    var rotation by remember { mutableStateOf(capsuleModes(prefs.getString("rotation", null))) }
     val canSwitch = ui.canSelectSessionMode(connected) && !ui.memory.switching
     val left = (insets.left + 4f) * density
     val end = (width - (insets.right + 44f) * density).coerceAtLeast(left)
-    val top = (maxOf(ui.windowTopInsetDp, insets.top) + 4f) * density
-    val bottom = (height - (insets.bottom + 52f) * density).coerceAtLeast(top)
+    val ime = WindowInsets.ime.getBottom(LocalDensity.current).toFloat()
+    val top = (maxOf(ui.windowTopInsetDp, insets.top, if (ui.multitask.browsing != null) 44f else 0f) + 4f) * density
+    val bottom = (height - maxOf(ime, insets.bottom * density) - 52f * density).coerceAtLeast(top)
     val origin = Offset(if (rail?.let { !it.right } ?: right) end else left, top + fraction * (bottom - top))
     DisposableEffect(ui, open) {
         ui.capsuleDockOpen = open
@@ -105,25 +109,42 @@ internal fun WorkspaceCapsule(ui: WorkspaceUiState, connected: Boolean, width: I
             CapsuleAction.SHELF -> ui.toggleFileShelf()
             CapsuleAction.SEARCH -> ui.showSpotlight = true
             CapsuleAction.MODES -> modes = true
+            CapsuleAction.CYCLE -> if (canSwitch) ui.selectSessionMode(nextCapsuleMode(rotation, ui.workMode))
         }
     }
     Box(Modifier.fillMaxSize().zIndex(10_016f)) {
         if (open || edit || modes) {
             Box(Modifier.fillMaxSize().padding(bottom = 92.dp).pointerInput(Unit) { detectTapGestures { close() } })
-            val w = if (edit || modes) 280f else 144f
+            val needed = (actions.size + 1) * 48f + 12f
+            val inline = !edit && !modes && horizontal && end - left >= (needed + 4f) * density
+            val safeWidth = ((end - left) / density + 40f).coerceAtLeast(40f)
+            val w = (if (edit || modes) 280f else if (inline) needed else 144f).coerceAtMost(safeWidth)
             val x = if (origin.x > width / 2f) origin.x - w * density else origin.x + 42f * density
-            val h = if (edit) 388f else 240f
-            Column(Modifier.offset { IntOffset(x.coerceIn(0f, (width - w * density).coerceAtLeast(0f)).roundToInt(),
-                (origin.y - 72 * density).coerceIn(0f, (height - h * density).coerceAtLeast(0f)).roundToInt()) }
+            val h = (if (edit) 388f else if (inline) 60f else 240f).coerceAtMost((bottom - top) / density + 48f)
+            Column(Modifier.offset { IntOffset(x.coerceIn(left, (end + (40f - w) * density).coerceAtLeast(left)).roundToInt(),
+                (origin.y - (if (inline) 6 else 72) * density).coerceIn(top, (bottom + (48f - h) * density).coerceAtLeast(top)).roundToInt()) }
                 .width(w.dp).heightIn(max = h.dp).desktopPanelEntrance().desktopMenuGlass(OpalShapes.card, 12.dp, true)
                 .verticalScroll(rememberScrollState()).padding(6.dp)) {
                 if (modes) SessionWorkspaceModePicker(ui.workMode, canSwitch) { close(); ui.selectSessionMode(it) }
-                else {
+                else if (inline) {
+                    Row {
+                        for (action in actions) {
+                            val enabled = canSwitch || action !in listOf(CapsuleAction.PREVIOUS, CapsuleAction.CYCLE)
+                            Box(Modifier.size(48.dp).semantics { contentDescription = if (zh) action.cn else action.en }
+                                .desktopMotionClick(enabled) { run(action) }, contentAlignment = Alignment.Center) {
+                                OpalGlyphIcon(action.glyph, if (enabled) OpalPalette.TextPrimary else OpalPalette.TextSecondary, 18.dp)
+                            }
+                        }
+                        Box(Modifier.size(48.dp).desktopMotionClick { edit = true }, contentAlignment = Alignment.Center) {
+                            OpalText(if (zh) "编辑" else "Edit", fontSize = 12.sp)
+                        }
+                    }
+                } else {
                     if (edit) OpalText(if (zh) "常用操作 · 最多四项" else "Up to four actions", Modifier.padding(8.dp))
                     for (action in if (edit) CapsuleAction.entries else actions) {
                         val selected = action in actions
                         val available = if (edit) (if (selected) actions.size > 1 else actions.size < 4)
-                            else action != CapsuleAction.PREVIOUS || canSwitch
+                            else action !in listOf(CapsuleAction.PREVIOUS, CapsuleAction.CYCLE) || canSwitch
                         val color = if (!available) OpalPalette.TextSecondary else if (edit && selected)
                             OpalPalette.AccentBlue else OpalPalette.TextPrimary
                         Row(Modifier.fillMaxWidth().desktopMotionClick(available) {
@@ -135,6 +156,22 @@ internal fun WorkspaceCapsule(ui: WorkspaceUiState, connected: Boolean, width: I
                             OpalGlyphIcon(action.glyph, color, 17.dp)
                             OpalText((if (zh) action.cn else action.en) + if (edit && selected) " ✓" else "",
                                 Modifier.padding(start = 8.dp), fontSize = 12.sp, color = color)
+                        }
+                    }
+                    if (edit) {
+                        OpalSwitchRow(if (zh) "横向展开" else "Horizontal", if (zh) "空间不足时改为竖排" else "Vertical on narrow screens",
+                            horizontal, { horizontal = it; prefs.edit().putBoolean("horizontal", it).apply() })
+                        if (CapsuleAction.CYCLE in actions) {
+                            OpalText(if (zh) "轮换顺序 · 至少两项" else "Cycle order · at least two", fontSize = 12.sp)
+                            for (entry in HostWorkspaceEntry.entries) {
+                                val mode = WorkspaceMode.valueOf(entry.mode.name)
+                                val index = rotation.indexOf(mode)
+                                OpalText((if (index >= 0) "${index + 1}  " else "＋  ") + packStringResource(entry.shortTitle),
+                                    Modifier.fillMaxWidth().desktopMotionClick(index < 0 || rotation.size > 2) {
+                                        rotation = if (index < 0) rotation + mode else rotation - mode
+                                        prefs.edit().putString("rotation", rotation.joinToString(",") { it.name }).apply()
+                                    }.padding(10.dp), color = if (index < 0) OpalPalette.TextSecondary else OpalPalette.AccentBlue)
+                            }
                         }
                     }
                     OpalText(if (edit) (if (zh) "完成" else "Done") else (if (zh) "编辑" else "Edit"),
@@ -172,3 +209,10 @@ internal fun WorkspaceCapsule(ui: WorkspaceUiState, connected: Boolean, width: I
         }
     }
 }
+
+internal fun capsuleModes(raw: String?): List<WorkspaceMode> =
+    raw.orEmpty().split(',').mapNotNull { name -> WorkspaceMode.entries.find { it.name == name } }
+        .distinct().takeIf { it.size >= 2 } ?: WorkspaceMode.entries.toList()
+
+internal fun nextCapsuleMode(order: List<WorkspaceMode>, current: WorkspaceMode) =
+    order[(order.indexOf(current) + 1) % order.size]

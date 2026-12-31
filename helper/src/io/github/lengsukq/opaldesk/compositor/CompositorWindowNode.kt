@@ -740,7 +740,7 @@ internal fun CompositorWindowFrameNode(
                         managed -> {
                             val (w, h) = MultitaskLayoutPolicy.contentFit(window.contentWidth, window.contentHeight,
                                 activeFrame.width, activeFrame.height)
-                            with(density) { Modifier.size(w.toDp(), h.toDp()) }.graphicsLayer {
+                            with(density) { Modifier.size(w.toDp(), h.toDp()) }.fixedSource(activeFrame, w, h).graphicsLayer {
                                 val (sx, sy) = contentScales.correction(w, h, activeFrame.width, activeFrame.height)
                                 scaleX = sx
                                 scaleY = sy

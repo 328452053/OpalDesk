@@ -46,6 +46,8 @@ data class DockCustomizationConfig(
     val orbDockedRight: Boolean = true,
     val orbVerticalFraction: Float = 0.72f,
     val orbOpacity: Float = 0.86f,
+    val taskbarStyle: Boolean = false,
+    val taskbarLayout: TaskbarLayout = TaskbarLayout(),
 ) {
     fun toDockOpacity(): Float = when (glassStyle) {
         DockGlassStyle.CLEAR -> 0.35f

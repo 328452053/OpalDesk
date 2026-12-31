@@ -58,7 +58,8 @@ internal fun FileShelfOverlay(
     val stored by FileShelfStore.files.collectAsState()
     val files = transfer.items + stored
     val zh = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "zh"
-    var dropped by remember { mutableStateOf<Pair<CompositorWindow, List<ShelfFile>>?>(null) }
+    var dropped by remember(transfer) { mutableStateOf(transfer.pending) }
+    SideEffect { transfer.pending = null }
     val latestWindows by rememberUpdatedState(windows)
     var selected by remember { mutableStateOf(emptySet<String>()) }
     var rootOrigin by remember { mutableStateOf(Offset.Zero) }
@@ -128,9 +129,7 @@ internal fun FileShelfOverlay(
 
     fun targetAt(point: Offset): CompositorWindow? {
         if (panelBounds?.contains(point) != false) return null
-        return latestWindows.sortedByDescending { it.zOrder }.firstOrNull {
-            !it.isMinimized && visualBounds(it)?.contains(point) == true
-        }?.takeIf(FileShelfDelivery::isVerifiedTarget)
+        return shelfRecipient(view, latestWindows, point, visualBounds)
     }
 
     // A scene update may revoke the hint but may not select a new recipient under a stationary pointer.
@@ -160,7 +159,7 @@ internal fun FileShelfOverlay(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OpalGlyphIcon(ChromeGlyph.FILE_SHELF, size = 22.dp)
                 Spacer(Modifier.width(8.dp))
-                OpalText(stringResource(R.string.file_shelf_title), fontWeight = FontWeight.SemiBold,
+                OpalText(stringResource(R.string.file_shelf_title) + " · ${transfer.items.size}/12", fontWeight = FontWeight.SemiBold,
                     fontSize = 16.sp, modifier = Modifier.weight(1f))
                 ShelfAction(stringResource(R.string.file_shelf_dock_side)) { dockLeft = !dockLeft }
                 ShelfIconAction(ChromeGlyph.CLOSE, stringResource(R.string.shelf_close), onDismiss)
@@ -209,6 +208,7 @@ internal fun FileShelfOverlay(
                     .desktopMouseWheel(shelfListState), state = shelfListState,
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     item { SessionShelfInput(transfer) }
+                    item { ShelfHoldSetting(windows, zh) }
                     item {
                         OpalText(stringResource(if (files.isEmpty()) R.string.file_shelf_empty else R.string.file_shelf_hint),
                             color = OpalPalette.TextSecondary, fontSize = 12.sp)
@@ -228,6 +228,7 @@ internal fun FileShelfOverlay(
                             verticalAlignment = Alignment.CenterVertically) {
                             OpalText(if (file.id in selected) "✓" else "○", color = OpalPalette.AccentBlue)
                             Spacer(Modifier.width(8.dp))
+                            ShelfThumbnail(file)
                             Column(Modifier.weight(1f)) {
                                 OpalText(file.name, fontSize = 13.sp, maxLines = 1)
                                 OpalText((if (file in transfer.items) (if (zh) "临时 · " else "Session · ") else "") + file.mime, fontSize = 10.sp, color = OpalPalette.TextSecondary, maxLines = 1)

@@ -55,6 +55,8 @@ internal class CanvasSessionState {
     var history by mutableStateOf<List<CanvasHistoryEntry>>(emptyList())
         private set
     var minimapExpanded by mutableStateOf(true)
+    var tiltEnabled by mutableStateOf(false)
+    var touchDown by mutableStateOf(false)
     var minimapVisible by mutableStateOf(true)
     var settingsOpen by mutableStateOf(false)
     var inputHeld by mutableStateOf(false)

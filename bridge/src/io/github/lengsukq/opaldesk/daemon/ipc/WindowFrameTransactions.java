@@ -50,7 +50,7 @@ final class WindowFrameTransactions {
         if (data.dataAvail() != 0) {
             if (data.dataAvail() > 128) return false;
             owner = data.readString();
-            if (!CanvasFrameTarget.isRequired(owner) || data.dataAvail() != 0) return false;
+            if ((!CanvasFrameTarget.isRequired(owner) && !CanvasFrameTarget.isOwnedDesktop(owner)) || data.dataAvail() != 0) return false;
         }
         boolean ok = engine.refreshFittedSurface(window, display, task, unique, generation, width, height, dpi, owner);
         if (reply != null) reply.writeInt(ok ? 1 : 0);

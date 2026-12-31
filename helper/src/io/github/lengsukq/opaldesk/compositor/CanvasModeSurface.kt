@@ -118,6 +118,7 @@ internal fun CanvasModeSurface(
 ) {
     val state = ui.canvas
     val density = LocalDensity.current
+    CanvasTiltEffect(ui, viewport)
     val menuScope = rememberWorkspaceWindowMenuScope(ui)
     val appearance = LocalDesktopChromeAppearance.current
     val systemMotionScale = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f

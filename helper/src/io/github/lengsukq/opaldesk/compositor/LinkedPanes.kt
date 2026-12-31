@@ -1,5 +1,6 @@
 package io.github.lengsukq.opaldesk.compositor
 
+import io.github.lengsukq.opaldesk.ime.OpalDeskImeChannel
 import android.view.InputDevice
 import android.view.MotionEvent
 import androidx.compose.foundation.horizontalScroll
@@ -22,6 +23,8 @@ import kotlin.math.abs
 
 internal val LocalPaneLink = staticCompositionLocalOf<PaneLink?> { null }
 
+internal fun samePaneUser(users: List<Int>) = users.size == 2 && users.first() >= 0 && users.first() == users.last()
+
 internal data class LinkPolicy(val scroll: Boolean = false, val tap: Boolean = false) {
     fun acceptsTap(elapsed: Long, distance: Float, slop: Int) = tap && elapsed in 0..250 && distance < slop
     fun scrollUnits(dy: Float, height: Int) = if (scroll && height > 0 && dy.isFinite())
@@ -33,6 +36,7 @@ internal data class LinkPolicy(val scroll: Boolean = false, val tap: Boolean = f
 internal class PaneLink(
     private val grant: DesktopRenderGrant, private val pair: List<StageFrameIdentity>,
     private val focus: Int, val policy: LinkPolicy,
+    private val editing: () -> Boolean,
 ) {
     private val memberIds = pair.map { it.windowId }
     @Volatile private var enabled = true
@@ -42,11 +46,15 @@ internal class PaneLink(
     private var y = 0f
     private var last = 0f
     private var distance = 0f
+    private var allowTap = false
+
+    fun pauseTaps() { allowTap = false }
 
     fun stop() { enabled = false; source = 0 }
 
     fun matches(scene: CompositorScene, ids: List<Int>) = enabled && DesktopSessionCoordinator.isCurrent(grant) &&
         scene.focusedWindow?.windowId == focus && ids.size == 2 && memberIds == ids &&
+        samePaneUser(scene.visibleWindows.filter { it.windowId in ids }.map { it.userId }) &&
         pair.all { id -> scene.visibleWindows.any { it.windowId == id.windowId && !it.isFullscreen &&
             StageFrameIdentity.active(it) == id } }
 
@@ -61,6 +69,7 @@ internal class PaneLink(
         }
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             source = if (source == 0 && win.windowId == focus) focus else 0
+            allowTap = policy.tap && !editing()
             start = event.downTime
             x = event.x
             y = event.y
@@ -99,7 +108,7 @@ internal class PaneLink(
             }
             MotionEvent.ACTION_UP -> {
                 source = 0
-                if (policy.acceptsTap(event.eventTime - start, distance, slop)) {
+                if (allowTap && !editing() && policy.acceptsTap(event.eventTime - start, distance, slop)) {
                     send(MotionEvent.ACTION_DOWN)
                     send(MotionEvent.ACTION_UP)
                 }
@@ -109,8 +118,9 @@ internal class PaneLink(
     }
 
     private fun inject(peer: CompositorWindow, event: MotionEvent, width: Int, height: Int) {
+        val tapStart = event.actionMasked == MotionEvent.ACTION_DOWN
         BridgeClient.injectNativeWindowMotionOneway(peer, event, width, height, 0, grant,
-            stillAllowed = { matches(BridgeClient.sceneFlow.value, memberIds) })
+            stillAllowed = { (!tapStart || !editing()) && matches(BridgeClient.sceneFlow.value, memberIds) })
     }
 }
 
@@ -122,13 +132,18 @@ internal fun BoxScope.LinkControls(ui: WorkspaceUiState, layout: MultitaskLayout
     val ids = layout.mainIds
     val focus = scene.focusedWindow?.windowId
     val pair = ids.mapNotNull { id -> scene.visibleWindows.singleOrNull { it.windowId == id }?.let(StageFrameIdentity::active) }
+    val sameUser = samePaneUser(scene.visibleWindows.filter { it.windowId in ids }.map { it.userId })
     val valid = layout.split != null && pair.size == 2 && focus in ids && !state.interacting &&
         !state.busy && !ui.memory.busy && !state.launchInProgress && !scene.visibleWindows.any { it.isFullscreen }
-    if (current != null && (!valid || !current.matches(scene, ids))) {
+    if (current != null && (!valid || !sameUser || !current.matches(scene, ids))) {
         SideEffect { state.unlink() }
         return
     }
     if (!valid || focus == null || !state.splitToolsOpen && current == null) return
+    val editor by OpalDeskImeChannel.editorStateFlow.collectAsState()
+    val localEditing by OpalImeFocusTracker.localComposeTextFieldFocusedFlow.collectAsState()
+    val paused = state.hostIme || editor.inputActive || localEditing
+    if (paused) SideEffect { current?.pauseTaps() }
     val policy = current?.policy ?: LinkPolicy()
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val profile by io.github.lengsukq.opaldesk.prefs.ProfileConfigStore.stateFlow.collectAsState()
@@ -139,7 +154,9 @@ internal fun BoxScope.LinkControls(ui: WorkspaceUiState, layout: MultitaskLayout
     fun apply(next: LinkPolicy) {
         state.unlink()
         val grant = DesktopSessionCoordinator.commandGrant() ?: return
-        if (next.scroll || next.tap) state.link = PaneLink(grant, pair, focus, next)
+        if (sameUser && (next.scroll || next.tap)) state.link = PaneLink(grant, pair, focus, next) {
+            state.hostIme || OpalDeskImeChannel.editorStateFlow.value.inputActive || OpalImeFocusTracker.localComposeTextFieldFocused
+        }
         state.splitToolsOpen = false
     }
     val top = with(androidx.compose.ui.platform.LocalDensity.current) { layout.toolbar.top.toDp() }
@@ -151,8 +168,9 @@ internal fun BoxScope.LinkControls(ui: WorkspaceUiState, layout: MultitaskLayout
                 color = if (active) OpalPalette.AccentBlue else OpalPalette.TextPrimary)
         }
         if (state.splitToolsOpen) {
-            action(if (zh) "同步滚动" else "Link scroll", policy.scroll) { apply(policy.copy(scroll = !policy.scroll)) }
-            action(if (zh) "同步点击" else "Link taps", policy.tap) { apply(policy.copy(tap = !policy.tap)) }
+            if (!sameUser) OpalText(if (zh) "跨用户不可同步" else "Cannot link different profiles", fontSize = 12.sp)
+            if (sameUser) action(if (zh) "同步滚动" else "Link scroll", policy.scroll) { apply(policy.copy(scroll = !policy.scroll)) }
+            if (sameUser) action(if (zh) "同步点击" else "Link taps", policy.tap) { apply(policy.copy(tap = !policy.tap)) }
             action(if (zh) "均分" else "Equal", false) { if (splitInput.commit(500)) state.splitToolsOpen = false }
             action(if (zh) "交换" else "Swap", false) {
                 if (launcher.exchangeStacked(layout, windows.getValue(ids[0]), windows.getValue(ids[1]))) state.splitToolsOpen = false
@@ -165,6 +183,8 @@ internal fun BoxScope.LinkControls(ui: WorkspaceUiState, layout: MultitaskLayout
             }
         }
         if (current != null) {
+            if (paused && policy.tap) OpalText(if (zh) "输入中 · 已暂停同步点击" else "Typing · taps paused",
+                color = OpalPalette.TextSecondary, fontSize = 12.sp)
             val name = when {
                 policy.scroll && policy.tap -> if (zh) "滚动和点击" else "Scroll + taps"
                 policy.tap -> if (zh) "点击" else "Taps"

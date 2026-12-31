@@ -165,6 +165,13 @@ internal fun MultitaskContextMenu(
                 (request == null || MultitaskPlacementOwner.stillOccupiesCell(request, scene))) {
                 val identity = MultitaskCellIdentity(window)
                 val emphasisScope = MultitaskSlotScope(ui.multitask.modeGeneration, ProfileConfigStore.stateFlow.value, scene)
+                val fixed = fixedBrowse(emphasisScope, layout, scene, window)
+                if (fixed != null) PlacementRow(ChromeGlyph.MAXIMIZE, text("固定画面", "Pin picture")) {
+                    if (!fixed.members.all { it.stillIn(BridgeClient.sceneFlow.value) } || !claim()) return@PlacementRow
+                    ui.contextMenuTarget = null
+                    ui.multitask.emphasis = null
+                    ui.multitask.browsing = fixed
+                }
                 val magnifier = MultitaskEmphasis.capture(emphasisScope, layout, scene, window.windowId, density.density)
                 if (magnifier != null && ui.multitask.emphasis == null) {
                     PlacementRow(ChromeGlyph.MAXIMIZE, text("临时放大此窗", "Enlarge this pane")) {

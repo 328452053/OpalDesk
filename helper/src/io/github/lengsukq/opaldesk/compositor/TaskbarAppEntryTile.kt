@@ -126,6 +126,11 @@ internal fun TaskbarAppEntryTile(
             }
             .onKeyEvent { key ->
                 val event = key.nativeKeyEvent
+                if (event.keyCode == KeyEvent.KEYCODE_MENU || event.keyCode == KeyEvent.KEYCODE_F10 && event.isShiftPressed) {
+                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0)
+                        DockMotionAnchors.get(host, slot.appKey)?.let { openContext(it.center) }
+                    return@onKeyEvent true
+                }
                 val remote = RemoteControlPreferences.load(host.context)
                 val isConfirm = event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER
                 if (!remote.enabled || event.device?.descriptor != remote.device || !isConfirm) false

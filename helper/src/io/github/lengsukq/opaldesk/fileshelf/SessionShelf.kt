@@ -1,10 +1,8 @@
 package io.github.lengsukq.opaldesk.fileshelf
 
-import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.ContextWrapper
 import android.net.Uri
 import android.view.DragAndDropPermissions
 import android.view.DragEvent
@@ -26,6 +24,8 @@ import java.util.UUID
 
 /** Deliberately separate from the persistent document collection. No clipboard listener. */
 internal class SessionShelf {
+    val drop = WorkspaceDrop()
+    var pending: Pair<CompositorWindow, List<ShelfFile>>? = null
     val items = mutableStateListOf<ShelfFile>()
     private val grants = mutableMapOf<String, DragAndDropPermissions>()
 
@@ -56,7 +56,12 @@ internal class SessionShelf {
         ids.forEach { grants.remove(it)?.release() }
     }
 
-    fun clear() = remove(items.mapTo(mutableSetOf()) { it.id })
+    fun clear() {
+        pending = null
+        drop.reset()
+        drop.hint = null
+        remove(items.mapTo(mutableSetOf()) { it.id })
+    }
 }
 
 @Composable
@@ -71,12 +76,7 @@ internal fun SessionShelfInput(shelf: SessionShelf) {
                 when (event.action) {
                     DragEvent.ACTION_DRAG_STARTED -> event.clipDescription != null
                     DragEvent.ACTION_DROP -> {
-                        val activity = generateSequence(context) { (it as? ContextWrapper)?.baseContext }
-                            .filterIsInstance<Activity>().firstOrNull()
-                        val permission = runCatching { activity?.requestDragAndDropPermissions(event) }.getOrNull()
-                        val accepted = runCatching { shelf.add(context, event.clipData, permission) }.getOrDefault(false)
-                        if (!accepted) { permission?.release(); failed() }
-                        accepted
+                        shelf.receive(context, event).also { if (!it) failed() }
                     }
                     else -> true
                 }

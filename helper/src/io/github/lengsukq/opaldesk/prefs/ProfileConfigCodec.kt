@@ -140,6 +140,10 @@ internal object ProfileConfigCodec {
             append(",\"autoRestoreLayout\":").append(p.autoRestoreLayout)
             append(",\"startupMode\":").append(MiniJson.quote(p.startupMode.name))
             append(",\"windowChromeStyle\":").append(MiniJson.quote(p.windowChromeStyle?.name ?: "UNSET"))
+            if (p.appearance.taskbarStyle) append(",\"slotTaskbarStyle\":true")
+            val layout = p.appearance.taskbarLayout
+            if (layout.apps != TaskbarAlignment.CENTER) append(",\"slotTaskbarApps\":").append(MiniJson.quote(layout.apps.name))
+            if (layout.widgets != TaskbarWidgetSide.AUTO) append(",\"slotTaskbarWidgets\":").append(MiniJson.quote(layout.widgets.name))
             val sizes = p.appearance.chromeSizes
             if (sizes.classicDp != WindowChromeSizes.defaults.classicDp) append(",\"slotClassicHeaderDp\":").append(sizes.classicDp)
             if (sizes.minimalDp != WindowChromeSizes.defaults.minimalDp) append(",\"slotMinimalHeaderDp\":").append(sizes.minimalDp)
@@ -360,6 +364,8 @@ internal object ProfileConfigCodec {
                             po["windowChromeStyle"] as? String, po["slotBarIcons"] as? String,
                             po["slotWallpaper"] as? String, po["slotOnlineWallpaper"] as? String,
                         ).copy(
+                            taskbarStyle = po.bool("slotTaskbarStyle", false),
+                            taskbarLayout = TaskbarLayout.fromSaved(po["slotTaskbarApps"], po["slotTaskbarWidgets"]),
                             bars = WorkspaceBars.fromSaved(po["slotDockEdge"], po["slotTopVisible"]),
                             chromeSizes = WindowChromeSizes.fromSaved(po.int("slotClassicHeaderDp", -1), po.int("slotMinimalHeaderDp", -1)),
                         ),

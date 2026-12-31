@@ -52,6 +52,28 @@ public class MultitaskFrameTest {
                 ws.surfaceGeneration, ws.contentWidth, ws.contentHeight, ws.contentDpi);
     }
 
+    private boolean refreshDesktop(WindowSession w) {
+        return engine.refreshFittedSurface(window, w.displayId, w.taskId, w.vdUniqueId,
+                w.surfaceGeneration, w.contentWidth, w.contentHeight, w.contentDpi,
+                io.github.lengsukq.opaldesk.input.WindowPresetSizing.OWNED_FLOATING);
+    }
+
+    @Test public void desktopRefreshRequiresConfirmedDesktopAndNeverResizesOrRelaunches() {
+        WindowSession w = engine.getWindowSnapshot(window);
+        assertFalse(refreshDesktop(w));
+        w.taskConfirmedDisplayId = w.displayId;
+        int resizes = driver.resizeCount;
+        int task = w.taskId;
+        assertTrue(refreshDesktop(w));
+        assertFalse(refreshDesktop(w));
+        assertSame(originalSurface, driver.refreshedSurface);
+        assertEquals(resizes, driver.resizeCount);
+        assertEquals(task, w.taskId);
+        assertTrue(command(BridgeProtocol.PRES_MULTITASK_AREA));
+        assertFalse(refreshDesktop(engine.getWindowSnapshot(window)));
+        assertEquals(1, driver.refreshes);
+    }
+
     @Test public void refreshOnlySameVerifiedSurfaceOncePerCommittedFit() {
         WindowSession desktop = engine.getWindowSnapshot(window);
         assertFalse(refresh(desktop));

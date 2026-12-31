@@ -1,5 +1,6 @@
 package io.github.lengsukq.opaldesk.settings
 
+import io.github.lengsukq.opaldesk.compositor.TaskbarOptions
 import io.github.lengsukq.opaldesk.ui.packText
 
 import io.github.lengsukq.opaldesk.ui.settingSearchHighlight
@@ -285,6 +286,9 @@ internal fun DexDockSettingsSection(uiState: WorkspaceUiState, isZh: Boolean) {
     val effectivePos = DockCustomizationStore.resolveEffectivePosition(config.position, config.orbMode, topBarVisible)
     val disabledPositionIndices = when {
         !canChangePosition -> DockPosition.entries.indices.toSet()
+        config.taskbarStyle -> DockPosition.entries.indices.filter {
+            DockPosition.entries[it].isVertical || topBarVisible && DockPosition.entries[it] == DockPosition.TOP
+        }.toSet()
         topBarVisible -> setOf(DockPosition.entries.indexOf(DockPosition.TOP))
         else -> emptySet()
     }
@@ -299,6 +303,19 @@ internal fun DexDockSettingsSection(uiState: WorkspaceUiState, isZh: Boolean) {
         },
     ) {
         val visibleOwner = owner
+        OpalText(stringResource(R.string.slot_dock_style), fontSize = 13.sp, color = OpalPalette.TextSecondary)
+        OpalSegmentedRow(listOf(stringResource(R.string.slot_dock_standard), stringResource(R.string.slot_dock_taskbar)),
+            if (config.taskbarStyle) 1 else 0, onSelect = { index ->
+                val saved = ProfileConfigStore.updateSlotAppearance(ctx, visibleOwner.activeSlotId,
+                    visibleOwner.loadRevision, false, { true }) { it.copy(taskbarStyle = index == 1) }
+                if (!saved) Toast.makeText(ctx, R.string.window_chrome_save_failed, Toast.LENGTH_SHORT).show()
+            })
+        if (config.taskbarStyle) TaskbarOptions(config.taskbarLayout) { layout ->
+            val saved = ProfileConfigStore.updateSlotAppearance(ctx, visibleOwner.activeSlotId,
+                visibleOwner.loadRevision, false, { true }) { it.copy(taskbarLayout = layout) }
+            if (!saved) Toast.makeText(ctx, R.string.window_chrome_save_failed, Toast.LENGTH_SHORT).show()
+        }
+        DexSettingsDivider()
         OpalSwitchRow(
             title = stringResource(R.string.slot_bars_independent),
             subtitle = stringResource(R.string.slot_bars_hint),
@@ -355,6 +372,10 @@ internal fun DexDockSettingsSection(uiState: WorkspaceUiState, isZh: Boolean) {
                 disabledIndices = disabledPositionIndices,
                 onDisabledSelect = {
                     if (!canChangePosition) return@OpalSegmentedRow
+                    if (config.taskbarStyle && DockPosition.entries[it].isVertical) {
+                        Toast.makeText(ctx, R.string.slot_taskbar_help, Toast.LENGTH_SHORT).show()
+                        return@OpalSegmentedRow
+                    }
                     Toast.makeText(
                         ctx,
                         packText("ui.dex_settings_sections_primary.top_bar_is_active_turn.a062bd3e", "Top Bar is active — turn it off to place Dock at Top", "已开启顶部菜单栏，Dock 不可置顶（关闭顶栏后可选择）", isZh),
@@ -411,7 +432,7 @@ internal fun DexDockSettingsSection(uiState: WorkspaceUiState, isZh: Boolean) {
             DockCustomizationStore.update(ctx) { it.copy(glassStyle = style) }
             AppPrefs.setDockOpacity(ctx, config.copy(glassStyle = style).toDockOpacity())
         }
-        OpalSwitchRow(
+        if (!config.taskbarStyle) OpalSwitchRow(
             modifier = Modifier.settingSearchHighlight(SettingId.DOCK_PILL),
             title = SettingId.DOCK_PILL.title(isZh),
             subtitle = "",
@@ -487,7 +508,7 @@ internal fun DexDockSettingsSection(uiState: WorkspaceUiState, isZh: Boolean) {
     DexTopBarAppearanceSettings(isZh)
     DexBarLayoutEditor(isZh)
 
-    DexSettingsGroupCard(
+    if (!config.taskbarStyle) DexSettingsGroupCard(
         settingId = SettingId.ORB,
         title = SettingId.ORB.title(isZh),
         subtitle = if (config.orbMode) {

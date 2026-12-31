@@ -5,6 +5,8 @@ import io.github.lengsukq.opaldesk.prefs.WindowChromeStyle
 import io.github.lengsukq.opaldesk.prefs.WorkspaceBarsStore
 
 import android.widget.Toast
+import io.github.lengsukq.opaldesk.fileshelf.workspaceDrop
+import io.github.lengsukq.opaldesk.fileshelf.shelfHoldHint
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -164,7 +166,8 @@ internal fun OpalCompositorWorkspace(
         LiveWindowPreviewRegistry.prunePreviews(ids)
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize().onPreviewKeyEvent {
+    BoxWithConstraints(Modifier.fillMaxSize().workspaceDrop(ui).shelfHoldHint(ui, scene.focusedWindow)
+        .ribbonGestures(ui, ui.multitask.browsing).onPreviewKeyEvent {
         ui.memory.onInput()
         false
     }.pointerInput(ui) {
@@ -172,6 +175,7 @@ internal fun OpalCompositorWorkspace(
         awaitPointerEventScope {
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
+                ui.canvas.touchDown = event.changes.any { it.pressed }
                 if (event.changes.any { it.pressed && !it.previousPressed }) ui.memory.onInput()
             }
         }
@@ -293,7 +297,7 @@ internal fun OpalCompositorWorkspace(
         // before Compose. Claim only divider shortcuts while its own tools are open.
         val splitKeys = ui.multitask.splitKeyHandler.takeIf { ui.multitask.splitToolsOpen }
         val movingApp = ui.multitask.interacting
-        val enlarged = ui.multitask.emphasis != null
+        val enlarged = ui.multitask.emphasis != null || ui.multitask.browsing != null
         DisposableEffect(ui.showSpotlight, spotlightController, splitKeys, movingApp, enlarged) {
             if (ui.showSpotlight || splitKeys != null || movingApp || enlarged) {
                 val keyHandler: (android.view.KeyEvent) -> Boolean = { ev ->
@@ -301,7 +305,10 @@ internal fun OpalCompositorWorkspace(
                         ui.showSpotlight -> spotlightController.handleKeyEvent(ev)
                         ev.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE -> {
                             if (ev.action == android.view.KeyEvent.ACTION_DOWN && ev.repeatCount == 0) {
-                                if (!ui.dismissAnyOpenOverlay() && enlarged) ui.multitask.emphasis = null
+                                if (!ui.dismissAnyOpenOverlay() && enlarged) {
+                                    ui.multitask.emphasis = null
+                                    ui.multitask.browsing = null
+                                }
                             }
                             true
                         }

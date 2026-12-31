@@ -428,6 +428,7 @@ internal fun CanvasSettingsPanel(
                     CanvasZoomButton("−", stringResource(R.string.canvas_zoom_out), onZoomOut, Modifier.weight(1f))
                     CanvasZoomButton("+", stringResource(R.string.canvas_zoom_in), onZoomIn, Modifier.weight(1f))
                 }
+                CanvasTiltSetting(state)
                 OpalSwitchRow(stringResource(R.string.canvas_show_minimap), "", state.minimapVisible, { state.minimapVisible = it })
                 OpalText(stringResource(R.string.canvas_settings_shortcut), Modifier.padding(4.dp),
                     fontSize = 11.sp, color = OpalPalette.TextSecondary)

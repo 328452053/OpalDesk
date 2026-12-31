@@ -27,8 +27,14 @@ internal object WorkspaceBarsStore {
     @Composable
     fun dockConfig(context: Context): DockCustomizationConfig {
         val shared by DockCustomizationStore.observe(context).collectAsState()
-        val layout = currentWorkspaceSlotAppearance().bars ?: return shared
-        return if (shared.position == layout.position) shared else shared.copy(position = layout.position)
+        return resolveDock(shared, currentWorkspaceSlotAppearance())
+    }
+
+    fun resolveDock(shared: DockCustomizationConfig, slot: WorkspaceSlotAppearance): DockCustomizationConfig {
+        val edge = slot.bars?.position ?: shared.position
+        if (slot.taskbarStyle) return shared.copy(taskbarStyle = true, taskbarLayout = slot.taskbarLayout, floatingStyle = false, orbMode = false,
+            position = if (edge.isVertical) DockPosition.BOTTOM else edge)
+        return if (shared.position == edge) shared else shared.copy(position = edge)
     }
 
     @Composable
@@ -74,7 +80,13 @@ internal object WorkspaceBarsStore {
         ProfileConfigStore.hydrate(context)
         val owner = ProfileConfigStore.stateFlow.value
         val independent = owner.workingConfig.appearance.bars != null
-        if (independent && !write(context, owner) { it?.copy(position = DockPosition.BOTTOM) }) return false
+        if (independent || owner.workingConfig.appearance.taskbarStyle || owner.workingConfig.appearance.taskbarLayout != TaskbarLayout()) {
+            val saved = ProfileConfigStore.updateSlotAppearance(context, owner.activeSlotId, owner.loadRevision, false, { true }) {
+                it.copy(bars = it.bars?.copy(position = DockPosition.BOTTOM), taskbarStyle = false,
+                    taskbarLayout = TaskbarLayout())
+            }
+            if (!saved) return false
+        }
         DockCustomizationStore.reset(context, preservePosition = independent)
         return true
     }

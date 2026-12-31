@@ -136,6 +136,7 @@ internal class MultitaskState {
         if (!commit || currentLayout != owner.layout || order != owner.layout.order) return null
         return owner.result()
     }
+    var hostIme by mutableStateOf(false)
     var browsing by mutableStateOf<PaneBrowse?>(null)
     var emphasis by mutableStateOf<MultitaskEmphasis?>(null)
     var vacancyPicker by mutableStateOf<MultitaskVacancy?>(null)
@@ -170,6 +171,7 @@ internal class MultitaskState {
     var modeGeneration = 0L
         private set
     fun cancelGestures() {
+        browsing?.motion?.cancel()
         unlink()
         splitDrag = null
         drag = null

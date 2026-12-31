@@ -149,6 +149,7 @@ fun DexMacTaskbar(
     showFileShelf: Boolean = false,
     onToggleFileShelf: (() -> Unit)? = null,
 ) {
+    val tray = LocalDesktopTray.current
     val ctx = LocalContext.current
     val layouts by BarLayoutStore.observe(ctx).collectAsState()
     val icons = rememberDockIcons()
@@ -190,7 +191,7 @@ fun DexMacTaskbar(
     val activeDockWidgets = remember(dockCustom.dockWidgetIds, communityWidgets) {
         resolveDockStack(dockCustom.dockWidgetIds, communityWidgets)
     }
-    val dockShape = if (isFloating) {
+    val dockShape = if (dockCustom.taskbarStyle) RoundedCornerShape(0.dp) else if (isFloating) {
         RoundedCornerShape(metrics.cornerRadiusDp.dp)
     } else {
         when (dockPos) {
@@ -364,6 +365,7 @@ fun DexMacTaskbar(
                 }
             }
             val dockSurfaceModifier = Modifier
+                .trayContext(tray)
                 .focusRequester(dockFocus)
                 .onFocusChanged { dockFocused = it.hasFocus }
                 .focusGroup()
@@ -484,7 +486,7 @@ fun DexMacTaskbar(
             }
             // On very narrow screens a fixed recovery cluster can otherwise
             // consume the entire scrollable viewport at 200%.
-            val recoverySize = componentPlan.recovery.size * (metrics.appTileDp + metrics.itemSpacingDp)
+            val recoverySize = (componentPlan.recovery.size + if (tray != null) 1 else 0) * (metrics.appTileDp + metrics.itemSpacingDp)
             val screen = androidx.compose.ui.platform.LocalConfiguration.current
             val availableAxis = if (isVertical) minOf(screen.screenHeightDp.toFloat(), if (isFloating) 560f else Float.MAX_VALUE)
                 else minOf(screen.screenWidthDp.toFloat(), if (isFloating) metrics.maxWidthDp else Float.MAX_VALUE)
@@ -492,11 +494,18 @@ fun DexMacTaskbar(
             val renderedRegions = if (scrollRecovery) regions + listOf(componentPlan.recovery.map { id ->
                 DockLayoutEntry(id, metrics.appTileDp)
             }) else regions
-            if (isVertical) {
+            val traySlots = trayCapacity(availableAxis, recoverySize + metrics.horizontalPaddingDp * 2 +
+                regions.sumOf { it.size }.coerceIn(3, 7) * (metrics.appTileDp + metrics.itemSpacingDp), metrics.appTileDp + metrics.itemSpacingDp)
+            if (dockCustom.taskbarStyle && !isVertical && onCollapseToOrb == null) {
+                val tools = componentPlan.recovery.map { DockLayoutEntry(it, metrics.appTileDp) }
+                EdgeTaskbar(regions + listOf(tools), dockCustom.taskbarLayout, tray, appTileSize, metrics.itemSpacingDp.dp,
+                    dockSurfaceModifier.padding(horizontal = hPadDp, vertical = vPadDp), renderEntry)
+            } else if (isVertical) {
                 Column(Modifier.then(if (isFloating) Modifier.heightIn(max = 560.dp) else Modifier.fillMaxHeight())
                     .then(dockSurfaceModifier).padding(horizontal = vPadDp, vertical = hPadDp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(metrics.itemSpacingDp.dp, Alignment.CenterVertically)) {
                     DockLayoutRenderer(renderedRegions, true, metrics.itemSpacingDp.dp, Modifier.weight(1f, fill = false), renderEntry)
+                    if (tray != null) TrayButtons(tray, appTileSize, traySlots)
                     if (!scrollRecovery) componentPlan.recovery.forEach { renderTool(it) }
                 }
             } else {
@@ -504,6 +513,7 @@ fun DexMacTaskbar(
                     .then(dockSurfaceModifier).padding(horizontal = hPadDp, vertical = vPadDp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(metrics.itemSpacingDp.dp, Alignment.CenterHorizontally)) {
                     DockLayoutRenderer(renderedRegions, false, metrics.itemSpacingDp.dp, Modifier.weight(1f, fill = false), renderEntry)
+                    if (tray != null) TrayButtons(tray, appTileSize, traySlots)
                     if (!scrollRecovery) componentPlan.recovery.forEach { renderTool(it) }
                 }
             }

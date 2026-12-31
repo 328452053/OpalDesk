@@ -85,7 +85,9 @@ internal fun SlotDesktopAppearancePreview(appearance: WorkspaceSlotAppearance, s
         val style = appearance.windowChrome ?: WindowChromeStyle.STANDARD
         ExampleWindow(style, appearance.chromeSizes.height(style), Modifier.align(Alignment.Center)
             .fillMaxWidth(.56f).height(if (short) 61.dp else 80.dp))
-        Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp).background(glass, RoundedCornerShape(7.dp))
+        if (appearance.taskbarStyle) {
+            TaskbarPreview(appearance.taskbarLayout, icons, Modifier.align(Alignment.BottomCenter).background(glass))
+        } else Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp).background(glass, RoundedCornerShape(7.dp))
             .padding(horizontal = 10.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             for (id in listOf("apps", "shelf", "settings")) DockActionIcon(id, icons, tint, 13.dp)
         }

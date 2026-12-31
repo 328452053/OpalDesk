@@ -1,0 +1,12 @@
+<resources>
+    <string name="slot_dock_style">当前槽位的 Dock 样式</string>
+    <string name="slot_dock_standard">标准 Dock</string>
+    <string name="slot_dock_taskbar">任务栏</string>
+    <string name="slot_taskbar_apps">应用对齐</string>
+    <string name="slot_taskbar_widgets">小组件位置</string>
+    <string name="slot_taskbar_left">靠左</string>
+    <string name="slot_taskbar_center">居中</string>
+    <string name="slot_taskbar_right">靠右</string>
+    <string name="slot_taskbar_auto">自动</string>
+    <string name="slot_taskbar_help">自动保留两侧小组件的位置。中间的小组件移到应用另一侧，应用居中时放在左侧。</string>
+</resources>

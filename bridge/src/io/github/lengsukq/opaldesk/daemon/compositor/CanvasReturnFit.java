@@ -21,6 +21,10 @@ final class CanvasReturnFit {
     }
 
     static boolean acceptsOwner(WindowSession w, String owner) {
+        if (CanvasFrameTarget.isOwnedDesktop(owner)) {
+            return !w.multitaskFrame && !w.canvasFrame && w.preStageFrame == null && !w.stageParked
+                    && !w.isMinimized() && !WindowContract.PRES_FULLSCREEN.equals(w.presentation);
+        }
         if (owner == null) return w.multitaskFrame && !w.canvasFrame;
         if (WindowContract.PRES_CANVAS_AREA.equals(owner)) {
             return w.canvasFrame && !w.multitaskFrame && !w.stageParked && w.allowsCanvasReflow();

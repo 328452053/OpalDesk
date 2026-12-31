@@ -1,0 +1,12 @@
+<resources>
+    <string name="slot_dock_style">Dock style for this slot</string>
+    <string name="slot_dock_standard">Standard Dock</string>
+    <string name="slot_dock_taskbar">Taskbar</string>
+    <string name="slot_taskbar_apps">App alignment</string>
+    <string name="slot_taskbar_widgets">Widget position</string>
+    <string name="slot_taskbar_left">Left</string>
+    <string name="slot_taskbar_center">Center</string>
+    <string name="slot_taskbar_right">Right</string>
+    <string name="slot_taskbar_auto">Auto</string>
+    <string name="slot_taskbar_help">Auto keeps widgets on their configured side. Widgets in the middle move opposite the apps, or to the left for centered apps.</string>
+</resources>

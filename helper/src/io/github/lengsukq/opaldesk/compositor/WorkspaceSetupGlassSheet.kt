@@ -61,6 +61,21 @@ internal fun WorkspaceSetupGlassSheet(
                 SetupWindowStyles(appearance.windowChrome ?: WindowChromeStyle.STANDARD, !saving) {
                     onPreview(appearance.copy(windowChrome = it))
                 }
+                SetupOptionGroup(stringResource(R.string.slot_dock_style), appearance.taskbarStyle,
+                    listOf(false to stringResource(R.string.slot_dock_standard), true to stringResource(R.string.slot_dock_taskbar)),
+                    !saving, { onPreview(appearance.copy(taskbarStyle = it)) }) { full ->
+                    val ink = OpalPalette.TextPrimary
+                    Canvas(Modifier.width(56.dp).height(14.dp)) {
+                        val start = if (full) 0f else size.width * .24f
+                        drawRoundRect(ink.copy(alpha = .13f), Offset(start, 0f), Size(size.width - start * 2, size.height),
+                            CornerRadius(if (full) 1.dp.toPx() else 6.dp.toPx()))
+                        val dots = if (full) listOf(.09f, .4f, .5f, .6f, .91f) else listOf(.38f, .5f, .62f)
+                        for (x in dots) drawCircle(ink, 1.7.dp.toPx(), Offset(size.width * x, size.height / 2))
+                    }
+                }
+                if (appearance.taskbarStyle) TaskbarOptions(appearance.taskbarLayout, !saving) {
+                    onPreview(appearance.copy(taskbarLayout = it))
+                }
                 SetupWallpapers(appearance.wallpaper, !saving, onOpenOnline) {
                     onPreview(appearance.copy(wallpaper = it, onlineWallpaperId = null))
                 }

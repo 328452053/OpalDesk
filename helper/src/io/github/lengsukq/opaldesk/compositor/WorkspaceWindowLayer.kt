@@ -9,6 +9,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -167,6 +169,8 @@ internal fun BoxScope.WorkspaceWindowLayer(
 
     CanvasNativeFrameHost(ui, scene, status.connected, with(density) { effectiveTopWorkInsetDp.dp.roundToPx() })
     RecoverOrphanedStageFrames(ui, scene, status.connected)
+    val keyboardShown = imeActive || WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    SideEffect { ui.multitask.hostIme = keyboardShown }
     val multitask = rememberMultitaskLayout(ui, scene, status.connected, fullscreenWin != null,
         canvasW, canvasH, density.density, effectiveTopWorkInsetDp)
 
@@ -284,6 +288,9 @@ internal fun BoxScope.WorkspaceWindowLayer(
                 )
             } else null
                 CompositionLocalProvider(LocalWindowVisualGeometry provides visualGeometry,
+                    LocalFixedCrop provides ui.multitask.browsing?.pin?.takeIf {
+                        card != null && win.windowId == it.id && !it.editing
+                    }?.crop,
                     LocalPaneLink provides ui.multitask.link?.takeIf { !secondary && multitask?.split != null &&
                         !ui.hasAnyOpenOverlay() && fullscreenWin == null && it.matches(scene, multitask.mainIds) },
                     LocalStageRailWindowPose provides railPreviewPose) {
@@ -313,13 +320,13 @@ internal fun BoxScope.WorkspaceWindowLayer(
                     occludedByFullscreen = pagedOut || (!stagePreviewOnly && fullscreenWin != null && win.windowId != fullscreenWin.windowId),
                     multitaskArea = card ?: multitask?.parkedOrigin(),
                     multitaskPreview = secondary,
-                    multitaskChrome = if (multitask == null || card == null) null else ({
+                    multitaskChrome = if (multitask == null || card == null || ui.multitask.browsing != null) null else ({
                         MultitaskCardChrome(ui, multitask, win, displayTitle, secondary)
                     }),
                     animateEntrance = win.windowId in enteringIds && ui.workMode == WorkspaceMode.DESKTOP &&
                         !win.stageFrame && win.multitaskFrame != true && win.canvasFrame != true,
                     restoringWindow = win.windowId in restoringIds,
-                    suppressWindowMotion = ui.canvasRequested || pagedOut || stagePreviewOnly || ui.stage.busy ||
+                    suppressWindowMotion = ui.multitask.browsing?.ribbon == true || ui.canvasRequested || pagedOut || stagePreviewOnly || ui.stage.busy ||
                         ui.stage.ghosts.isNotEmpty() || ui.exposeMotion.isReturning(win.windowId) ||
                         (fullscreenWin != null && win.windowId != fullscreenWin.windowId),
                     onSnapPreviewChanged = { ui.snapPreviewRect = it },
@@ -367,7 +374,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
                     modifier = if (pagedOut) Modifier.zIndex(-1f).graphicsLayer {
                         translationX = -canvasW * 3f
                         alpha = 0f
-                    } else if (card != null) Modifier.zIndex(if (secondary) 1f else if (win.focused) 3f else 2f)
+                    } else if (card != null) Modifier.ribbonShift(ui.multitask.browsing).zIndex(if (secondary) 1f else if (win.focused) 3f else 2f)
                     else if (stagePreviewOnly) Modifier.then(
                         if (railPreviewPose != null) Modifier.zIndex(10_000f).clearAndSetSemantics {}
                         else Modifier.zIndex(-1f).clearAndSetSemantics {}.graphicsLayer {
@@ -591,7 +598,9 @@ internal fun BoxScope.WorkspaceWindowLayer(
     }
     val editingDesktopWidgets = ui.workMode == WorkspaceMode.DESKTOP && ui.isWidgetEditMode
     if (fullscreenWin == null && dockVisible && !editingDesktopWidgets) {
-        DesktopDockOrbHost(
+        val tray = remember(ui, ctx) { DesktopTrayState(ctx, ui) }.takeIf { ui.workMode == WorkspaceMode.DESKTOP }
+        if (tray != null) DesktopTrayPanel(tray, scene, effectiveDockPos)
+        CompositionLocalProvider(LocalDesktopTray provides tray) { DesktopDockOrbHost(
             allApps = ui.allApps,
             dockPinnedPkgs = dockPinnedPkgs,
             windows = dockWindows,
@@ -687,7 +696,7 @@ internal fun BoxScope.WorkspaceWindowLayer(
             showTiling = ui.showTilingPopover && ui.tilingAnchor == PopoverAnchorSource.DOCK,
             onToggleTiling = { if (!ui.stage.busy) ui.toggleTilingPopover(PopoverAnchorSource.DOCK) },
             modifier = Modifier.zIndex(10_010f),
-        )
+        ) }
     } else if (fullscreenWin == null && !ui.multitaskRequested && !editingDesktopWidgets &&
         TopMenuBarPolicy.shouldShowHiddenDockPill(dockVisible, topBarVisible)) {
         HiddenDockQuickPill(
