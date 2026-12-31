@@ -204,8 +204,9 @@ public class HostPhysicalScreenOffTest {
     @Test public void lateObservationCannotCertifyNewBlackoutOrOpaqueSurfaceControl() {
         FakeDisplayManager manager = new FakeDisplayManager();
         HostScreenBroadcastReconciler reconciler = new HostScreenBroadcastReconciler();
+        reconciler.beginBlackout(0L);
         java.util.function.Supplier<String> oldProbe = reconciler.observationProbe(manager, true);
-        reconciler.resetObservation();
+        reconciler.beginBlackout(1L);
         manager.info.state = manager.info.committedState = Display.STATE_OFF;
         oldProbe.get();
         reconciler.observationProbe(manager, false).get();

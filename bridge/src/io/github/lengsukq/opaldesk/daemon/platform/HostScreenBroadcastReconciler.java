@@ -6,7 +6,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
 /** One blackout's advisory broadcast evidence. Owned by the helper's screenTransitionLock.
- * Observation workers can only mark the particular dispatch whose evidence they captured.
+ * Late observations belong to their original blackout, not the next one.
  */
 final class HostScreenBroadcastReconciler {
     private static final long MAX_HINT_AGE_MS = 5000L;
@@ -18,6 +18,9 @@ final class HostScreenBroadcastReconciler {
 
     void beginBlackout(long now) {
         startedUptime = now;
+        // Restore attempts can be rejected before Android commits ON. They must not erase
+        // this blackout's verified OFF or let a later blackout inherit it.
+        committedOffSeen = new AtomicBoolean();
     }
 
     boolean isCurrent(long received, long now) {
@@ -26,10 +29,6 @@ final class HostScreenBroadcastReconciler {
 
     long ageOfBlackout(long now) {
         return startedUptime < 0 ? -1L : Math.max(0L, now - startedUptime);
-    }
-
-    void resetObservation() {
-        committedOffSeen = new AtomicBoolean();
     }
 
     Supplier<String> observationProbe(Object displayManager, boolean logicalOff) {

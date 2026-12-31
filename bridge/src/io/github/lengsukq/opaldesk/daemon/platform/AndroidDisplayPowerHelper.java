@@ -438,7 +438,6 @@ final class AndroidDisplayPowerHelper {
         @Override
         public boolean requestDisplayPower(boolean screenOn, boolean resetLogical, Consumer<Boolean> recordOff) {
             observation.cancel();
-            broadcast.resetObservation();
             skipSurfaceBrightnessRestore = false;
             if (isKnownNonInternalDefaultDisplay()) {
                 System.err.println("OPALDESK_HOST_SCREEN_POWER_UNAVAILABLE reason=non_internal_default");
