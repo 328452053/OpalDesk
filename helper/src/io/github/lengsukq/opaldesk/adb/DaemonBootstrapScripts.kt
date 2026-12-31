@@ -208,7 +208,49 @@ object DaemonBootstrapScripts {
     internal fun isShellIdentityFailure(output: String): Boolean =
         output.contains("Root launch did not enter shell SELinux domain:") ||
             output.contains("Root-to-shell re-exec identity verification failed") ||
+            output.contains("Cannot verify dropped Linux credentials:") ||
             output.contains("ERR_SHELL_IDENTITY")
+
+    private const val ATTEMPT_MARKER_PREFIX = "OPALDESK_ACTIVATION_ATTEMPT="
+    private const val IDENTITY_FATAL_PATTERN =
+        "^OPALDESK_FATAL_DROP_ROOT_FAILED:.*(Root launch did not enter shell SELinux domain:|Root-to-shell re-exec identity verification failed|Cannot verify dropped Linux credentials:)|^OPALDESK_ROOT_IDENTITY_REJECT phase="
+    private val identityFatalRegex = Regex(IDENTITY_FATAL_PATTERN)
+
+    private fun attemptMarker(attemptId: String): String {
+        require(attemptId.matches(Regex("[0-9a-f]{16}")))
+        return ATTEMPT_MARKER_PREFIX + attemptId
+    }
+
+    /**
+     * A late Binder failure may attach an old daemon log. Recover only from a fatal
+     * identity rejection in the latest marked launch; restored historical logs do not count.
+     */
+    internal fun hasCurrentAttemptIdentityFailure(output: String, attemptId: String): Boolean {
+        return currentAttemptLines(output, attemptId).any(identityFatalRegex::containsMatchIn)
+    }
+
+    private fun currentAttemptLines(output: String, attemptId: String): List<String> {
+        val marker = attemptMarker(attemptId)
+        val lines = output.lineSequence().map { it.trim() }.toList()
+        val latestAttempt = lines.indexOfLast { it.startsWith(ATTEMPT_MARKER_PREFIX) }
+        if (latestAttempt < 0 || lines[latestAttempt] != marker) return emptyList()
+        return lines.drop(latestAttempt + 1)
+    }
+
+    /** The wider probe is used for classification, not to enlarge the feedback log or expose unrelated data. */
+    internal fun currentAttemptIdentitySummary(output: String, attemptId: String): String =
+        currentAttemptLines(output, attemptId).filter {
+            it.startsWith("OPALDESK_ROOT_DROP_") ||
+                it.startsWith("OPALDESK_SETCON_FAILED ") || identityFatalRegex.containsMatchIn(it)
+        }.takeLast(12).joinToString("\n").takeLast(3072)
+
+    /** A direct script failure may also be the verified-shell guard before launch. */
+    internal fun isLaunchIdentityFailure(output: String, attemptId: String): Boolean {
+        val hasAttemptLog = output.lineSequence().any { it.trim().startsWith(ATTEMPT_MARKER_PREFIX) }
+        return if (hasAttemptLog) {
+            hasCurrentAttemptIdentityFailure(output, attemptId)
+        } else output.lineSequence().any { it.trim() == "ERR_SHELL_IDENTITY" }
+    }
 
     /**
      * Standalone Wireless ADB shell bootstrap script (Tier 3 pure-shell fallback) that extracts
@@ -244,6 +286,7 @@ object DaemonBootstrapScripts {
         stdinStaged: Boolean,
         expectedSha256: String,
         userId: Int = currentUserId(),
+        attemptId: String? = null,
     ): String {
         val qTmp = remoteTmp.replace("'", "")
         val fallbackExtract = buildMultiApkUnzipFallback(userId, "'$qTmp'")
@@ -253,14 +296,14 @@ object DaemonBootstrapScripts {
         } else {
             "rm -f '$qTmp' 2>/dev/null; $fallbackExtract; "
         }
-        return ensureStaged + buildUidAwareLaunchScript(qTmp, expectedSha256)
+        return ensureStaged + buildUidAwareLaunchScript(qTmp, expectedSha256, attemptId)
     }
 
-    private fun buildUidAwareLaunchScript(qTmp: String, expectedSha256: String): String {
+    private fun buildUidAwareLaunchScript(qTmp: String, expectedSha256: String, attemptId: String? = null): String {
         val prepInner = buildShellPrepScript("'$qTmp'", expectedSha256)
         val qPrepInner = prepInner.replace("'", "'\\''")
-        val fullInner = buildShellSwapAndLaunchScript("'$qTmp'", expectedSha256)
-        val rootLaunch = buildVerifiedShellOrRootLaunchScript(rootEnhance = false)
+        val fullInner = buildShellSwapAndLaunchScript("'$qTmp'", expectedSha256, attemptId = attemptId)
+        val rootLaunch = buildVerifiedShellOrRootLaunchScript(rootEnhance = false, attemptId = attemptId)
         return "UID_NOW=\$(id -u 2>/dev/null || echo -1); " +
             "if [ \"\$UID_NOW\" = \"0\" ]; then " +
             "(${buildStorageGuard(allowRootRepair = true)}) || { rm -f '$qTmp'; exit 20; }; " +
@@ -288,12 +331,13 @@ object DaemonBootstrapScripts {
         expectedSha256: String,
         userId: Int = currentUserId(),
         rootEnhance: Boolean = false,
+        attemptId: String? = null,
     ): String {
         val qStage = stagedPath.replace("'", "")
         val expSha = expectedSha256.lowercase(Locale.US)
         val rootTmp = "/data/local/tmp/opd_${randomHex16()}.jar"
         val qPrepInner = buildShellPrepScript("'$rootTmp'", expSha).replace("'", "'\\''")
-        val rootLaunch = buildVerifiedShellOrRootLaunchScript(rootEnhance = rootEnhance)
+        val rootLaunch = buildVerifiedShellOrRootLaunchScript(rootEnhance = rootEnhance, attemptId = attemptId)
         val fallbackExtract = buildMultiApkUnzipFallback(userId, "'$rootTmp'")
         val preDropEnhance = if (rootEnhance) {
             "settings put global force_resizable_activities 1 >/dev/null 2>&1 || true; " +
@@ -335,11 +379,11 @@ object DaemonBootstrapScripts {
 
     /** Prefer a genuine shell if the authorized su implementation supplies one; otherwise
      * retain the daemon's fail-closed root drop. Never accept uid 2000 alone as proof. */
-    private fun buildVerifiedShellOrRootLaunchScript(rootEnhance: Boolean): String {
-        val rootLaunch = buildDaemonProcessLaunchScript(rootEnhance, preserveRootGroupsDropInDaemon = true)
+    private fun buildVerifiedShellOrRootLaunchScript(rootEnhance: Boolean, attemptId: String?): String {
+        val rootLaunch = buildDaemonProcessLaunchScript(rootEnhance, preserveRootGroupsDropInDaemon = true, attemptId = attemptId)
         // Root enhancements need the existing pre-drop path; do not silently drop that option.
         if (rootEnhance) return rootLaunch
-        val shellLaunch = buildDaemonProcessLaunchScript(false, preserveRootGroupsDropInDaemon = false)
+        val shellLaunch = buildDaemonProcessLaunchScript(false, preserveRootGroupsDropInDaemon = false, attemptId = attemptId)
         val guard = "[ \"\$(id -u)\" = 2000 ] && [ \"\$(id -g)\" = 2000 ] && " +
             "[ \"\$(id -Z 2>/dev/null)\" = u:r:shell:s0 ]"
         val verifiedShell = "$guard || { echo ERR_SHELL_IDENTITY; exit 24; }; $shellLaunch"
@@ -352,8 +396,9 @@ object DaemonBootstrapScripts {
         tmpJarExpr: String,
         expectedSha256: String? = null,
         rootEnhance: Boolean = false,
+        attemptId: String? = null,
     ): String = buildShellPrepScript(tmpJarExpr, expectedSha256) + "; " +
-        buildDaemonProcessLaunchScript(rootEnhance = rootEnhance, preserveRootGroupsDropInDaemon = false)
+        buildDaemonProcessLaunchScript(rootEnhance = rootEnhance, preserveRootGroupsDropInDaemon = false, attemptId = attemptId)
 
     private fun buildShellPrepScript(
         tmpJarExpr: String,
@@ -429,11 +474,16 @@ object DaemonBootstrapScripts {
     private fun buildDaemonProcessLaunchScript(
         rootEnhance: Boolean,
         preserveRootGroupsDropInDaemon: Boolean,
+        attemptId: String?,
     ): String {
         val daemonArgs = if (rootEnhance) "$DAEMON_CLASS --root-enhance" else DAEMON_CLASS
         val aliveExpr = "(pgrep -f '$PROC_PAT_SHORT' >/dev/null 2>&1 || pgrep -f '$PROC_PAT_FULL' >/dev/null 2>&1)"
         val logSetup = "LOG_DST=/dev/null; " +
             "if [ -f $DST_LOG ] && [ ! -L $DST_LOG ]; then LOG_DST=$DST_LOG; fi; "
+        val marker = attemptId?.let(::attemptMarker)
+        val markLaunch = marker?.let { "printf '\\n%s\\n' '$it' >>\"\$LOG_DST\" 2>/dev/null; " }.orEmpty()
+        val currentLog = marker?.let { "sed -n '/^$it\$/,\$p' \"\$LOG_DST\" 2>/dev/null" }
+            ?: "cat \"\$LOG_DST\" 2>/dev/null"
         val launchBody = if (preserveRootGroupsDropInDaemon) {
             // Let OpalDeskDaemon.dropRootFailClosed() drop uid/gid 0->2000 internally so supplementary
             // groups (3003 inet, 3011 uhid, 1004 input) are never stripped by `su 2000` prior to exec.
@@ -451,12 +501,12 @@ object DaemonBootstrapScripts {
         }
         // Preparation may have run in a different su shell. Initialize the redirect here
         // too, otherwise the verified shell would try to open an empty filename.
-        return logSetup + launchBody +
-            "if ! $aliveExpr && [ \"\$LOG_DST\" != /dev/null ] && grep -Eq 'Root launch did not enter shell SELinux domain:|Root-to-shell re-exec identity verification failed' \"\$LOG_DST\" 2>/dev/null; then " +
-            "echo ERR_SHELL_IDENTITY; cat \"\$LOG_DST\" 2>/dev/null; exit 24; fi; " +
+        return logSetup + markLaunch + launchBody +
+            "if ! $aliveExpr && [ \"\$LOG_DST\" != /dev/null ] && $currentLog | grep -Eq '$IDENTITY_FATAL_PATTERN'; then " +
+            "echo ERR_SHELL_IDENTITY; $currentLog; exit 24; fi; " +
             "if ! $aliveExpr; then " +
             "(CLASSPATH=$DST_JAR nohup app_process /data/local/tmp $daemonArgs </dev/null >>\"\$LOG_DST\" 2>&1 &); sleep 0.6; fi; " +
-            "if $aliveExpr; then echo LAUNCH_DONE; else echo ERR_DAEMON_DIED; [ \"\$LOG_DST\" != \"/dev/null\" ] && cat \"\$LOG_DST\" 2>/dev/null; exit 24; fi"
+            "if $aliveExpr; then echo LAUNCH_DONE; else echo ERR_DAEMON_DIED; [ \"\$LOG_DST\" != \"/dev/null\" ] && $currentLog; exit 24; fi"
     }
 
     /**
