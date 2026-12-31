@@ -97,7 +97,8 @@ data class DesktopDropGrid(val bounds: Rect, val origin: Offset, val cellW: Floa
 }
 
 internal object DesktopPlacementMath {
-    fun shortcutSlots(keys: List<String>, widgets: List<DesktopWidgetInstance>, preferred: Map<String, Pair<Int, Int>>, cols: Int, rows: Int, adaptive: Boolean): List<Pair<Int, Int>> {
+    fun shortcutSlots(keys: List<String>, widgets: List<DesktopWidgetInstance>, preferred: Map<String, Pair<Int, Int>>,
+                      cols: Int, rows: Int, adaptive: Boolean, reservedCells: Set<Pair<Int, Int>> = emptySet()): List<Pair<Int, Int>> {
         val occupied = mutableSetOf<Pair<Int, Int>>()
         widgets.forEach { w -> for (r in w.row until w.row + w.rowSpan) for (c in w.col until w.col + w.colSpan) occupied.add(c to r) }
         val result = mutableMapOf<String, Pair<Int, Int>>()
@@ -111,6 +112,8 @@ internal object DesktopPlacementMath {
                 else displaced.add(key to pos)
             }
         }
+        // Protect absent personal apps from automatic packing; explicit widget/icon positions win.
+        reservedCells.forEach { (c, r) -> if (free(c, r)) occupied.add(c to r) }
         for ((key, pos) in displaced) {
             val (c, r) = pos
             val maxRow = maxOf(rows, r + 1, (occupied.maxOfOrNull { it.second } ?: 0) + 1)

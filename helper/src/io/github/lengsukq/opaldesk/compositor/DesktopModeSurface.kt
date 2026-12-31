@@ -63,6 +63,7 @@ import io.github.lengsukq.opaldesk.widgets.DesktopWidgetHostLayer
 import io.github.lengsukq.opaldesk.widgets.DesktopWidgetStore
 import io.github.lengsukq.opaldesk.widgets.DesktopWidgetType
 import io.github.lengsukq.opaldesk.widgets.buildDesktopGridShortcuts
+import io.github.lengsukq.opaldesk.widgets.hiddenPersonalPlacementKeys
 import io.github.lengsukq.opaldesk.widgets.WidgetAppShortcut
 import io.github.lengsukq.opaldesk.widgets.WidgetMediaSnapshot
 import io.github.lengsukq.opaldesk.widgets.WidgetNotificationItem
@@ -107,12 +108,10 @@ internal fun DesktopModeSurface(
         onDispose { ui.desktopDropGrid = null; ui.isWidgetEditMode = false; ui.showWidgetStore = false; ui.wallpaperMenuPos = null; ui.guideIconMenuPos = null }
     }
     WorkspaceModeBackdrop(ui, stage = false, fullscreen = false)
-    val catalogRevision by AppCatalogRepository.revision.collectAsState()
-    val publishedRevision by AppCatalogRepository.publishedRevision.collectAsState()
     val profileCandidates = remember(ui.allApps) { ui.allApps.asSequence().map { it.userId }.filter { it > 0 }.toSet() }
     val visibleUsers = visibleDesktopProfiles(ctx, profileCandidates)
     val desktopGridShortcuts = remember(status.connected, showDesktopGuideIcon, showDesktopDexSettingsIcon,
-        ui.allApps, desktopPkgs, visibleUsers, catalogRevision, publishedRevision) {
+        ui.allApps, desktopPkgs, visibleUsers) {
         if (!status.connected) {
             emptyList()
         } else {
@@ -121,7 +120,6 @@ internal fun DesktopModeSurface(
                 showDexSettingsIcon = showDesktopDexSettingsIcon,
                 allApps = ui.allApps,
                 desktopAppKeys = desktopPkgs,
-                catalogPending = publishedRevision != catalogRevision,
                 visibleSecondary = { it.userId in visibleUsers },
             )
         }
@@ -257,6 +255,9 @@ internal fun DesktopModeSurface(
         appShortcuts = widgetAppShortcuts,
         callbacks = widgetCallbacks,
         desktopShortcuts = desktopGridShortcuts,
+        hiddenPersonalShortcutKeys = remember(desktopPkgs, desktopGridShortcuts) {
+            hiddenPersonalPlacementKeys(desktopPkgs, desktopGridShortcuts)
+        },
         onOpenDexSettings = {
             ui.openDexSettings(io.github.lengsukq.opaldesk.settings.DexSettingsCategory.APPEARANCE)
         },
@@ -294,10 +295,8 @@ internal fun DesktopModeSurface(
                     io.github.lengsukq.opaldesk.widgets.DesktopPlacementStore.remove(ctx, activeSlotId, item.stableKey)
                     Toast.makeText(ctx, ctx.packString(R.string.workspace_guide_hidden_toast), Toast.LENGTH_SHORT).show()
                 }
-                is DesktopGridShortcutItem.App, is DesktopGridShortcutItem.Unavailable -> {
-                    val appKey = if (item is DesktopGridShortcutItem.App) item.entry.appKey
-                        else (item as DesktopGridShortcutItem.Unavailable).appKey
-                    if (AppPrefs.removeDesktopShortcut(ctx, appKey)) {
+                is DesktopGridShortcutItem.App -> {
+                    if (AppPrefs.removeDesktopShortcut(ctx, item.entry.appKey)) {
                         io.github.lengsukq.opaldesk.widgets.DesktopPlacementStore.remove(ctx, activeSlotId, item.stableKey)
                         Toast.makeText(ctx, ctx.packString(R.string.workspace_desktop_unpinned), Toast.LENGTH_SHORT).show()
                     }

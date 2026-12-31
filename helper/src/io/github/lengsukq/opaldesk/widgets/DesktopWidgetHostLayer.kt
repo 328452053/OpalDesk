@@ -94,6 +94,7 @@ fun DesktopWidgetHostLayer(
     appShortcuts: List<WidgetAppShortcut>,
     callbacks: DesktopWidgetCallbacks,
     desktopShortcuts: List<DesktopGridShortcutItem> = emptyList(),
+    hiddenPersonalShortcutKeys: Set<String> = emptySet(),
     onOpenDexSettings: () -> Unit = {},
     onOpenGuide: () -> Unit = {},
     onContextGuide: (Offset) -> Unit = {},
@@ -150,8 +151,11 @@ fun DesktopWidgetHostLayer(
         } else {
             DesktopWidgetGridMath.DEFAULT_GRID_ROWS
         }
-        val shortcutSlots = remember(desktopShortcuts, displayInstances, gridCols, baseGridRows, isPortraitCompact, preferred) {
-            DesktopPlacementMath.shortcutSlots(desktopShortcuts.map { it.stableKey }, displayInstances, preferred, gridCols, baseGridRows, isPortraitCompact)
+        val reservedCells = remember(hiddenPersonalShortcutKeys, preferred) {
+            hiddenPersonalShortcutKeys.mapNotNullTo(HashSet()) { preferred[it] }
+        }
+        val shortcutSlots = remember(desktopShortcuts, displayInstances, gridCols, baseGridRows, isPortraitCompact, preferred, reservedCells) {
+            DesktopPlacementMath.shortcutSlots(desktopShortcuts.map { it.stableKey }, displayInstances, preferred, gridCols, baseGridRows, isPortraitCompact, reservedCells)
         }
         val settledPositions = remember(displayInstances, shortcutSlots, desktopShortcuts, isPortraitCompact) {
             buildMap {
@@ -169,9 +173,9 @@ fun DesktopWidgetHostLayer(
                 moving.copy(col = ghost.col, row = ghost.row, colSpan = ghost.colSpan, rowSpan = ghost.rowSpan), displayInstances, gridCols, baseGridRows)
             else displayInstances
         }
-        val previewSlots = remember(desktopShortcuts, shortcutSlots, previewInstances, gridCols, baseGridRows, isPortraitCompact) {
+        val previewSlots = remember(desktopShortcuts, shortcutSlots, previewInstances, gridCols, baseGridRows, isPortraitCompact, reservedCells) {
             DesktopPlacementMath.shortcutSlots(desktopShortcuts.map { it.stableKey }, previewInstances,
-                desktopShortcuts.mapIndexedNotNull { i, item -> shortcutSlots.getOrNull(i)?.let { item.stableKey to it } }.toMap(), gridCols, baseGridRows, isPortraitCompact)
+                desktopShortcuts.mapIndexedNotNull { i, item -> shortcutSlots.getOrNull(i)?.let { item.stableKey to it } }.toMap(), gridCols, baseGridRows, isPortraitCompact, reservedCells)
         }
         val contentRows = remember(displayInstances, shortcutSlots, baseGridRows, isPortraitCompact) {
             val maxWidgetRow = displayInstances.maxOfOrNull { it.row + it.rowSpan } ?: 0
