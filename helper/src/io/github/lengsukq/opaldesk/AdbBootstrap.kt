@@ -9,6 +9,7 @@ import io.github.lengsukq.opaldesk.adb.AdbPairingNotifier
 import io.github.lengsukq.opaldesk.adb.AdbProcessRunner
 import io.github.lengsukq.opaldesk.adb.DaemonBootstrapScripts
 import io.github.lengsukq.opaldesk.adb.ShizukuBootstrap
+import io.github.lengsukq.opaldesk.adb.completeBootstrapBinderVerification
 import io.github.lengsukq.opaldesk.diagnostics.OpalLogStore
 import io.github.lengsukq.opaldesk.prefs.AppPrefs
 import java.io.File
@@ -226,16 +227,19 @@ object AdbBootstrap {
         if (staged == null || staged.first.isEmpty() || staged.second.isEmpty()) {
             postResult(listener, false, "无法从 APK 释放并校验 opaldesk.jar"); return@submitBootstrap
         }
+        val attemptId = DaemonBootstrapScripts.randomHex16()
         val script = DaemonBootstrapScripts.buildRootBootstrapScript(
             stagedPath = staged.first,
             expectedSha256 = staged.second,
             rootEnhance = rootEnhance,
+            attemptId = attemptId,
         )
         if (cancelLateAutomaticActivation(automatic, listener)) return@submitBootstrap
+        val previousBinder = BridgeClient.getService()
         val res = AdbProcessRunner.runSu(25000, script)
         val out = res.output.trim()
         if (res.code != 0 || !out.contains("LAUNCH_DONE")) {
-            if (DaemonBootstrapScripts.isShellIdentityFailure(out)) {
+            if (DaemonBootstrapScripts.isLaunchIdentityFailure(out, attemptId)) {
                 recoverShellIdentityFailure(appCtx, listener, out, automatic)
                 return@submitBootstrap
             }
@@ -244,9 +248,12 @@ object AdbBootstrap {
             } else "Root 执行失败（设备可能未 Root 或未对 OpalDesk 授权 Root）：\n$out"
             postResult(listener, false, hint); return@submitBootstrap
         }
-        if (markAutoRoot) setAutoRootEnabled(appCtx, true)
         lastActivationMethod = DIAG_ROOT
-        awaitDaemonBinderReady(appCtx, DIAG_ROOT, listener, "Root 一键激活成功，OpalDesk 服务已就绪！")
+        awaitDaemonBinderReady(appCtx, DIAG_ROOT, listener, "Root 一键激活成功，OpalDesk 服务已就绪！",
+            rejectedPreviousBinder = previousBinder,
+            attemptId = attemptId,
+            onVerified = { if (markAutoRoot) setAutoRootEnabled(appCtx, true) },
+            onIdentityFailure = { recoverShellIdentityFailure(appCtx, listener, it, automatic) })
     }
 
     fun shizukuBootstrapAsync(ctx: Context, markAutoShizuku: Boolean, listener: ProgressListener?,
@@ -276,32 +283,37 @@ object AdbBootstrap {
             val stageRes = ShizukuBootstrap.execShell(15000, jarBytes, DaemonBootstrapScripts.buildShizukuStageScript(tmpJar))
             val stdinStaged = stageRes.code == 0 && stageRes.output.contains("STAGE_OK")
 
-            val launchCmd = DaemonBootstrapScripts.buildShizukuLaunchScript(tmpJar, stdinStaged, expSha)
+            val attemptId = DaemonBootstrapScripts.randomHex16()
+            val launchCmd = DaemonBootstrapScripts.buildShizukuLaunchScript(tmpJar, stdinStaged, expSha, attemptId = attemptId)
             // Staging can take seconds. Recheck before swapping, not merely before reading the APK.
             if (cancelLateAutomaticActivation(automatic, listener)) {
                 ShizukuBootstrap.execShell(2000, null, "rm -f '$tmpJar' 2>/dev/null")
                 return@submitBootstrap
             }
+            val previousBinder = BridgeClient.getService()
             val res = ShizukuBootstrap.execShell(25000, null, launchCmd)
             if (res.code != 0 || !res.output.contains("LAUNCH_DONE")) {
                 ShizukuBootstrap.execShell(2000, null, "rm -f '$tmpJar' 2>/dev/null")
-                if (DaemonBootstrapScripts.isShellIdentityFailure(res.output)) {
+                if (DaemonBootstrapScripts.isLaunchIdentityFailure(res.output, attemptId)) {
                     recoverShellIdentityFailure(appCtx, listener, res.output, automatic)
                     return@submitBootstrap
                 }
                 postResult(listener, false, "Shizuku 启动守护进程失败:\n${res.output}")
                 return@submitBootstrap
             }
-            if (markAutoShizuku) setAutoShizukuEnabled(appCtx, true)
             lastActivationMethod = DIAG_SHIZUKU
-            awaitDaemonBinderReady(appCtx, DIAG_SHIZUKU, listener, "Shizuku 一键激活成功，OpalDesk 服务已就绪！")
+            awaitDaemonBinderReady(appCtx, DIAG_SHIZUKU, listener, "Shizuku 一键激活成功，OpalDesk 服务已就绪！",
+                rejectedPreviousBinder = previousBinder,
+                attemptId = attemptId,
+                onVerified = { if (markAutoShizuku) setAutoShizukuEnabled(appCtx, true) },
+                onIdentityFailure = { recoverShellIdentityFailure(appCtx, listener, it, automatic) })
         }
 
     private fun recoverShellIdentityFailure(
         appCtx: Context, listener: ProgressListener?, output: String, automatic: Boolean,
     ) {
         if (cancelLateAutomaticActivation(automatic, listener)) return
-        val hint = "Root 启动未通过运行身份或权限校验。请使用无线调试模式启动 Shizuku，或在本应用的无线调试页完成配对后激活。不会修改系统 SELinux 策略。"
+        val hint = "Root 启动未通过运行身份或权限校验。若已开启 Root 增强，可先关闭增强后重试；仍失败时，请使用无线调试模式启动 Shizuku，或在本应用的无线调试页完成配对后激活。不会修改系统 SELinux 策略。"
         if (!AdbProcessRunner.isNativeAdbAvailable(appCtx)) {
             postResult(listener, false, "$hint\n$output")
             return
@@ -315,7 +327,7 @@ object AdbBootstrap {
                 postResult(listener, false, "$hint\n$output")
                 return
             }
-            postStep(listener, "Root 无法进入标准 Shell，尝试已授权的本机无线调试连接…")
+            postStep(listener, "Root 身份校验失败，尝试已授权的本机无线调试连接…")
             val fallbackListener = object : ProgressListener {
                 override fun onStep(message: String?) { listener?.onStep(message) }
                 override fun onResult(success: Boolean, message: String?) {
@@ -524,21 +536,59 @@ object AdbBootstrap {
         successMsg: String,
         wirelessTarget: String? = null,
         rejectedPreviousBinder: android.os.IBinder? = null,
+        attemptId: String? = null,
+        onVerified: (() -> Unit)? = null,
+        onIdentityFailure: ((String) -> Unit)? = null,
     ) {
         postStep(listener, "守护进程已拉起，正在验证 Binder 连接...")
+        val verified = waitForFreshBinder(appCtx, rejectedPreviousBinder)
+        val rawTail = if (verified) "" else readBootstrapLogTail(appCtx, diagSource, wirelessTarget, attemptId != null)
+        completeBootstrapBinderVerification(
+            verified = verified,
+            attemptId = attemptId,
+            logTail = rawTail,
+            onVerified = {
+                OpalLogStore.i("ADB", "Daemon Binder verified ready (source=$diagSource)")
+                onVerified?.invoke()
+                cancelPairingNotification(appCtx)
+                postResult(listener, true, successMsg)
+            },
+            onIdentityFailure = onIdentityFailure?.let { recover ->
+                { tail: String ->
+                    OpalLogStore.w("ADB", "Daemon failed identity verification before Binder readiness (source=$diagSource)")
+                    recover(tail)
+                }
+            },
+            onTimeout = { tail ->
+                // Keep regular failure output at the original log budget even if a marked attempt needed a wider probe.
+                val boundedTail = tail.trimEnd().lineSequence().toList().takeLast(12).joinToString("\n").takeLast(3072)
+                val msg = formatBinderTimeoutMessage(boundedTail)
+                OpalLogStore.e("ADB", "Daemon Binder handshake timed out (source=$diagSource)${boundedTail.trim().takeIf { it.isNotEmpty() }?.let { " | $it" }.orEmpty()}")
+                postResult(listener, false, msg)
+            },
+        )
+    }
+
+    private fun waitForFreshBinder(appCtx: Context, rejectedPreviousBinder: android.os.IBinder?): Boolean {
         val deadline = System.currentTimeMillis() + 12000
         while (System.currentTimeMillis() < deadline) {
             BridgeClient.requestBinder(appCtx)
+            val candidate = BridgeClient.currentBinderFast()
             val status = BridgeClient.getStatus()
-            if (status.connected && !status.restartRequired &&
-                (rejectedPreviousBinder == null || BridgeClient.getService() !== rejectedPreviousBinder)) {
-                OpalLogStore.i("ADB", "Daemon Binder verified ready (source=$diagSource)")
-                cancelPairingNotification(appCtx); postResult(listener, true, successMsg); return
+            if (candidate != null && candidate !== rejectedPreviousBinder &&
+                BridgeClient.isCurrentBinderFast(candidate) && status.connected && !status.restartRequired) {
+                return true
             }
             try { Thread.sleep(250) } catch (_: InterruptedException) { Thread.currentThread().interrupt(); break }
         }
-        val logTailCommand = DaemonBootstrapScripts.buildLogTailCommand()
-        val rawTail = when (diagSource) {
+        return false
+    }
+
+    private fun readBootstrapLogTail(appCtx: Context, diagSource: Int, wirelessTarget: String?, markedAttempt: Boolean): String {
+        val logTailCommand = if (markedAttempt) {
+            DaemonBootstrapScripts.buildLogTailCommand(lines = 60, maxBytes = 6000)
+        } else DaemonBootstrapScripts.buildLogTailCommand()
+        return when (diagSource) {
             DIAG_ROOT -> AdbProcessRunner.runSu(3000, logTailCommand).output
             DIAG_SHIZUKU -> ShizukuBootstrap.execShell(3000, null, logTailCommand).output
             DIAG_WIRELESS -> if (!wirelessTarget.isNullOrBlank()) {
@@ -546,9 +596,6 @@ object AdbBootstrap {
             } else ""
             else -> ""
         }
-        val msg = formatBinderTimeoutMessage(rawTail)
-        OpalLogStore.e("ADB", "Daemon Binder handshake timed out (source=$diagSource)${rawTail.trim().takeIf { it.isNotEmpty() }?.let { " | $it" }.orEmpty()}")
-        postResult(listener, false, msg)
     }
 
     private fun postStep(l: ProgressListener?, msg: String?) {

@@ -2,6 +2,8 @@ package io.github.lengsukq.opaldesk
 
 import io.github.lengsukq.opaldesk.adb.AdbProcessRunner
 import io.github.lengsukq.opaldesk.adb.DaemonBootstrapScripts
+import io.github.lengsukq.opaldesk.adb.completeBootstrapBinderVerification
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -75,6 +77,90 @@ class AdbHelperLogicTest {
         assertFalse(DaemonBootstrapScripts.isShellIdentityFailure("ERR_DAEMON_DIED"))
         assertFalse(DaemonBootstrapScripts.isShellIdentityFailure("Permission denied"))
         assertFalse(DaemonBootstrapScripts.isShellIdentityFailure("LAUNCH_DONE"))
+    }
+
+    @Test
+    fun currentActivationMarkerPreventsRecoveryFromOldOrRestoredErrors() {
+        val attempt = "1234567890abcdef"
+        val later = "abcdef1234567890"
+        val marker = "OPALDESK_ACTIVATION_ATTEMPT=$attempt"
+        val fatal = "OPALDESK_FATAL_DROP_ROOT_FAILED: java.lang.SecurityException: Root-to-shell re-exec identity verification failed: pre-exec"
+        assertTrue(DaemonBootstrapScripts.hasCurrentAttemptIdentityFailure("$marker\n$fatal", attempt))
+        assertTrue(DaemonBootstrapScripts.hasCurrentAttemptIdentityFailure("$marker\nOPALDESK_ROOT_IDENTITY_REJECT phase=pre-exec failures=[CAP_INH]", attempt))
+        assertFalse(DaemonBootstrapScripts.hasCurrentAttemptIdentityFailure(fatal, attempt))
+        assertFalse(DaemonBootstrapScripts.hasCurrentAttemptIdentityFailure("$fatal\n$marker", attempt))
+        assertFalse(DaemonBootstrapScripts.hasCurrentAttemptIdentityFailure("$marker\n[PREV_CRASH] $fatal", attempt))
+        assertFalse(DaemonBootstrapScripts.hasCurrentAttemptIdentityFailure("$marker\n$fatal\nOPALDESK_ACTIVATION_ATTEMPT=$later", attempt))
+        assertFalse(DaemonBootstrapScripts.hasCurrentAttemptIdentityFailure("$marker\nEPERM (Operation not permitted)", attempt))
+        assertFalse(DaemonBootstrapScripts.hasCurrentAttemptIdentityFailure("$marker\nERR_SHELL_IDENTITY", attempt))
+        assertTrue(DaemonBootstrapScripts.isLaunchIdentityFailure("ERR_SHELL_IDENTITY", attempt))
+        assertFalse(DaemonBootstrapScripts.isLaunchIdentityFailure("ERR_SHELL_IDENTITY\n$marker\nOPALDESK_ACTIVATION_ATTEMPT=$later\n$fatal", attempt))
+    }
+
+    @Test
+    fun bootstrapScriptsMarkRootAndShizukuLaunchesAndRemainValidShell() {
+        val attempt = "1234567890abcdef"
+        val sha = "0123456789abcdef".repeat(4)
+        val scripts = listOf(
+            DaemonBootstrapScripts.buildRootBootstrapScript("/data/user/0/app/stage.jar", sha, 0, attemptId = attempt),
+            DaemonBootstrapScripts.buildRootBootstrapScript("/data/user/0/app/stage.jar", sha, 0, rootEnhance = true, attemptId = attempt),
+            DaemonBootstrapScripts.buildShizukuLaunchScript("/data/local/tmp/opd_test.jar", true, sha, 0, attemptId = attempt),
+        )
+        val marker = "OPALDESK_ACTIVATION_ATTEMPT=$attempt"
+        for (script in scripts) {
+            assertTrue(script.contains(marker))
+            assertTrue(script.contains("printf '\\n%s\\n'"))
+            assertTrue(script.contains("sed -n"))
+            // Syntax only: never execute a real device activation script on the test host.
+            val p = ProcessBuilder("sh", "-n").redirectErrorStream(true).start()
+            p.outputStream.bufferedWriter().use { it.write(script) }
+            val output = p.inputStream.bufferedReader().use { it.readText() }
+            assertEquals(output, 0, p.waitFor())
+        }
+    }
+
+    @Test
+    fun launchedThenRejectedBinderRecoversOnceWithoutPersistingUnverifiedRoot() {
+        val attempt = "1234567890abcdef"
+        val dir = java.nio.file.Files.createTempDirectory("opal-activation-test").toFile()
+        try {
+            val current = java.io.File(dir, "opaldesk/logs/opaldesk.log").apply { parentFile.mkdirs() }
+            val fatal = "OPALDESK_FATAL_DROP_ROOT_FAILED: java.lang.SecurityException: Root-to-shell re-exec identity verification failed: pre-exec"
+            current.writeText("OPALDESK_ACTIVATION_ATTEMPT=$attempt\nunrelated test log\n$fatal\n")
+            val tailCommand = DaemonBootstrapScripts.buildLogTailCommand(lines = 60, maxBytes = 6000)
+            val p = ProcessBuilder("sh", "-c", tailCommand.replace("/data/local/tmp", dir.absolutePath))
+                .redirectErrorStream(true).start()
+            val tail = p.inputStream.bufferedReader().use { it.readText() }
+            assertEquals(0, p.waitFor())
+
+            var persisted = 0
+            var recoveries = 0
+            var timeouts = 0
+            fun complete(verified: Boolean, text: String, allowRecovery: Boolean = true) {
+                completeBootstrapBinderVerification(
+                    verified, attempt, text, { persisted++ },
+                    if (allowRecovery) { { summary: String ->
+                        assertEquals(fatal, summary)
+                        recoveries++
+                    } } else null,
+                    { timeouts++ },
+                )
+            }
+            // Simulate LAUNCH_DONE followed by a fresh Binder timeout and this attempt's fatal log.
+            assertFalse(DaemonBootstrapScripts.isLaunchIdentityFailure("LAUNCH_DONE", attempt))
+            complete(false, tail)
+            assertEquals(listOf(0, 1, 0), listOf(persisted, recoveries, timeouts))
+            // Wireless fallback never supplies a Root recovery handler.
+            complete(false, tail, allowRecovery = false)
+            assertEquals(listOf(0, 1, 1), listOf(persisted, recoveries, timeouts))
+            complete(false, "ordinary Binder timeout")
+            complete(false, fatal) // Unmarked prior launch.
+            assertEquals(listOf(0, 1, 3), listOf(persisted, recoveries, timeouts))
+            complete(true, tail)
+            assertEquals(listOf(1, 1, 3), listOf(persisted, recoveries, timeouts))
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 
     @Test
