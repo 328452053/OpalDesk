@@ -25,42 +25,49 @@ internal fun buildCastFrameRateSelector(context: Context, pal: OpalCastPalette):
     val ceiling = ReceiverPolicy.maxTargetFps(Build.VERSION.SDK_INT)
     val presets = if (ceiling == 60) listOf(0, 30, 60) else FrameRatePolicy.PRESETS
     val auto = context.packString(R.string.workspace_auto)
-    val config = context.resources.configuration
-    val columns = when (config.screenWidthDp / config.fontScale.coerceAtLeast(1f)) {
-        in 0f..300f -> 2
-        in 300f..420f -> 3
-        in 420f..730f -> 5
-        else -> 9
+    val row = LinearLayout(context).apply {
+        gravity = android.view.Gravity.CENTER_VERTICAL
+        minimumHeight = OpalCastTheme.dp(context, 52)
+        isFocusable = true
+        background = OpalCastTheme.roundedDrawable(context, pal.bgElevated, 12, pal.border, .6f)
+        val pad = OpalCastTheme.dp(context, 12)
+        setPadding(pad, 0, pad, 0)
     }
-    val title = TextView(context).apply { setTextColor(pal.inkPrimary); textSize = 12.5f }
-    container.addView(title)
-    val choices = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-    container.addView(choices)
-    container.addView(TextView(context).apply {
-        text = context.packString(R.string.target_fps_hint)
-        setTextColor(pal.inkSecondary)
-        textSize = 11.5f
-        setPadding(0, OpalCastTheme.dp(context, 6), 0, 0)
-    })
+    row.addView(TextView(context).apply {
+        text = context.packString(R.string.setting_fps)
+        setTextColor(pal.inkPrimary)
+        textSize = 15f
+    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    val title = TextView(context).apply { setTextColor(pal.inkSecondary); textSize = 14f }
+    row.addView(title)
+    container.addView(row)
     fun refresh(fps: Int) {
         val label = if (fps == 0) auto else "$fps FPS"
-        title.text = context.packString(R.string.cast_target_fps, label)
-        val selection = if (fps in presets) fps else CUSTOM_FPS
-        val items = presets.map { it to if (it == 0) auto else it.toString() } +
-            (CUSTOM_FPS to if (selection == CUSTOM_FPS) label else context.packString(R.string.target_fps_custom))
-        choices.removeAllViews()
-        items.chunked(columns).forEach { row ->
-            val track = OpalCastTheme.buildSegmentedTrack(context, pal, row, selection) { next ->
-                fun commit(value: Int) {
-                    ReceiverPrefs.setPreferredFps(context, value)
-                    refresh(ReceiverPrefs.getPreferredFps(context))
+        title.text = "$label  ›"
+        row.contentDescription = context.packString(R.string.cast_target_fps, label)
+        row.setOnClickListener {
+            val selection = if (fps in presets) fps else CUSTOM_FPS
+            val items = presets + CUSTOM_FPS
+            val labels = items.map { rate ->
+                val option = when (rate) {
+                    0 -> auto
+                    CUSTOM_FPS -> context.packString(R.string.target_fps_custom)
+                    else -> "$rate FPS"
                 }
-                if (next == CUSTOM_FPS) showFrameRateInput(context, fps, ceiling, ::commit)
-                else if (next != fps) commit(next)
+                if (selection == rate) "✓  $option" else option
             }
-            choices.addView(track, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = OpalCastTheme.dp(context, 6) })
+            OpalCastTheme.dialogBuilder(context).setTitle(R.string.setting_fps)
+                .setMessage(context.packString(R.string.target_fps_hint))
+                .setItems(labels.toTypedArray()) { _, index ->
+                    fun commit(next: Int) {
+                        if (next == fps) return
+                        ReceiverPrefs.setPreferredFps(context, next)
+                        refresh(ReceiverPrefs.getPreferredFps(context))
+                    }
+                    if (items[index] == CUSTOM_FPS) showFrameRateInput(context, fps, ceiling, ::commit)
+                    else commit(items[index])
+                }
+                .setNegativeButton(android.R.string.cancel, null).show()
         }
     }
     refresh(ReceiverPrefs.getPreferredFps(context))

@@ -48,38 +48,8 @@ extension OpalSettingsContentView {
     }
 
     var bitrateSetting: some View {
-        @Bindable var prefs = model.preferences
-        return OpalSettingsRow(
-            title: OpalL10n.text("settings.bitrate.label"),
-            subtitle: prefs.bitrateKbps <= 0
-                ? OpalL10n.text("settings.bitrate.auto_sub")
-                : OpalL10n.format("settings.bitrate.sub_fmt", prefs.bitrateKbps / 1000),
-            icon: "waveform.path",
-            iconTint: OpalFluidPalette.brandIndigo
-        ) {
-            Picker("", selection: Binding(
-                get: {
-                    if DisplayPresets.bitrateOptionsKbps.contains(prefs.bitrateKbps) {
-                        return prefs.bitrateKbps
-                    }
-                    return prefs.bitrateKbps <= 0 ? 0 : prefs.bitrateKbps
-                },
-                set: { newBitrate in
-                    model.applyBitrateKbps(newBitrate)
-                }
-            )) {
-                ForEach(DisplayPresets.bitrateOptionsKbps, id: \.self) { kbps in
-                    Text(kbps == 0 ? OpalL10n.text("settings.bitrate.auto_option") : "\(kbps / 1000) Mbps")
-                        .tag(kbps)
-                }
-                if prefs.bitrateKbps > 0 && !DisplayPresets.bitrateOptionsKbps.contains(prefs.bitrateKbps) {
-                    Text("\(prefs.bitrateKbps / 1000) Mbps")
-                        .tag(prefs.bitrateKbps)
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            .frame(width: 132)
+        OpalSettingsRow(title: OpalL10n.text("settings.bitrate.label"), icon: "waveform.path") {
+            CastBitrateSlider(value: model.preferences.bitrateKbps, commit: model.applyBitrateKbps)
         }
     }
 
@@ -161,5 +131,59 @@ extension OpalSettingsContentView {
                 .labelsHidden()
                 .toggleStyle(.switch)
         }
+    }
+}
+
+/// Index the actual negotiated choices rather than quantizing a legacy custom preference.
+struct CastBitrateSteps {
+    let options: [Int]
+
+    init(_ current: Int) {
+        let presets = DisplayPresets.bitrateOptionsKbps
+        options = current > 0 && !presets.contains(current) ? (presets + [current]).sorted() : presets
+    }
+
+    static func label(_ kbps: Int) -> String {
+        if kbps == 0 { return OpalL10n.text("settings.bitrate.auto_option") }
+        let rate = (Double(kbps) / 1000).formatted(.number.precision(.fractionLength(0...3)))
+        return "\(rate) Mbps"
+    }
+}
+
+struct CastBitrateSlider: View {
+    let value: Int
+    let commit: (Int) -> Void
+    @State private var draft: Int?
+    @State private var lastManual: Int = 24000
+
+    var body: some View {
+        let steps = Array(CastBitrateSteps(value).options.dropFirst())
+        VStack(alignment: .trailing, spacing: 6) {
+            Toggle(OpalL10n.text("common.auto"), isOn: Binding(
+                get: { value == 0 },
+                set: { enabled in
+                    if value > 0 { lastManual = value }
+                    commit(enabled ? 0 : lastManual)
+                }
+            )).toggleStyle(.switch)
+            if value > 0 {
+                HStack(spacing: 8) {
+                    Slider(value: Binding(
+                        get: { Double(steps.firstIndex(of: draft ?? value) ?? 0) },
+                        set: { draft = steps[Int($0.rounded())] }
+                    ), in: 0...Double(steps.count - 1), step: 1) { editing in
+                        if !editing {
+                            if let draft, draft != value { commit(draft) }
+                            draft = nil
+                        }
+                    }
+                    .accessibilityLabel(OpalL10n.text("settings.bitrate.label"))
+                    .accessibilityValue(CastBitrateSteps.label(draft ?? value))
+                    .frame(width: 136)
+                    Text(CastBitrateSteps.label(draft ?? value)).monospacedDigit()
+                        .frame(minWidth: 72, alignment: .trailing)
+                }
+            }
+        }.onChange(of: value) { _, _ in draft = nil }
     }
 }

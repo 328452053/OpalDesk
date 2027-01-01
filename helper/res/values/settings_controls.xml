@@ -1,0 +1,13 @@
+<resources>
+    <string name="setting_bitrate">Video bitrate</string>
+    <string name="setting_manual">Manual</string>
+    <string name="setting_fps">Target frame rate</string>
+    <string name="setting_cast">Cast controls</string>
+    <string name="setting_input">Pointer &amp; keyboard</string>
+    <string name="setting_display">Display &amp; peripherals</string>
+    <string name="setting_wallpaper">Wallpaper</string>
+    <string name="setting_external">External display</string>
+    <string name="setting_resolution">Resolution &amp; DPI</string>
+    <string name="setting_appearance">Appearance &amp; wallpaper</string>
+    <string name="setting_choose">Choose a value</string>
+</resources>

@@ -32,7 +32,7 @@ object ReceiverPrefs {
     const val THEME_LIGHT = 1
     const val THEME_DARK = 2
 
-    val BITRATE_PRESETS_KBPS: IntArray = intArrayOf(0, 8_000, 16_000, 24_000, 36_000, 50_000, 80_000, 100_000)
+    val BITRATE_PRESETS_KBPS: IntArray = (listOf(0) + io.github.lengsukq.opaldesk.window.BitrateSteps.presets).toIntArray()
 
     data class RecentPeer(
         val host: String,

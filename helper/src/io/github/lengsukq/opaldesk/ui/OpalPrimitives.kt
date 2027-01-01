@@ -560,6 +560,10 @@ fun OpalSegmentedRow(
     onDisabledSelect: ((Int) -> Unit)? = null,
 ) {
     if (options.isEmpty()) return
+    if (LocalSettingsSurface.current && options.size > 3 && selectedIndex in options.indices && disabledIndices.isEmpty()) {
+        SettingChoice("", options, selectedIndex, modifier, onSelect = onSelect)
+        return
+    }
     AdaptiveSegmentContainer(options, modifier, collapsed = {
         WrappedOpalSegments(options, selectedIndex, onSelect, disabledIndices, onDisabledSelect)
     }) {

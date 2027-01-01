@@ -82,7 +82,10 @@ internal fun Modifier.hostSurface(shape: Shape, plane: HostSurface, accent: Colo
 @Composable
 internal fun Modifier.consoleGroupSurface(
     shape: Shape, accent: Color? = null, fill: Brush, rim: Brush, elevation: Dp,
-): Modifier = if (LocalPhoneConsole.current && LocalDesktopChromeAppearance.current.glass <= 0)
+): Modifier = if (LocalSettingsSurface.current) {
+    val group = RoundedCornerShape(16.dp)
+    clip(group).background(OpalPalette.GlassSurface).border(0.75.dp, OpalPalette.BorderHairline, group)
+} else if (LocalPhoneConsole.current && LocalDesktopChromeAppearance.current.glass <= 0)
     hostSurface(shape, HostSurface.GROUP, accent)
     else liquidGlassSurface(shape = shape, fill = fill, rim = rim, elevation = elevation)
 

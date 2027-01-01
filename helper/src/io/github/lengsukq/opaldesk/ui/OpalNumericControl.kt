@@ -1,6 +1,10 @@
 package io.github.lengsukq.opaldesk.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.*
@@ -51,10 +55,12 @@ internal fun OpalNumericControl(
     exactDpi: Boolean = false,
     commitUnchanged: Boolean = false,
     resetLabel: String? = null,
+    title: String = "",
 ) {
     fun format(v: Float) = String.format(Locale.US, "%.${decimals}f", v * displayFactor)
     val focus = LocalFocusManager.current
     val committed = NumericValuePolicy.normalize(value, range, step)
+    var editing by remember(value, range) { mutableStateOf(false) }
     var text by remember(value, range) { mutableStateOf(format(committed)) }
     var dragText by remember { mutableStateOf<String?>(null) }
     val parsed = if (exactDpi) {
@@ -64,6 +70,8 @@ internal fun OpalNumericControl(
     }
     fun commit(v: Float) {
         val next = NumericValuePolicy.normalize(v, range, step)
+        if (editing) focus.clearFocus()
+        editing = false
         text = format(next)
         if (commitUnchanged || next != committed) onCommit(next)
     }
@@ -72,35 +80,53 @@ internal fun OpalNumericControl(
         if (exactDpi) {
             val dpi = NumericValuePolicy.parseDpi(text) ?: return
             commit(dpi.toFloat())
-            focus.clearFocus()
         } else parsed?.let(::commit)
     }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(modifier) {
+        val amount = (dragText ?: format(committed)) + suffix
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (exactDpi) {
-                DpiTextField(dragText ?: text, { text = it }, format(committed), Modifier.weight(1f),
-                    enabled = dragText == null, label = stringResource(R.string.display_dpi_global_label),
-                    onDone = ::applyText)
-            } else {
-                OpalTextInput(value = dragText ?: text, onValueChange = { if (dragText == null) text = it.take(16) },
-                    placeholder = format(committed), modifier = Modifier.weight(1f))
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (title.isNotEmpty()) OpalText(title, Modifier.weight(1f), fontSize = 15.sp)
+            else if (!editing) SliderTrack(committed, range, step, amount, Modifier.weight(1f), ::commit) {
+                dragText = it?.let(::format)
             }
-            if (suffix.isNotEmpty()) OpalText(suffix, fontSize = 11.sp, color = OpalPalette.TextSecondary)
-            OpalButton(label = stringResource(R.string.numeric_apply), compact = true,
-                enabled = parsed != null && dragText == null, onClick = ::applyText)
-            OpalButton(label = resetLabel ?: stringResource(R.string.numeric_reset), compact = true,
-                filled = false, onClick = { commit(defaultValue) })
+            OpalText("$amount  ›", modifier = Modifier.heightIn(min = 48.dp)
+                .clickable(role = Role.Button) {
+                    text = format(committed)
+                    editing = !editing
+                }.wrapContentHeight().padding(horizontal = 4.dp), fontFamily = FontFamily.Monospace,
+                color = hostReadableAccent(OpalPalette.AccentBlue, OpalPalette.GlassSurface))
         }
-        if (exactDpi && dragText == null && parsed == null) DpiInputError()
-        OpalGlassSlider(value = committed, valueRange = range, onCommit = ::commit,
-            onDraft = { next -> dragText = next?.let { format(NumericValuePolicy.normalize(it, range, step)) } },
-            modifier = Modifier.fillMaxWidth())
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            OpalText(format(range.start) + suffix, fontSize = 10.sp, color = OpalPalette.TextMuted)
-            OpalText(format(range.endInclusive) + suffix, fontSize = 10.sp, color = OpalPalette.TextMuted)
+        if (editing) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OpalTextInput(value = text, onValueChange = { text = it.take(16) },
+                    placeholder = format(committed), modifier = Modifier.weight(1f),
+                    keyboardOptions = KeyboardOptions(keyboardType = if (exactDpi) KeyboardType.Number else KeyboardType.Decimal,
+                        imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { applyText() }))
+                OpalText(suffix, color = OpalPalette.TextSecondary)
+            }
+            if (exactDpi && parsed == null) DpiInputError()
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                OpalButton(resetLabel ?: stringResource(R.string.numeric_reset), { commit(defaultValue) }, compact = true, filled = false)
+                OpalButton(stringResource(R.string.numeric_apply), ::applyText, compact = true, enabled = parsed != null)
+            }
+        } else if (title.isNotEmpty()) {
+            SliderTrack(committed, range, step, "$title $amount", Modifier.fillMaxWidth(), ::commit) {
+                dragText = it?.let(::format)
+            }
         }
     }
+}
+
+@Composable
+private fun SliderTrack(
+    value: Float, range: ClosedFloatingPointRange<Float>, step: Float, label: String,
+    modifier: Modifier, commit: (Float) -> Unit, draft: (Float?) -> Unit,
+) {
+    OpalGlassSlider(value = value, valueRange = range, step = step, onCommit = commit, onDraft = draft,
+        modifier = modifier.semantics { stateDescription = label })
 }
 
 @Composable

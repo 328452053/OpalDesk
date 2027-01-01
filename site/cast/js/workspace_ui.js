@@ -8,6 +8,21 @@ export function matchesWorkspaceQuery(text, query) {
   const normalized = String(text ?? '').toLocaleLowerCase();
   return terms.every(term => normalized.includes(term));
 }
+export function filterSettingGroups(groups, query) {
+  let matches = 0;
+  for (const group of groups) {
+    const heading = group.querySelector('.workspace-setting-heading');
+    let visible = 0;
+    for (const row of group.querySelectorAll('.setting-row')) {
+      const matched = !row.hidden && matchesWorkspaceQuery(heading.textContent + ' ' + row.textContent, query);
+      row.classList.toggle('workspace-filtered', !matched);
+      if (matched) visible++;
+    }
+    group.hidden = heading.hidden = visible === 0;
+    matches += visible;
+  }
+  return matches;
+}
 export function nextDirectionalIndex(rects, current, direction) {
   if (!rects.length) return -1;
   if (current < 0 || current >= rects.length) return 0;
@@ -316,28 +331,15 @@ function install() {
     $('tabSettingsBtn')?.click();
     settingsSearch?.focus();
   });
-  const tray = $('hideToTrayRow'), desktopHeading = $('workspaceDesktopSettingsHeading');
-  if (tray && desktopHeading) {
-    const sync = () => { desktopHeading.hidden = tray.hidden; };
-    new MutationObserver(sync).observe(tray, {attributes:true,attributeFilter:['hidden']});
-    sync();
-  }
-  settingsSearch?.addEventListener('input', () => {
-    let matches = 0;
-    for (const heading of settingsPanel.querySelectorAll('.workspace-setting-heading')) {
-      let visible = 0;
-      const content = heading.nextElementSibling;
-      const rows = content?.matches('.form-grid') ? [...content.querySelectorAll(':scope > .field')] : content ? [content] : [];
-      for (const row of rows) {
-        const matched = matchesWorkspaceQuery(heading.textContent + ' ' + row.textContent, settingsSearch.value);
-        row.classList.toggle('workspace-filtered', !matched);
-        if (matched && !row.hidden) visible++;
-      }
-      heading.classList.toggle('workspace-filtered', !visible);
-      matches += visible;
-    }
-    $('workspaceSettingsEmpty').hidden = !settingsSearch.value.trim() || matches > 0;
-  });
+  const filterSettings = () => {
+    if (!settingsPanel || !settingsSearch) return;
+    const count = filterSettingGroups(settingsPanel.querySelectorAll('.settings-group'), settingsSearch.value);
+    $('workspaceSettingsEmpty').hidden = !settingsSearch.value.trim() || count > 0;
+  };
+  const tray = $('hideToTrayRow');
+  if (tray) new MutationObserver(filterSettings).observe(tray, {attributes: true, attributeFilter: ['hidden']});
+  settingsSearch?.addEventListener('input', filterSettings);
+  filterSettings();
   const stats = $('workspaceStatsHud'), statsText = $('workspaceStatsText'), statsButton = $('tbStatsBtn');
   bindPerformanceHud(stage, stats);
   statsButton?.addEventListener('click', () => {

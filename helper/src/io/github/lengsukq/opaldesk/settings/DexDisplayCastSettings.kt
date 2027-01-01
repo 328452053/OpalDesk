@@ -76,11 +76,11 @@ internal fun DexDisplayCastSettingsSection(bridge: BridgeClient, isZh: Boolean, 
             else -> "Slot ${activeSlot.id + 1} · ${activeSlot.name} · Window scale $curDpiPct%"
         },
     ) {
-        OpalText(text = SettingId.FPS.title(isZh), modifier = Modifier.settingSearchHighlight(SettingId.FPS), fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
-        io.github.lengsukq.opaldesk.ui.TargetFrameRatePicker(curFps, activeSlot.id) { fps ->
-            bridge.updateDisplayPrefsAsync(fps, curDpiPct)
+        Column(Modifier.settingSearchHighlight(SettingId.FPS)) {
+            io.github.lengsukq.opaldesk.ui.TargetFrameRatePicker(curFps, activeSlot.id) { fps ->
+                bridge.updateDisplayPrefsAsync(fps, curDpiPct)
+            }
         }
-
         OpalText(text = SettingId.WINDOW_DPI.title(isZh), modifier = Modifier.settingSearchHighlight(SettingId.WINDOW_DPI), fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
         io.github.lengsukq.opaldesk.ui.OpalNumericControl(
             value = curDpiPct.toFloat(),
@@ -188,19 +188,9 @@ internal fun DexDisplayCastSettingsSection(bridge: BridgeClient, isZh: Boolean, 
                 bridge.setWifiStreamEnabledAsync(enabled, bindScope = BridgeProtocol.TlsBindScope.ALL)
             },
         )
-        OpalText(
-            modifier = Modifier.settingSearchHighlight(SettingId.BITRATE),
-            text = SettingId.BITRATE.title(isZh),
-            fontSize = 12.5.sp,
-            color = OpalPalette.TextSecondary,
-        )
-        val bitratePresets = AppPrefs.CAST_BITRATE_PRESETS_KBPS.toList()
-        val bitrateIdx = bitratePresets.indexOf(castBitrateKbps).let { if (it >= 0) it else 0 }
-        OpalSegmentedRow(
-            options = bitratePresets.map { AppPrefs.formatCastBitrateLabel(it) },
-            selectedIndex = bitrateIdx,
-            onSelect = { idx -> AppPrefs.setCastBitrateKbps(ctx, bitratePresets[idx]) },
-        )
+        Column(Modifier.settingSearchHighlight(SettingId.BITRATE)) {
+            io.github.lengsukq.opaldesk.ui.CastBitrateControl(castBitrateKbps) { AppPrefs.setCastBitrateKbps(ctx, it) }
+        }
         Column(Modifier.settingSearchHighlight(SettingId.CAST_AUDIO_QUALITY)) { CastAudioQualitySetting() }
         SettingsLink(ChromeGlyph.CONTROL_CENTER, stringResource(R.string.labs_link_to),
             stringResource(R.string.labs_av1), onClick = onOpenLabs)

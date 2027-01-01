@@ -252,6 +252,7 @@ internal fun DexSettingsOverlay(
                 CompositionLocalProvider(
                     LocalSettingSearchTarget provides searchTarget.takeIf { page == selectedCategory },
                     LocalDexSettingsDisclosures provides disclosures,
+                    io.github.lengsukq.opaldesk.ui.LocalSettingsSurface provides true,
                 ) {
                     DexSettingsCategoryContent(
                         category = page,

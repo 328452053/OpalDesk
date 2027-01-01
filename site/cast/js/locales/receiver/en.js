@@ -1,4 +1,5 @@
 export default Object.freeze({
+  'workspace.controls': 'Controls',
   'companion.castOnly': 'Casting only',
   'companion.otherOnline': 'Selected device offline · Other devices online: {count}',
   'stage.hiddenExitRemoteFs': 'Exit app fullscreen',

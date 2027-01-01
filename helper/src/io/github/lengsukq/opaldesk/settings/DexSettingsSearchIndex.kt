@@ -25,6 +25,7 @@ internal enum class SettingId(
     BAR_APPEARANCE(DexSettingsCategory.DOCK, "图标与菜单栏外观", "Icons & menu bar appearance",
         "图标风格 图标样式 顶栏 Dock 底栏 网络 Wi-Fi WiFi 通知 电池 电量 充电 时间 日期 秒数 时钟 星期 标题 12 小时 24 小时 图标与菜单栏外观 icon style date clock seconds notifications network battery time title"),
     DOCK_VISIBLE(DexSettingsCategory.DOCK, "显示 Dock 栏", "Show Dock"),
+    DOCK_SCREEN_OFF(DexSettingsCategory.DOCK, "Dock 一键息屏", "Dock screen off", "熄屏 关闭屏幕 点亮 主机 手机 screen power blackout"),
     TOP_VISIBLE(DexSettingsCategory.DOCK, "显示顶部菜单栏", "Show Top Menu Bar"),
     DOCK_EDGE(DexSettingsCategory.DOCK, "Dock 停靠边缘", "Dock Edge", "Dock 位置"),
     ORB(DexSettingsCategory.DOCK, "小白点模式", "Floating Orb", "悬浮球"),

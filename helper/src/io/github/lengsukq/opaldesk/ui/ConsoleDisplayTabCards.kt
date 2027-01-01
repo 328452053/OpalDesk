@@ -385,11 +385,7 @@ internal fun ConsolePeripheralsWallpaperCard(
     extDisplay: BridgeService.ExternalDisplayInfo?,
     mouseTarget: Int,
     trackpadSens: Float,
-    wallpaperPreset: Int,
-    customWallpaperPath: String,
-    isDark: Boolean,
     navController: ConsoleNavigationController?,
-    onPickCustomWallpaper: () -> Unit,
 ) {
     val ctx = LocalContext.current
     val automatic by MouseCrossingPrefs.automatic.collectAsState()
@@ -398,16 +394,11 @@ internal fun ConsolePeripheralsWallpaperCard(
         mouseTarget == AppPrefs.MOUSE_TARGET_EXTERNAL -> R.string.display_mouse_ext_short
         else -> R.string.display_mouse_local_short
     })
-    val periSummary = if (customWallpaperPath.isNotBlank()) {
-        stringResource(R.string.display_album_wallpaper_short, String.format(Locale.US, "%.2f×", trackpadSens))
-    } else {
-        "$mouseShort · ${String.format(Locale.US, "%.2f×", trackpadSens)}"
-    }
+    val periSummary = "$mouseShort · ${String.format(Locale.US, "%.2f×", trackpadSens)}"
     val reasonRes = mouseRouteReasonRes(status.mouseRouteReason)
     val compositeActive = status.mouseRouteReason == BridgeProtocol.MouseRouteReason.COMPOSITE_SHUNT_ACTIVE
     OpalCollapsibleSectionCard(
-        title = stringResource(R.string.display_peri_section_title),
-        subtitle = stringResource(R.string.display_peri_section_sub),
+        title = stringResource(R.string.display_mouse_target_title),
         sectionKey = ConsoleSectionKeys.PERIPHERALS_WALLPAPER,
         controller = navController,
         summaryText = periSummary,
@@ -468,47 +459,21 @@ internal fun ConsolePeripheralsWallpaperCard(
             }
         }
         Spacer(Modifier.height(14.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            OpalText(
-                text = stringResource(R.string.mouse_trackpad_speed),
-                fontSize = 12.sp,
-                color = OpalPalette.TextSecondary,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(10.dp))
-            OpalText(
-                text = stringResource(R.string.display_pointer_speed_reset, String.format(Locale.US, "%.2f×", trackpadSens)),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                fontFamily = FontFamily.Monospace,
-                color = OpalPalette.AccentBlue,
-                maxLines = 1,
-                modifier = Modifier.clickable {
-                    AppPrefs.setTrackpadSensitivity(ctx, AppPrefs.DEFAULT_TRACKPAD_SENSITIVITY)
-
-                },
-            )
-        }
-        Spacer(Modifier.height(6.dp))
         OpalNumericControl(
-            value = trackpadSens, range = AppPrefs.MIN_TRACKPAD_SENSITIVITY..AppPrefs.MAX_TRACKPAD_SENSITIVITY,
+            title = stringResource(R.string.mouse_trackpad_speed), value = trackpadSens, range = AppPrefs.MIN_TRACKPAD_SENSITIVITY..AppPrefs.MAX_TRACKPAD_SENSITIVITY,
             defaultValue = AppPrefs.DEFAULT_TRACKPAD_SENSITIVITY, suffix = "×", decimals = 2,
             onCommit = { AppPrefs.setTrackpadSensitivity(ctx, it) },
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            OpalText(text = stringResource(R.string.display_speed_fine), fontSize = 10.5.sp, color = OpalPalette.TextMuted)
-            OpalText(text = stringResource(R.string.display_speed_std), fontSize = 10.5.sp, color = OpalPalette.TextMuted)
-            OpalText(text = stringResource(R.string.display_speed_fast), fontSize = 10.5.sp, color = OpalPalette.TextMuted)
-        }
+    }
+}
 
-        Spacer(Modifier.height(14.dp))
+@Composable
+internal fun ConsoleWallpaperSettings(
+    wallpaperPreset: Int, customWallpaperPath: String, isDark: Boolean, onPickCustomWallpaper: () -> Unit,
+) {
+    val ctx = LocalContext.current
+    MacGlassSectionCard {
+        OpalText(stringResource(R.string.setting_wallpaper), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,

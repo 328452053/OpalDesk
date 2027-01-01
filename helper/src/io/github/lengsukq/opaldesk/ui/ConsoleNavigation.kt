@@ -261,12 +261,12 @@ fun OpalConsoleBottomBar(
         contentAlignment = Alignment.Center,
     ) {
         val fontScale = LocalDensity.current.fontScale
-        val navWidth = minOf(maxWidth.value, 440f)
+        val navWidth = minOf(maxWidth.value, 440f * fontScale.coerceAtLeast(1f))
         val inline = hostNavInline(navWidth, fontScale)
         val overflow = hostNavOverflows(navWidth, fontScale)
         val scroll = rememberScrollState()
         Row(
-            modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth()
+            modifier = Modifier.widthIn(max = navWidth.dp).fillMaxWidth()
                 .liquidGlassSurface(shape = barShape, fill = barFill, rim = barRim,
                     elevation = if (c.isDark) 22.dp else 18.dp)
                 .then(if (overflow) Modifier.horizontalScroll(scroll) else Modifier)

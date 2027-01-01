@@ -48,13 +48,19 @@ internal fun SettingsLink(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(Modifier.size(32.dp).clip(OpalShapes.control).background(OpalPalette.AccentBlue.copy(alpha = .11f)),
-            contentAlignment = Alignment.Center) {
-            OpalGlyphIcon(icon, OpalPalette.AccentBlue, 18.dp)
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            OpalText(label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            if (summary.isNotBlank()) OpalText(summary, fontSize = 12.sp, color = OpalPalette.TextSecondary)
+        OpalGlyphIcon(icon, OpalPalette.AccentBlue, 20.dp)
+        BoxWithConstraints(Modifier.weight(1f)) {
+            val stacked = maxWidth.value / androidx.compose.ui.platform.LocalDensity.current.fontScale < 260 ||
+                summary.length > 26 || icon == ChromeGlyph.BACK
+            val heading: @Composable () -> Unit = { OpalText(label, fontSize = 15.sp, fontWeight = FontWeight.Medium) }
+            val detail: @Composable () -> Unit = {
+                if (summary.isNotBlank()) OpalText(summary, fontSize = 13.sp, color = OpalPalette.TextSecondary)
+            }
+            if (stacked) Column(verticalArrangement = Arrangement.spacedBy(2.dp)) { heading(); detail() }
+            else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.weight(1f)) { heading() }
+                Box(Modifier.widthIn(max = this@BoxWithConstraints.maxWidth * .48f)) { detail() }
+            }
         }
         if (icon != ChromeGlyph.BACK) OpalText("›", fontSize = 20.sp, color = OpalPalette.TextMuted)
     }
@@ -84,12 +90,13 @@ internal fun SpotlightItem.withSettingsDestination(zh: Boolean): SpotlightItem {
         Keys.LABS_PERIPHERAL -> "Native peripheral routing"
         Keys.LABS_MOUSE_CROSSING -> "Move across displays · Beta"
         Keys.LABS_MOONLIGHT -> "Moonlight streaming"
+        Keys.CAST_CONTROLS -> "Cast controls & bitrate"
         Keys.FPS_DPI -> "Frame rate, DPI & display quality"
         Keys.CUSTOM_RESOLUTION -> "Custom resolution"
         Keys.PER_APP_DPI -> "Per-app DPI"
-        Keys.PERIPHERALS_WALLPAPER -> "Peripherals & wallpaper"
+        Keys.PERIPHERALS_WALLPAPER -> "Pointer & keyboard"
         Keys.EXTERNAL_DISPLAY -> "External display"
-        Keys.APPEARANCE -> "Appearance"
+        Keys.APPEARANCE -> "Appearance & wallpaper"
         Keys.DEX_IME -> "Keyboard & input method"
         Keys.KEYBOARD_SHORTCUTS -> "Keyboard shortcuts"
         else -> return this

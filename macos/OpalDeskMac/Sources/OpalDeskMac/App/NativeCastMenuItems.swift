@@ -184,9 +184,9 @@ struct NativeCastMenuItems {
         }
         scoped("settings.hud.title", checked: model.preferences.showHUDStats) { model.preferences.showHUDStats.toggle() }
         if authenticated {
-            submenu("settings.bitrate.label", DisplayPresets.bitrateOptionsKbps.map { rate in
-                scoped(rate == 0 ? "settings.bitrate.auto_option" : "\(rate / 1000) Mbps",
-                       checked: model.preferences.bitrateKbps == rate) { model.applyBitrateKbps(rate) }
+            submenu("settings.bitrate.label", CastBitrateSteps(model.preferences.bitrateKbps).options.map { rate in
+                scoped(rate == 0 ? "settings.bitrate.auto_option" : CastBitrateSteps.label(rate),
+                       checked: model.preferences.bitrateKbps == rate) { if rate != model.preferences.bitrateKbps { model.applyBitrateKbps(rate) } }
             })
         }
     }

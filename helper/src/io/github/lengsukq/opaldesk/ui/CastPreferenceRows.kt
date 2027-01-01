@@ -57,15 +57,8 @@ internal fun CastEdgeDockSetting() {
     val context = LocalContext.current
     val preferences = remember(context) { CastDockPreferences(context) }
     var enabled by remember(preferences) { mutableStateOf(preferences.snapEnabled) }
-    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        OpalText(text = stringResource(R.string.cast_edge_title), fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
-        OpalSegmentedRow(
-            options = listOf(stringResource(R.string.cast_edge_off), stringResource(R.string.cast_edge_on)),
-            selectedIndex = if (enabled) 1 else 0,
-            onSelect = { enabled = it == 1; preferences.snapEnabled = enabled },
-        )
-        OpalText(text = stringResource(R.string.cast_edge_hint), fontSize = 11.sp, color = OpalPalette.TextSecondary)
-    }
+    OpalSwitchRow(stringResource(R.string.cast_edge_title), stringResource(R.string.cast_edge_hint), enabled,
+        { enabled = it; preferences.snapEnabled = it })
 }
 
 @Composable
@@ -74,12 +67,8 @@ internal fun CastToolbarVisibilitySetting() {
     val preferences = remember(context) { CastDockPreferences(context) }
     var visible by remember(preferences) { mutableStateOf(preferences.toolbarVisible) }
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        OpalText(text = stringResource(R.string.cast_tools_title), fontSize = 12.5.sp, color = OpalPalette.TextSecondary)
-        OpalSegmentedRow(
-            options = listOf(stringResource(R.string.cast_tools_hide), stringResource(R.string.cast_tools_show)),
-            selectedIndex = if (visible) 1 else 0,
-            onSelect = { visible = it == 1; preferences.toolbarVisible = visible },
-        )
+        OpalSwitchRow(stringResource(R.string.cast_tools_title), "", visible,
+            { visible = it; preferences.toolbarVisible = it })
         if (visible) CastHandleSettings(preferences)
         else OpalText(text = stringResource(R.string.cast_tools_hint), fontSize = 11.sp, color = OpalPalette.TextSecondary)
     }

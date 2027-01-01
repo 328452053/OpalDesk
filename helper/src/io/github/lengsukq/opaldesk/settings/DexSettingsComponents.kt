@@ -75,7 +75,7 @@ internal fun DexSettingsGroupCard(
     title: String,
     subtitle: String = "",
     modifier: Modifier = Modifier,
-    contentPadding: PaddingValues = PaddingValues(12.dp),
+    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
     settingId: SettingId? = null,
     initiallyExpanded: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
@@ -83,7 +83,7 @@ internal fun DexSettingsGroupCard(
     val group = settingId?.takeIf { it.disclosureGroup == it }
     val disclosures = LocalDexSettingsDisclosures.current
     val expanded = group == null || disclosures == null || disclosures.expanded(group, initiallyExpanded)
-    val shape = OpalShapes.card
+    val shape = RoundedCornerShape(16.dp)
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -95,7 +95,7 @@ internal fun DexSettingsGroupCard(
     ) {
         val header = if (group == null || disclosures == null) Modifier else {
             val isZh = disclosures.isZh
-            Modifier.heightIn(min = 44.dp)
+            Modifier.heightIn(min = 48.dp)
                 .semantics {
                     role = Role.Button
                     stateDescription = if (isZh) {
@@ -110,7 +110,7 @@ internal fun DexSettingsGroupCard(
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                OpalText(title, Modifier.semantics { heading() }, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                OpalText(title, Modifier.semantics { heading() }, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 if (subtitle.isNotEmpty()) OpalText(subtitle, fontSize = 12.sp, color = OpalPalette.TextSecondary)
             }
             if (group != null && disclosures != null) {
@@ -126,7 +126,10 @@ internal fun DexSettingsGroupCard(
                 }
             }
         }
-        if (expanded) content()
+        if (expanded) {
+            DexSettingsDivider()
+            content()
+        }
     }
 }
 

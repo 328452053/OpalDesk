@@ -26,6 +26,7 @@
   <link rel="stylesheet" href="./device-lobby.css" />
   <link rel="stylesheet" href="./desktop-edge.css" />
   <link rel="stylesheet" href="./cast-signal.css" />
+  <link rel="stylesheet" href="./cast-settings.css" />
 </head>
 <body>
   <div class="ambient-backdrop" aria-hidden="true">
@@ -192,58 +193,61 @@
 
           <section id="workspaceSettingsPanel" class="workspace-settings-panel" hidden>
           <label class="field"><span data-i18n="workspace.settingsSearch">Search settings</span><input id="workspaceSettingsSearch" type="search" data-i18n-placeholder="workspace.settingsSearch" placeholder="Search settings" autocomplete="off" /></label>
-          <h3 class="workspace-setting-heading" data-i18n="workspace.videoSettings">Video quality</h3>
-          <div class="form-grid three-col">
-            <label class="field">
-              <span data-i18n="cast.codecLabel">Video Codec</span>
-              <select id="castCodecSelect">
-                <option value="h264" data-i18n="cast.codecH264">H.264 (Recommended · Universal)</option>
-                <option value="hevc" data-i18n="cast.codecHevc">HEVC / H.265 (High Quality)</option>
-                <option value="av1" data-i18n="cast.codecAv1" disabled>AV1 (Beta)</option>
-              </select>
-            </label>
-            <label class="field">
-              <span data-i18n="cast.fpsLabel">Target FPS</span>
-              <select id="castFpsSelect" aria-describedby="castFpsHint"></select>
-              <small class="fps-hint" id="castFpsHint" data-i18n="cast.fpsHint"></small>
-            </label>
-            <label class="field">
-              <span data-i18n="cast.bitrateLabel">Quality / Bitrate</span>
-              <select id="castBitrateSelect">
-                <option value="auto" selected data-i18n="cast.bitrateAuto">Auto (Real-time Adaptive)</option>
-                <option value="8000" data-i18n="cast.bitrate8">8 Mbps (Balanced)</option>
-                <option value="16000" data-i18n="cast.bitrate16">16 Mbps (HD)</option>
-                <option value="24000" data-i18n="cast.bitrate24">24 Mbps (2K Crisp)</option>
-                <option value="36000" data-i18n="cast.bitrate36">36 Mbps (High FPS)</option>
-                <option value="50000" data-i18n="cast.bitrate50">50 Mbps (Ultra)</option>
-                <option value="80000" data-i18n="cast.bitrate80">80 Mbps (Lossless)</option>
-                <option value="100000" data-i18n="cast.bitrate100">100 Mbps (Max Wired)</option>
-                <option value="custom" data-i18n="cast.bitrateCustom">Custom (4–100 Mbps)</option>
-              </select>
-              <div id="castCustomBitrateWrap" class="custom-bitrate-row" hidden>
-                <input id="castCustomBitrateInput" type="number" min="4" max="100" step="1" value="50" placeholder="50" />
-                <span class="custom-bitrate-unit mono">Mbps (4–100)</span>
+          <section class="settings-group">
+            <h3 class="workspace-setting-heading" data-i18n="workspace.videoSettings">Video quality</h3>
+            <div class="settings-list">
+              <div class="field setting-row">
+                <label for="castCodecSelect" data-i18n="cast.codecLabel">Video Codec</label>
+                <select id="castCodecSelect">
+                  <option value="h264" data-i18n="cast.codecH264">H.264 (Recommended · Universal)</option>
+                  <option value="hevc" data-i18n="cast.codecHevc">HEVC / H.265 (High Quality)</option>
+                  <option value="av1" data-i18n="cast.codecAv1" disabled>AV1 (Beta)</option>
+                </select>
               </div>
-            </label>
-          </div>
-
-          <h3 class="workspace-setting-heading" data-i18n="workspace.audioSettings">Audio</h3>
-          <label class="switch-row">
-            <input id="castAudioCheck" type="checkbox" checked />
-            <span data-i18n="cast.audioSyncLabel">Stream phone system audio (48kHz stereo AAC-LC)</span>
-          </label>
-
-          <label class="switch-row">
-            <input id="castToolbarVisibleCheck" type="checkbox" checked />
-            <span data-i18n="cast.toolbarVisibleLabel">Show cast toolbar</span>
-            <span data-i18n="cast.toolbarVisibleHint">To show it temporarily, return to this window or press Ctrl/⌘+Shift+Y.</span>
-          </label>
-          <h3 id="workspaceDesktopSettingsHeading" class="workspace-setting-heading" data-i18n="workspace.desktopSettings" hidden>Desktop behavior</h3>
-          <label id="hideToTrayRow" class="switch-row" hidden>
-            <input id="hideToTrayCheck" type="checkbox" checked />
-            <span data-i18n="cast.hideToTrayLabel">Minimize to system tray on close (keeps notifications, Call HUD &amp; Companion Mode online)</span>
-          </label>
-
+              <div class="field setting-row">
+                <label for="castFpsSelect" data-i18n="cast.fpsLabel">Target FPS</label>
+                <select id="castFpsSelect" aria-describedby="castFpsHint"></select>
+                <small class="fps-hint" id="castFpsHint" data-i18n="cast.fpsHint"></small>
+              </div>
+              <div class="field setting-row">
+                <label for="castBitrateSelect" id="castRateLabel" data-i18n="cast.bitrateLabel">Quality / Bitrate</label>
+                <select id="castBitrateSelect"></select>
+                <div class="bitrate-steps" id="castBitrateSteps" hidden></div>
+                <div id="castCustomBitrateWrap" class="custom-bitrate-row" hidden>
+                  <input id="castCustomBitrateInput" aria-labelledby="castRateLabel" type="number" min="4" max="100" step="1" value="50" placeholder="50" />
+                  <span class="custom-bitrate-unit mono">Mbps (4–100)</span>
+                </div>
+              </div>
+            </div>
+          </section>
+          <section class="settings-group">
+            <h3 class="workspace-setting-heading" data-i18n="workspace.audioSettings">Audio</h3>
+            <div class="settings-list">
+              <label class="switch-row setting-row">
+                <input id="castAudioCheck" type="checkbox" role="switch" checked />
+                <span data-i18n="cast.audioSyncLabel">Stream phone system audio (48kHz stereo AAC-LC)</span>
+              </label>
+            </div>
+          </section>
+          <section class="settings-group">
+            <h3 class="workspace-setting-heading" data-i18n="workspace.controls">Controls</h3>
+            <div class="settings-list">
+              <label class="switch-row setting-row">
+                <input id="castToolbarVisibleCheck" type="checkbox" role="switch" checked />
+                <span data-i18n="cast.toolbarVisibleLabel">Show cast toolbar</span>
+                <span data-i18n="cast.toolbarVisibleHint">To show it temporarily, return to this window or press Ctrl/⌘+Shift+Y.</span>
+              </label>
+            </div>
+          </section>
+          <section class="settings-group" hidden>
+            <h3 id="workspaceDesktopSettingsHeading" class="workspace-setting-heading" data-i18n="workspace.desktopSettings" hidden>Desktop behavior</h3>
+            <div class="settings-list">
+              <label id="hideToTrayRow" class="switch-row setting-row" hidden>
+                <input id="hideToTrayCheck" type="checkbox" role="switch" checked />
+                <span data-i18n="cast.hideToTrayLabel">Minimize to system tray on close (keeps notifications, Call HUD &amp; Companion Mode online)</span>
+              </label>
+            </div>
+          </section>
           <p id="workspaceSettingsEmpty" class="hint-text" role="status" data-i18n="workspace.noSettings" hidden>No matching settings</p>
           </section>
           <!-- Certificate Trust Guided Helper -->
@@ -720,24 +724,15 @@
         <label><span data-i18n="cast.fpsLabel">Target FPS</span>
           <select id="liveFpsSelect" aria-describedby="liveFpsHint"></select>
         </label>
-        <label><span data-i18n="stage.bitrateLabel">Bitrate</span>
-          <select id="liveBitrateSelect">
-            <option value="auto" selected data-i18n="stage.bitrateAutoLive">Auto (Adaptive)</option>
-            <option value="8000">8 Mbps</option>
-            <option value="16000">16 Mbps</option>
-            <option value="24000">24 Mbps</option>
-            <option value="36000">36 Mbps</option>
-            <option value="50000">50 Mbps</option>
-            <option value="80000">80 Mbps</option>
-            <option value="100000">100 Mbps</option>
-            <option value="custom" data-i18n="cast.bitrateCustom">Custom (4–100 Mbps)</option>
-          </select>
+        <div class="live-rate"><label id="liveRateLabel" for="liveBitrateSelect" data-i18n="stage.bitrateLabel">Bitrate</label>
+          <select id="liveBitrateSelect"></select>
           <div id="liveCustomBitrateWrap" class="custom-bitrate-row" hidden>
-            <input id="liveCustomBitrateInput" type="number" min="4" max="100" step="1" value="50" placeholder="50" />
+            <input id="liveCustomBitrateInput" aria-labelledby="liveRateLabel" type="number" min="4" max="100" step="1" value="50" placeholder="50" />
             <span class="custom-bitrate-unit mono">Mbps</span>
           </div>
-        </label>
+        </div>
       </div>
+      <div class="bitrate-steps" id="liveBitrateSteps" hidden></div>
       <small class="fps-hint" id="liveFpsHint" data-i18n="cast.fpsHint"></small>
       <div class="pop-row">
         <label><span data-i18n="stage.dpiLabel">Display Density (DPI)</span>

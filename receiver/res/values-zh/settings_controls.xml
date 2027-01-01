@@ -1,0 +1,5 @@
+<resources>
+    <string name="setting_bitrate">视频码率</string>
+    <string name="setting_manual">手动</string>
+    <string name="setting_fps">目标帧率</string>
+</resources>

@@ -82,39 +82,19 @@ internal fun buildCastCodecSelectorRow(
         ReceiverPolicy.CODEC_PREF_H264 to context.packString(R.string.home_codec_h264),
         ReceiverPolicy.CODEC_PREF_HEVC to context.packString(R.string.home_codec_hevc),
     )
-    return OpalCastTheme.buildSegmentedTrack(context, pal, items, cur) { pref ->
-        if (ReceiverPrefs.getVideoCodecPref(context) != pref) {
-            ReceiverPrefs.setVideoCodecPref(context, pref)
-            onChanged()
-        }
+    val container = LinearLayout(context)
+    fun refresh(value: Int) {
+        container.removeAllViews()
+        container.addView(OpalCastTheme.buildSegmentedTrack(context, pal, items, value) { pref ->
+            if (ReceiverPrefs.getVideoCodecPref(context) != pref) {
+                ReceiverPrefs.setVideoCodecPref(context, pref)
+                refresh(ReceiverPrefs.getVideoCodecPref(context))
+                onChanged()
+            }
+        }, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
-}
-
-internal fun buildCastBitrateSelectorRow(
-    context: Context,
-    pal: OpalCastPalette,
-    onChanged: () -> Unit,
-): LinearLayout {
-    val cur = ReceiverPrefs.getPreferredBitrateKbps(context)
-    val items = ReceiverPrefs.BITRATE_PRESETS_KBPS.map { kbps ->
-        kbps to if (kbps == 0) context.packString(R.string.workspace_auto) else "${kbps / 1000} Mbps"
-    }
-    val config = context.resources.configuration
-    val availableDp = config.screenWidthDp / config.fontScale.coerceAtLeast(1f)
-    val columns = if (availableDp < 360) 2 else 4
-    return LinearLayout(context).apply {
-        orientation = LinearLayout.VERTICAL
-        items.chunked(columns).forEachIndexed { index, group ->
-            addView(OpalCastTheme.buildSegmentedTrack(context, pal, group, cur) { kbps ->
-                if (ReceiverPrefs.getPreferredBitrateKbps(context) != kbps) {
-                    ReceiverPrefs.setPreferredBitrateKbps(context, kbps)
-                    onChanged()
-                }
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                if (index > 0) topMargin = OpalCastTheme.dp(context, 5)
-            })
-        }
-    }
+    refresh(cur)
+    return container
 }
 
 internal fun buildCastThemeSelectorRow(

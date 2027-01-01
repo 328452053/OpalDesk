@@ -140,20 +140,7 @@ internal fun CastHomeActivity.buildContent() {
     val qqPill = OpalCastTheme.buildStatusPill(this, pal, packString(R.string.home_join_qq_badge), pal.accent) {
         joinCastCommunityQqChannel(this@buildContent)
     }
-    val hwPills = listOf(
-        OpalCastTheme.buildStatusPill(this, pal, codecTag, pal.emerald),
-        OpalCastTheme.buildStatusPill(this, pal, abiLabel, pal.accent),
-        OpalCastTheme.buildStatusPill(this, pal, apiLabel, pal.secondaryAccent),
-    )
     headerPillsRow.addView(qqPill)
-    hwPills.forEach { pill ->
-        headerPillsRow.addView(
-            pill,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                marginStart = dp(6)
-            },
-        )
-    }
     headerPillsScroll.addView(headerPillsRow)
     headerBlock.addView(
         headerPillsScroll,
@@ -273,8 +260,7 @@ internal fun CastHomeActivity.buildContent() {
             1 -> packString(R.string.home_settings_subtitle)
             else -> packText("ui.cast_home_content.diagnostics_feedback_tracking.3be48ba5", "Diagnostics, feedback & tracking", "诊断、问题反馈与处理进度", chinese)
         }
-        hwPills.forEach { it.visibility = if (page == 1) View.VISIBLE else View.GONE }
-        headerBlock.visibility = if (page == 0 && selectedDevice != null) View.GONE else View.VISIBLE
+        headerBlock.visibility = if (page == 1 || page == 0 && selectedDevice != null) View.GONE else View.VISIBLE
         syncWorkspaceBackCallback()
         deviceWorkspace.visibility = if (page == 0 && selectedDevice == null) View.VISIBLE else View.GONE
         deviceDetail.visibility = if (page == 0 && selectedDevice != null) View.VISIBLE else View.GONE
@@ -533,6 +519,13 @@ internal fun CastHomeActivity.buildContent() {
     connectionColumn.addView(allDevicesCard, cardMargins())
 
     // ---- Settings Tab: Grouped OpalDesk-Style Glass Sections ----
+    settingsColumn.addView(TextView(this).apply {
+        text = packText("ui.cast_home_content.settings.b274d785", "Settings", "设置", chinese)
+        setTextColor(pal.inkPrimary)
+        textSize = 28f
+        typeface = Typeface.DEFAULT_BOLD
+        setPadding(dp(4), dp(6), 0, 0)
+    })
     settingsSearch = EditText(this).apply {
         hint = packString(R.string.workspace_settings_search)
         setTextColor(pal.inkPrimary)
@@ -553,13 +546,12 @@ internal fun CastHomeActivity.buildContent() {
     )
     val videoCard = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = OpalCastTheme.homeSurface(this@buildContent, pal)
-        elevation = dp(4).toFloat()
+        background = OpalCastTheme.roundedDrawable(this@buildContent, pal.bgCard, 16, pal.border, .75f)
         setPadding(dp(16), dp(14), dp(16), dp(14))
     }
     codecStatusText = TextView(this).apply {
         setTextColor(pal.inkSecondary)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
     }
     videoCard.addView(codecStatusText)
     val codecSelector = if (ReceiverPrefs.isAv1ExperimentEnabled(this)) buildCastLabsLink(pal, CastLabTarget.AV1)
@@ -570,34 +562,24 @@ internal fun CastHomeActivity.buildContent() {
     val fpsSelector = buildCastFrameRateSelector(this, pal)
     videoCard.addView(fpsSelector, cardMargins())
     val rate = ReceiverPrefs.getPreferredBitrateKbps(this)
-    val value = if (rate == 0) packString(R.string.workspace_auto) else "${rate / 1000} Mbps"
-    val bitrateLabel = TextView(this).apply {
-        text = packText("ui.cast_home_content.default_bitrate_arg1_applies_next.0d067a56", "Default bitrate · {arg1}\nApplies next session. Lower it on unstable networks.", "默认码率 · {arg1}\n下次投屏生效。网络不稳定时可降低码率。", chinese, mapOf("arg1" to io.github.lengsukq.opaldesk.l10n.packArgument(value)))
-        setTextColor(pal.inkSecondary)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-    }
-    videoCard.addView(bitrateLabel, cardMargins())
-    val bitrateSelector = buildCastBitrateSelectorRow(this, pal) { rebuildUi() }
-    videoCard.addView(bitrateSelector, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-        topMargin = dp(6)
-    })
+    val bitrateSelector = CastBitrateControl(this, pal, rate) { ReceiverPrefs.setPreferredBitrateKbps(this, it) }
+    videoCard.addView(bitrateSelector, tightCardMargins())
 
     // 2. Appearance & Language Card
     val appearanceSectionTitle = OpalCastTheme.buildSectionTitle(
         this,
         pal,
-        packText("ui.cast_home_content.appearance_language.67ce452d", "Appearance & Language", "外观与语言", chinese),
+        packText("ui.cast_home_content.appearance_controls", "Appearance & controls", "外观与操作", chinese),
     )
     val appearanceCard = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = OpalCastTheme.homeSurface(this@buildContent, pal)
-        elevation = dp(4).toFloat()
+        background = OpalCastTheme.roundedDrawable(this@buildContent, pal.bgCard, 16, pal.border, .75f)
         setPadding(dp(16), dp(14), dp(16), dp(14))
     }
     val themeLabel = TextView(this).apply {
         text = packString(R.string.home_theme_label)
         setTextColor(pal.inkSecondary)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
     }
     appearanceCard.addView(themeLabel, tightCardMargins())
     val themeSelector = buildThemeSelectorRow(pal)
@@ -607,7 +589,7 @@ internal fun CastHomeActivity.buildContent() {
     val languageLabel = TextView(this).apply {
         text = packString(R.string.home_language_label)
         setTextColor(pal.inkSecondary)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
     }
     appearanceCard.addView(languageLabel, tightCardMargins())
     val languageSelector = buildLanguageSelectorRow(pal)
@@ -626,8 +608,7 @@ internal fun CastHomeActivity.buildContent() {
     )
     val securityCard = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = OpalCastTheme.homeSurface(this@buildContent, pal)
-        elevation = dp(4).toFloat()
+        background = OpalCastTheme.roundedDrawable(this@buildContent, pal.bgCard, 16, pal.border, .75f)
         setPadding(dp(16), dp(14), dp(16), dp(14))
     }
     val footerRow = LinearLayout(this).apply {
@@ -668,6 +649,11 @@ internal fun CastHomeActivity.buildContent() {
     // 4. About & Updates Card
     val aboutSectionTitle = OpalCastTheme.buildSectionTitle(this, pal, packString(R.string.home_about_title))
     val aboutCard = buildCastProjectAboutCard(this, pal)
+    aboutCard.addView(TextView(this).apply {
+        text = listOf(codecTag, abiLabel, apiLabel).joinToString("  ·  ")
+        textSize = 13f
+        setTextColor(pal.inkSecondary)
+    }, tightCardMargins())
     aboutCard.addView(
         OpalCastTheme.buildPillButton(this, packString(R.string.feedback_title), pal.chipBg, pal.inkSecondary, pal.border) {
             pageScroll[workspacePage] = rootScroll.scrollY
@@ -677,20 +663,31 @@ internal fun CastHomeActivity.buildContent() {
         tightCardMargins(),
     )
 
-    settingsColumn.addView(videoSectionTitle, tightCardMargins())
-    settingsColumn.addView(videoCard, tightCardMargins())
-    settingsColumn.addView(securitySectionTitle, cardMargins())
-    settingsColumn.addView(securityCard, tightCardMargins())
-    settingsColumn.addView(appearanceSectionTitle, cardMargins())
-    settingsColumn.addView(appearanceCard, tightCardMargins())
+    val twoColumns = resources.configuration.screenWidthDp >= 1000 * resources.configuration.fontScale.coerceAtLeast(1f)
+    val primary = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    val secondary = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    settingsColumn.addView(LinearLayout(this).apply {
+        orientation = if (twoColumns) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        val match = ViewGroup.LayoutParams.MATCH_PARENT
+        val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
+        fun params() = if (twoColumns) LinearLayout.LayoutParams(0, wrap, 1f) else LinearLayout.LayoutParams(match, wrap)
+        addView(primary, params())
+        addView(secondary, params().apply { if (twoColumns) marginStart = dp(20) })
+    })
+    primary.addView(videoSectionTitle, tightCardMargins())
+    primary.addView(videoCard, tightCardMargins())
+    primary.addView(appearanceSectionTitle, cardMargins())
+    primary.addView(appearanceCard, tightCardMargins())
+    secondary.addView(securitySectionTitle, cardMargins())
+    secondary.addView(securityCard, tightCardMargins())
     val labs = buildCastLabsLink(pal, CastLabTarget.OVERVIEW)
     val usbInLabs = buildCastLabsLink(pal, CastLabTarget.USB)
     val av1InLabs = buildCastLabsLink(pal, CastLabTarget.AV1)
-    settingsColumn.addView(labs, cardMargins())
-    settingsColumn.addView(usbInLabs, cardMargins())
-    settingsColumn.addView(av1InLabs, cardMargins())
-    settingsColumn.addView(aboutSectionTitle, cardMargins())
-    settingsColumn.addView(aboutCard, tightCardMargins())
+    secondary.addView(labs, cardMargins())
+    secondary.addView(usbInLabs, cardMargins())
+    secondary.addView(av1InLabs, cardMargins())
+    secondary.addView(aboutSectionTitle, cardMargins())
+    secondary.addView(aboutCard, tightCardMargins())
 
     val settingsEmpty = TextView(this).apply {
         text = packString(R.string.workspace_no_settings)
@@ -702,7 +699,7 @@ internal fun CastHomeActivity.buildContent() {
     val rows = mapOf(
         CastSetting.CODEC to listOf(codecStatusText, codecSelector),
         CastSetting.FPS to listOf(fpsSelector),
-        CastSetting.BITRATE to listOf(bitrateLabel, bitrateSelector),
+        CastSetting.BITRATE to listOf(bitrateSelector),
         CastSetting.THEME to listOf(themeLabel, themeSelector),
         CastSetting.TOOLBAR to listOf(toolbarSettings),
         CastSetting.LANGUAGE to listOf(languageLabel, languageSelector),
@@ -730,6 +727,10 @@ internal fun CastHomeActivity.buildContent() {
                 val visibility = if (items.any { it in matches }) View.VISIBLE else View.GONE
                 title.visibility = visibility
                 card.visibility = visibility
+            }
+            for (column in listOf(primary, secondary)) {
+                val visible = (0 until column.childCount).any { column.getChildAt(it).visibility != View.GONE }
+                column.visibility = if (visible) View.VISIBLE else View.GONE
             }
             settingsEmpty.visibility = if (matches.isEmpty()) View.VISIBLE else View.GONE
         }

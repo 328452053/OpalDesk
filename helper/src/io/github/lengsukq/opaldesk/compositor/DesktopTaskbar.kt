@@ -456,6 +456,12 @@ fun DexMacTaskbar(
                     BarComponentId.SEARCH -> DockTool(packText("ui.desktop_taskbar.search.76064fa2", "Search", "搜索", zh), showSpotlight, onOpenSearch)
                     BarComponentId.CONTROL -> DockTool(stringResource(R.string.taskbar_cc_title), showControlCenter, onToggleControlCenter)
                     BarComponentId.SETTINGS -> DockTool(stringResource(R.string.taskbar_cc_dex_settings), dexSettingsActive, onToggleDexSettings)
+                    BarComponentId.SCREEN_OFF -> {
+                        val state by io.github.lengsukq.opaldesk.BridgeClient.statusFlow.collectAsState()
+                        val off = state.hostScreenOff
+                        DockTool(stringResource(if (off) R.string.dash_hero_screen_on else R.string.dash_hero_screen_off),
+                            off, { toggleHostScreenPowerAction(ctx, off) })
+                    }
                     BarComponentId.SHELF -> DockTool(stringResource(R.string.file_shelf_title), showFileShelf, onToggleFileShelf)
                     BarComponentId.KEYBOARD -> DockTool(packText("ui.desktop_taskbar.on_screen_keyboard.41329e71", "On-screen keyboard", "屏幕键盘", zh), imeActive, onToggleSoftKeyboard)
                     BarComponentId.NOTIFICATION -> DockTool(

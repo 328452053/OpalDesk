@@ -1,0 +1,13 @@
+<resources>
+    <string name="setting_bitrate">视频码率</string>
+    <string name="setting_manual">手动</string>
+    <string name="setting_fps">目标帧率</string>
+    <string name="setting_cast">投屏与控制</string>
+    <string name="setting_input">键鼠与输入法</string>
+    <string name="setting_display">显示与外设</string>
+    <string name="setting_wallpaper">桌面壁纸</string>
+    <string name="setting_external">外接显示器</string>
+    <string name="setting_resolution">分辨率与 DPI</string>
+    <string name="setting_appearance">外观与壁纸</string>
+    <string name="setting_choose">选择数值</string>
+</resources>

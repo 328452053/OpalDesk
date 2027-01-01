@@ -279,7 +279,7 @@ class CastHomeActivity : Activity() {
     ): LinearLayout = buildCastSectionCard(this, pal, title, subtitle, headerExtra)
 
     internal fun buildCodecSelectorRow(pal: OpalCastPalette): LinearLayout =
-        buildCastCodecSelectorRow(this, pal) { rebuildUi() }
+        buildCastCodecSelectorRow(this, pal) { updateCodecStatusText() }
 
     internal fun buildThemeSelectorRow(pal: OpalCastPalette): LinearLayout =
         buildCastThemeSelectorRow(this, pal) { rebuildUi() }

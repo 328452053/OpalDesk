@@ -1,0 +1,5 @@
+<resources>
+    <string name="setting_bitrate">Video bitrate</string>
+    <string name="setting_manual">Manual</string>
+    <string name="setting_fps">Target frame rate</string>
+</resources>

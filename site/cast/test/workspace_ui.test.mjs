@@ -1,7 +1,7 @@
 import { castDialogs } from '../js/cast_dialogs.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { matchesWorkspaceQuery, nextDirectionalIndex, ownsLocalWorkspaceInput, syncWorkspaceModals, verifiedWorkspaceFingerprint, workspaceModalClose, workspaceRouteKey } from '../js/workspace_ui.js';
+import { filterSettingGroups, matchesWorkspaceQuery, nextDirectionalIndex, ownsLocalWorkspaceInput, syncWorkspaceModals, verifiedWorkspaceFingerprint, workspaceModalClose, workspaceRouteKey } from '../js/workspace_ui.js';
 import { readFileSync } from 'node:fs';
 
 test('closing preview restores its opener; asynchronous changes cannot steal native or independent focus', () => {
@@ -64,4 +64,22 @@ test('directional focus does not wrap or pick perpendicular controls', () => {
   assert.equal(nextDirectionalIndex(points, 0, 'up'), 0);
   assert.equal(nextDirectionalIndex(points, -1, 'left'), 0);
   assert.equal(nextDirectionalIndex([], -1, 'left'), -1);
+});
+
+test('settings search checks all controls, respects platform availability and restores groups', () => {
+  function row(textContent, hidden = false) {
+    return { textContent, hidden, classList: { toggle(_, value) { this.filtered = value; } } };
+  }
+  const heading = { textContent: 'Controls' };
+  const rows = [row('Audio'), row('Show toolbar'), row('Minimize to tray', true)];
+  const group = { querySelector: () => heading, querySelectorAll: () => rows };
+  assert.equal(filterSettingGroups([group], 'toolbar'), 1);
+  assert.equal(rows[1].classList.filtered, false);
+  assert.equal(rows[0].classList.filtered, true);
+  assert.equal(filterSettingGroups([group], 'tray'), 0);
+  assert.equal(group.hidden, true);
+  assert.equal(filterSettingGroups([group], ''), 2);
+  rows[2].hidden = false;
+  assert.equal(filterSettingGroups([group], 'controls tray'), 1);
+  assert.equal(group.hidden, false);
 });

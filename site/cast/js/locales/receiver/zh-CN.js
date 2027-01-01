@@ -1,4 +1,5 @@
 export default Object.freeze({
+  'workspace.controls': '操作与工具栏',
   'companion.castOnly': '仅投屏',
   'companion.otherOnline': '所选设备离线 · 另有 {count} 台在线',
   'stage.hiddenExitRemoteFs': '退出应用全屏',

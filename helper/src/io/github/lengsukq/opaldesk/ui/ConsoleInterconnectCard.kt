@@ -421,48 +421,7 @@ private fun InterconnectConnectTab(
 private fun CastBitrateSelectorRow() {
     val ctx = LocalContext.current
     val selectedKbps by AppPrefs.castBitrateKbpsFlow.collectAsState()
-    val shape = RoundedCornerShape(13.dp)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(OpalPalette.ChipFill)
-            .border(0.75.dp, OpalPalette.BorderHairline, shape)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
-        verticalArrangement = Arrangement.spacedBy(7.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            OpalText(text = "视频码率", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            OpalText(
-                text = AppPrefs.formatCastBitrateLabel(selectedKbps),
-                fontSize = 11.sp,
-                color = OpalPalette.AccentBlue,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            AppPrefs.CAST_BITRATE_PRESETS_KBPS.forEach { kbps ->
-                val active = selectedKbps == kbps
-                val label = if (kbps == 0) "自动" else "${kbps / 1000}M"
-                OpalButton(
-                    label = label,
-                    accent = OpalPalette.AccentBlue,
-                    filled = active,
-                    compact = true,
-                    onClick = { AppPrefs.setCastBitrateKbps(ctx, kbps) },
-                )
-            }
-        }
-    }
+    CastBitrateControl(selectedKbps) { AppPrefs.setCastBitrateKbps(ctx, it) }
 }
 
 @Composable

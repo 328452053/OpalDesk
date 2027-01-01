@@ -45,6 +45,7 @@ internal object BarComponentId {
     const val WIDGETS = "widgets"
     const val SHELF = "shelf"
     const val SETTINGS = "settings"
+    const val SCREEN_OFF = "screen_off"
     const val KEYBOARD = "keyboard"
     const val NOTIFICATION = "notification"
     const val TILE = "tile"
@@ -66,7 +67,7 @@ object BarComponentRegistry {
     private val components = mapOf(
         BarKind.TOP to listOf(c("brand","品牌菜单","Brand menu"), c(BarComponentId.APPS,"应用中心","Apps"), c(BarComponentId.EXPOSE,"窗口总览","Overview"), c(BarComponentId.TITLE,"当前应用","Current app"), c("slot","工作区","Workspace"), c(BarComponentId.TILE,"分屏","Tiling"), c(BarComponentId.FULLSCREEN,"全屏","Fullscreen"), c(BarComponentId.DPI,"DPI","DPI"), c(BarComponentId.SEARCH,"全局搜索","Search"), c("screen","手机屏幕","Phone screen"), c("trackpad","触控板","Trackpad"), c(BarComponentId.NOTIFICATION,"通知中心","Notifications"), c("wifi","网络状态","Network"), c("battery","电池","Battery"), c(BarComponentId.CONTROL,"控制中心","Control Center"), c("clock","日期与时间","Date & time")),
         BarKind.WINDOW to listOf(c(BarComponentId.CLOSE,"关闭","Close"), c(BarComponentId.MINIMIZE,"最小化","Minimize"), c(BarComponentId.FULLSCREEN,"全屏","Fullscreen"), c(BarComponentId.BACK,"返回","Back"), c(BarComponentId.ICON,"应用图标","App icon"), c(BarComponentId.TITLE,"应用标题","App title"), c(BarComponentId.DPI,"DPI","DPI"), c(BarComponentId.MORE,"更多操作","More actions")),
-        BarKind.DOCK to listOf(c(BarComponentId.APPS,"应用中心","Apps"), c(BarComponentId.SEARCH,"全局搜索","Search"), c(BarComponentId.CONTROL,"控制中心","Control Center"), c(BarComponentId.PINNED,"固定及运行中应用","Pinned & running apps"), c(BarComponentId.WIDGETS,"Dock 小组件","Dock widgets"), c(BarComponentId.SHELF,"文件中转站","File shelf"), c(BarComponentId.SETTINGS,"DeX 设置","DeX Settings"), c(BarComponentId.KEYBOARD,"软键盘","Keyboard"), c(BarComponentId.NOTIFICATION,"通知中心","Notifications"), c(BarComponentId.TILE,"分屏","Tiling"), c(BarComponentId.DESKTOP,"显示桌面","Show desktop"), c(BarComponentId.EXPOSE,"窗口总览","Overview"), c(BarComponentId.COLLAPSE,"收起悬浮球","Collapse orb"))
+        BarKind.DOCK to listOf(c(BarComponentId.APPS,"应用中心","Apps"), c(BarComponentId.SEARCH,"全局搜索","Search"), c(BarComponentId.CONTROL,"控制中心","Control Center"), c(BarComponentId.PINNED,"固定及运行中应用","Pinned & running apps"), c(BarComponentId.WIDGETS,"Dock 小组件","Dock widgets"), c(BarComponentId.SHELF,"文件中转站","File shelf"), c(BarComponentId.SETTINGS,"DeX 设置","DeX Settings"), c(BarComponentId.KEYBOARD,"软键盘","Keyboard"), c(BarComponentId.NOTIFICATION,"通知中心","Notifications"), c(BarComponentId.TILE,"分屏","Tiling"), c(BarComponentId.DESKTOP,"显示桌面","Show desktop"), c(BarComponentId.EXPOSE,"窗口总览","Overview"), c(BarComponentId.SCREEN_OFF,"一键息屏","Screen off"), c(BarComponentId.COLLAPSE,"收起悬浮球","Collapse orb"))
     )
     fun dockAppId(key: String) = "app:$key"
     private val appKeyPattern = Regex("[A-Za-z0-9_.]+(?:#u[1-9][0-9]*)?(?:#s[A-Za-z0-9_-]+)?")
@@ -83,9 +84,9 @@ object BarComponentRegistry {
             BarKind.TOP -> listOf(listOf("brand",BarComponentId.APPS,BarComponentId.EXPOSE), listOf(BarComponentId.TITLE,"slot",BarComponentId.TILE,BarComponentId.FULLSCREEN,BarComponentId.DPI), listOf(BarComponentId.SEARCH,"screen","trackpad",BarComponentId.NOTIFICATION,"wifi","battery",BarComponentId.CONTROL,"clock"))
             BarKind.WINDOW -> if (swapped) listOf(listOf(BarComponentId.BACK,BarComponentId.DPI,BarComponentId.MORE), listOf(BarComponentId.ICON,BarComponentId.TITLE), listOf(BarComponentId.MINIMIZE,BarComponentId.FULLSCREEN,BarComponentId.CLOSE))
                 else listOf(listOf(BarComponentId.CLOSE,BarComponentId.MINIMIZE,BarComponentId.FULLSCREEN,BarComponentId.BACK), listOf(BarComponentId.ICON,BarComponentId.TITLE), listOf(BarComponentId.DPI,BarComponentId.MORE))
-            BarKind.DOCK -> listOf(listOf(BarComponentId.APPS,BarComponentId.SEARCH,BarComponentId.CONTROL), listOf(BarComponentId.PINNED,BarComponentId.WIDGETS), listOf(BarComponentId.SHELF,BarComponentId.SETTINGS,BarComponentId.KEYBOARD,BarComponentId.NOTIFICATION,BarComponentId.TILE,BarComponentId.DESKTOP,BarComponentId.EXPOSE,BarComponentId.COLLAPSE))
+            BarKind.DOCK -> listOf(listOf(BarComponentId.APPS,BarComponentId.SEARCH,BarComponentId.CONTROL), listOf(BarComponentId.PINNED,BarComponentId.WIDGETS), listOf(BarComponentId.SHELF,BarComponentId.SETTINGS,BarComponentId.KEYBOARD,BarComponentId.NOTIFICATION,BarComponentId.TILE,BarComponentId.DESKTOP,BarComponentId.EXPOSE,BarComponentId.SCREEN_OFF,BarComponentId.COLLAPSE))
         }
-        return BarLayout(BarRegion.entries.zip(zones.map { BarZone(items = it.map(::BarItem)) }).toMap())
+        return BarLayout(BarRegion.entries.zip(zones.map { BarZone(items = it.map { id -> BarItem(id, id != BarComponentId.SCREEN_OFF) }) }).toMap())
     }
     /** Unknown ids are ignored; first occurrence wins. Hidden items retain their positions. */
     fun sanitize(kind: BarKind, layout: BarLayout): BarLayout {

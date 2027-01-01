@@ -36,7 +36,7 @@ internal data class CastViewerChromeViews(
     val quickWorkspaceBtn: TextView,
     val floatMirrorBtn: TextView,
     val bitrateBtn: CastControlChip,
-    val bitratePickerBar: HorizontalScrollView,
+    val bitratePickerBar: CastBitrateControl,
     val blackoutBtn: CastControlChip,
     val imeBtn: CastControlChip,
     val micBtn: CastControlChip,
@@ -198,7 +198,7 @@ internal object CastViewerToolbarHelper {
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL,
         ).apply { topMargin = dp(14); leftMargin = dp(8); rightMargin = dp(8); bottomMargin = dp(8) })
 
-        lateinit var bitratePickerBar: HorizontalScrollView
+        lateinit var bitratePickerBar: CastBitrateControl
         lateinit var moreChip: CastControlChip
         val shield = View(activity).apply {
             visibility = View.GONE
@@ -328,50 +328,16 @@ internal object CastViewerToolbarHelper {
         }
         adapt(rootFrame.width)
 
-        val bitrateRow = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = OpalCastTheme.floatingBarSurface(activity, pal, 16)
-            setPadding(dp(8), dp(5), dp(8), dp(5))
-        }
-        ReceiverPrefs.BITRATE_PRESETS_KBPS.forEachIndexed { idx, kbps ->
-            val tv = TextView(activity).apply {
-                tag = kbps
-                text = if (kbps == 0) activity.packString(R.string.workspace_auto) else "${kbps / 1000} Mbps"
-                setTextColor(pal.inkPrimary)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                gravity = Gravity.CENTER
-                background = OpalCastTheme.roundedDrawable(activity, pal.chipBg, 10, pal.border, 0.8f)
-                setPadding(dp(10), dp(5), dp(10), dp(5))
-                isFocusable = true
-                minHeight = dp(48)
-                setOnFocusChangeListener { _, focused -> if (focused) callbacks.onScheduleAutoCollapse(60_000L) }
-                setOnClickListener {
-                    callbacks.onScheduleAutoCollapse(5_000L)
-                    bitratePickerBar.visibility = View.GONE
-                    callbacks.onSelectBitrateKbps(kbps)
-                }
-            }
-            bitrateRow.addView(
-                tv,
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    if (idx > 0) leftMargin = dp(6)
-                },
-            )
-        }
-        bitratePickerBar = HorizontalScrollView(activity).apply {
-            isHorizontalScrollBarEnabled = false
+        bitratePickerBar = CastBitrateControl(activity, pal, ReceiverPrefs.getPreferredBitrateKbps(activity)) {
+            callbacks.onScheduleAutoCollapse(5_000L)
+            callbacks.onSelectBitrateKbps(it)
+        }.apply {
             visibility = View.GONE
-            addView(bitrateRow)
+            background = OpalCastTheme.floatingBarSurface(activity, pal, 16)
+            setPadding(dp(16), 0, dp(16), 0)
         }
-        extraControls.addView(bitratePickerBar, extraControls.indexOfChild(display) + 1)
-        bitratePickerBar.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            val selected = (0 until bitrateRow.childCount).map { bitrateRow.getChildAt(it) }.firstOrNull { it.isSelected }
-            if (selected != null) bitratePickerBar.scrollTo(
-                (selected.left - (bitratePickerBar.width - selected.width) / 2).coerceAtLeast(0), 0,
-            )
-        }
+        extraControls.addView(bitratePickerBar, extraControls.indexOfChild(display) + 1,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val composingPill = TextView(activity).apply {
             setTextColor(Color.WHITE)
@@ -503,14 +469,9 @@ internal object CastViewerToolbarHelper {
         chrome.modeBtn.isSelected = isMirror
         chrome.compactMode.isSelected = isMirror
         chrome.floatMirrorBtn.visibility = if (isMirror) View.VISIBLE else View.GONE
-        chrome.bitrateBtn.setAction(if (bitrateKbps <= 0) activity.packString(R.string.workspace_bitrate_auto) else activity.packString(R.string.workspace_bitrate_value, bitrateKbps / 1000), CastToolbarGlyph.BITRATE)
+        chrome.bitrateBtn.setAction(if (bitrateKbps <= 0) activity.packString(R.string.workspace_bitrate_auto) else io.github.lengsukq.opaldesk.window.BitrateSteps.label(bitrateKbps), CastToolbarGlyph.BITRATE)
         chrome.bitrateBtn.isSelected = bitrateKbps > 0
-        val presets = chrome.bitratePickerBar.getChildAt(0) as LinearLayout
-        for (index in 0 until presets.childCount) {
-            val chip = presets.getChildAt(index) as TextView
-            chip.isSelected = chip.tag == bitrateKbps
-            chip.setTextColor(if (chip.isSelected) pal.accent else pal.inkPrimary)
-        }
+        chrome.bitratePickerBar.bind(bitrateKbps)
         chrome.blackoutBtn.setAction(activity.getString(if (remoteBlackout) R.string.viewer_chip_screen_on else R.string.viewer_chip_screen_off), CastToolbarGlyph.POWER)
         chrome.updateImeLabel(activity.getString(if (imeVis) R.string.viewer_chip_hide_keyboard else R.string.viewer_chip_keyboard))
         chrome.imeBtn.isSelected = imeVis

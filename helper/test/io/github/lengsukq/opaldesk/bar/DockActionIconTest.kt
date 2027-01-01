@@ -5,6 +5,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DockActionIconTest {
+    @Test fun screenPowerIsOptInOnNewAndExistingDocks() {
+        val id = BarComponentId.SCREEN_OFF
+        val defaults = BarComponentRegistry.default(BarKind.DOCK)
+        assertEquals(ChromeGlyph.SCREEN_OFF, dockActionGlyph(id))
+        for (base in listOf(defaults, defaults.remove(id))) {
+            assertFalse(id in base.visibleItems())
+            val enabled = DockComponentPolicy.screenButton(base, true)
+            assertTrue(id in enabled.visibleItems(BarRegion.RIGHT))
+            val saved = BarLayoutStore.decode(BarKind.DOCK, BarLayoutStore.encode(enabled))!!
+            assertEquals(enabled, DockComponentPolicy.screenButton(saved, true))
+            assertEquals(base.visibleItems(), DockComponentPolicy.screenButton(saved, false).visibleItems())
+        }
+    }
+
     @Test fun onlySystemButtonsParticipate() {
         val expected = BarComponentRegistry.items(BarKind.DOCK).map { it.id }
             .filterNot { it == BarComponentId.PINNED || it == BarComponentId.WIDGETS }

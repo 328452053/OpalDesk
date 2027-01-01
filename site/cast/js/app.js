@@ -1,3 +1,4 @@
+import { mountBitrateControls } from './bitrate_controls.js';
 import { refreshNativeTrayLanguage } from './native_tray_language.js';
 /**
  * OpalDesk Web Cast Receiver & LAN Activation Entry Orchestrator.
@@ -729,5 +730,6 @@ class OpalCastWebApp extends CastAppEvents {
 }
 
 window.addEventListener('DOMContentLoaded', () => {
+  mountBitrateControls();
   new OpalCastWebApp();
 });

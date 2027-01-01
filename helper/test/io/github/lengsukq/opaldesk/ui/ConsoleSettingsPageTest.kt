@@ -6,6 +6,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ConsoleSettingsPageTest {
+    @Test fun displayLinksResolveToAUniqueDetailOrTheQuickControls() {
+        val sections = ConsoleSectionKeys.ALL_KEYS.filter { it.startsWith("tab1_") }
+        val routed = DisplayPage.entries.flatMap { it.anchors.toList() } + ConsoleSectionKeys.FPS_DPI
+        assertEquals(sections.sorted(), routed.sorted())
+        assertEquals(DisplayPage.INPUT, DisplayPage.forSection(ConsoleSectionKeys.DEX_IME))
+        assertEquals(DisplayPage.CAST, DisplayPage.forSection(ConsoleSectionKeys.CAST_CONTROLS))
+        assertNull(DisplayPage.forSection(ConsoleSectionKeys.FPS_DPI))
+        assertTrue(DexSettingsSearchIndex.search("一键息屏").contains(SettingId.DOCK_SCREEN_OFF))
+    }
+
     @Test fun everySettingsAnchorHasOneDestination() {
         val anchors = ConsoleSectionKeys.ALL_KEYS.filter { it.startsWith("tab2_") }
         val routed = ConsoleSettingsPage.entries.flatMap { it.sections.toList() }

@@ -498,8 +498,9 @@ struct OpalSettingsGroup<Content: View>: View {
             VStack(spacing: 0) {
                 content()
             }
-            .clipShape(RoundedRectangle(cornerRadius: OpalRadius.panel, style: .continuous))
-            .opalGlassSurface(.panel)
+            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 14))
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.separator.opacity(0.45), lineWidth: 0.5))
 
             if let footer, !footer.isEmpty {
                 Text(footer)
@@ -538,46 +539,42 @@ struct OpalSettingsRow<RightContent: View>: View {
         self.rightContent = rightContent
     }
 
-    private var resolvedTint: Color { iconTint ?? accent }
+    private var descriptionLabel: some View {
+        HStack(alignment: .center, spacing: 10) {
+            if let icon {
+                Image(systemName: icon).frame(width: 20)
+                    .foregroundStyle(accent).accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.system(size: 13, weight: .medium))
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle).font(.system(size: 12)).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 14) {
-            HStack(alignment: .center, spacing: 11) {
-                if let icon {
-                    OpalIconBadge(
-                        systemName: icon,
-                        tint: resolvedTint,
-                        size: 30,
-                        iconSize: 13.5,
-                        cornerRadius: 8.5
-                    )
-                    .accessibilityHidden(true)
-                }
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title)
-                        .font(.system(size: 13, weight: .medium))
-                    if let subtitle, !subtitle.isEmpty {
-                        Text(subtitle)
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(OpalFluidPalette.secondaryText)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 16) {
+                descriptionLabel.frame(minWidth: 182, maxWidth: .infinity, alignment: .leading)
+                rightContent().fixedSize(horizontal: true, vertical: false)
             }
-
-            rightContent()
-                .fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .leading, spacing: 10) {
+                descriptionLabel
+                rightContent().frame(maxWidth: .infinity, alignment: .trailing)
+            }
         }
+        .accessibilityElement(children: .contain)
         .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.vertical, 11)
         .overlay(alignment: .bottom) {
             if showsDivider {
                 Rectangle()
                     .fill(OpalFluidPalette.divider.opacity(0.62))
                     .frame(height: 0.75)
-                    .padding(.leading, icon != nil ? 57 : 16)
+                    .padding(.leading, icon != nil ? 46 : 16)
                     .allowsHitTesting(false)
             }
         }

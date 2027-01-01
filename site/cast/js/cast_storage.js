@@ -1,3 +1,4 @@
+import { syncBitrateSteps } from './bitrate_controls.js';
 /**
  * Local storage persistence, preference normalization, and browser capability helpers
  * for OpalDesk Web Cast Receiver.
@@ -298,6 +299,7 @@ export function syncBitrateInputsUi(app, scope = 'both') {
   const liveWrap = $('liveCustomBitrateWrap');
   const liveInput = $('liveCustomBitrateInput');
   if ((scope === 'both' || scope === 'cast') && castSel) {
+    syncBitrateSteps('cast', castSel);
     const isCustom = castSel.value === 'custom';
     if (castWrap) castWrap.hidden = !isCustom;
     if (castInput && document.activeElement !== castInput) {
@@ -305,6 +307,7 @@ export function syncBitrateInputsUi(app, scope = 'both') {
     }
   }
   if ((scope === 'both' || scope === 'live') && liveSel) {
+    syncBitrateSteps('live', liveSel);
     const isCustom = liveSel.value === 'custom';
     if (liveWrap) liveWrap.hidden = !isCustom;
     if (liveInput && document.activeElement !== liveInput) {

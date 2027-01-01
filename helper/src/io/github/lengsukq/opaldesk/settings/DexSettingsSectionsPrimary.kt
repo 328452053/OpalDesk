@@ -5,6 +5,11 @@ import io.github.lengsukq.opaldesk.ui.packText
 
 import io.github.lengsukq.opaldesk.ui.settingSearchHighlight
 import android.widget.Toast
+import io.github.lengsukq.opaldesk.bar.BarComponentId
+import io.github.lengsukq.opaldesk.bar.BarComponentRegistry
+import io.github.lengsukq.opaldesk.bar.BarKind
+import io.github.lengsukq.opaldesk.bar.BarLayoutStore
+import io.github.lengsukq.opaldesk.bar.DockComponentPolicy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -335,6 +340,22 @@ internal fun DexDockSettingsSection(uiState: WorkspaceUiState, isZh: Boolean) {
             title = SettingId.DOCK_VISIBLE.title(isZh), subtitle = "", checked = dockVisible,
             modifier = Modifier.settingSearchHighlight(SettingId.DOCK_VISIBLE),
             onCheckedChange = { AppPrefs.setDockVisible(ctx, it) },
+        )
+        val layouts by BarLayoutStore.observe(ctx).collectAsState()
+        val dock = layouts[BarKind.DOCK] ?: BarComponentRegistry.default(BarKind.DOCK)
+        val zone = dock.zones.values.firstOrNull { it.items.any { item -> item.id == BarComponentId.SCREEN_OFF } }
+        OpalSwitchRow(
+            title = SettingId.DOCK_SCREEN_OFF.title(isZh),
+            subtitle = if (zone?.visible == false) packText("settings.dock_screen_off.zone",
+                "This toolbar region is hidden.", "所在区域已隐藏，请在工具栏布局中显示该区域。", isZh)
+            else packText("settings.dock_screen_off.hint", "Turn the host display off or wake it from the Dock.",
+                "在 Dock 中关闭或点亮主机屏幕。", isZh),
+            checked = zone?.items?.any { it.id == BarComponentId.SCREEN_OFF && it.visible } == true,
+            modifier = Modifier.settingSearchHighlight(SettingId.DOCK_SCREEN_OFF),
+            onCheckedChange = { enabled ->
+                if (!BarLayoutStore.save(ctx, BarKind.DOCK, DockComponentPolicy.screenButton(dock, enabled)))
+                    Toast.makeText(ctx, R.string.window_chrome_save_failed, Toast.LENGTH_SHORT).show()
+            },
         )
         DexSettingsDivider()
         Row(

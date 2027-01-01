@@ -206,11 +206,11 @@ struct CastDisplayToolbarControls: View {
 
     private var bitrateMenu: some View {
         Menu {
-            ForEach(DisplayPresets.bitrateOptionsKbps, id: \.self) { kbps in
+            ForEach(CastBitrateSteps(model.preferences.bitrateKbps).options, id: \.self) { kbps in
                 Button {
-                    model.applyBitrateKbps(kbps)
+                    if kbps != model.preferences.bitrateKbps { model.applyBitrateKbps(kbps) }
                 } label: {
-                    let label = kbps == 0 ? OpalL10n.text("settings.bitrate.auto_option") : "\(kbps / 1000) Mbps"
+                    let label = CastBitrateSteps.label(kbps)
                     if model.preferences.bitrateKbps == kbps { Label(label, systemImage: "checkmark") }
                     else { Text(label) }
                 }

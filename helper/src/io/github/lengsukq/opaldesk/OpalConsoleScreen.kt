@@ -227,12 +227,14 @@ internal fun OpalConsoleScreen(
     var returnToSearch by remember(pendingFocusPulse) { mutableStateOf(false) }
     val inSettingsDetail = selectedTab == 2 && navController.settingsPage != null
     val isLabsPage = inSettingsDetail && navController.settingsPage == ConsoleSettingsPage.LABS
-    val canGoBack = inSettingsDetail || navController.returnToSettings || returnToSearch
+    val inDisplayDetail = selectedTab == 1 && navController.displayPage != null
+    val canGoBack = inDisplayDetail || inSettingsDetail || navController.returnToSettings || returnToSearch
     fun navigateUp() {
         if (returnToSearch) {
             returnToSearch = false
             onSetShowSpotlight(true)
-        } else navController.settingsHome()
+        } else if (inDisplayDetail && !navController.returnToSettings) navController.displayHome()
+        else navController.settingsHome()
     }
     androidx.activity.compose.BackHandler(
         enabled = canGoBack && !showSpotlight && !showActivationModal && !showUpdateModal &&
@@ -247,164 +249,169 @@ internal fun OpalConsoleScreen(
                     .statusBarsPadding(),
                 contentAlignment = Alignment.TopCenter,
             ) {
-            key(selectedTab, navController.settingsPage) {
-                val scrollState = if (inSettingsDetail) rememberScrollState() else tabScroll[selectedTab]
-                Column(
-                    modifier = Modifier
-                        .widthIn(max = 800.dp)
-                        .fillMaxWidth()
-                        // In landscape there must be real scrollable space above navigation, not
-                        // merely extra padding at the end of an obscured full-height list.
-                        .padding(bottom = if (compactHeight) bottomContentPadding else 0.dp)
-                        .verticalScroll(scrollState)
-                        .padding(start = 18.dp, end = 18.dp, top = if (compactHeight) 8.dp else 14.dp,
-                            bottom = if (compactHeight) 12.dp else bottomContentPadding),
-                    verticalArrangement = Arrangement.spacedBy(if (compactHeight) 8.dp else 14.dp),
-                ) {
-                    OpalConsoleHeader(
-                        selectedTab = selectedTab,
-                        status = status,
-                        availableReleaseTag = availableReleaseTag,
-                        readyToInstallUpdate = updateState is AppUpdateManager.UpdateState.ReadyToInstall,
-                        onOpenActivation = {
-                            onDisarmAutoEnterDex()
-                            showActivationModal = true
-                        },
-                        onOpenUpdate = {
-                            onDisarmAutoEnterDex()
-                            showUpdateModal = true
-                        },
-                        onOpenSearch = {
-                            onDisarmAutoEnterDex()
-                            spotlightController.resetSelection()
-                            onSetShowSpotlight(true)
-                        },
-                        settingsDetailTitle = if (isLabsPage || compactHeight && inSettingsDetail) {
-                            navController.settingsPage?.title(ctx.resources.configuration.locales[0].language == "zh")
-                        } else null,
-                        compactHeight = compactHeight,
-                    )
-
-                    if (selectedTab == 0) {
-                        io.github.lengsukq.opaldesk.ui.FeedbackUnreadBanner(onDisarmAutoEnterDex)
-                    }
-                    if (canGoBack) {
-                        val zh = ctx.resources.configuration.locales[0].language == "zh"
-                        io.github.lengsukq.opaldesk.ui.SettingsLink(
-                            io.github.lengsukq.opaldesk.ui.ChromeGlyph.BACK,
-                            if (returnToSearch) { packText("ui.opal_console_screen.back_to_results.1eeb1544", "Back to results", "返回搜索结果", zh) }
-                            else packText("ui.opal_console_screen.back_to_settings.b7f40b3f", "Back to settings", "返回设置", zh),
-                            navController.settingsPage?.takeIf { inSettingsDetail && !isLabsPage && !compactHeight }?.title(zh).orEmpty(),
-                            ::navigateUp,
-                        )
-                    }
-                    when (selectedTab) {
-                        0 -> ConsoleDashboardTab(
-                            currentVersion = currentVersion,
+            androidx.compose.runtime.CompositionLocalProvider(
+                io.github.lengsukq.opaldesk.ui.LocalSettingsSurface provides (selectedTab == 1 || selectedTab == 2)
+            ) {
+                key(selectedTab, navController.settingsPage, navController.displayPage) {
+                    val scrollState = if (inSettingsDetail || inDisplayDetail) rememberScrollState() else tabScroll[selectedTab]
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = if (selectedTab in 1..2) 1040.dp else 800.dp)
+                            .fillMaxWidth()
+                            // In landscape there must be real scrollable space above navigation, not
+                            // merely extra padding at the end of an obscured full-height list.
+                            .padding(bottom = if (compactHeight) bottomContentPadding else 0.dp)
+                            .verticalScroll(scrollState)
+                            .padding(start = 18.dp, end = 18.dp, top = if (compactHeight) 8.dp else 14.dp,
+                                bottom = if (compactHeight) 12.dp else bottomContentPadding),
+                        verticalArrangement = Arrangement.spacedBy(if (compactHeight) 8.dp else 14.dp),
+                    ) {
+                        OpalConsoleHeader(
+                            selectedTab = selectedTab,
                             status = status,
-                            scene = scene,
-                            remote = remote,
-                            extDisplay = extDisplay,
-                            detectedExtDisplays = detectedExtDisplays,
-                            needsLocalNetworkPerm = needsLocalNetworkPerm,
-                            onRequestLocalNetworkPerm = onRequestLocalNetworkPerm,
-                            onEnterLocalDesktop = {
-                                onDisarmAutoEnterDex()
-                                onEnterHomeDesktop()
-                            },
-                            onLaunchHomeWorkspace = onLaunchHomeWorkspace,
-                            onChooseWorkspaceMode = onDisarmAutoEnterDex,
-                            onEnterLandscapeMirrorDesktop = {
-                                onDisarmAutoEnterDex()
-                                onEnterLandscapeMirrorDesktop()
-                            },
-                            onOpenRemoteTrackpad = onOpenRemoteTrackpad,
-                            onOpenExternalOrTrackpad = { displayId ->
-                                onDisarmAutoEnterDex()
-                                onProjectExternalOrTrackpad(displayId)
-                            },
-                            onProjectSpecificDisplay = { displayId, transport, preferPresentation ->
-                                onDisarmAutoEnterDex()
-                                onProjectSpecificDisplay(displayId, transport, preferPresentation)
-                            },
-                            onConnectPeerCast = onConnectPeerCast,
-                            onOpenFloatingAppPicker = { host, port, label ->
-                                val check = OpalPeerCastMutex.validateStartReceiving(
-                                    daemonSending = remote.blocksPeerReceiving,
-                                    sendingPeerName = remote.peerName,
-                                    targetHost = host,
-                                    selfLanIp = remote.lanIp,
-                                )
-                                if (!check.allowed) {
-                                    Toast.makeText(ctx, check.reason, Toast.LENGTH_LONG).show()
-                                } else {
-                                    floatingPickerTarget = Triple(host, port, label)
-                                }
-                            },
+                            availableReleaseTag = availableReleaseTag,
+                            readyToInstallUpdate = updateState is AppUpdateManager.UpdateState.ReadyToInstall,
                             onOpenActivation = {
                                 onDisarmAutoEnterDex()
                                 showActivationModal = true
                             },
-                            onOpenFaq = {
+                            onOpenUpdate = {
                                 onDisarmAutoEnterDex()
-                                showFaqModal = true
+                                showUpdateModal = true
                             },
-                            onRequestCompleteExit = {
-                                onDisarmAutoEnterDex()
-                                showExitConfirmModal = true
-                            },
-                            navController = navController,
-                        )
-                        1 -> ConsoleDisplaySettingsTab(
-                            status = status,
-                            remote = remote,
-                            extDisplay = extDisplay,
-                            detectedExtDisplays = detectedExtDisplays,
-                            onProjectSpecificDisplay = onProjectSpecificDisplay,
-                            onPickCustomWallpaper = onPickCustomWallpaper,
-                            navController = navController,
-                        )
-                        2 -> ConsoleEngineSettingsTab(
-                            onSearch = {
+                            onOpenSearch = {
                                 onDisarmAutoEnterDex()
                                 spotlightController.resetSelection()
                                 onSetShowSpotlight(true)
                             },
-                            status = status,
-                            scene = scene,
-                            onOpenActivation = {
-                                onDisarmAutoEnterDex()
-                                showActivationModal = true
-                            },
-                            onOpenUpdateModal = {
-                                onDisarmAutoEnterDex()
-                                showUpdateModal = true
-                            },
-                            onOpenFeatureGuide = {
-                                onDisarmAutoEnterDex()
-                                showGuideModal = true
-                            },
-                            onOpenFaq = {
-                                onDisarmAutoEnterDex()
-                                showFaqModal = true
-                            },
-                            onStopEngine = onStopEngine,
-                            navController = navController,
+                            settingsDetailTitle = if (isLabsPage || compactHeight && inSettingsDetail) {
+                                navController.settingsPage?.title(ctx.resources.configuration.locales[0].language == "zh")
+                            } else null,
+                            compactHeight = compactHeight,
                         )
-                        4 -> io.github.lengsukq.opaldesk.ui.ExtensionCenter(
-                            status.connected, ctx.resources.configuration.locales[0].language == "zh",
-                            navController = navController,
-                        )
-                        else -> ConsoleLogsTab(
-                            status = status,
-                            scene = scene,
-                            remote = remote,
-                            onOpenUpdateModal = {
-                                onDisarmAutoEnterDex()
-                                showUpdateModal = true
-                            },
-                            navController = navController,
-                        )
+
+                        if (selectedTab == 0) {
+                            io.github.lengsukq.opaldesk.ui.FeedbackUnreadBanner(onDisarmAutoEnterDex)
+                        }
+                        if (canGoBack) {
+                            val zh = ctx.resources.configuration.locales[0].language == "zh"
+                            io.github.lengsukq.opaldesk.ui.SettingsLink(
+                                io.github.lengsukq.opaldesk.ui.ChromeGlyph.BACK,
+                                if (returnToSearch) { packText("ui.opal_console_screen.back_to_results.1eeb1544", "Back to results", "返回搜索结果", zh) }
+                                else if (inDisplayDetail && !navController.returnToSettings) ctx.getString(R.string.setting_display)
+                                else packText("ui.opal_console_screen.back_to_settings.b7f40b3f", "Back to settings", "返回设置", zh),
+                                navController.settingsPage?.takeIf { inSettingsDetail && !isLabsPage && !compactHeight }?.title(zh).orEmpty(),
+                                ::navigateUp,
+                            )
+                        }
+                        when (selectedTab) {
+                            0 -> ConsoleDashboardTab(
+                                currentVersion = currentVersion,
+                                status = status,
+                                scene = scene,
+                                remote = remote,
+                                extDisplay = extDisplay,
+                                detectedExtDisplays = detectedExtDisplays,
+                                needsLocalNetworkPerm = needsLocalNetworkPerm,
+                                onRequestLocalNetworkPerm = onRequestLocalNetworkPerm,
+                                onEnterLocalDesktop = {
+                                    onDisarmAutoEnterDex()
+                                    onEnterHomeDesktop()
+                                },
+                                onLaunchHomeWorkspace = onLaunchHomeWorkspace,
+                                onChooseWorkspaceMode = onDisarmAutoEnterDex,
+                                onEnterLandscapeMirrorDesktop = {
+                                    onDisarmAutoEnterDex()
+                                    onEnterLandscapeMirrorDesktop()
+                                },
+                                onOpenRemoteTrackpad = onOpenRemoteTrackpad,
+                                onOpenExternalOrTrackpad = { displayId ->
+                                    onDisarmAutoEnterDex()
+                                    onProjectExternalOrTrackpad(displayId)
+                                },
+                                onProjectSpecificDisplay = { displayId, transport, preferPresentation ->
+                                    onDisarmAutoEnterDex()
+                                    onProjectSpecificDisplay(displayId, transport, preferPresentation)
+                                },
+                                onConnectPeerCast = onConnectPeerCast,
+                                onOpenFloatingAppPicker = { host, port, label ->
+                                    val check = OpalPeerCastMutex.validateStartReceiving(
+                                        daemonSending = remote.blocksPeerReceiving,
+                                        sendingPeerName = remote.peerName,
+                                        targetHost = host,
+                                        selfLanIp = remote.lanIp,
+                                    )
+                                    if (!check.allowed) {
+                                        Toast.makeText(ctx, check.reason, Toast.LENGTH_LONG).show()
+                                    } else {
+                                        floatingPickerTarget = Triple(host, port, label)
+                                    }
+                                },
+                                onOpenActivation = {
+                                    onDisarmAutoEnterDex()
+                                    showActivationModal = true
+                                },
+                                onOpenFaq = {
+                                    onDisarmAutoEnterDex()
+                                    showFaqModal = true
+                                },
+                                onRequestCompleteExit = {
+                                    onDisarmAutoEnterDex()
+                                    showExitConfirmModal = true
+                                },
+                                navController = navController,
+                            )
+                            1 -> ConsoleDisplaySettingsTab(
+                                status = status,
+                                remote = remote,
+                                extDisplay = extDisplay,
+                                detectedExtDisplays = detectedExtDisplays,
+                                onProjectSpecificDisplay = onProjectSpecificDisplay,
+                                onPickCustomWallpaper = onPickCustomWallpaper,
+                                navController = navController,
+                            )
+                            2 -> ConsoleEngineSettingsTab(
+                                onSearch = {
+                                    onDisarmAutoEnterDex()
+                                    spotlightController.resetSelection()
+                                    onSetShowSpotlight(true)
+                                },
+                                status = status,
+                                scene = scene,
+                                onOpenActivation = {
+                                    onDisarmAutoEnterDex()
+                                    showActivationModal = true
+                                },
+                                onOpenUpdateModal = {
+                                    onDisarmAutoEnterDex()
+                                    showUpdateModal = true
+                                },
+                                onOpenFeatureGuide = {
+                                    onDisarmAutoEnterDex()
+                                    showGuideModal = true
+                                },
+                                onOpenFaq = {
+                                    onDisarmAutoEnterDex()
+                                    showFaqModal = true
+                                },
+                                onStopEngine = onStopEngine,
+                                navController = navController,
+                            )
+                            4 -> io.github.lengsukq.opaldesk.ui.ExtensionCenter(
+                                status.connected, ctx.resources.configuration.locales[0].language == "zh",
+                                navController = navController,
+                            )
+                            else -> ConsoleLogsTab(
+                                status = status,
+                                scene = scene,
+                                remote = remote,
+                                onOpenUpdateModal = {
+                                    onDisarmAutoEnterDex()
+                                    showUpdateModal = true
+                                },
+                                navController = navController,
+                            )
+                        }
                     }
                 }
             }
@@ -415,7 +422,7 @@ internal fun OpalConsoleScreen(
                     onDisarmAutoEnterDex()
                     returnToSearch = false
                     navController.returnToSettings = false
-                    if (it == 2) navController.settingsHome() else navController.selectedTab = it
+                    if (it == 2) navController.settingsHome() else if (it == 1) navController.displayHome() else navController.selectedTab = it
                 },
                 modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged { bottomBarHeightPx = it.height },
                 compactHeight = compactHeight,
@@ -468,7 +475,7 @@ internal fun OpalConsoleScreen(
                         OpalGuidePolicy.ACTION_OPEN_DOCK_SETTINGS,
                         OpalGuidePolicy.ACTION_OPEN_CONTROL_CENTER -> {
                             showGuideModal = false
-                            navController.selectedTab = 1
+                            navController.displayHome()
                         }
                         OpalGuidePolicy.ACTION_OPEN_CONSOLE -> {
                             showGuideModal = false

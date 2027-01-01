@@ -35,6 +35,7 @@ internal fun dockActionGlyph(id: String, stageMode: Boolean = false): ChromeGlyp
     BarComponentId.SEARCH -> ChromeGlyph.SEARCH
     BarComponentId.CONTROL -> ChromeGlyph.CONTROL_CENTER
     BarComponentId.SETTINGS -> ChromeGlyph.SETTINGS
+    BarComponentId.SCREEN_OFF -> ChromeGlyph.SCREEN_OFF
     BarComponentId.SHELF -> ChromeGlyph.FILE_SHELF
     BarComponentId.KEYBOARD -> ChromeGlyph.KEYBOARD
     BarComponentId.NOTIFICATION -> ChromeGlyph.NOTIFICATIONS
@@ -69,7 +70,9 @@ internal fun DockActionIcon(
     stageMode: Boolean = false,
 ) {
     val glyph = dockActionGlyph(id, stageMode) ?: return
-    BarActionIcon(glyph, icons.style(BarKind.DOCK, id), tint, size)
+    val style = icons.style(BarKind.DOCK, id)
+    if (id == BarComponentId.SCREEN_OFF) TopActionIcon("screen", style, tint, size)
+    else BarActionIcon(glyph, style, tint, size)
 }
 
 private const val GRID = 24f

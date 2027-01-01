@@ -44,7 +44,7 @@ public struct SettingsView: View {
             OpalSettingsContentView(model: model, isEmbeddedInHub: false)
                 .padding(OpalSpacing.xl)
         }
-        .frame(width: 680, height: 600)
+        .frame(minWidth: 510, idealWidth: 820, maxWidth: 1080, minHeight: 420, idealHeight: 630)
         .background(OpalAmbientBackdrop(intensity: 0.72, accent: OpalFluidPalette.brandIndigo))
         .environment(\.opalAccent, OpalFluidPalette.brandIndigo)
     }
@@ -65,10 +65,21 @@ struct OpalSettingsContentView: View {
             OpalSearchField(placeholder: OpalL10n.text("workspace.settings_search"), text: $settingsQuery)
             if settingsQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 ViewThatFits(in: .horizontal) {
-                    categoryPicker(showIcons: true)
-                    categoryPicker(showIcons: false)
+                    HStack(alignment: .top, spacing: 24) {
+                        categoryRail.frame(width: 172)
+                        VStack(alignment: .leading, spacing: 20) { categoryContent(activeCategory) }
+                            .frame(minWidth: 500, maxWidth: .infinity)
+                    }
+                    VStack(alignment: .leading, spacing: 20) {
+                        Picker("", selection: $activeCategory) {
+                            ForEach(OpalSettingsCategory.allCases) { Text($0.title).tag($0) }
+                        }
+                        .labelsHidden()
+                        .accessibilityLabel(OpalL10n.text("workspace.settings_search"))
+                        .pickerStyle(.menu)
+                        categoryContent(activeCategory)
+                    }
                 }
-                categoryContent(activeCategory)
             } else {
                 let matches = CastSetting.results(for: settingsQuery)
                 if matches.isEmpty {
@@ -96,14 +107,24 @@ struct OpalSettingsContentView: View {
         }
     }
 
-    private func categoryPicker(showIcons: Bool) -> some View {
-        OpalSegmentedControl(
-            selection: $activeCategory,
-            options: OpalSettingsCategory.allCases.map {
-                OpalSegmentOption(value: $0, label: $0.title, icon: showIcons ? $0.icon : nil)
-            },
-            compact: !showIcons
-        )
+    private var categoryRail: some View {
+        VStack(spacing: 4) {
+            ForEach(OpalSettingsCategory.allCases) { category in
+                let selected = activeCategory == category
+                Button {
+                    activeCategory = category
+                } label: {
+                    Label(category.title, systemImage: category.icon)
+                        .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                        .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+                        .padding(.horizontal, 10)
+                        .background(.tint.opacity(selected ? 0.14 : 0), in: RoundedRectangle(cornerRadius: 8))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
     }
 
     @ViewBuilder
@@ -120,10 +141,6 @@ struct OpalSettingsContentView: View {
 
     @ViewBuilder
     private var displaySettingsSections: some View {
-        OpalSettingsGroup(title: OpalL10n.text("lang.section")) {
-            settingRow(.language)
-        }
-
         OpalSettingsGroup(title: OpalL10n.text("settings.section.codec_fps")) {
             settingRow(.codec)
 
@@ -140,6 +157,9 @@ struct OpalSettingsContentView: View {
             settingRow(.audio)
 
             settingRow(.hud)
+        }
+        OpalSettingsGroup(title: OpalL10n.text("lang.section")) {
+            settingRow(.language)
         }
     }
 

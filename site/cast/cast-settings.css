@@ -1,0 +1,76 @@
+/* Shared by the browser and the Tauri shell. Respond to the pane, not the desktop. */
+#workspaceSettingsPanel {
+  container: settings / inline-size;
+  max-width: 840px;
+  margin-inline: auto;
+  padding: 0;
+  gap: 20px;
+  background: none;
+  box-shadow: none;
+  border: 0;
+  backdrop-filter: none;
+}
+#workspaceSettingsPanel [hidden], .bitrate-steps[hidden] { display: none !important; }
+#workspaceSettingsPanel .workspace-setting-heading {
+  font-size: 14px; font-weight: 650; color: var(--text-secondary); margin: 0 4px 8px;
+}
+#workspaceSettingsPanel .settings-list {
+  border: 1px solid var(--glass-rim); border-radius: 16px;
+  background: var(--card-top); padding-inline: 16px;
+}
+#workspaceSettingsPanel .setting-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(12rem, 52%);
+  align-items: center; gap: 6px 16px; margin: 0;
+  padding: 12px 0; min-height: 52px;
+  color: var(--text-primary); font-weight: 500; font-size: 15px;
+  background: none; box-shadow: none; border: 0; border-radius: 0;
+}
+#workspaceSettingsPanel .setting-row:not(.workspace-filtered) ~ .setting-row {
+  border-top: 1px solid var(--glass-rim);
+}
+#workspaceSettingsPanel .setting-row select {
+  min-width: 0; max-width: 100%; width: 100%; color: var(--text-primary);
+  background-color: var(--surface-sub); border-radius: 10px;
+  min-height: 38px; font-size: 14px; text-overflow: ellipsis;
+}
+#workspaceSettingsPanel .switch-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  cursor: pointer;
+}
+#workspaceSettingsPanel .switch-row input[type=checkbox] {
+  grid-column: 2; grid-row: 1;
+  appearance: none; cursor: pointer; width: 42px; height: 24px;
+  margin: 0; border: none; border-radius: 20px;
+  background: var(--text-muted); padding: 3px;
+}
+#workspaceSettingsPanel .switch-row input:checked { background: var(--accent); }
+#workspaceSettingsPanel .switch-row input::before {
+  display: block; content: ""; width: 18px; height: 18px; border-radius: 50%; background: white;
+}
+#workspaceSettingsPanel .switch-row input:checked::before { margin-inline-start: auto; }
+#workspaceSettingsPanel .switch-row span + span, #workspaceSettingsPanel .fps-hint {
+  grid-column: 1 / -1; color: var(--text-secondary); font-size: 13px;
+  font-weight: 400; line-height: 1.45; margin: 0;
+}
+#workspaceSettingsPanel .custom-bitrate-row { grid-column: 1 / -1; justify-content: flex-end; }
+#workspaceSettingsPanel :is(input,select):focus-visible, .bitrate-steps input:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 3px;
+}
+.live-rate { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 6px; }
+.bitrate-steps {
+  grid-column: 1 / -1; display: flex; align-items: center; gap: 16px;
+  color: var(--text-primary); font-size: 14px; font-variant-numeric: tabular-nums;
+}
+.bitrate-steps output { white-space: nowrap; text-align: end; min-width: 6em; }
+.bitrate-steps input[type=range] {
+  appearance: auto; flex: 1; min-width: 0; height: 40px; padding: 0; margin: 0;
+  accent-color: var(--accent); cursor: pointer; box-shadow: none; border: none;
+}
+@container settings (max-width: 460px) {
+  #workspaceSettingsPanel .field.setting-row { grid-template-columns: minmax(0, 1fr); }
+  #workspaceSettingsPanel .setting-row select { min-height: 46px; }
+}
+@media (forced-colors: active) {
+  #workspaceSettingsPanel .switch-row input[type=checkbox] { appearance: auto; }
+  #workspaceSettingsPanel .switch-row input::before { display: none; }
+}

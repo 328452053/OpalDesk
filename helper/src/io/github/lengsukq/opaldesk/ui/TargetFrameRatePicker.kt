@@ -40,36 +40,23 @@ internal fun TargetFrameRatePicker(value: Int, slotId: Int? = null, onCommit: (I
         if (value != next) onCommit(next)
     }
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val width = maxWidth.value / LocalDensity.current.fontScale.coerceAtLeast(1f)
-            val columns = when {
-                width >= 580 -> 9
-                width >= 315 -> 5
-                width >= 190 -> 3
-                else -> 2
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                targets.chunked(columns).forEach { group ->
-                    OpalSegmentedRow(
-                        options = group.map { fps ->
-                            when (fps) {
-                                FrameRatePolicy.AUTO -> packStringResource(R.string.common_auto)
-                                CUSTOM -> if (custom) "$value FPS" else packStringResource(R.string.target_fps_custom)
-                                else -> "$fps"
-                            }
-                        },
-                        selectedIndex = group.indexOf(selected),
-                        onSelect = { i ->
-                            if (group[i] == CUSTOM) {
-                                if (editing) finish(value) else {
-                                    draft = if (custom) value.toString() else ""
-                                    editing = true
-                                }
-                            } else finish(group[i])
-                        },
-                    )
+        SettingChoice(
+            title = packStringResource(R.string.setting_fps),
+            labels = targets.map {
+                when (it) {
+                    FrameRatePolicy.AUTO -> packStringResource(R.string.common_auto)
+                    CUSTOM -> packStringResource(R.string.target_fps_custom)
+                    else -> "$it FPS"
                 }
-            }
+            },
+            selected = targets.indexOf(selected),
+            valueLabel = if (value == 0) packStringResource(R.string.common_auto) else "$value FPS",
+        ) { index ->
+            val target = targets[index]
+            if (target == CUSTOM) {
+                draft = if (value > 0) value.toString() else ""
+                editing = true
+            } else finish(target)
         }
         if (editing) {
             val min = FrameRatePolicy.MIN_TARGET
@@ -99,7 +86,10 @@ internal fun TargetFrameRatePicker(value: Int, slotId: Int? = null, onCommit: (I
                     color = OpalPalette.AccentDanger)
             }
         }
-        FrameRateTargetHint()
+        if (editing) {
+            FrameRateTargetHint()
+            OpalButton(packStringResource(R.string.common_cancel), onClick = { finish(value) }, filled = false, compact = true)
+        }
     }
 }
 

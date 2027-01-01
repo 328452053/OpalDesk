@@ -17,6 +17,14 @@ internal data class DockComponentPlan(
 }
 
 internal object DockComponentPolicy {
+    /** Old layouts may have no power item. Keep user placements, including hidden zones. */
+    fun screenButton(layout: BarLayout, enabled: Boolean): BarLayout {
+        val id = BarComponentId.SCREEN_OFF
+        val placed = layout.zones.values.any { zone -> zone.items.any { it.id == id } }
+        val next = if (placed || !enabled) layout else layout.move(id, BarRegion.RIGHT, Int.MAX_VALUE)
+        return next.setItemVisible(id, enabled)
+    }
+
     fun resolve(layout: BarLayout, capabilities: DockCapabilities): DockComponentPlan {
         val clean = BarComponentRegistry.sanitize(BarKind.DOCK, layout)
         val regions = BarRegion.entries.map { region ->

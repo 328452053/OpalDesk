@@ -314,7 +314,8 @@ internal fun PeerCastViewerContent(
                         )
                     }
                     OpalTopPillChip(
-                        label = if (selectedBitrateKbps <= 0) "码率: 自动" else "码率: ${selectedBitrateKbps / 1000}M",
+                        label = if (selectedBitrateKbps <= 0) stringResource(R.string.setting_bitrate) + " · " + stringResource(R.string.common_auto)
+                            else io.github.lengsukq.opaldesk.window.BitrateSteps.label(selectedBitrateKbps),
                         active = bitrateMenuOpen || selectedBitrateKbps > 0,
                         activeColor = OpalPalette.AccentBlue,
                         onClick = { bitrateMenuOpen = !bitrateMenuOpen },
@@ -354,32 +355,10 @@ internal fun PeerCastViewerContent(
                     )
                 }
                 if (bitrateMenuOpen) {
-                    Row(
-                        modifier = Modifier
-                            .liquidGlassSurface(
-                                shape = CircleShape,
-                                fill = OpalPalette.LiquidPopoverFill,
-                                rim = OpalPalette.LiquidGlassRim,
-                                elevation = 16.dp,
-                            )
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        AppPrefs.CAST_BITRATE_PRESETS_KBPS.forEach { kbps ->
-                            val active = selectedBitrateKbps == kbps
-                            OpalTopPillChip(
-                                label = if (kbps == 0) "自动" else "${kbps / 1000}M",
-                                filled = active,
-                                active = active,
-                                activeColor = OpalPalette.AccentBlue,
-                                onClick = {
-                                    onSelectBitrateKbps(kbps)
-                                    bitrateMenuOpen = false
-                                },
-                            )
-                        }
+                    Column(Modifier.widthIn(max = minOf(safeWidth, 360.dp))
+                        .background(OpalPalette.GlassSurface, RoundedCornerShape(16.dp))
+                        .padding(horizontal = 16.dp, vertical = 6.dp)) {
+                        io.github.lengsukq.opaldesk.ui.CastBitrateControl(selectedBitrateKbps, onSelectBitrateKbps)
                     }
                 }
             }

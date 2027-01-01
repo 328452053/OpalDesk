@@ -53,7 +53,7 @@ internal object CastAndCompanionPrefs {
     private val _castAudioBitrateFlow = MutableStateFlow(256_000)
     val castAudioBitrateFlow = _castAudioBitrateFlow.asStateFlow()
 
-    val CAST_BITRATE_PRESETS_KBPS: IntArray = intArrayOf(0, 8_000, 16_000, 24_000, 36_000, 50_000, 80_000, 100_000)
+    val CAST_BITRATE_PRESETS_KBPS: IntArray = (listOf(0) + io.github.lengsukq.opaldesk.window.BitrateSteps.presets).toIntArray()
 
     private val _sortAppsByUsageFlow = MutableStateFlow(true)
     val sortAppsByUsageFlow: StateFlow<Boolean> = _sortAppsByUsageFlow.asStateFlow()

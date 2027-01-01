@@ -54,12 +54,11 @@ internal fun MousePointerSettings() {
         }
         OpalText(stringResource(if (config.precision) R.string.mouse_precision_hint else R.string.mouse_native_hint),
             fontSize = 11.sp, color = OpalPalette.TextSecondary)
-        OpalText(stringResource(R.string.mouse_software_cursor_size), fontSize = 13.sp, fontWeight = FontWeight.Medium)
-        OpalSegmentedRow(
-            options = SoftwareCursorScale.choices.map { stringResource(R.string.mouse_software_cursor_percent, (it * 100).toInt()) },
-            selectedIndex = SoftwareCursorScale.choices.indexOf(config.softwareCursorScale),
-            onSelect = { index -> MousePointerPrefs.update(ctx) { it.copy(softwareCursorScale = SoftwareCursorScale.choices[index]) } },
-        )
+        SteppedSetting(
+            title = stringResource(R.string.mouse_software_cursor_size),
+            labels = SoftwareCursorScale.choices.map { stringResource(R.string.mouse_software_cursor_percent, (it * 100).toInt()) },
+            index = SoftwareCursorScale.choices.indexOf(config.softwareCursorScale).coerceAtLeast(0),
+        ) { index -> MousePointerPrefs.update(ctx) { it.copy(softwareCursorScale = SoftwareCursorScale.choices[index]) } }
         OpalText(stringResource(R.string.mouse_software_cursor_size_hint), fontSize = 11.sp, color = OpalPalette.TextSecondary)
     }
 }

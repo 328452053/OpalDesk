@@ -78,6 +78,7 @@ object ConsoleSectionKeys {
     const val SLOTS_QUICK = "tab0_slots_quick"
 
     // Tab 1: 显示与外设
+    const val CAST_CONTROLS = "tab1_cast_controls"
     const val APPEARANCE = "tab1_appearance"
     const val FPS_DPI = "tab1_fps_dpi"
     const val EXTERNAL_DISPLAY = "tab1_external_display"
@@ -121,6 +122,7 @@ object ConsoleSectionKeys {
         TRUSTED_PEERS,
         MANUAL_CONNECT,
         SLOTS_QUICK,
+        CAST_CONTROLS,
         APPEARANCE,
         FPS_DPI,
         EXTERNAL_DISPLAY,
@@ -166,6 +168,15 @@ class ConsoleNavigationController(
     private val scope: CoroutineScope,
 ) {
     var selectedTab by mutableIntStateOf(initialTab.coerceIn(0, 4))
+
+    internal var displayPage by mutableStateOf<DisplayPage?>(null)
+    internal fun displayHome() {
+        activeJumpJob?.cancel()
+        highlightedSectionKey = null
+        displayPage = null
+        returnToSettings = false
+        selectedTab = 1
+    }
 
     internal var settingsPage by mutableStateOf<ConsoleSettingsPage?>(null)
     internal var returnToSettings by mutableStateOf(false)
@@ -242,6 +253,7 @@ class ConsoleNavigationController(
      */
     fun jumpToSection(tabIndex: Int, sectionKey: String) {
         val targetTab = tabIndex.coerceIn(0, 4)
+        displayPage = if (targetTab == 1) DisplayPage.forSection(sectionKey) else null
         if (targetTab == 2) settingsPage = ConsoleSettingsPage.forSection(sectionKey)
         selectedTab = targetTab
         setExpanded(sectionKey, true)
@@ -411,7 +423,7 @@ fun OpalCollapsibleSectionCard(
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 2,
                 )
-                if (subtitle.isNotBlank()) {
+                if (subtitle.isNotBlank() && (!LocalSettingsSurface.current || expanded)) {
                     OpalText(
                         text = subtitle,
                         fontSize = 11.5.sp,
@@ -425,7 +437,10 @@ fun OpalCollapsibleSectionCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (summaryText.isNotBlank()) {
+                if (summaryText.isNotBlank() && LocalSettingsSurface.current) {
+                    OpalText(summaryText, Modifier.widthIn(max = 116.dp), fontSize = 13.sp,
+                        color = OpalPalette.TextSecondary)
+                } else if (summaryText.isNotBlank()) {
                     Box(
                         modifier = Modifier
                             .widthIn(max = 116.dp)
