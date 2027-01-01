@@ -13,9 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,21 +31,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// Scope the phone materials to the console. A card reused inside DeX keeps its original renderer.
-private val LocalPhoneConsole = staticCompositionLocalOf { false }
-
 @Composable
 internal fun HostConsoleBackdrop(wallpaperPreset: Int, content: @Composable BoxScope.() -> Unit) {
     val glass = LocalDesktopChromeAppearance.current.glass
-    CompositionLocalProvider(LocalPhoneConsole provides true) {
-        OpalAmbientBackdrop(
-            modifier = Modifier.fillMaxSize(),
-            wallpaperPreset = wallpaperPreset,
-            suspendBackdrop = glass <= 0,
-            consoleScrim = true,
-            content = content,
-        )
-    }
+    OpalAmbientBackdrop(
+        modifier = Modifier.fillMaxSize(),
+        wallpaperPreset = wallpaperPreset,
+        suspendBackdrop = glass <= 0,
+        consoleScrim = true,
+        content = content,
+    )
 }
 
 internal enum class HostSurface { SESSION, GROUP, NAVIGATION }
@@ -88,7 +81,7 @@ internal fun Modifier.hostSurface(shape: Shape, plane: HostSurface, accent: Colo
 @Composable
 internal fun Modifier.consoleGroupSurface(
     shape: Shape, accent: Color? = null, fill: Brush, rim: Brush, elevation: Dp,
-): Modifier = if (LocalPhoneConsole.current && LocalDesktopChromeAppearance.current.glass <= 0)
+): Modifier = if (LocalDesktopChromeAppearance.current.glass <= 0)
     hostSurface(shape, HostSurface.GROUP, accent)
     else liquidGlassSurface(shape = shape, fill = fill, rim = rim, elevation = elevation)
 
