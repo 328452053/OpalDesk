@@ -8,6 +8,14 @@ All notable changes to **OpalDesk** will be documented in this file.
 
 ## [Unreleased]
 
+## [1.0.47] - 2027-01-01
+
+- Optional per-slot taskbars and Android pinned shortcuts; edge/center Stage drops, Panorama presets, and reversible Canvas focus and size changes.
+- Opt-in linked controls, explicit shelf handoffs, improved mouse and keyboard cancellation, and more reliable activation and physical-display state reporting.
+- Smaller Android host downloads, reorganized settings, and consistent content surfaces across Android, Windows, macOS, and Web.
+
+See [v1.0.47 release notes / 中文更新说明](scripts/v1.0.47-notes.md).
+
 ## [1.0.46] - 2026-12-28
 
 - **Canvas:** Explore a zoomable workspace with a draggable minimap and editable live crops. Resize each window on independent axes, with native app reflow where supported and proportional letterboxing otherwise.

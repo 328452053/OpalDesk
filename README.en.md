@@ -28,9 +28,9 @@ Screenshots show actual devices. The web layout demo is illustrative, not a hard
 
 | Mode | How to use it |
 | --- | --- |
-| **DeX desktop** | Arrange, resize, and snap free-form windows with a Dock, shortcuts, and widgets. |
+| **DeX desktop** | Arrange, resize, and snap windows. Choose a Dock or taskbar for each slot, with shortcuts and widgets. |
 | **Stage Manager** | Switch between groups of apps using the rail, with live previews, drag-to-merge, and group splits. |
-| **Multitasking** | Use grids, dual primary panes, or mixed portrait/landscape layouts. Drag dividers, swap windows, or temporarily maximize an app. |
+| **Multitasking** | Start with a grid, dual primary panes, or a Panorama preset. Drag dividers, switch windows, or zoom an app temporarily. |
 | **Canvas** | Arrange windows freely, pan and zoom, jump using the minimap, focus, crop live content, and freely resize. [Canvas guide](docs/CANVAS_MODE.md) |
 
 Layouts can be saved by profile and mode. App DPI, window size, Dock, and menu-bar appearance are independently adjustable. Restoring a workspace does not recover unsaved app content.
