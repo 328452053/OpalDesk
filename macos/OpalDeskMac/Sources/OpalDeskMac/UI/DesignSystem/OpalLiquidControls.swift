@@ -498,9 +498,8 @@ struct OpalSettingsGroup<Content: View>: View {
             VStack(spacing: 0) {
                 content()
             }
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 14))
-            .clipShape(RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.separator.opacity(0.45), lineWidth: 0.5))
+            .clipShape(RoundedRectangle(cornerRadius: OpalRadius.card, style: .continuous))
+            .opalGlassSurface(.card, cornerRadius: OpalRadius.card)
 
             if let footer, !footer.isEmpty {
                 Text(footer)

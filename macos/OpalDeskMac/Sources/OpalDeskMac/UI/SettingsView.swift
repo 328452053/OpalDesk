@@ -118,13 +118,18 @@ struct OpalSettingsContentView: View {
                         .font(.system(size: 13, weight: selected ? .semibold : .regular))
                         .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
                         .padding(.horizontal, 10)
-                        .background(.tint.opacity(selected ? 0.14 : 0), in: RoundedRectangle(cornerRadius: 8))
+                        .background(
+                            .tint.opacity(selected ? 0.14 : 0),
+                            in: RoundedRectangle(cornerRadius: OpalRadius.control, style: .continuous)
+                        )
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
+        .padding(6)
+        .opalGlassSurface(.inset, cornerRadius: OpalRadius.card)
     }
 
     @ViewBuilder
