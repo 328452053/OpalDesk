@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -301,7 +300,7 @@ fun rememberConsoleNavigationController(initialTab: Int = 0): ConsoleNavigationC
 fun Modifier.consoleSearchAnchor(
     controller: ConsoleNavigationController?,
     sectionKey: String,
-    shape: Shape = RoundedCornerShape(22.dp),
+    shape: Shape = HostContentShapes.card,
 ): Modifier {
     if (controller == null) return this
     val requester = remember(sectionKey) { BringIntoViewRequester() }
@@ -375,7 +374,7 @@ fun OpalCollapsibleSectionCard(
         label = "collapsibleChevron",
     )
 
-    val shape = RoundedCornerShape(22.dp)
+    val shape = HostContentShapes.card
     val rimBrush = if (accentBorder != null) {
         Brush.verticalGradient(listOf(accentBorder.copy(alpha = 0.62f), accentBorder.copy(alpha = 0.18f)))
     } else {
@@ -423,7 +422,7 @@ fun OpalCollapsibleSectionCard(
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 2,
                 )
-                if (subtitle.isNotBlank() && (!LocalSettingsSurface.current || expanded)) {
+                if (subtitle.isNotBlank() && (!LocalSettingsCompactLayout.current || expanded)) {
                     OpalText(
                         text = subtitle,
                         fontSize = 11.5.sp,
@@ -437,7 +436,7 @@ fun OpalCollapsibleSectionCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (summaryText.isNotBlank() && LocalSettingsSurface.current) {
+                if (summaryText.isNotBlank() && LocalSettingsCompactLayout.current) {
                     OpalText(summaryText, Modifier.widthIn(max = 116.dp), fontSize = 13.sp,
                         color = OpalPalette.TextSecondary)
                 } else if (summaryText.isNotBlank()) {

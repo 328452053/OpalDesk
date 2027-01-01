@@ -250,7 +250,7 @@ internal fun OpalConsoleScreen(
                 contentAlignment = Alignment.TopCenter,
             ) {
             androidx.compose.runtime.CompositionLocalProvider(
-                io.github.lengsukq.opaldesk.ui.LocalSettingsSurface provides (selectedTab == 1 || selectedTab == 2)
+                io.github.lengsukq.opaldesk.ui.LocalSettingsCompactLayout provides (selectedTab == 1 || selectedTab == 2)
             ) {
                 key(selectedTab, navController.settingsPage, navController.displayPage) {
                     val scrollState = if (inSettingsDetail || inDisplayDetail) rememberScrollState() else tabScroll[selectedTab]

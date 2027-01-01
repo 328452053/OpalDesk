@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -200,7 +199,7 @@ internal fun ConsoleDashboardTab(
         ConsoleSectionTitle(stringResource(R.string.console_home_connections))
         HostQuickActionPair(
             modifier = Modifier.fillMaxWidth()
-                .consoleSearchAnchor(navController, ConsoleSectionKeys.QUICK_TILES, shape = RoundedCornerShape(22.dp)),
+                .consoleSearchAnchor(navController, ConsoleSectionKeys.QUICK_TILES, shape = HostContentShapes.card),
             first = { tileModifier ->
                 val isWirelessExt = extSession.isWirelessDisplay || (extDisplay?.isWirelessDisplay == true)
                 DashboardBentoTile(

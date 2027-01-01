@@ -61,7 +61,7 @@ fun MacGlassSectionCard(
     contentPadding: PaddingValues = PaddingValues(16.dp),
     content: @Composable () -> Unit,
 ) {
-    val shape = RoundedCornerShape(22.dp)
+    val shape = HostContentShapes.card
     val rimBrush = if (accentBorder != null) {
         Brush.verticalGradient(listOf(accentBorder.copy(alpha = 0.62f), accentBorder.copy(alpha = 0.18f)))
     } else {
@@ -210,7 +210,7 @@ internal fun DashboardBentoTile(
     modifier: Modifier = Modifier,
 ) {
     val isDark = OpalPalette.isDark
-    val shape = RoundedCornerShape(22.dp)
+    val shape = HostContentShapes.card
     Column(
         modifier = modifier
             .hostSurface(shape, HostSurface.GROUP, if (active) accent else null)

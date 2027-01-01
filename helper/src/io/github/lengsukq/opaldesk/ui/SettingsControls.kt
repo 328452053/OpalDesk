@@ -1,11 +1,11 @@
 package io.github.lengsukq.opaldesk.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -21,7 +21,12 @@ import io.github.lengsukq.opaldesk.R
 import io.github.lengsukq.opaldesk.window.BitrateSteps
 import kotlin.math.roundToInt
 
-internal val LocalSettingsSurface = staticCompositionLocalOf { false }
+/**
+ * Settings use denser headers and wider value columns than the workstation home.
+ * This local changes that information layout only; card materials always come from
+ * the same host surface as every other console page.
+ */
+internal val LocalSettingsCompactLayout = staticCompositionLocalOf { false }
 
 @Composable
 internal fun SettingsDivider() {
@@ -52,7 +57,9 @@ internal fun SettingChoice(
                 OpalPalette.TextSecondary, 16.dp)
         }
         if (expanded) Column(Modifier.fillMaxWidth().selectableGroup()
-            .clip(RoundedCornerShape(12.dp)).background(OpalPalette.ChipFill)) {
+            .clip(HostContentShapes.inset)
+            .background(OpalPalette.ChipFill)
+            .border(0.75.dp, OpalPalette.BorderHairline, HostContentShapes.inset)) {
             labels.forEachIndexed { index, label ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     .selectable(index == selected, role = Role.RadioButton, onClick = {
