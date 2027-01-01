@@ -180,7 +180,10 @@ public struct ShortcutManagerSheet: View {
         VStack(alignment: .leading, spacing: OpalSpacing.sm) {
             HStack(spacing: OpalSpacing.sm) {
                 OpalSegmentedControl(
-                    selection: Binding(get: { directoryPreset }, set: selectDirectoryPreset),
+                    selection: Binding(
+                        get: { directoryPreset },
+                        set: { preset in selectDirectoryPreset(preset) }
+                    ),
                     options: [
                         OpalSegmentOption(value: ShortcutDirectoryPreset.spotlightApps, label: OpalL10n.text("shortcut.dir.spotlight_short")),
                         OpalSegmentOption(value: ShortcutDirectoryPreset.desktop, label: OpalL10n.text("shortcut.dir.desktop_short")),
