@@ -76,6 +76,34 @@
   --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* Content surfaces are glass too; floating chrome keeps its denser material. */
+:root {
+  --content-card-radius: 22px;
+  --content-group-radius: 16px;
+  --content-card-bg: var(--glass-bg);
+  --content-card-rim: var(--glass-rim);
+  --content-card-shadow: var(--shadow-glass);
+  --content-card-filter: blur(26px) saturate(165%);
+  --content-group-bg: color-mix(in srgb, var(--surface-sub) 78%, transparent);
+  --content-group-rim: var(--glass-rim);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --content-card-bg: var(--card-top);
+    --content-card-filter: none;
+    --content-group-bg: var(--surface-sub);
+  }
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root {
+    --content-card-bg: var(--card-top);
+    --content-card-filter: none;
+    --content-group-bg: var(--surface-sub);
+  }
+}
+
 *, *::before, *::after { box-sizing: border-box; }
 
 html, body {

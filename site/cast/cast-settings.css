@@ -15,8 +15,10 @@
   font-size: 14px; font-weight: 650; color: var(--text-secondary); margin: 0 4px 8px;
 }
 #workspaceSettingsPanel .settings-list {
-  border: 1px solid var(--glass-rim); border-radius: 16px;
-  background: var(--card-top); padding-inline: 16px;
+  border: 1px solid var(--content-card-rim); border-radius: var(--content-card-radius);
+  background: var(--content-card-bg); padding-inline: 16px;
+  backdrop-filter: var(--content-card-filter); -webkit-backdrop-filter: var(--content-card-filter);
+  box-shadow: var(--content-card-shadow);
 }
 #workspaceSettingsPanel .setting-row {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(12rem, 52%);

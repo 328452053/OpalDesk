@@ -59,16 +59,18 @@
 .workspace-search-row .field { flex: 1; min-width: 0; }
 .workspace-settings-panel {
   display: flex; flex-direction: column; gap: 12px; padding: 18px;
-  border: 1px solid var(--glass-rim); border-radius: 22px;
-  background: var(--surface-sub);
-  backdrop-filter: blur(22px) saturate(160%);
-  -webkit-backdrop-filter: blur(22px) saturate(160%);
-  box-shadow: var(--shadow-card);
+  border: 1px solid var(--content-card-rim); border-radius: var(--content-card-radius);
+  background: var(--content-card-bg);
+  backdrop-filter: var(--content-card-filter);
+  -webkit-backdrop-filter: var(--content-card-filter);
+  box-shadow: var(--content-card-shadow);
 }
 .lobby-shell :is(.mdns-device-card,.adb-device-row,.standalone-hist-card) {
-  border-radius: 20px; padding: 16px;
-  backdrop-filter: blur(20px) saturate(160%);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  border-radius: var(--content-group-radius); padding: 16px;
+  border-color: var(--content-group-rim);
+  background: var(--content-group-bg);
+  backdrop-filter: var(--content-card-filter);
+  -webkit-backdrop-filter: var(--content-card-filter);
   box-shadow: var(--shadow-card);
 }
 .lobby-shell .mdns-chip-list { display:grid; grid-template-columns: repeat(auto-fit,minmax(min(210px,100%),1fr)); gap:12px; }
@@ -163,19 +165,19 @@ body { background: linear-gradient(155deg, var(--bg-page) 0%, var(--bg-page-bott
 }
 .lobby-shell .cast-primary-col, .lobby-shell .cast-companion-col { gap: 16px; }
 .lobby-shell .cast-primary-col {
-  background: linear-gradient(180deg, var(--card-top) 0%, var(--card-bottom) 100%);
-  border: 1px solid var(--glass-rim); border-radius: 26px; padding: 22px;
-  backdrop-filter: blur(28px) saturate(175%); -webkit-backdrop-filter: blur(28px) saturate(175%);
-  box-shadow: var(--shadow-glass);
+  background: var(--content-card-bg);
+  border: 1px solid var(--content-card-rim); border-radius: var(--content-card-radius); padding: 22px;
+  backdrop-filter: var(--content-card-filter); -webkit-backdrop-filter: var(--content-card-filter);
+  box-shadow: var(--content-card-shadow);
 }
 .lobby-shell .info-box, .lobby-shell .recent-wrap {
-  border: 1px solid var(--glass-rim);
-  background: linear-gradient(180deg, var(--card-top) 0%, var(--card-bottom) 100%);
-  border-radius: 24px; box-shadow: var(--shadow-glass); padding: 18px;
-  backdrop-filter: blur(26px) saturate(170%); -webkit-backdrop-filter: blur(26px) saturate(170%);
+  border: 1px solid var(--content-group-rim);
+  background: var(--content-group-bg);
+  border-radius: var(--content-group-radius); box-shadow: var(--shadow-card); padding: 18px;
+  backdrop-filter: var(--content-card-filter); -webkit-backdrop-filter: var(--content-card-filter);
 }
 .lobby-shell .cast-primary-col .info-box {
-  background: var(--surface-sub); border-radius: 20px; box-shadow: var(--shadow-card);
+  background: var(--content-group-bg); border-radius: var(--content-group-radius); box-shadow: var(--shadow-card);
 }
 .lobby-shell .field input, .lobby-shell .field select { border-radius: 14px; }
 .lobby-shell .workspace-device-card { order: -3; }

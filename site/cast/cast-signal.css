@@ -13,6 +13,12 @@ body.desktop-app {
   --signal-mint: #a6e6d5;
   --signal-warm: #c8874e;
   --signal-shadow: 0 28px 64px -42px rgba(12, 54, 57, .38), 0 2px 5px rgba(12, 54, 57, .035);
+  --content-card-bg: color-mix(in srgb, var(--signal-surface) 76%, transparent);
+  --content-card-rim: var(--signal-line);
+  --content-card-shadow: var(--signal-shadow);
+  --content-card-filter: blur(24px) saturate(130%);
+  --content-group-bg: color-mix(in srgb, var(--signal-soft) 78%, transparent);
+  --content-group-rim: var(--signal-line);
   background: radial-gradient(ellipse 70% 46% at 8% 0%, #d9ece2 0%, transparent 62%),
     radial-gradient(ellipse 49% 40% at 100% 8%, #e8dfd0 0%, transparent 60%), var(--signal-canvas);
   background-attachment: fixed;
@@ -30,6 +36,20 @@ body.desktop-app {
   background: radial-gradient(ellipse 60% 47% at 7% 0%, #143c3c 0%, transparent 63%),
     radial-gradient(ellipse 44% 36% at 100% 8%, #353028 0%, transparent 60%), var(--signal-canvas);
   background-attachment: fixed;
+}
+@media (prefers-reduced-transparency: reduce) {
+  body.desktop-app {
+    --content-card-bg: var(--signal-surface);
+    --content-card-filter: none;
+    --content-group-bg: var(--signal-soft);
+  }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  body.desktop-app {
+    --content-card-bg: var(--signal-surface);
+    --content-card-filter: none;
+    --content-group-bg: var(--signal-soft);
+  }
 }
 body.desktop-app .ambient-backdrop { display: none; }
 body:not(.desktop-app) :is(.signal-eyebrow,.signal-orbit) { display: none; }
@@ -80,9 +100,9 @@ body.desktop-app .signal-orbit { animation: signal-drift 8s ease-in-out infinite
 
 /* The lobby becomes one calm workbench. The hero owns the drama; controls stay precise. */
 body.desktop-app .lobby-shell .lobby-card {
-  display: block; padding: 18px 24px 26px; border: 1px solid var(--signal-line); border-radius: 26px;
-  background: color-mix(in srgb, var(--signal-surface) 94%, transparent);
-  box-shadow: var(--signal-shadow); backdrop-filter: blur(22px) saturate(125%);
+  display: block; padding: 18px 24px 26px; border: 1px solid var(--content-card-rim); border-radius: var(--content-card-radius);
+  background: var(--content-card-bg);
+  box-shadow: var(--content-card-shadow); backdrop-filter: var(--content-card-filter);
 }
 body.desktop-app .lobby-shell .lobby-card .segmented-bar.three-tabs {
   position: static; display: flex; flex-direction: row; width: auto; margin: 0 0 20px; padding: 4px;
@@ -109,8 +129,9 @@ body.desktop-app .mini-btn { border-radius: 10px; border-color: var(--signal-lin
 body.desktop-app .lobby-shell .cast-workspace-grid { display: grid; grid-template-columns: minmax(0, 1.48fr) minmax(260px, .76fr); gap: 26px; align-items: start; }
 body.desktop-app .lobby-shell .cast-primary-col { padding: 0; gap: 16px; border: 0; border-radius: 0; background: transparent; box-shadow: none; backdrop-filter: none; }
 body.desktop-app .lobby-shell .cast-companion-col {
-  gap: 12px; padding: 17px; border: 1px solid var(--signal-line); border-radius: 22px;
-  background: linear-gradient(155deg, var(--signal-soft), color-mix(in srgb, var(--signal-soft) 72%, transparent)); box-shadow: none;
+  gap: 12px; padding: 17px; border: 1px solid var(--content-card-rim); border-radius: var(--content-card-radius);
+  background: var(--content-card-bg); box-shadow: var(--content-card-shadow);
+  backdrop-filter: var(--content-card-filter);
 }
 body.desktop-app .device-library-intro { display: block; padding: 4px 2px 0; }
 body.desktop-app .device-library-intro h2 { font-size: 18px; font-weight: 680; letter-spacing: -.025em; }
@@ -120,7 +141,7 @@ body.desktop-app .chip-btn { border-color: transparent; border-radius: 9px; font
 body.desktop-app .chip-btn.active { background: var(--signal-surface); color: var(--signal-accent); border-color: var(--signal-line); box-shadow: 0 1px 4px rgba(16, 52, 54, .06); }
 body.desktop-app .lobby-shell .cast-primary-col .info-box,
 body.desktop-app .lobby-shell .recent-wrap {
-  padding: 17px; border: 1px solid var(--signal-line); border-radius: 18px; background: var(--signal-soft); box-shadow: none; backdrop-filter: none;
+  padding: 17px; border: 1px solid var(--content-group-rim); border-radius: var(--content-group-radius); background: var(--content-group-bg); box-shadow: var(--shadow-card); backdrop-filter: none;
 }
 body.desktop-app .info-box-head strong, body.desktop-app .recent-head { font-size: 12.5px; letter-spacing: -.005em; }
 body.desktop-app .hint-text { color: var(--signal-muted); line-height: 1.55; }
@@ -226,7 +247,7 @@ body.desktop-app .chip-btn { border: 1px solid transparent; border-radius: 9px; 
 body.desktop-app .chip-btn:hover { color: var(--signal-ink); }
 body.desktop-app .chip-btn.active { color: var(--signal-accent); background: var(--signal-surface); border-color: var(--signal-line); box-shadow: 0 1px 4px rgba(16, 52, 54, .07); }
 body.desktop-app .compat-mode-row, body.desktop-app .usb-tether-beta-box { border-color: var(--signal-line); border-radius: 14px; background: var(--signal-soft); }
-body.desktop-app .device-tools-panel, body.desktop-app .device-picker-rail { background: var(--signal-soft); border-color: var(--signal-line); border-radius: 20px; box-shadow: none; }
+body.desktop-app .device-tools-panel, body.desktop-app .device-picker-rail { background: var(--content-card-bg); border-color: var(--content-card-rim); border-radius: var(--content-card-radius); box-shadow: var(--content-card-shadow); backdrop-filter: var(--content-card-filter); }
 body.desktop-app .workspace-device-dialog { background: var(--signal-surface); border-color: var(--signal-line); border-radius: 24px; }
 body.desktop-app ::-webkit-scrollbar { width: 10px; height: 10px; }
 body.desktop-app ::-webkit-scrollbar-track { background: transparent; }
@@ -258,7 +279,6 @@ body.desktop-app .cast-more[open] :is(button,select):focus-visible { outline: 2p
 }
 
 body.desktop-app .signal-query-bar { position: relative; }
-body.desktop-app .workspace-settings-panel { background: var(--signal-soft); border-color: var(--signal-line); border-radius: 18px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .38); backdrop-filter: none; }
 body.desktop-app .workspace-setting-heading { color: var(--signal-ink); font-size: 12px; font-weight: 690; letter-spacing: -.005em; margin-top: 17px; }
 body.desktop-app .workspace-settings-panel .field select, body.desktop-app .workspace-settings-panel .field input { background-color: var(--signal-surface); }
 body.desktop-app .desktop-panel { box-shadow: none; }
