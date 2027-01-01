@@ -184,6 +184,9 @@ jobs:
         run: |
           chmod +x ./gradlew
           GRADLE_ARGS=(
+            # Both Kotlin variants use the same compiler daemon; don't compile them concurrently.
+            --max-workers=1
+            -Pkotlin.daemon.jvmargs=-Xmx6144m
             :bridge:dexBridgeJar
             :bridge:test
             :bridge:testGameStreamEnetNative
