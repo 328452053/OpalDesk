@@ -29,7 +29,13 @@ internal fun buildCastFrameRateSelector(context: Context, pal: OpalCastPalette):
         gravity = android.view.Gravity.CENTER_VERTICAL
         minimumHeight = OpalCastTheme.dp(context, 52)
         isFocusable = true
-        background = OpalCastTheme.roundedDrawable(context, pal.bgElevated, 12, pal.border, .6f)
+        background = OpalCastTheme.roundedDrawable(
+            context,
+            pal.chipBg,
+            OpalCastSurfaceGeometry.INSET_GROUP_RADIUS_DP,
+            pal.border,
+            .75f,
+        )
         val pad = OpalCastTheme.dp(context, 12)
         setPadding(pad, 0, pad, 0)
     }

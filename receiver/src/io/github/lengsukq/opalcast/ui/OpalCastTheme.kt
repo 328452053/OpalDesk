@@ -56,6 +56,12 @@ data class OpalCastPalette(
     val segmentedSelected: Int,
 )
 
+/** One geometry contract for content cards and the groups nested inside them. */
+internal object OpalCastSurfaceGeometry {
+    const val CONTENT_CARD_RADIUS_DP = 22
+    const val INSET_GROUP_RADIUS_DP = 16
+}
+
 object OpalCastTheme {
     enum class CastIcon { DISCOVER, SETTINGS, REFRESH, QR_SCAN, COPY, BACK, LOGS }
 
@@ -199,7 +205,11 @@ object OpalCastTheme {
 
     /** Translucent frosted glass with specular rim sits on the home canvas, never on the video surface. */
     fun homeSurface(ctx: Context, pal: OpalCastPalette, interactive: Boolean = false): Drawable {
-        val radiusDp = if (interactive) 20 else 26
+        val radiusDp = if (interactive) {
+            OpalCastSurfaceGeometry.INSET_GROUP_RADIUS_DP
+        } else {
+            OpalCastSurfaceGeometry.CONTENT_CARD_RADIUS_DP
+        }
         val fillColors = if (pal.isDark) {
             intArrayOf(0xD6253C40.toInt(), 0xD2152326.toInt())
         } else {

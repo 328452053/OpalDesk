@@ -546,7 +546,7 @@ internal fun CastHomeActivity.buildContent() {
     )
     val videoCard = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = OpalCastTheme.roundedDrawable(this@buildContent, pal.bgCard, 16, pal.border, .75f)
+        background = OpalCastTheme.homeSurface(this@buildContent, pal)
         setPadding(dp(16), dp(14), dp(16), dp(14))
     }
     codecStatusText = TextView(this).apply {
@@ -573,7 +573,7 @@ internal fun CastHomeActivity.buildContent() {
     )
     val appearanceCard = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = OpalCastTheme.roundedDrawable(this@buildContent, pal.bgCard, 16, pal.border, .75f)
+        background = OpalCastTheme.homeSurface(this@buildContent, pal)
         setPadding(dp(16), dp(14), dp(16), dp(14))
     }
     val themeLabel = TextView(this).apply {
@@ -608,7 +608,7 @@ internal fun CastHomeActivity.buildContent() {
     )
     val securityCard = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = OpalCastTheme.roundedDrawable(this@buildContent, pal.bgCard, 16, pal.border, .75f)
+        background = OpalCastTheme.homeSurface(this@buildContent, pal)
         setPadding(dp(16), dp(14), dp(16), dp(14))
     }
     val footerRow = LinearLayout(this).apply {
